@@ -3,6 +3,10 @@ import 'package:flutter/material.dart';
 import '../../models/models.dart';
 import '../../services/badge_rule.dart';
 
+/// 同一枚徽章出现在哪里，决定受哪个位置开关管。详情页不是「资源卡片」，
+/// 所以它只跟总开关走。
+enum MediaBadgeLocation { card, detail, player }
+
 /// 把一个 [MediaItem] 识别出的规格徽章，按用户的 [AppSettings] 取舍后渲染。
 ///
 /// 「识别」在 `services/badge_rule.dart`（纯逻辑），「要不要显示、带不带文字、
@@ -13,16 +17,38 @@ class MediaBadgeRow extends StatelessWidget {
     super.key,
     required this.item,
     required this.settings,
+    this.location = MediaBadgeLocation.card,
+    this.controlsVisible = true,
     this.onTap,
   });
 
   final MediaItem item;
   final AppSettings settings;
+  final MediaBadgeLocation location;
+
+  /// 播放控制条是否可见。只在「随播放控件显示或隐藏」打开时起作用。
+  final bool controlsVisible;
   final VoidCallback? onTap;
 
-  /// 识别 + 按设置过滤，供海报角落与详情页共用同一份取舍。
-  static List<MediaBadge> badgesFor(MediaItem item, AppSettings settings) {
+  /// 识别 + 按设置过滤，供海报角落、详情页与播放器共用同一份取舍。
+  static List<MediaBadge> badgesFor(
+    MediaItem item,
+    AppSettings settings, {
+    MediaBadgeLocation location = MediaBadgeLocation.card,
+    bool controlsVisible = true,
+  }) {
     if (!settings.mediaBadgesEnabled) return const [];
+    switch (location) {
+      case MediaBadgeLocation.card:
+        if (!settings.badgeInCards) return const [];
+      case MediaBadgeLocation.player:
+        if (!settings.badgeInPlayer) return const [];
+        if (settings.badgeFollowControls && !controlsVisible) {
+          return const [];
+        }
+      case MediaBadgeLocation.detail:
+        break;
+    }
     final found = BadgeRule.badgesOf(
       item.title,
       remarks: item.latest,
@@ -37,7 +63,12 @@ class MediaBadgeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final badges = badgesFor(item, settings);
+    final badges = badgesFor(
+      item,
+      settings,
+      location: location,
+      controlsVisible: controlsVisible,
+    );
     if (badges.isEmpty) return const SizedBox.shrink();
 
     return Align(

@@ -204,7 +204,7 @@ class _HomePageState extends State<HomePage> {
           children: [
             if (loading)
               const _HeroPlaceholder()
-            else if (hero.isNotEmpty)
+            else if (hero.isNotEmpty && store.settings.homeBannerEnabled)
               HeroBanner(items: hero),
             if (!asked)
               const _HomeNotice(

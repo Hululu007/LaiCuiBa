@@ -174,4 +174,71 @@ void main() {
       expect(AppSettings.fromJson(const {'playerRate': 1.5}).trackPrefs, isEmpty);
     });
   });
+
+  group('优先字幕 (subtitlePriority)', () {
+    const options = [
+      TrackOption(id: '1', title: '内嵌中文', language: 'zh'),
+      TrackOption(id: 'srt-1', title: '外挂中文', language: 'zh', external: true),
+    ];
+
+    test('follow keeps the player default', () {
+      expect(
+        resolveSubtitleTrack(
+          remembered: null,
+          pref: SubtitlePref.auto,
+          externalFirst: false,
+          options: options,
+        ),
+        isNull,
+      );
+    });
+
+    test('external picks the first real external track', () {
+      expect(
+        resolveSubtitleTrack(
+          remembered: null,
+          pref: SubtitlePref.auto,
+          externalFirst: true,
+          options: options,
+        ),
+        'srt-1',
+      );
+    });
+
+    test('per-episode memory wins over external priority', () {
+      expect(
+        resolveSubtitleTrack(
+          remembered: '1',
+          pref: SubtitlePref.auto,
+          externalFirst: true,
+          options: options,
+        ),
+        '1',
+      );
+    });
+
+    test('an explicit 关闭字幕 pref is not undone by external priority', () {
+      expect(
+        resolveSubtitleTrack(
+          remembered: null,
+          pref: SubtitlePref.off,
+          externalFirst: true,
+          options: options,
+        ),
+        'no',
+      );
+    });
+
+    test('no external track falls back to the player default', () {
+      expect(
+        resolveSubtitleTrack(
+          remembered: null,
+          pref: SubtitlePref.auto,
+          externalFirst: true,
+          options: const [TrackOption(id: '1', language: 'zh')],
+        ),
+        isNull,
+      );
+    });
+  });
 }

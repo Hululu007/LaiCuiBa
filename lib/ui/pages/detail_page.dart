@@ -326,6 +326,7 @@ class _Hero extends StatelessWidget {
                       MediaBadgeRow(
                         item: item,
                         settings: StoreScope.of(context).settings,
+                        location: MediaBadgeLocation.detail,
                       ),
                     ],
                   ),

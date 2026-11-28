@@ -110,4 +110,79 @@ void main() {
     expect(find.text('HEVC'), findsNothing);
     expect(find.text('HDR10'), findsOneWidget);
   });
+
+  group('三个位置开关', () {
+    Widget badge(
+      MediaBadgeLocation location,
+      AppSettings settings, {
+      bool controlsVisible = true,
+    }) {
+      return MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 240,
+            height: 40,
+            child: MediaBadgeRow(
+              item: item,
+              settings: settings,
+              location: location,
+              controlsVisible: controlsVisible,
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('关掉资源卡片徽章后卡片不再画，详情页不受影响', (tester) async {
+      const settings = AppSettings(
+        mediaBadgesEnabled: true,
+        badgeInCards: false,
+      );
+
+      await tester.pumpWidget(badge(MediaBadgeLocation.card, settings));
+      expect(find.text('4K'), findsNothing);
+
+      // 详情页不是「资源卡片」，只跟总开关走。
+      await tester.pumpWidget(badge(MediaBadgeLocation.detail, settings));
+      expect(find.text('4K'), findsOneWidget);
+    });
+
+    testWidgets('关掉播放器徽章后播放页不再画', (tester) async {
+      const settings = AppSettings(
+        mediaBadgesEnabled: true,
+        badgeInPlayer: false,
+      );
+      await tester.pumpWidget(badge(MediaBadgeLocation.player, settings));
+      expect(find.text('4K'), findsNothing);
+    });
+
+    testWidgets('播放器徽章随控制条显隐，关掉跟随则常驻', (tester) async {
+      const following = AppSettings(
+        mediaBadgesEnabled: true,
+        badgeFollowControls: true,
+      );
+      await tester.pumpWidget(
+        badge(
+          MediaBadgeLocation.player,
+          following,
+          controlsVisible: false,
+        ),
+      );
+      expect(find.text('4K'), findsNothing);
+
+      await tester.pumpWidget(
+        badge(MediaBadgeLocation.player, following, controlsVisible: true),
+      );
+      expect(find.text('4K'), findsOneWidget);
+
+      const always = AppSettings(
+        mediaBadgesEnabled: true,
+        badgeFollowControls: false,
+      );
+      await tester.pumpWidget(
+        badge(MediaBadgeLocation.player, always, controlsVisible: false),
+      );
+      expect(find.text('4K'), findsOneWidget);
+    });
+  });
 }

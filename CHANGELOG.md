@@ -6,6 +6,24 @@ the section whose heading matches the pushed tag.
 
 ## [Unreleased]
 
+### Added
+- Settings that used to be persisted but never read now drive real behaviour:
+  - 首页轮播海报 off hides the home hero carousel (and keeps the rails intact).
+  - 长按倍速 holds the picture at 2x / 3x while pressed and restores mpv's
+    previous rate on release; a tap stays a tap.
+  - 播放失败自动切换线路/来源 steps to the next line not already tried for that
+    episode, then stops instead of bouncing between two dead lines.
+  - 在播放器中显示 / 随播放控件显示或隐藏 / 在资源卡片中显示 now filter badges
+    in the player and on resource cards; the detail page follows only the
+    master switch.
+  - 聚合搜索 fans a search out to every source of the selected source's type
+    (the resource page's own counts are unaffected).
+  - 优先字幕 prefers an external subtitle track when no per-episode choice or
+    explicit 关闭字幕 preference already decided it.
+  - 平台列表布局 switches result chips between the folded top row and a full
+    single column.
+  - 字体与字号 scales the whole text theme live from a settings dialog.
+
 ### Fixed
 - Catvod `type_name` / `vod_actor` fields that arrive comma-joined (ASCII or
   full-width) are now split into separate entries, like the usual slash-joined

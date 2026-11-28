@@ -95,7 +95,7 @@ abstract final class LcbText {
   static const body = 'Microsoft YaHei UI';
 }
 
-ThemeData buildBclTheme() {
+ThemeData buildBclTheme({double fontScale = 1.0}) {
   final scheme = ColorScheme.fromSeed(
     seedColor: LcbColors.primary,
     brightness: Brightness.light,
@@ -112,7 +112,7 @@ ThemeData buildBclTheme() {
   TextStyle body(double size, FontWeight weight, Color color, {double? height, double? spacing}) =>
       TextStyle(
         fontFamily: LcbText.body,
-        fontSize: size,
+        fontSize: size * fontScale,
         fontWeight: weight,
         color: color,
         height: height,

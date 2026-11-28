@@ -23,6 +23,7 @@ import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/backup.dart';
 import 'package:lai_cui_ba/services/demo_data.dart' as demo;
+import 'package:lai_cui_ba/services/home_feed_cache.dart';
 import 'package:lai_cui_ba/services/skip_rule.dart';
 import 'package:lai_cui_ba/services/source_probe.dart';
 import 'package:lai_cui_ba/services/spider_session.dart';
@@ -1266,6 +1267,47 @@ void main() {
     expect(played?.id, 'hero-1');
 
     // 轮播的 7 秒定时器要走完，否则测试结束会报未清理的 Timer。
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('首页轮播海报开关关掉后大图消失', (tester) async {
+    tester.view.physicalSize = const Size(1360, 860);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    final source = store.currentSource!;
+    // Seed a real cached answer so the hero has something to show without a
+    // network round trip; the flag must hide a banner that is actually there.
+    store.homeFeed.put(
+      HomeFeedCache.keyOf(source.id, store.homeSite?.key),
+      sections: [
+        const HomeSection(
+          title: '缓存片单',
+          items: [
+            MediaItem(
+              id: 'hero-1',
+              title: '封面片',
+              image: 'https://example.invalid/poster.jpg',
+            ),
+          ],
+        ),
+      ],
+      siteName: '测试站',
+    );
+
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(find.byType(HeroBanner), findsWidgets);
+
+    await store.updateSettings(
+      store.settings.copyWith(homeBannerEnabled: false),
+    );
+    await tester.pump();
+    expect(find.byType(HeroBanner), findsNothing);
+
+    // Unmount so the carousel's 7s timer does not leak into the next test.
     await tester.pumpWidget(const SizedBox());
   });
 

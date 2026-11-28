@@ -1825,6 +1825,33 @@ class AppStore extends ChangeNotifier {
     return List.unmodifiable(out.values);
   }
 
+  /// Sites a *search* should fan out to. `null` selection already means every
+  /// source, so aggregation only widens an explicit selection: when the user
+  /// picked one source, include every other source of the same type as well
+  /// (the setting's wording is 「同时搜索该类型的全部资源」).
+  ///
+  /// Kept separate from [sitesForSelection] on purpose: the resource page's
+  /// counts read that one, and aggregation must not change what it reports.
+  List<SiteInfo> sitesForSearch(
+    Set<String>? selection, {
+    required bool aggregate,
+  }) {
+    if (!aggregate || selection == null || selection.isEmpty) {
+      return sitesForSelection(selection);
+    }
+    final types = _sources
+        .where((source) => selection.contains(source.id))
+        .map((source) => source.type)
+        .toSet();
+    if (types.isEmpty) return sitesForSelection(selection);
+    final expanded = <String>{
+      ...selection,
+      for (final source in _sources)
+        if (types.contains(source.type)) source.id,
+    };
+    return sitesForSelection(expanded);
+  }
+
   /// Silences or re-enables one site inside a source.
   Future<void> toggleSite(String sourceId, String siteKey) async {
     final index = _sources.indexWhere((source) => source.id == sourceId);

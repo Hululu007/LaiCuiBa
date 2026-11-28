@@ -231,6 +231,27 @@ enum SubtitlePref {
   }
 }
 
+/// 把「这一集记住的选择」「默认字幕偏好」「优先外挂」三者合成最终轨 id。
+/// `null` 表示交给播放器自己的默认。
+///
+/// 优先级：记忆 > 默认偏好 > 外挂优先 > 播放器默认。「关闭字幕」是偏好给出的
+/// 明确答案（`no`），不会被外挂优先翻回来。
+String? resolveSubtitleTrack({
+  required String? remembered,
+  required SubtitlePref pref,
+  required bool externalFirst,
+  required List<TrackOption> options,
+}) {
+  if (remembered != null) return remembered;
+  final byPref = pref.pick(options);
+  if (byPref != null) return byPref;
+  if (!externalFirst) return null;
+  for (final track in options) {
+    if (track.external && !track.isOff && !track.isAuto) return track.id;
+  }
+  return null;
+}
+
 /// 次字幕：显示在画面上方，和主字幕组成双语对照。
 ///
 /// 原版是「主字幕语言族 + 次字幕」两维，次字幕这一维只给语言，不给整套路数

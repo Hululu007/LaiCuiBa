@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -36,6 +35,8 @@ import '../widgets/subtitle_search_dialog.dart';
 import '../widgets/subtitle_style.dart';
 import '../widgets/track_panel.dart';
 import '../widgets/picture_panel.dart';
+import '../widgets/picture_gesture_area.dart';
+import '../widgets/media_badges.dart';
 import '../widgets/danmaku_layer.dart';
 import '../widgets/player_info_overlay.dart';
 import '../widgets/aspect_panel.dart';
@@ -68,6 +69,7 @@ class PlayerPage extends StatefulWidget {
     required this.url,
     this.subtitle,
     this.quality,
+    this.badgeItem,
     this.headers = const {},
     this.episodes = const [],
     this.episodeIndex,
@@ -78,6 +80,7 @@ class PlayerPage extends StatefulWidget {
     this.onSkip,
     this.initialVolume = 100,
     this.initialRate = 1.0,
+    this.longPressRate = 2.0,
     this.aspectFit = 'fit',
     this.pictureAdjust = PictureAdjust.none,
     this.onAspectFit,
@@ -88,6 +91,7 @@ class PlayerPage extends StatefulWidget {
     this.onInfoPositionsChanged,
     this.onMiniProgressChanged,
     this.subtitlePref = SubtitlePref.auto,
+    this.subtitlePriority = 'follow',
     this.subtitleSize = LcbSubtitleStyle.standard,
     this.secondarySubtitle = SecondarySubtitle.off,
     this.initialSubtitleFile,
@@ -100,6 +104,8 @@ class PlayerPage extends StatefulWidget {
     this.buttonsIcon = false,
     this.decoderMode = 'hardware',
     this.onDecoderModeChanged,
+    this.autoSwitchSource = false,
+    this.onAutoSwitchLine,
     this.onIntroEnd,
     this.onOutroLength,
     this.aiConfig,
@@ -129,6 +135,10 @@ class PlayerPage extends StatefulWidget {
 
   /// Secondary line under the title, e.g. the site or line name.
   final String? subtitle;
+
+  /// The record being played, for规格徽章. Null when playback starts from a
+  /// bare URL with no media record attached.
+  final MediaItem? badgeItem;
 
   /// Quality label the source reports (the catvod `vod_remarks` field), e.g.
   /// `1080P` / `高清`. Shown in the top-left subtitle line, next to the
@@ -175,6 +185,10 @@ class PlayerPage extends StatefulWidget {
   final int initialVolume;
   final double initialRate;
 
+  /// Speed held while the viewer presses on the picture, from 设置 > 播放 >
+  /// 长按倍速 (2x / 3x). Released speed is restored from mpv, never guessed.
+  final double longPressRate;
+
   /// 画面比例短码（`AspectMode.slug`）。映射成 `BoxFit` 交给 `Video`。
   final String aspectFit;
 
@@ -199,6 +213,10 @@ class PlayerPage extends StatefulWidget {
   /// 设置页里的默认字幕：新开一集时先按它挑一条。这部作品已经记住过一条
   /// （包括「关闭」）时以记住的为准，偏好不插手。
   final SubtitlePref subtitlePref;
+
+  /// 「优先字幕」：`follow` 跟随片源，`external` 在没有明确选择时优先外挂轨。
+  /// 语义在 `services/track_choice.dart` 的 [resolveSubtitleTrack]。
+  final String subtitlePriority;
 
   /// 字幕字号，见 [LcbSubtitleStyle]。media_kit 把字幕画成 Flutter 文本，
   /// 所以这个值直接进 `Video` 的 `subtitleViewConfiguration`。
@@ -243,6 +261,11 @@ class PlayerPage extends StatefulWidget {
   final List<String> lines;
   final int lineIndex;
   final void Function(int index, ResumePoint carry)? onLine;
+
+  /// 打不开时是否自动换线路（设置 > 播放 > 播放失败自动切换线路）。
+  /// 页面只负责报「这一集打不开了」，换哪条、试过哪些由上层会话决定。
+  final bool autoSwitchSource;
+  final void Function(ResumePoint carry)? onAutoSwitchLine;
 
   /// Identifies "this work on this line" for remembering track picks, e.g.
   /// `'<item id>|<line name>'`. Null disables the remembering.
@@ -406,6 +429,11 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _buffering = false;
   double _volume = 100;
   double _rate = 1.0;
+
+  /// mpv's rate before a picture long-press. `_rate` is overwritten by the
+  /// rate stream as soon as we change speed, so it cannot serve as its own
+  /// undo value here.
+  double? _rateBeforeLongPress;
   bool _seeking = false;
   double _seekValue = 0;
 
@@ -755,6 +783,17 @@ class _PlayerPageState extends State<PlayerPage> {
       _openError = text;
       _retrying = false;
     });
+
+    // 自动换线路：把「打不开了」交给上层，它按会话记住的尝试表挑一条没试过
+    // 的。只报一次——上面的 _openError 去重保证同一失败不会连切两次。
+    if (widget.autoSwitchSource) {
+      widget.onAutoSwitchLine?.call(
+        ResumePoint(
+          positionMs: _position.inMilliseconds,
+          totalMs: _duration.inMilliseconds,
+        ),
+      );
+    }
   }
 
   void _retryOpen() {
@@ -810,7 +849,12 @@ class _PlayerPageState extends State<PlayerPage> {
     final subtitle = _prefs.subtitleFor(_choices.subtitle);
     // 这部作品记住过的选择（含「关闭」）优先；没有记忆时才用设置页的默认
     // 偏好。`null` 表示偏好也没有意见，交给播放器自己的默认。
-    final wanted = subtitle ?? widget.subtitlePref.pick(_choices.subtitle);
+    final wanted = resolveSubtitleTrack(
+      remembered: subtitle,
+      pref: widget.subtitlePref,
+      externalFirst: widget.subtitlePriority == 'external',
+      options: _choices.subtitle,
+    );
     if (wanted != null && wanted != current.subtitle.id) {
       _setSubtitle(wanted, remember: false);
     }
@@ -1175,6 +1219,22 @@ class _PlayerPageState extends State<PlayerPage> {
     _player.setRate(rate);
     setState(() => _panel = null);
     _showNotice('${rate}x 播放');
+  }
+
+  /// 长按画面临时快进：按下时记下 mpv 当前倍率，松手（或手势被取消）还原。
+  /// 倍率来自 设置 > 播放 > 长按倍速，暂停时不提速。
+  void _beginLongPressRate() {
+    if (_rateBeforeLongPress != null || !_playing) return;
+    _rateBeforeLongPress = _rate;
+    unawaited(_player.setRate(widget.longPressRate));
+    _showNotice('${widget.longPressRate.toStringAsFixed(0)}x 快进');
+  }
+
+  void _endLongPressRate() {
+    final restore = _rateBeforeLongPress;
+    if (restore == null) return;
+    _rateBeforeLongPress = null;
+    unawaited(_player.setRate(restore));
   }
 
   /// 换画面比例：立即改 `BoxFit`，并通知上层记住。
@@ -1597,18 +1657,12 @@ class _PlayerPageState extends State<PlayerPage> {
           // rides on top of it: 底栏那根音量滑杆原版没有，音量改由「在画面上
           // 滚」来调，滚一下 5%。
           Positioned.fill(
-            child: Listener(
-              onPointerSignal: (event) {
-                if (event is PointerScrollEvent) {
-                  _nudgeVolume(event.scrollDelta.dy);
-                }
-              },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _toggleControls,
-                // 原版小窗是双击画面还原；这里照办，不用再回面板找入口。
-                onDoubleTap: _miniWindow ? _toggleMiniWindow : null,
-              ),
+            child: PictureGestureArea(
+              onTap: _toggleControls,
+              onScroll: _nudgeVolume,
+              onDoubleTap: _miniWindow ? _toggleMiniWindow : null,
+              onLongPressStart: _beginLongPressRate,
+              onLongPressEnd: _endLongPressRate,
             ),
           ),
           // 打不开的时候把原因和能做的动作摆在画面中间；控制条仍在上面一层，
@@ -1627,6 +1681,24 @@ class _PlayerPageState extends State<PlayerPage> {
                         )
                     ? _toggleTrackPanel
                     : null,
+              ),
+            ),
+          // 规格徽章只在设置允许时出现；「随播放控件」打开时跟控制条一起隐。
+          if (widget.badgeItem != null)
+            Positioned(
+              top: 118,
+              left: 24,
+              child: IgnorePointer(
+                child: SizedBox(
+                  width: 240,
+                  height: 32,
+                  child: MediaBadgeRow(
+                    item: widget.badgeItem!,
+                    settings: StoreScope.of(context).settings,
+                    location: MediaBadgeLocation.player,
+                    controlsVisible: chromeVisible,
+                  ),
+                ),
               ),
             ),
           if (_notice != null)

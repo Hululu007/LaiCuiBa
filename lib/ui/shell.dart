@@ -13,6 +13,7 @@ import '../models/models.dart';
 import '../services/awake.dart';
 import '../services/player/boss_key.dart';
 import '../services/player/keyboard_shortcuts.dart' as shortcuts;
+import '../services/player/line_auto_switch.dart';
 import '../services/demo_data.dart';
 import '../services/ai/subtitle_translate.dart';
 import '../services/store.dart';
@@ -54,7 +55,10 @@ class _ShellState extends State<Shell> {
 
   /// Owns the 搜索 mode: the field in the header and the results in the column.
   late final _search = LcbSearch(
-    sitesProvider: (selection) => _store.sitesForSelection(selection),
+    sitesProvider: (selection) => _store.sitesForSearch(
+      selection,
+      aggregate: _store.settings.aggregateSearch,
+    ),
     realSearchStream: (keyword, {strict = false}) =>
         _store.searchRealStream(keyword, strict: strict),
     canReachSource: () => _store.canSearchReal,
@@ -75,6 +79,13 @@ class _ShellState extends State<Shell> {
 
   /// Non-null while the full-screen player is open on top of the shell.
   _PlayerSession? _player;
+
+  /// 自动换线路各试过哪些线路，按「作品 + 集」分开。手动选线路或换集会重置，
+  /// 自动切换则沿用，免得两条坏线路来回跳。
+  final Map<String, LineAutoSwitch> _autoLineAttempts = {};
+
+  static String _lineAttemptKey(MediaItem item, int? episode) =>
+      '${item.id}|${episode ?? -1}';
 
   /// One sleep guard for the whole shell. Shared across players because a step
   /// to the next episode mounts the new page before disposing the old one, and
@@ -261,6 +272,14 @@ class _ShellState extends State<Shell> {
     int lineIndex, {
     ResumePoint? carry,
   }) {
+    final previous = _player;
+    if (previous != null &&
+        previous.item.id == item.id &&
+        previous.episodeIndex != episodeIndex) {
+      // 换集是新一轮：上一集自动试过的线路不该挡住这一集。
+      _autoLineAttempts.remove(_lineAttemptKey(item, episodeIndex));
+    }
+
     // A mount row can be a folder: a WebDAV share lists directories, and its
     // episode URLs only exist after the detail call. Resolving that first means
     // 播放 starts the first episode instead of handing the player a directory
@@ -388,14 +407,46 @@ class _ShellState extends State<Shell> {
 
   void _closePlayer() {
     if (!mounted) return;
+    final session = _player;
+    if (session != null) {
+      _autoLineAttempts.remove(
+        _lineAttemptKey(session.item, session.episodeIndex),
+      );
+    }
     setState(() => _player = null);
   }
 
   /// The viewer picked another line in the player's track panel. The URL has
   /// to be resolved again through the source, so this is a reopen — with the
   /// position carried over, so it feels like a switch and not a restart.
-  void _switchLine(_PlayerSession session, int index, ResumePoint carry) {
+  void _switchLine(
+    _PlayerSession session,
+    int index,
+    ResumePoint carry, {
+    bool fromAuto = false,
+  }) {
+    // 用户自己点线路 = 新的一轮尝试，自动切换则沿用同一张表防循环。
+    if (!fromAuto) {
+      _autoLineAttempts.remove(
+        _lineAttemptKey(session.item, session.episodeIndex),
+      );
+    }
     _openPlayer(session.item, session.episodeIndex, index, carry: carry);
+  }
+
+  /// 播放页报「这一集打不开」。挑下一条没自动试过的线路；全试过了就不动，
+  /// 让失败态留在屏幕上，而不是两条坏线路来回跳。
+  void _autoSwitchLine(_PlayerSession session, ResumePoint carry) {
+    if (session.lines.length < 2) return;
+    final key = _lineAttemptKey(session.item, session.episodeIndex);
+    final attempts = _autoLineAttempts.putIfAbsent(
+      key,
+      () => LineAutoSwitch(),
+    );
+    attempts.markTried(session.lineIndex);
+    final next = attempts.next(session.lineIndex, session.lines.length);
+    if (next == null || next == session.lineIndex) return;
+    _switchLine(session, next, carry, fromAuto: true);
   }
 
   /// Persists the final playback position when the player tears down. Only a
@@ -477,6 +528,7 @@ class _ShellState extends State<Shell> {
             title: player.title,
             subtitle: player.subtitle,
             quality: player.item.tag,
+            badgeItem: player.item,
             url: player.url,
             headers: player.headers,
             episodes: player.episodes,
@@ -497,6 +549,7 @@ class _ShellState extends State<Shell> {
             onLine: (index, carry) => _switchLine(player, index, carry),
             initialVolume: _store.settings.playerVolume,
             initialRate: _store.settings.playerRate,
+            longPressRate: _store.settings.longPressRate,
             aspectFit: _store.aspectFit,
             pictureAdjust: _store.pictureAdjust,
             onAspectFit: _store.saveAspectFit,
@@ -509,6 +562,7 @@ class _ShellState extends State<Shell> {
             ),
             onMiniProgressChanged: _store.saveMiniProgress,
             subtitlePref: SubtitlePref.parse(_store.settings.subtitlePref),
+            subtitlePriority: _store.settings.subtitlePriority,
             subtitleSize: _store.settings.subtitleSize,
             secondarySubtitle: SecondarySubtitle.parse(
               _store.settings.secondarySubtitle,
@@ -533,6 +587,8 @@ class _ShellState extends State<Shell> {
             onDecoderModeChanged: (mode) => _store.updateSettings(
               _store.settings.copyWith(decoderMode: mode),
             ),
+            autoSwitchSource: _store.settings.autoSwitchSource,
+            onAutoSwitchLine: (carry) => _autoSwitchLine(player, carry),
             onIntroEnd: (position) => _store.updateSettings(
               _store.settings.copyWith(introSkipMs: position.inMilliseconds),
             ),

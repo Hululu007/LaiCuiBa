@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/detail_nav.dart';
 import '../../core/search_state.dart';
+import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/search.dart';
@@ -371,16 +372,18 @@ class _SiteChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final allSites = outcome.sites;
-    // Expanded shows every site on wrapped rows; collapsed keeps the first
-    // searchSitesShown on one scrollable row and folds the rest into
-    // 还有 N 个站点.
-    final shown = search.expanded
+    // 单列布局本身就是纵向滚动，不需要「还有 N 个站点」折叠；顶部横排才按
+    // searchSitesShown 截断，展开后换成 Wrap。
+    final single =
+        StoreScope.of(context).settings.platformListLayout == 'single';
+    final showAll = single || search.expanded;
+    final shown = showAll
         ? allSites
         : allSites.take(searchSitesShown).toList(growable: false);
-    final hidden = search.expanded ? 0 : outcome.overflow(searchSitesShown);
+    final hidden = showAll ? 0 : outcome.overflow(searchSitesShown);
     // The expand toggle is only meaningful when there is more than one row of
     // sites to reveal; hide it when everything already fits.
-    final canExpand = allSites.length > searchSitesShown;
+    final canExpand = !single && allSites.length > searchSitesShown;
 
     final chips = <Widget>[
       _Chip(
@@ -404,7 +407,24 @@ class _SiteChips extends StatelessWidget {
         Expanded(
           // Expanded wraps so every site is visible without horizontal
           // scrolling; collapsed stays a single scrollable row.
-          child: search.expanded
+          child: single
+              ? ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 220),
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.zero,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final chip in chips)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 7),
+                            child: chip,
+                          ),
+                      ],
+                    ),
+                  ),
+                )
+              : search.expanded
               ? Wrap(spacing: 9, runSpacing: 8, children: chips)
               : SingleChildScrollView(
                   scrollDirection: Axis.horizontal,

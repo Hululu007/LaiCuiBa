@@ -590,7 +590,8 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: Icons.text_fields,
               color: LcbColors.sysGray,
               title: '字体与字号',
-              onTap: () {},
+              value: '${(store.settings.fontScale * 100).round()}%',
+              onTap: () => _pickFontScale(store),
             ),
             _Row(
               icon: Icons.palette_outlined,
@@ -1267,6 +1268,26 @@ class _SettingsPageState extends State<SettingsPage> {
     await store.updateSettings(store.settings.copyWith(subtitleSize: picked));
     if (!mounted) return;
     _toast('字幕字号：${LcbSubtitleStyle.labelOf(picked)}（$picked）');
+  }
+
+  /// 全局字号：乘到 textTheme 的每一个字号上，和字幕字号互不影响。
+  Future<void> _pickFontScale(AppStore store) async {
+    final picked = await _choose<double>(
+      '字体与字号',
+      [
+        for (final s in const [0.9, 1.0, 1.1, 1.2, 1.3])
+          (
+            value: s,
+            label: '${(s * 100).round()}%',
+            hint: s == 1.0 ? '标准' : null,
+          ),
+      ],
+      isCurrent: (v) => v == store.settings.fontScale,
+    );
+    if (picked == null) return;
+    await store.updateSettings(store.settings.copyWith(fontScale: picked));
+    if (!mounted) return;
+    _toast('字体与字号：${(picked * 100).round()}%');
   }
 
   /// 清掉「这一集挂过哪个字幕文件」的记忆。文件本身不删——那是用户的文件。

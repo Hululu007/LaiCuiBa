@@ -97,19 +97,48 @@ Future<void> main() async {
   runApp(LcbApp(store: store));
 }
 
-class LcbApp extends StatelessWidget {
+class LcbApp extends StatefulWidget {
   const LcbApp({super.key, required this.store});
 
   final AppStore store;
 
   @override
+  State<LcbApp> createState() => _LcbAppState();
+}
+
+class _LcbAppState extends State<LcbApp> {
+  late double _fontScale;
+
+  @override
+  void initState() {
+    super.initState();
+    _fontScale = widget.store.settings.fontScale;
+    widget.store.addListener(_onStoreChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.store.removeListener(_onStoreChanged);
+    super.dispose();
+  }
+
+  /// Only a font-scale change needs a new ThemeData; rebuilding for every
+  /// store notification (playback clock, favourites...) would rebuild the
+  /// whole app for nothing.
+  void _onStoreChanged() {
+    final scale = widget.store.settings.fontScale;
+    if (scale == _fontScale) return;
+    setState(() => _fontScale = scale);
+  }
+
+  @override
   Widget build(BuildContext context) {
     return StoreScope(
-      store: store,
+      store: widget.store,
       child: MaterialApp(
         title: LcbAppInfo.name,
         debugShowCheckedModeBanner: false,
-        theme: buildBclTheme(),
+        theme: buildBclTheme(fontScale: _fontScale),
         // Windows 的 AXTree 桥在热重启/视频输出尺寸变化时会对已移除的语义节点
         // 反复报错。这个客户端没有读屏语义需求，整个 Navigator（含对话框）都
         // 不进语义树；播放页自己也包了一层，双保险。
