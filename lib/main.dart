@@ -7,6 +7,7 @@ import 'package:window_manager/window_manager.dart';
 import 'core/app_info.dart';
 import 'core/store_scope.dart';
 import 'core/theme.dart';
+import 'services/network_settings.dart';
 import 'services/script_runtime.dart';
 import 'services/runtime_paths.dart';
 import 'services/spider_session.dart';
@@ -25,6 +26,7 @@ Future<void> main() async {
 
   // Load persisted state before the first frame so the pages open populated.
   final store = await AppStore.load();
+  NetworkSettings.apply(store.settings);
 
   // Wire the catvod runtime when node.exe + cat_host.js are present, so search
   // and detail reach the real source. Absent binaries leave nothing to answer
@@ -126,6 +128,8 @@ class _LcbAppState extends State<LcbApp> {
   /// store notification (playback clock, favourites...) would rebuild the
   /// whole app for nothing.
   void _onStoreChanged() {
+    // UA / 代理没有 UI 反馈，但下一次请求就该用新值，不能等重启。
+    NetworkSettings.apply(widget.store.settings);
     final scale = widget.store.settings.fontScale;
     if (scale == _fontScale) return;
     setState(() => _fontScale = scale);

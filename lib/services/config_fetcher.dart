@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models/models.dart';
+import 'network_settings.dart';
 import 'site_parser.dart';
 
 /// Result of pulling a config address over HTTP.
@@ -143,13 +144,15 @@ Future<_Response> _get(
     return const _Response(error: '只支持 http / https 地址');
   }
 
-  final client = HttpClient()..connectionTimeout = timeout;
+  final client = NetworkSettings.createHttpClient(connectionTimeout: timeout);
   final watch = Stopwatch()..start();
   try {
     final request = await client.getUrl(uri).timeout(timeout);
     request.headers.set(
       HttpHeaders.userAgentHeader,
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) LaiCuiBa/0.1',
+      NetworkSettings.userAgent(
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) LaiCuiBa/0.1',
+      ),
     );
     request.headers.set(HttpHeaders.acceptHeader, '*/*');
     final response = await request.close().timeout(timeout);

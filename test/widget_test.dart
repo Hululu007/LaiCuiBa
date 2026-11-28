@@ -24,6 +24,8 @@ import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/backup.dart';
 import 'package:lai_cui_ba/services/demo_data.dart' as demo;
 import 'package:lai_cui_ba/services/home_feed_cache.dart';
+import 'package:lai_cui_ba/services/network_settings.dart';
+import 'package:lai_cui_ba/services/short_drama_preload.dart';
 import 'package:lai_cui_ba/services/skip_rule.dart';
 import 'package:lai_cui_ba/services/source_probe.dart';
 import 'package:lai_cui_ba/services/spider_session.dart';
@@ -626,6 +628,59 @@ void main() {
     await tester.tap(find.text('在播放器中显示'));
     await tester.pumpAndSettle();
     expect(store.settings.badgeInPlayer, isFalse);
+  });
+
+  testWidgets('浏览器 UA 输入与短剧预载缓存清理都落到真实状态', (tester) async {
+    tester.view.physicalSize = const Size(1920, 1040);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final scratch = Directory.systemTemp.createTempSync('lcb-widget-preload-');
+    ShortDramaPreloader.testDirectory = scratch;
+    final cached = File('${scratch.path}${Platform.pathSeparator}fake.cache');
+    cached.writeAsBytesSync(List<int>.filled(2048, 7));
+    addTearDown(() {
+      ShortDramaPreloader.testDirectory = null;
+      if (scratch.existsSync()) scratch.deleteSync(recursive: true);
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('播放'));
+    await tester.pumpAndSettle();
+
+    // The row reads the real cache directory, not a hardcoded 0 KB.
+    expect(find.text('2 KB'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('浏览器 UA'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('浏览器 UA'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'LcbWidgetUA/1');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(store.settings.browserUA, 'LcbWidgetUA/1');
+    // The process-wide snapshot must follow the store without a restart.
+    expect(NetworkSettings.browserUA, 'LcbWidgetUA/1');
+
+    await tester.ensureVisible(find.text('清理短剧预载缓存'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('清理短剧预载缓存'));
+    await tester.pumpAndSettle();
+    expect(find.text('清理短剧预载缓存？'), findsOneWidget);
+    await tester.tap(find.text('清除'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pumpAndSettle();
+    expect(cached.existsSync(), isFalse);
+    expect(find.text('0 KB'), findsOneWidget);
   });
 
   testWidgets('备份与恢复 writes a file the dialog lists', (tester) async {

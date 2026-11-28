@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../models/models.dart';
 import 'js_host.dart';
 import 'local_proxy.dart';
+import 'network_settings.dart';
 import 'py_host.dart';
 import 'source_host.dart';
 import 'tvbox_source.dart';
@@ -399,8 +400,9 @@ class ScriptRuntime implements ScriptSources {
   }
 
   Future<String?> _download(String url, File target) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 12);
+    final client = NetworkSettings.createHttpClient(
+      connectionTimeout: const Duration(seconds: 12),
+    );
     File? partial;
     IOSink? sink;
     try {
@@ -409,7 +411,9 @@ class ScriptRuntime implements ScriptSources {
           .timeout(const Duration(seconds: 15));
       request.headers.set(
         HttpHeaders.userAgentHeader,
-        'LaiCuiBa/1.0 (Windows NT 10.0; Win64; x64)',
+        NetworkSettings.userAgent(
+          'LaiCuiBa/1.0 (Windows NT 10.0; Win64; x64)',
+        ),
       );
       final response = await request.close().timeout(
         const Duration(seconds: 20),

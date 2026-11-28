@@ -23,6 +23,19 @@ the section whose heading matches the pushed tag.
   - 平台列表布局 switches result chips between the folded top row and a full
     single column.
   - 字体与字号 scales the whole text theme live from a settings dialog.
+  - 浏览器 UA now has an editor; the entered value replaces the hardcoded UA
+    on config/bundle/script downloads and on playback requests, and clearing it
+    restores the platform default again.
+  - 继承显示系统代理 now explicitly opts the config, bundle, script and widget
+    HTTP clients into the environment proxy (and opts them out when off). Dart
+    uses the environment proxy by default, so the off state previously changed
+    nothing.
+  - 短剧预载 / 预载时长上限 cache the next episode's direct video file once the
+    current episode's real duration is short enough, and reuse that local file
+    when the viewer steps forward. m3u8 playlists and sources that need a
+    `play` round-trip are skipped rather than cached as useless bytes.
+  - 清理短剧预载缓存 now counts the real files on disk, asks for confirmation
+    and deletes them.
 
 ### Fixed
 - Catvod `type_name` / `vod_actor` fields that arrive comma-joined (ASCII or

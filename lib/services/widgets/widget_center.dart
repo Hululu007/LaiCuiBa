@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import '../network_settings.dart';
 import '../source_import.dart' show appDataDirectory;
 import '../store.dart';
 import 'widget_models.dart';
@@ -253,8 +254,9 @@ class WidgetCenter {
   }
 
   static Future<List<int>> _fetch(String url) async {
-    final client = HttpClient();
-    client.connectionTimeout = const Duration(seconds: 15);
+    final client = NetworkSettings.createHttpClient(
+      connectionTimeout: const Duration(seconds: 15),
+    );
     try {
       final request = await client.getUrl(Uri.parse(url));
       final response = await request.close().timeout(const Duration(seconds: 20));

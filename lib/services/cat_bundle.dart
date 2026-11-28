@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
 
+import 'network_settings.dart';
+
 /// Downloads and stages a catvod (猫源) bundle, mirroring the original's
 /// subscription model.
 ///
@@ -18,8 +20,11 @@ import 'package:path/path.dart' as p;
 /// message the caller can show.
 class CatBundle {
   CatBundle({required this.rootDir, HttpClient? client})
-    : _client = client ?? HttpClient()
-      ..connectionTimeout = const Duration(seconds: 20);
+    : _client =
+          client ??
+          NetworkSettings.createHttpClient(
+            connectionTimeout: const Duration(seconds: 20),
+          );
 
   /// Where bundles live, e.g. `<appdata>/LaiCuiBa/LaiCuiBa/cat`.
   final Directory rootDir;
@@ -121,7 +126,9 @@ class CatBundle {
       final request = await _client.getUrl(uri).timeout(const Duration(seconds: 60));
       request.headers.set(
         HttpHeaders.userAgentHeader,
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) LaiCuiBa/0.1',
+        NetworkSettings.userAgent(
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) LaiCuiBa/0.1',
+        ),
       );
       final response = await request.close().timeout(const Duration(seconds: 60));
       if (response.statusCode != HttpStatus.ok) {

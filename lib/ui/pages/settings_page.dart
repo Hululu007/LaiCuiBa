@@ -8,6 +8,7 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/danmaku/danmaku_api.dart';
 import '../../services/icon_packs.dart';
+import '../../services/short_drama_preload.dart';
 import '../../services/store.dart';
 import '../../services/track_choice.dart';
 import '../../services/widgets/widget_center.dart';
@@ -45,7 +46,26 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 跳回根列表。只有一个 `_sub` 时做不到这一点。
   final List<String?> _parents = [];
 
+  final ShortDramaPreloader _preloadCache = ShortDramaPreloader();
+
+  ({int files, int bytes}) _preloadStats = (files: 0, bytes: 0);
+
+  /// Cache size is read from disk, not invented: entering 播放 refreshes it and
+  /// clearing it refreshes again, so the row never claims "0 KB" with files
+  /// still sitting in the cache directory.
+  void _refreshPreloadCache() {
+    final stats = _preloadCache.stats();
+    if (mounted &&
+        (stats.files != _preloadStats.files ||
+            stats.bytes != _preloadStats.bytes)) {
+      setState(() => _preloadStats = stats);
+    } else {
+      _preloadStats = stats;
+    }
+  }
+
   void _open(String sub) {
+    if (sub == '播放') _refreshPreloadCache();
     _parents.add(_sub);
     setState(() => _sub = sub);
     LcbPageHeaderScope.of(context).push(sub, _back, showSearch: false);
@@ -388,6 +408,69 @@ class _SettingsPageState extends State<SettingsPage> {
     await store.updateSettings(store.settings.copyWith(tmdbApiKey: key.trim()));
     if (!mounted) return;
     _toast(key.trim().isEmpty ? 'TMDB API Key 已清除' : 'TMDB API Key 已保存');
+  }
+
+  String _cacheSizeLabel(int bytes) {
+    if (bytes <= 0) return '0 KB';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).ceil()} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  Future<void> _clearPreloadCache() async {
+    final stats = _preloadCache.stats();
+    if (stats.files == 0) {
+      _toast('当前没有短剧预载缓存');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierColor: const Color(0x78000000),
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          '清理短剧预载缓存？',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          '共 ${stats.files} 个文件、${_cacheSizeLabel(stats.bytes)}。'
+          '清除后下一集会重新从源站下载，手动下载和内核磁盘缓存不受影响。',
+          style: const TextStyle(fontSize: 13.5, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('清除', style: TextStyle(color: LcbColors.sysRed)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final removed = await _preloadCache.clear();
+    if (!mounted) return;
+    _refreshPreloadCache();
+    _toast('已清除 $removed 个预载缓存文件');
+  }
+
+  /// 浏览器 UA：留空回到平台默认值。改完立刻影响新的抓取/播放请求。
+  Future<void> _setBrowserUA(AppStore store) async {
+    final ua = await showDialog<String>(
+      context: context,
+      builder: (_) => _TextValueDialog(
+        title: '浏览器 UA',
+        label: 'User-Agent（留空恢复默认）',
+        current: store.settings.browserUA,
+      ),
+    );
+    if (ua == null) return;
+    final value = ua.trim();
+    await store.updateSettings(store.settings.copyWith(browserUA: value));
+    if (!mounted) return;
+    _toast(value.isEmpty ? '浏览器 UA 已恢复默认' : '浏览器 UA 已保存');
   }
 
   String _themeModeLabel(String mode) {
@@ -846,7 +929,7 @@ class _SettingsPageState extends State<SettingsPage> {
               value: store.settings.browserUA.isEmpty
                   ? '默认（与运行平台匹配）'
                   : store.settings.browserUA,
-              onTap: () => _toast('浏览器 UA 尚未提供编辑入口'),
+              onTap: () => _setBrowserUA(store),
             ),
             _Row(
               icon: CupertinoIcons.play_circle,
@@ -929,7 +1012,7 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: CupertinoIcons.film,
               color: LcbColors.sysPink,
               title: '短剧预载',
-              subtitle: '当前集少于 5 分钟时，检测并缓存下一集',
+              subtitle: '当前集短于上限时缓存下一集视频文件（m3u8 不支持）',
               toggle: true,
               toggleValue: store.settings.shortDramaPreload,
               onToggle: (v) => store.updateSettings(
@@ -955,8 +1038,8 @@ class _SettingsPageState extends State<SettingsPage> {
               color: LcbColors.sysGray,
               title: '清理短剧预载缓存',
               subtitle: '含源的视频临时文件；不会手动下载和内核磁盘缓存',
-              value: '0 KB',
-              onTap: () => _toast('当前没有短剧预载缓存'),
+              value: _cacheSizeLabel(_preloadStats.bytes),
+              onTap: () => _clearPreloadCache(),
             ),
           ],
         ),
@@ -2340,6 +2423,58 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
   }
 }
 
+
+/// 单行文本设置弹窗，取消返回 null，保存返回输入框内容（允许留空）。
+class _TextValueDialog extends StatefulWidget {
+  const _TextValueDialog({
+    required this.title,
+    required this.label,
+    required this.current,
+  });
+
+  final String title;
+  final String label;
+  final String current;
+
+  @override
+  State<_TextValueDialog> createState() => _TextValueDialogState();
+}
+
+class _TextValueDialogState extends State<_TextValueDialog> {
+  late final _controller = TextEditingController(text: widget.current);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: InputDecoration(
+          labelText: widget.label,
+          isDense: true,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('保存'),
+        ),
+      ],
+    );
+  }
+}
 
 class _ApiKeyDialog extends StatefulWidget {
   const _ApiKeyDialog({required this.current});

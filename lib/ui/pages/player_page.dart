@@ -71,6 +71,8 @@ class PlayerPage extends StatefulWidget {
     this.quality,
     this.badgeItem,
     this.headers = const {},
+    this.customUserAgent = '',
+    this.preloadFile,
     this.episodes = const [],
     this.episodeIndex,
     this.resume,
@@ -121,6 +123,7 @@ class PlayerPage extends StatefulWidget {
     this.onProgress,
     this.onPrefs,
     this.onOutro,
+    this.onDurationChanged,
     this.onSubtitleFile,
     this.awake,
     this.bossKey,
@@ -148,6 +151,12 @@ class PlayerPage extends StatefulWidget {
   /// Headers the request needs. A WebDAV share has no token in its URL, so the
   /// Basic credential has to ride along here; every other source passes none.
   final Map<String, String> headers;
+
+  /// 设置页「浏览器 UA」的值。空串使用播放器自己的平台默认值。
+  final String customUserAgent;
+
+  /// 已经缓存到本地的下一集文件。非空时用本地文件播放，[url] 仍用于投屏和历史。
+  final String? preloadFile;
 
   /// Episode labels for the next/prev controls and the title suffix. Empty for
   /// films.
@@ -294,6 +303,11 @@ class PlayerPage extends StatefulWidget {
   /// shell decides what that means (next episode, or just finish); null leaves
   /// the stream playing to its natural end.
   final VoidCallback? onOutro;
+
+  /// Reports the stream's duration once known, so the shell can decide whether
+  /// the next short episode is worth preloading. Repeated mpv events with the
+  /// same value are not reported again.
+  final ValueChanged<Duration>? onDurationChanged;
 
   /// 挂上 / 取消外挂字幕时通知上层，让它把这件事记在这一集上（原版的说法是
   /// 「下载的字幕记在这一集上，下次播这一集会自动挂上」）。
@@ -508,6 +522,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _durationSub = _player.stream.duration.listen((d) {
       _clock.onDuration(d);
       if (d > Duration.zero) {
+        if (d != _duration) widget.onDurationChanged?.call(d);
         _duration = d;
         // 有时长说明这一集真的开了：之前那句失败信息（如果还在）已经过期。
         _openError = null;
@@ -729,15 +744,23 @@ class _PlayerPageState extends State<PlayerPage> {
       await _applyDecoder();
       await _player.setVolume(widget.initialVolume.toDouble());
       await _player.setRate(widget.initialRate);
-      final headers = <String, String>{'User-Agent': _ua, ...widget.headers};
+      final headers = <String, String>{
+        'User-Agent': widget.customUserAgent.trim().isEmpty
+            ? _ua
+            : widget.customUserAgent.trim(),
+        ...widget.headers,
+      };
       // Some CDNs splice an ad pod into the same HLS playlist; when it ends mpv
       // reports a new timeline and the bar jumps back to 00:00. Serve the
       // playlist through our loopback cleaner instead of handing the polluted
-      // one to mpv. Non-HLS URLs are returned unchanged.
-      final url = await HlsCleanProxy.instance.wrap(
-        widget.url,
-        headers: headers,
-      );
+      // one to mpv. Non-HLS URLs are returned unchanged. A preloaded local file
+      // needs no cleaner and no HTTP headers.
+      final local = widget.preloadFile;
+      final url = local ??
+          await HlsCleanProxy.instance.wrap(
+            widget.url,
+            headers: headers,
+          );
       // `start` is only a hint: mpv applies it while loading and drops it for
       // some HLS streams. The clock verifies the landing and re-issues the seek
       // when it did not take, so this stays a fast path rather than the truth.
@@ -745,7 +768,7 @@ class _PlayerPageState extends State<PlayerPage> {
         Media(
           url,
           start: widget.resume?.position,
-          httpHeaders: headers,
+          httpHeaders: local == null ? headers : const {},
         ),
         play: true,
       );

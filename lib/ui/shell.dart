@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
@@ -15,6 +17,7 @@ import '../services/player/boss_key.dart';
 import '../services/player/keyboard_shortcuts.dart' as shortcuts;
 import '../services/player/line_auto_switch.dart';
 import '../services/demo_data.dart';
+import '../services/short_drama_preload.dart';
 import '../services/ai/subtitle_translate.dart';
 import '../services/store.dart';
 import '../services/track_choice.dart';
@@ -83,6 +86,10 @@ class _ShellState extends State<Shell> {
   /// 自动换线路各试过哪些线路，按「作品 + 集」分开。手动选线路或换集会重置，
   /// 自动切换则沿用，免得两条坏线路来回跳。
   final Map<String, LineAutoSwitch> _autoLineAttempts = {};
+
+  /// 短剧下一集的磁盘缓存。播放页只知道自己这一集的时长，是否值得缓存由
+  /// shell 结合设置判断。
+  final ShortDramaPreloader _preloader = ShortDramaPreloader();
 
   static String _lineAttemptKey(MediaItem item, int? episode) =>
       '${item.id}|${episode ?? -1}';
@@ -367,11 +374,14 @@ class _ShellState extends State<Shell> {
         ? lines[lineIndex]
         : '';
     if (lineName.isNotEmpty) _store.savePlayLine(item, lineName);
+    // 上一集预载好的文件直接拿来播；url 仍是源地址，投屏和历史不受影响。
+    final cached = _preloader.cachedPathFor(url);
     setState(() {
       _player = _PlayerSession(
         item: item,
         title: item.title,
         url: url,
+        preloadFile: cached,
         headers: {..._store.playbackHeaders, ...extraHeaders},
         subtitle: StoreScope.of(context).siteNameOfKey(
           item.siteKey,
@@ -386,6 +396,32 @@ class _ShellState extends State<Shell> {
         resume: resume,
       );
     });
+  }
+
+  /// mpv 报出这一集的真实时长后，才判断要不要缓存下一集。
+  ///
+  /// 只对直链视频生效：猫源/TVBox 的 `play` 动作返回的是输入地址，真正的流要
+  /// 再问一次源，盲目下载只会得到错误内容。m3u8 是清单文件，也不是视频本身。
+  void _onDurationChanged(Duration duration) {
+    final session = _player;
+    if (session == null || duration <= Duration.zero) return;
+    if (!_store.settings.shortDramaPreload || _store.resolvesPlayUrl) return;
+    final index = session.episodeIndex;
+    if (index == null) return;
+    final lines = session.item.playLines;
+    if (session.lineIndex < 0 || session.lineIndex >= lines.length) return;
+    final eps = lines[session.lineIndex].episodes;
+    if (index + 1 >= eps.length) return;
+    final next = eps[index + 1].url;
+    if (!ShortDramaPreloader.isDirectVideo(next)) return;
+    unawaited(
+      _preloader.preload(
+        next,
+        headers: session.headers,
+        currentDuration: duration,
+        maxDuration: Duration(minutes: _store.settings.preloadMaxMinutes),
+      ),
+    );
   }
 
   /// The tail the viewer configured was reached. A series moves on to the next
@@ -531,6 +567,8 @@ class _ShellState extends State<Shell> {
             badgeItem: player.item,
             url: player.url,
             headers: player.headers,
+            customUserAgent: _store.settings.browserUA,
+            preloadFile: player.preloadFile,
             episodes: player.episodes,
             episodeIndex: player.episodeIndex,
             resume: player.resume,
@@ -606,6 +644,7 @@ class _ShellState extends State<Shell> {
                 _store.savePlaybackPrefs(volume: volume, rate: rate),
             onEpisode: (i) => _openPlayer(player.item, i, player.lineIndex),
             onOutro: () => _onOutro(player),
+            onDurationChanged: _onDurationChanged,
             onClose: _closePlayer,
             onProgress: (pos, dur) => _recordProgress(
               player,
@@ -714,6 +753,7 @@ class _PlayerSession {
     this.lines = const [],
     this.subtitle,
     this.headers = const {},
+    this.preloadFile,
     this.episodeIndex,
     this.lineIndex = 0,
     this.resume,
@@ -732,6 +772,10 @@ class _PlayerSession {
   /// Extra headers the stream needs. A WebDAV share authenticates per request,
   /// so its player must send Basic auth along with the URL.
   final Map<String, String> headers;
+
+  /// 已经下载好的下一集文件；非空时播放器用本地文件，投屏仍用 [url]。
+  final String? preloadFile;
+
   final List<String> episodes;
   final int? episodeIndex;
 
