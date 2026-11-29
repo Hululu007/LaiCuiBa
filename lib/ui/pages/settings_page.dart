@@ -1115,6 +1115,26 @@ class _SettingsPageState extends State<SettingsPage> {
               onTap: () => _setDefaultRate(store),
             ),
             _Row(
+              icon: CupertinoIcons.captions_bubble,
+              color: LcbColors.sysPink,
+              title: '字幕',
+              subtitle: '新开一集默认选哪一条、字多大',
+              value:
+                  '${_subtitlePrefLabel(store.settings.subtitlePref)} · '
+                  '${LcbSubtitleStyle.labelOf(store.settings.subtitleSize)}',
+              onTap: () => _open('字幕'),
+            ),
+            _Row(
+              icon: CupertinoIcons.chat_bubble_2,
+              color: LcbColors.sysTeal,
+              title: '弹幕',
+              subtitle: '按片名和集数自动匹配；关掉就不问源',
+              value: store.settings.danmakuEnabled
+                  ? '开 · ${store.danmakuSources.length} 个源'
+                  : '关',
+              onTap: () => _open('弹幕'),
+            ),
+            _Row(
               icon: Icons.swap_horiz,
               color: LcbColors.sysIndigo,
               title: '操作按钮',
