@@ -117,6 +117,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # Chaquopy compiles the bundled .py sources (and its pip dependencies)
+      # with a matching CPython at build time. build.gradle.kts pins 3.11 and
+      # reads LAI_CUI_BA_BUILD_PYTHON; the bare fallback path is Windows-only,
+      # so the Linux runner must provide the interpreter explicitly.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11.9'
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.44.9'
@@ -132,21 +140,38 @@ jobs:
       - name: Enable Android
         run: flutter config --enable-android
 
-      - name: Build release APK
+      - name: Build release APKs
         run: |
+          # setup-python puts 3.11 at the front of PATH; Chaquopy's buildPython
+          # must be that exact interpreter (major.minor must match its target).
+          export LAI_CUI_BA_BUILD_PYTHON="$(command -v python)"
+          "$LAI_CUI_BA_BUILD_PYTHON" -c 'import sys; assert sys.version_info[:2] == (3, 11); print("Chaquopy build Python:", sys.version)'
           chmod +x android/gradlew
-          flutter build apk --release
+          # One APK per ABI, matching the original's x64 / x32 releases.
+          # Chaquopy needs an explicit abiFilters and AGP forbids that with
+          # splits.abi, so build twice with --target-platform instead. Flutter
+          # passes -Pdisable-abi-filtering so our per-ABI filter survives.
+          while IFS=: read -r platform abi; do
+            flutter build apk --release \
+              --target-platform="$platform" \
+              -Pdisable-abi-filtering=true
+            cp "build/app/outputs/flutter-apk/app-release.apk" \
+              "LaiCuiBa-android-$abi.apk"
+          done <<'EOF'
+          android-arm64:arm64-v8a
+          android-arm:armeabi-v7a
+          EOF
 
       - name: Package
         run: |
-          apk="build/app/outputs/flutter-apk/app-release.apk"
-          test -f "$apk"
-          cp "$apk" LaiCuiBa-android.apk
+          for abi in arm64-v8a armeabi-v7a; do
+            test -f "LaiCuiBa-android-$abi.apk"
+          done
 
       - uses: actions/upload-artifact@v6
         with:
-          name: android-apk
-          path: LaiCuiBa-android.apk
+          name: android-apks
+          path: LaiCuiBa-android-*.apk
           if-no-files-found: error
 
   release:
@@ -178,4 +203,5 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             artifacts/windows-x64/LaiCuiBa-windows-x64.zip
-            artifacts/android-apk/LaiCuiBa-android.apk
+            artifacts/android-apks/LaiCuiBa-android-arm64-v8a.apk
+            artifacts/android-apks/LaiCuiBa-android-armeabi-v7a.apk

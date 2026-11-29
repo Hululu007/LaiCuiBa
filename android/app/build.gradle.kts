@@ -25,15 +25,33 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
-        // Chaquopy ships arm64 native Python. Match the original APK.
+        // Match the original APK's two ARM builds: x64 = arm64-v8a,
+        // x32 = armeabi-v7a. Chaquopy 3.11 ships Python for both, media_kit
+        // downloads libmpv for both, and NodeRuntime.kt carries a libnode.so
+        // SHA256 for each.
+        //
+        // Chaquopy requires an explicit abiFilters, while AGP 9 forbids it
+        // together with splits.abi, so --split-per-abi is not viable here.
+        // CI builds one APK per ABI with --target-platform instead; Flutter
+        // passes that through as -Ptarget-platform. Pin the filter to the
+        // single requested ABI so libapp.so and every native library agree.
+        // A plain debug/run build keeps both ARM ABIs (never x86_64, which
+        // has no node shim).
+        val singleAbi = when (project.findProperty("target-platform")?.toString()) {
+            "android-arm64" -> "arm64-v8a"
+            "android-arm" -> "armeabi-v7a"
+            else -> null
+        }
+        val buildAbis = singleAbi?.let { listOf(it) }
+            ?: listOf("arm64-v8a", "armeabi-v7a")
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += buildAbis
         }
         // Tiny JNI shim that dlopen()s the user-installed libnode.so. Mirrors
         // the original APK's libnodeshim.so; no Node runtime is bundled.
         externalNativeBuild {
             cmake {
-                abiFilters += listOf("arm64-v8a")
+                abiFilters += buildAbis
             }
         }
     }

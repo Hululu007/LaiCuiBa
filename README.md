@@ -28,7 +28,7 @@ failure state, never sample content.
   plus custom pages backed by real widget data sources. Settings that cannot
   be truly implemented are labelled `本版未接入` rather than shown as fake
   switches.
-- **Tests**: 99 test files, 764 passing (`flutter test`).
+- **Tests**: 814 passing (`flutter test`).
 
 Some areas remain honest gaps: Android ijk/exo/mdk kernels, WebDAV sync,
 Bangumi / Douban scraping, and the download engine (the download dialog hands
@@ -73,7 +73,7 @@ flutter pub get
 bash tool/sync_runtime.sh      # assemble Node 18 / Python 3.11 runtime
 flutter run -d windows          # hot reload
 flutter build windows --debug   # build/windows/x64/runner/Debug/LaiCuiBa.exe
-flutter test                    # full suite (764 tests)
+flutter test                    # full suite (814 tests)
 ```
 
 ### Release build
@@ -97,11 +97,29 @@ pip install) and verifies Node / Python can start. Run a full
 steps run in `.github/workflows/release.yml` when you push a `vX.Y.Z` tag; skip
 either and the app starts but every source reports unavailable.
 
-Android uses the Kotlin/Java side of the tree and has no such runtime copy:
+### Android
+
+Android has no separate runtime copy: Python 3.11 is compiled into the APK by
+Chaquopy, and mpv is bundled by `media_kit`. Catvod `.js` sources still need the
+user to install the original's 18.20.4 `libnode.so` (SHA256-verified per ABI)
+from the 猫源 settings row; without it that one source type stays unavailable.
+
+Releases ship two APKs, matching the original's x64 / x32 builds:
 
 ```bash
-flutter build apk --release  # → build/app/outputs/flutter-apk/app-release.apk
+# Chaquopy needs an explicit abiFilters and AGP forbids it with splits.abi,
+# so build each ABI separately rather than using --split-per-abi.
+for spec in android-arm64:arm64-v8a android-arm:armeabi-v7a; do
+  platform="${spec%%:*}"; abi="${spec##*:}"
+  flutter build apk --release --target-platform="$platform" \
+    -Pdisable-abi-filtering=true
+  cp build/app/outputs/flutter-apk/app-release.apk "app-$abi.apk"
+done
 ```
+
+The CI job in `.github/workflows/release.yml` runs the same two builds with a
+pinned CPython 3.11 passed as `LAI_CUI_BA_BUILD_PYTHON`, then attaches both APKs
+to the GitHub Release.
 
 ## Layout
 
