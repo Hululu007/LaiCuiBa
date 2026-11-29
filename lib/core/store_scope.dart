@@ -17,4 +17,9 @@ class StoreScope extends InheritedNotifier<AppStore> {
     assert(scope != null, 'StoreScope not found in the widget tree');
     return scope!.notifier!;
   }
+
+  /// Optional lookup for surfaces that can render without app state (e.g. a
+  /// playback control bar in isolation). Missing scope means "setting off".
+  static AppStore? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<StoreScope>()?.notifier;
 }

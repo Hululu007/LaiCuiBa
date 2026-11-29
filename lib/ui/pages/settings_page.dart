@@ -8,6 +8,7 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/danmaku/danmaku_api.dart';
 import '../../services/icon_packs.dart';
+import '../../services/image_cache_stats.dart';
 import '../../services/short_drama_preload.dart';
 import '../../services/store.dart';
 import '../../services/track_choice.dart';
@@ -47,8 +48,10 @@ class _SettingsPageState extends State<SettingsPage> {
   final List<String?> _parents = [];
 
   final ShortDramaPreloader _preloadCache = ShortDramaPreloader();
+  final ImageCacheStats _imageCache = ImageCacheStats();
 
   ({int files, int bytes}) _preloadStats = (files: 0, bytes: 0);
+  int _imageCacheBytes = 0;
 
   /// Cache size is read from disk, not invented: entering 播放 refreshes it and
   /// clearing it refreshes again, so the row never claims "0 KB" with files
@@ -64,8 +67,59 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  /// 网络海报走 Flutter 的 imageCache；进「数据与存储」时读一次真实占用，
+  /// 清完再读一次，不能一直摆着 0 KB。
+  void _refreshImageCache() {
+    final bytes = _imageCache.bytes;
+    if (mounted && bytes != _imageCacheBytes) {
+      setState(() => _imageCacheBytes = bytes);
+    } else {
+      _imageCacheBytes = bytes;
+    }
+  }
+
+  Future<void> _clearImageCache() async {
+    if (_imageCache.count == 0) {
+      _refreshImageCache();
+      _toast('当前没有可清除的图片缓存');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierColor: const Color(0x78000000),
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          '清除图片缓存？',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          '当前缓存 ${_imageCache.count} 张图片、${_cacheSizeLabel(_imageCache.bytes)}。'
+          '清除后海报和头像会重新从网络获取。',
+          style: const TextStyle(fontSize: 13.5, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('清除', style: TextStyle(color: LcbColors.sysRed)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    _imageCache.clear();
+    _refreshImageCache();
+    _toast('图片缓存已清除');
+  }
+
   void _open(String sub) {
     if (sub == '播放') _refreshPreloadCache();
+    if (sub == '数据与存储') _refreshImageCache();
     _parents.add(_sub);
     setState(() => _sub = sub);
     LcbPageHeaderScope.of(context).push(sub, _back, showSearch: false);
@@ -575,11 +629,9 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: CupertinoIcons.photo,
               color: LcbColors.sysGray,
               title: '清除图片缓存',
-              subtitle: '海报与头像的本地缓存',
-              // Posters are generated gradients plus bundled fixture art, so
-              // there is no on-disk cache to clear -- the number is truly zero.
-              value: '0 KB',
-              onTap: () => _toast('当前没有可清除的图片缓存'),
+              subtitle: '海报与头像的网络图片缓存',
+              value: _cacheSizeLabel(_imageCacheBytes),
+              onTap: () => _clearImageCache(),
             ),
             _Row(
               icon: CupertinoIcons.bubble_left_fill,
@@ -705,7 +757,7 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: Icons.blur_on,
               color: LcbColors.sysTeal,
               title: '液态玻璃',
-              subtitle: '关闭后底栏与悬浮按钮使用纯色',
+              subtitle: '开启后播放底栏与悬浮面板用毛玻璃，关闭后用纯色',
               toggle: true,
               toggleValue: store.settings.liquidGlass,
               onToggle: (v) =>

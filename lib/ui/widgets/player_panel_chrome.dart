@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
+import 'glass_surface.dart';
 
 /// 播放页右下角那些浮层（字幕 / 轨道 / 画面比例 / 画面调节 / 选集）共用的外壳。
 ///
@@ -32,28 +33,29 @@ class PlayerPanelShell extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [child],
     );
-    return Container(
-      width: width,
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      decoration: BoxDecoration(
-        color: const Color(0xF21C1C1E),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0x1FFFFFFF)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x66000000),
-            blurRadius: 24,
-            offset: Offset(0, 8),
-          ),
-        ],
+    return LcbGlassSurface(
+      color: const Color(0xF21C1C1E),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: width,
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        decoration: BoxDecoration(
+          border: Border.all(color: const Color(0x1FFFFFFF)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x66000000),
+              blurRadius: 24,
+              offset: Offset(0, 8),
+            ),
+          ],
+        ),
+        child: scrollable
+            ? SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: body,
+              )
+            : body,
       ),
-      clipBehavior: Clip.antiAlias,
-      child: scrollable
-          ? SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: body,
-            )
-          : body,
     );
   }
 }

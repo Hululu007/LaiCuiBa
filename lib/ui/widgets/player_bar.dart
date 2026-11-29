@@ -2,8 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/player/volume_step.dart' show maxVolume;
+import 'glass_surface.dart';
 
 /// 播放页底部那条悬浮控制条，完全照用户给的原版全屏截图排：
 ///
@@ -121,6 +123,7 @@ class PlayerBar extends StatelessWidget {
     final value = totalMs <= 0
         ? 0.0
         : (position.inMilliseconds / totalMs).clamp(0.0, 1.0);
+    final glass = StoreScope.maybeOf(context)?.settings.liquidGlass ?? false;
 
     return AnimatedOpacity(
       opacity: visible ? 1 : 0,
@@ -129,18 +132,24 @@ class PlayerBar extends StatelessWidget {
         ignoring: !visible,
         child: Align(
           alignment: Alignment.bottomCenter,
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            padding: const EdgeInsets.fromLTRB(18, 8, 18, 10),
-            // 原版在 1360 的窗口里这条是 1088 宽（80%）；1920 时约 1536。
-            constraints: BoxConstraints(
-              minWidth: 480,
-              maxWidth: math.min(MediaQuery.sizeOf(context).width * 0.8, 1600),
-            ),
-            decoration: BoxDecoration(
-              color: const Color(0xCC1A1A20),
-              borderRadius: BorderRadius.circular(14),
-            ),
+          child: LcbGlassSurface(
+            enabled: glass,
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 10),
+              // 原版在 1360 的窗口里这条是 1088 宽（80%）；1920 时约 1536。
+              constraints: BoxConstraints(
+                minWidth: 480,
+                maxWidth: math.min(MediaQuery.sizeOf(context).width * 0.8, 1600),
+              ),
+              decoration: BoxDecoration(
+                color: glass
+                    ? const Color(0x991A1A20)
+                    : const Color(0xCC1A1A20),
+                borderRadius: BorderRadius.circular(14),
+              ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -349,7 +358,8 @@ class PlayerBar extends StatelessWidget {
                     ),
                   ],
                 ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

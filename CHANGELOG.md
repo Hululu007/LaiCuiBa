@@ -45,6 +45,10 @@ the section whose heading matches the pushed tag.
     and platform pickers remain reachable from other pages.
   - 操作按钮 is back in 设置 > 播放: switching between text and icon labels now
     works from settings again instead of only through stored preferences.
+  - 清除图片缓存 reads the real Flutter image cache size, asks for confirmation
+    and clears both cached and live images instead of claiming a permanent 0 KB.
+  - 液态玻璃 now makes the playback control bar and floating panels use a
+    translucent blurred surface; turning it off restores the solid colours.
 
 ### Fixed
 - Catvod `type_name` / `vod_actor` fields that arrive comma-joined (ASCII or
