@@ -329,15 +329,19 @@ class PlayerBar extends StatelessWidget {
                                   iconMode: iconMode,
                                 ),
                               ],
-                              const SizedBox(width: 4),
-                              _BarButton(
-                                key: const ValueKey('player-mini-window'),
-                                label: '画中画',
-                                icon: Icons.picture_in_picture_alt,
-                                active: miniWindow,
-                                onTap: onMiniWindow ?? () {},
-                                iconMode: true,
-                              ),
+                              // 画中画是桌面窗口能力；Android 上传 null 时不显示，
+                              // 免得摆一个点了没反应的假按钮。
+                              if (onMiniWindow case final mini?) ...[
+                                const SizedBox(width: 4),
+                                _BarButton(
+                                  key: const ValueKey('player-mini-window'),
+                                  label: '画中画',
+                                  icon: Icons.picture_in_picture_alt,
+                                  active: miniWindow,
+                                  onTap: mini,
+                                  iconMode: true,
+                                ),
+                              ],
                               const SizedBox(width: 6),
                               _volumeControl(context),
                               const SizedBox(width: 6),

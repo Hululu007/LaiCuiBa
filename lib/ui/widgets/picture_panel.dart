@@ -88,12 +88,14 @@ class PicturePanel extends StatelessWidget {
             detail: fullScreen ? '退出全屏' : null,
             onTap: onFullScreen ?? () {},
           ),
-          PanelRow(
-            label: '小窗播放',
-            selected: miniWindow,
-            detail: miniWindow ? '还原窗口' : null,
-            onTap: onMiniWindow ?? () {},
-          ),
+          // 小窗是桌面窗口能力；Android 上传 null 时不摆假按钮。
+          if (onMiniWindow case final mini?)
+            PanelRow(
+              label: '小窗播放',
+              selected: miniWindow,
+              detail: miniWindow ? '还原窗口' : null,
+              onTap: mini,
+            ),
           PanelRow(
             label: '截图',
             selected: false,

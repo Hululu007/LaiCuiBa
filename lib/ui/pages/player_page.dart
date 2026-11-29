@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemChrome, SystemUiMode;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/window_manager.dart';
@@ -45,6 +46,22 @@ import '../widgets/rate_panel.dart';
 import '../widgets/episode_panel.dart';
 import '../widgets/playback_error_overlay.dart';
 import '../widgets/subtitle_panel.dart';
+
+/// 窗口管理（最小化 / 最大化 / 全屏 / 小窗 / 关闭）是桌面专属能力，
+/// `window_manager` 在 Android 没有 MethodChannel 实现，调用会抛
+/// MissingPluginException。抽成顶层函数是为了在 widget 测试（恒为桌面）
+/// 里也能注入 Android 分支验证不触碰窗口接口。
+bool playerDesktopWindowing() => !Platform.isAndroid;
+
+/// 全屏的平台分派：桌面改窗口边框，Android 隐藏系统栏。抽出来是为了在
+/// 没有 libmpv / 没有窗口通道的测试里，用 spy 证明 Android 分支不会去调
+/// `windowManager`（它在 Android 上会抛 MissingPluginException）。
+Future<void> dispatchFullScreen({
+  required bool desktop,
+  required bool next,
+  required Future<void> Function(bool) onDesktop,
+  required Future<void> Function(bool) onAndroid,
+}) => desktop ? onDesktop(next) : onAndroid(next);
 
 /// 弹幕的初始状态只由设置页的「默认显示弹幕」决定。
 /// 抽成顶层函数是为了在没有 libmpv 的测试环境里也能验证这条接线。
@@ -542,9 +559,11 @@ class _PlayerPageState extends State<PlayerPage> {
     });
     _decoderMode = widget.decoderMode;
     _danmakuOn = initialDanmakuOn(widget.danmakuEnabled);
-    windowManager.isMaximized().then((value) {
-      if (mounted) setState(() => _maximized = value);
-    });
+    if (playerDesktopWindowing()) {
+      windowManager.isMaximized().then((value) {
+        if (mounted) setState(() => _maximized = value);
+      });
+    }
     _prefs = widget.trackPrefs;
     _positionSub = _player.stream.position.listen((d) {
       if (!_seeking) _position = d;
@@ -1169,12 +1188,22 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Future<void> _toggleFullScreen() async {
     final next = !_fullScreen;
-    await windowManager.setFullScreen(next);
+    await dispatchFullScreen(
+      desktop: playerDesktopWindowing(),
+      next: next,
+      onDesktop: windowManager.setFullScreen,
+      // Android 没有可改的窗口边框，全屏就是隐藏系统栏——与设置页
+      // 「隐藏状态栏」走同一套 SystemChrome 接口，不是空点。
+      onAndroid: (value) => SystemChrome.setEnabledSystemUIMode(
+        value ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      ),
+    );
     if (mounted) setState(() => _fullScreen = next);
   }
 
-  /// 小窗：缩小并置顶，再点一次还原到原来的窗口位置。
+  /// 小窗：缩小并置顶，再点一次还原到原来的窗口位置。桌面专用。
   Future<void> _toggleMiniWindow() async {
+    if (!playerDesktopWindowing()) return;
     if (_miniWindow) {
       final bounds = _savedBounds;
       if (bounds != null) await windowManager.setBounds(bounds);
@@ -1805,6 +1834,7 @@ class _PlayerPageState extends State<PlayerPage> {
               onOutro: _setOutroLength,
               onComments: _showComments,
               maximized: _maximized,
+              windowing: playerDesktopWindowing(),
             ),
           ),
           // 常驻信息浮层：选中的信息钉在画面右上角，不随操作菜单隐藏（原版
@@ -1939,7 +1969,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 adjust: _adjust,
                 onAdjust: _applyAdjust,
                 onFullScreen: _toggleFullScreen,
-                onMiniWindow: _toggleMiniWindow,
+                onMiniWindow: playerDesktopWindowing() ? _toggleMiniWindow : null,
                 onScreenshot: _screenshot,
                 fullScreen: _fullScreen,
                 miniWindow: _miniWindow,
@@ -1992,7 +2022,7 @@ class _PlayerPageState extends State<PlayerPage> {
             iconMode: widget.buttonsIcon,
             volume: _volume,
             onVolumeChanged: (value) => _player.setVolume(value),
-            onMiniWindow: _toggleMiniWindow,
+            onMiniWindow: playerDesktopWindowing() ? _toggleMiniWindow : null,
             onFullScreen: _toggleFullScreen,
             miniWindow: _miniWindow,
             fullScreen: _fullScreen,
@@ -2062,6 +2092,7 @@ class _TopBar extends StatelessWidget {
     required this.onOutro,
     required this.onComments,
     required this.maximized,
+    required this.windowing,
     this.subtitle,
   });
 
@@ -2077,6 +2108,7 @@ class _TopBar extends StatelessWidget {
   final VoidCallback onOutro;
   final VoidCallback onComments;
   final bool maximized;
+  final bool windowing;
 
   @override
   Widget build(BuildContext context) {
@@ -2181,29 +2213,31 @@ class _TopBar extends StatelessWidget {
                       tooltip: '评论',
                       onTap: onComments,
                     ),
-                    const SizedBox(width: 14),
-                    _SmallWinButton(
-                      icon: Icons.remove,
-                      tooltip: '最小化',
-                      onTap: () => windowManager.minimize(),
-                    ),
-                    _SmallWinButton(
-                      icon: maximized ? Icons.filter_none : Icons.crop_square,
-                      tooltip: maximized ? '还原' : '最大化',
-                      onTap: () async {
-                        if (await windowManager.isMaximized()) {
-                          await windowManager.unmaximize();
-                        } else {
-                          await windowManager.maximize();
-                        }
-                      },
-                    ),
-                    _SmallWinButton(
-                      icon: Icons.close,
-                      tooltip: '关闭',
-                      danger: true,
-                      onTap: () => windowManager.close(),
-                    ),
+                    if (windowing) ...[
+                      const SizedBox(width: 14),
+                      _SmallWinButton(
+                        icon: Icons.remove,
+                        tooltip: '最小化',
+                        onTap: () => windowManager.minimize(),
+                      ),
+                      _SmallWinButton(
+                        icon: maximized ? Icons.filter_none : Icons.crop_square,
+                        tooltip: maximized ? '还原' : '最大化',
+                        onTap: () async {
+                          if (await windowManager.isMaximized()) {
+                            await windowManager.unmaximize();
+                          } else {
+                            await windowManager.maximize();
+                          }
+                        },
+                      ),
+                      _SmallWinButton(
+                        icon: Icons.close,
+                        tooltip: '关闭',
+                        danger: true,
+                        onTap: () => windowManager.close(),
+                      ),
+                    ],
                   ],
                 ),
               ),
