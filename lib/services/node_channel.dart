@@ -88,6 +88,11 @@ class NodeState {
   final String? error;
 
   bool get ready => installed && supported;
+
+  /// A one-click download is only meaningful on a supported device that has
+  /// no verified runtime yet. Reinstalling is a separate, explicit action
+  /// (local file overwrite), never a tap on the "installed" row.
+  bool get canDownload => supported && !ready;
 }
 
 class NodeChannelException implements Exception {

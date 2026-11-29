@@ -1,4 +1,4 @@
-import 'dart:io' show Platform;
+import 'dart:io' show Directory, Platform;
 
 import 'package:file_selector/file_selector.dart'
     show XTypeGroup, openFile;
@@ -14,6 +14,7 @@ import '../../services/danmaku/danmaku_api.dart';
 import '../../services/icon_packs.dart';
 import '../../services/image_cache_stats.dart';
 import '../../services/node_channel.dart';
+import '../../services/node_release.dart';
 import '../../services/short_drama_preload.dart';
 import '../../services/store.dart';
 import '../../services/tmdb_cache.dart';
@@ -487,20 +488,19 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 猫源配置：Android 上额外提供 Node 运行时状态与安装入口（原版同款
   /// nodejs-mobile 18.20.4 libnode.so），桌面端只保留说明行。
   List<Widget> _catConfigRows() {
-    final rows = <Widget>[
-      const _Group(
-        rows: [
-          _Row(
-            icon: CupertinoIcons.link,
-            color: LcbColors.sysPurple,
-            title: '猫源配置网页',
-            subtitle: '源的配置网页由当前猫源提供；没有可用的配置地址时不打开空白页。',
-          ),
-        ],
-      ),
-    ];
-    if (Platform.isAndroid) rows.add(const _NodeRuntimeSection());
-    return rows;
+    const webRow = _Row(
+      icon: CupertinoIcons.link,
+      color: LcbColors.sysPurple,
+      title: '猫源配置网页',
+      subtitle: '源的配置网页由当前猫源提供；没有可用的配置地址时不打开空白页。',
+    );
+    // Android keeps both sub-items in one card; the web row is injected into
+    // the Node section so the two read as a single group. Desktop has no Node
+    // section, so the web row keeps its own card there.
+    if (Platform.isAndroid) {
+      return [const _NodeRuntimeSection(leadingRow: webRow)];
+    }
+    return const [_Group(rows: [webRow])];
   }
 
   Future<void> _showAiTranslationSettings() async {
@@ -3020,14 +3020,37 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
 /// mirroring the original APK's Node install flow. Never claims readiness it
 /// has not verified -- [NodeChannel.state] is the single source of truth.
 class _NodeRuntimeSection extends StatefulWidget {
-  const _NodeRuntimeSection();
+  const _NodeRuntimeSection({
+    this.leadingRow,
+    this.channel,
+    this.download,
+  });
+
+  /// Optional first row (the 猫源配置网页 entry) so both sub-items share one
+  /// card. Null keeps the section standalone.
+  final _Row? leadingRow;
+
+  /// Injectable for widget tests; production uses the real MethodChannel.
+  final NodeChannel? channel;
+
+  /// Injectable for widget tests. Production downloads the official release.
+  final Future<NodeState> Function()? download;
 
   @override
   State<_NodeRuntimeSection> createState() => _NodeRuntimeSectionState();
 }
 
+/// Test seam: the section is private to this page, but its install guard is
+/// worth a widget test. Public signature keeps private row types out of the
+/// page's API.
+Widget nodeRuntimeSection({
+  NodeChannel? channel,
+  Future<NodeState> Function()? download,
+}) =>
+    _NodeRuntimeSection(channel: channel, download: download);
+
 class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
-  final NodeChannel _node = NodeChannel();
+  late final NodeChannel _node;
   NodeState? _state;
   String? _message;
   bool _busy = false;
@@ -3035,6 +3058,7 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
   @override
   void initState() {
     super.initState();
+    _node = widget.channel ?? NodeChannel();
     _refresh();
   }
 
@@ -3047,7 +3071,7 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
     }
   }
 
-  Future<void> _install() async {
+  Future<void> _installFromFile() async {
     final file = await openFile(
       acceptedTypeGroups: [
         const XTypeGroup(
@@ -3071,14 +3095,45 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
     }
   }
 
+  Future<NodeState> _downloadAndInstall() async {
+    final sep = Platform.pathSeparator;
+    final targetDir = '${Directory.systemTemp.path}${sep}lcb_data';
+    final release = NodeRelease(install: _node.install);
+    return release.downloadAndInstall(targetDir: targetDir);
+  }
+
+  /// 一键从官方 release（经代理前缀）下载并交给原生校验安装。
+  /// 已装好或架构不支持时直接返回：再次点击不应白下 55 MB。
+  Future<void> _download() async {
+    final current = _state ?? await _node.state();
+    if (mounted) setState(() => _state = current);
+    if (!current.canDownload) return;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      final state = widget.download != null
+          ? await widget.download!()
+          : await _downloadAndInstall();
+      if (mounted) setState(() => _state = state);
+    } on Object catch (e) {
+      if (mounted) setState(() => _message = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = _state;
+    final ready = state?.ready == true;
+    final canDownload = state?.canDownload ?? false;
     final subtitle = state == null
         ? '正在读取 Node.js 运行环境状态…'
-        : state.ready
-            ? '已安装 nodejs-mobile ${state.version}（${state.abi}）'
-            : state.supported
+        : ready
+            ? '已安装 nodejs-mobile ${state.version}（${state.abi}），无需重复下载'
+            : canDownload
                 ? '还没有安装 Node.js 运行环境，猫源无法使用'
                 : '这台设备的架构（${state.abi}）没有对应的 Node.js';
     return Column(
@@ -3086,13 +3141,29 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
       children: [
         _Group(
           rows: [
+            if (widget.leadingRow != null) widget.leadingRow!,
             _Row(
               icon: CupertinoIcons.gear,
               color: LcbColors.sysBlue,
               title: 'Node.js 运行环境',
               subtitle: subtitle,
-              onTap: _busy ? null : _install,
-              value: _busy ? '安装中' : (state?.ready == true ? '已安装' : '安装'),
+              onTap: _busy || !canDownload ? null : _download,
+              value: _busy
+                  ? '安装中'
+                  : state == null
+                      ? '读取中'
+                      : ready
+                          ? '已安装'
+                          : canDownload
+                              ? '一键下载'
+                              : '不支持',
+            ),
+            _Row(
+              icon: CupertinoIcons.folder,
+              color: LcbColors.sysPurple,
+              title: '从本地文件安装',
+              subtitle: '已有 .so 或官方发布 zip 时手动选择；已安装时会覆盖当前版本。',
+              onTap: _busy ? null : _installFromFile,
             ),
             if (_message != null)
               _Row(
@@ -3105,7 +3176,8 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
         ),
         const _Note(
           '猫源需要 nodejs-mobile 18.20.4 的 libnode.so（原版同款，带 SHA256 校验）；'
-          '选择 .so 或官方发布 zip，安装失败会说明原因，不会假装就绪。',
+          '「一键下载」只在未安装时从官方发布包经代理下载并自动解压校验，装好后不再重复下载；'
+          '需要重装请用下方「从本地文件安装」覆盖。安装失败会说明原因，不会假装就绪。',
         ),
       ],
     );
