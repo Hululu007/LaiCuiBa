@@ -23,9 +23,42 @@ import '../../services/player/focus_navigation.dart' show isActivateKey;
 /// 顶栏先于内容区构建，因此 focusFirst() 落在顶栏第一个按钮上。
 class RemoteFocusRegistry {
   static final Set<FocusNode> nodes = <FocusNode>{};
+  static final List<FocusNode> sidebar = <FocusNode>[];
+
+  /// 弹窗打开时侧栏仍在 widget 树里，但被遮罩盖住。此时按左/上不能把焦点
+  /// 弹到弹窗背后的侧栏，否则用户会看到"焦点消失"。
+  static int dialogDepth = 0;
+
+  static void registerSidebar(Iterable<FocusNode> values) {
+    sidebar
+      ..clear()
+      ..addAll(values);
+  }
+
+  static void unregisterSidebar() => sidebar.clear();
 
   static void focusFirst() {
     for (final node in nodes) {
+      if (node.parent != null) {
+        node.requestFocus();
+        return;
+      }
+    }
+  }
+
+  /// 由 shell 提供：回到离开侧栏时所在的那一项，而不是永远回首页。
+  /// 缺失时退回注册表里的第一个节点（独立 widget / 测试场景）。
+  static VoidCallback? focusSidebarCallback;
+
+  /// 内容区/顶栏按左或上时，若同一行/列已经没有更近的节点，回到侧栏。
+  static void focusSidebar() {
+    if (dialogDepth > 0) return;
+    final callback = focusSidebarCallback;
+    if (callback != null) {
+      callback();
+      return;
+    }
+    for (final node in sidebar) {
       if (node.parent != null) {
         node.requestFocus();
         return;
@@ -86,8 +119,8 @@ class _RemoteFocusableState extends State<RemoteFocusable> {
 
     final direction = _directionFor(event.logicalKey);
     if (direction != null) {
-      // 就地触发一次方向遍历：找到同一行/列或网格里的最近节点就交棒；
-      // 找不到也消费掉，免得事件冒泡到 shell 的侧栏绑定把焦点弹回去。
+      // 就地触发一次方向遍历：找到同一行/列或网格里的最近节点就交棒。
+      final before = FocusManager.instance.primaryFocus;
       final intent = DirectionalFocusIntent(direction);
       final action = Actions.maybeFind<DirectionalFocusIntent>(
         context,
@@ -95,6 +128,13 @@ class _RemoteFocusableState extends State<RemoteFocusable> {
       );
       if (action != null && action.isActionEnabled) {
         Actions.invoke(context, intent);
+      }
+      // 同区域已经没有落点时，左/上给一个明确出口回到侧栏。弹窗打开时
+      // 由 RemoteDialogScope 抑制，免得焦点跳到遮罩背后。
+      if (FocusManager.instance.primaryFocus == before &&
+          (direction == TraversalDirection.left ||
+              direction == TraversalDirection.up)) {
+        RemoteFocusRegistry.focusSidebar();
       }
       return KeyEventResult.handled;
     }

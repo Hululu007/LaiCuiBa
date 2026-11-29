@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// 原版「播放内核」面板：MPV / ExoPlayer / MDK。
 /// Windows 构建只带 mpv，另外两项照原版摆出来并写明平台限制。
-Future<void> showKernelDialog(BuildContext context) => showDialog<void>(
+Future<void> showKernelDialog(BuildContext context) => showRemoteDialog<void>(
   context: context,
   builder: (_) => AlertDialog(
     backgroundColor: const Color(0xF21C1C1E),

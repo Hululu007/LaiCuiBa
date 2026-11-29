@@ -41,6 +41,7 @@ import 'widgets/remote_focusable.dart';
 import 'widgets/add_source_menu.dart';
 import 'widgets/site_picker_dialog.dart';
 import 'widgets/source_dialogs.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// 首页顶部平台按钮的文字上限。0 表示整名显示；按 rune 截断，避免切坏 emoji。
 String clipPlatformName(String name, int limit) {
@@ -140,6 +141,13 @@ class _ShellState extends State<Shell> {
   @override
   void initState() {
     super.initState();
+    // 内容区按左/上且同区域没有更近节点时，回到离开侧栏时所在的那一项，
+    // 而不是永远回首页（否则按确认会误跳页）。
+    RemoteFocusRegistry.registerSidebar(_navFocus.nodes);
+    RemoteFocusRegistry.focusSidebarCallback = () {
+      final node = _navFocus.nodes[_navFocus.index];
+      if (node.parent != null) node.requestFocus();
+    };
     // 电视/桌面打开就有可见焦点落在首个导航项；手机底栏节点没挂到树上，
     // context 为 null 时跳过，交给 Material NavigationBar 自己处理。
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -151,6 +159,8 @@ class _ShellState extends State<Shell> {
 
   @override
   void dispose() {
+    RemoteFocusRegistry.focusSidebarCallback = null;
+    RemoteFocusRegistry.unregisterSidebar();
     _header.dispose();
     _search.dispose();
     _resources.dispose();
@@ -1093,7 +1103,7 @@ class _HeaderContent extends StatelessWidget {
 
   Future<void> _confirmDeleteSelectedHistory(BuildContext context) async {
     final store = StoreScope.of(context);
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showRemoteDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('删除选中的观看记录？'),
@@ -1118,7 +1128,7 @@ class _HeaderContent extends StatelessWidget {
   /// original's guard on the destructive 清空 action.
   Future<void> _confirmClearHistory(BuildContext context) async {
     final store = StoreScope.of(context);
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showRemoteDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
@@ -1390,7 +1400,7 @@ class _HeaderContent extends StatelessWidget {
     BuildContext context,
     String title,
     String message,
-  ) => showDialog<void>(
+  ) => showRemoteDialog<void>(
     context: context,
     builder: (_) => AlertDialog(
       title: Text(title),

@@ -5,6 +5,8 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/spider_client.dart';
 import 'shell_bottom_nav.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
 
 /// What the browse panel was asked to show: one category plus any narrowing
 /// conditions, ready for `GridPage`.
@@ -38,7 +40,7 @@ Future<BrowseChoice?> showBrowseDialog(
 }) {
   // `??` is lazy, so a test that injects the data never touches the store.
   final loader = load ?? StoreScope.of(context).browseHome;
-  return showDialog<BrowseChoice>(
+  return showRemoteDialog<BrowseChoice>(
     context: context,
     barrierColor: const Color(0x33000000),
     builder: (_) => _BrowseSheet(load: loader),
@@ -281,7 +283,7 @@ class _Heading extends StatelessWidget {
               ),
             ),
             const Spacer(),
-            GestureDetector(
+            RemoteGestureDetector(
               onTap: () => Navigator.of(context).pop(),
               behavior: HitTestBehavior.opaque,
               child: const Padding(
@@ -336,7 +338,7 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return RemoteGestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(

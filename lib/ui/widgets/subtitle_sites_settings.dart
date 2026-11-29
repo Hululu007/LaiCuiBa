@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/subtitle/sites.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// 设置里的「字幕网站」子页。原版没有内置可用站点，只有配置入口和一句说明；
 /// 没配时在播放页也说「没有可用的字幕网站，点这里设置」，而不是塞假结果。
@@ -36,7 +37,7 @@ class _SubtitleSitesSettingsState extends State<SubtitleSitesSettings> {
   }
 
   Future<void> _add() async {
-    final added = await showDialog<SubtitleSite>(
+    final added = await showRemoteDialog<SubtitleSite>(
       context: context,
       builder: (_) => const _SubtitleSiteDialog(),
     );

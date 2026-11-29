@@ -11,6 +11,7 @@ import '../widgets/hero_banner.dart';
 import '../widgets/media_card.dart';
 import '../widgets/rail.dart';
 import 'widget_search_dialog.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// 一个组件区域按选中的展示方式画出来，对应原版 `section_views.dart`。
 class SectionViewWidget extends StatelessWidget {
@@ -87,7 +88,7 @@ class SectionViewWidget extends StatelessWidget {
     }
     module ??= widget.modules.firstOrNull;
     if (module == null) return;
-    await showDialog<void>(
+    await showRemoteDialog<void>(
       context: context,
       builder: (_) => WidgetSearchDialog(
         section: section,

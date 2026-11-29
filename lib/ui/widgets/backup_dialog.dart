@@ -4,13 +4,14 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../services/backup.dart';
 import '../../services/store.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 const _width = 558.0;
 
 /// 备份与恢复: export the local dataset, then list what is on disk and offer it
 /// back. Every action here is file-system only -- no network, no account.
 Future<void> showBackupDialog(BuildContext context, AppStore store) {
-  return showDialog<void>(
+  return showRemoteDialog<void>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _BackupDialog(store: store),
@@ -63,7 +64,7 @@ class _BackupDialogState extends State<_BackupDialog> {
   }
 
   Future<void> _restore(BackupFile file) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showRemoteDialog<bool>(
       context: context,
       barrierColor: const Color(0x78000000),
       builder: (ctx) => AlertDialog(

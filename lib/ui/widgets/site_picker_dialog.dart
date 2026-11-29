@@ -5,6 +5,7 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/widgets/widget_center.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// Picks which site the home feed speaks for.
 ///
@@ -13,7 +14,7 @@ import '../../services/widgets/widget_center.dart';
 /// seeded one declares 59 -- so the list gets a filter box rather than a wall of
 /// names; every entry is an enabled site of the active source.
 Future<void> showSitePicker(BuildContext context) async {
-  await showDialog<void>(
+  await showRemoteDialog<void>(
     context: context,
     barrierColor: const Color(0x33000000),
     builder: (_) => const _SitePickerDialog(),

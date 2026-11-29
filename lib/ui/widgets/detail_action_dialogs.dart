@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/theme.dart';
 import '../../models/models.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 class FavoritePick {
   const FavoritePick({this.folderId, this.newFolderName});
@@ -14,7 +15,7 @@ class FavoritePick {
 /// 换平台：原版会跨源搜同名作品。当前没有跨源搜索服务，给真空态，
 /// 不列看起来像结果其实没数据的卡片。
 Future<void> showPlatformDialog(BuildContext context, String title) =>
-    showDialog<void>(
+    showRemoteDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
         title: Text('换平台 · $title'),
@@ -107,7 +108,7 @@ Future<void> showDownloadDialog(
   PlayLine? line,
   Future<String> Function(int index)? resolveUrl,
 }) =>
-    showDialog<void>(
+    showRemoteDialog<void>(
       context: context,
       builder: (_) => _DownloadDialog(
         episodes: episodes,
@@ -334,7 +335,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
 
 /// 追更：原版会去 Trakt / Bangumi 匹配。没有账号与接口时不假装匹配成功。
 Future<void> showFollowDialog(BuildContext context, String title) =>
-    showDialog<void>(
+    showRemoteDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('追更'),
@@ -361,7 +362,7 @@ Future<void> showFollowDialog(BuildContext context, String title) =>
 Future<FavoritePick?> showFavoriteFolderDialog(
   BuildContext context,
   List<FavoriteFolder> folders,
-) => showDialog<FavoritePick>(
+) => showRemoteDialog<FavoritePick>(
   context: context,
   builder: (_) => _FavoriteFolderDialog(folders: folders),
 );

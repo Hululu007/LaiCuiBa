@@ -6,6 +6,7 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/widgets/widget_center.dart';
 import '../../services/widgets/widget_models.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// 设置里的「组件仓库」区，对应原版 `widgets_settings_page.dart` 的仓库管理。
 class WidgetRepoSettings extends StatefulWidget {
@@ -30,7 +31,7 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
   }
 
   Future<void> _importAddress() async {
-    final address = await showDialog<String>(
+    final address = await showRemoteDialog<String>(
       context: context,
       builder: (_) => const _AddressDialog(),
     );
@@ -69,7 +70,7 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
 
   Future<void> _deleteRepo(WidgetRepo repo) async {
     final store = StoreScope.of(context);
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showRemoteDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('删除组件仓库'),
@@ -93,7 +94,7 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
 
   Future<void> _group(WidgetInfo widget) async {
     final store = StoreScope.of(context);
-    final group = await showDialog<String>(
+    final group = await showRemoteDialog<String>(
       context: context,
       builder: (_) => _GroupDialog(current: widget.group),
     );
@@ -104,7 +105,7 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
 
   Future<void> _proxy() async {
     final store = StoreScope.of(context);
-    final value = await showDialog<WidgetProxy>(
+    final value = await showRemoteDialog<WidgetProxy>(
       context: context,
       builder: (_) => _ProxyDialog(current: WidgetCenter.proxy(store)),
     );
@@ -117,7 +118,7 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
   Future<void> _logs() async {
     final lines = WidgetCenter.recentLogs(StoreScope.of(context));
     if (!mounted) return;
-    await showDialog<void>(
+    await showRemoteDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('组件日志'),

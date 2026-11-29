@@ -5,19 +5,20 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/store.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// 管理收藏夹 dialog: lists the folders with rename / delete, and a "新建收藏夹"
 /// action that prompts for a name. Wired to the folder glyph on the favourites
 /// header. Deleting a folder returns its favourites to the uncategorised pool.
 Future<void> showManageFoldersSheet(BuildContext context) {
-  return showDialog<void>(
+  return showRemoteDialog<void>(
     context: context,
     builder: (_) => const _ManageFoldersDialog(),
   );
 }
 
 /// 原版收藏页第二个图标：直接新建收藏夹。
-Future<void> showCreateFolderDialog(BuildContext context) => showDialog<void>(
+Future<void> showCreateFolderDialog(BuildContext context) => showRemoteDialog<void>(
   context: context,
   builder: (_) => const _CreateFolderDialog(),
 );
@@ -80,7 +81,7 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
 }
 
 /// 追剧页没有登录时的空态按钮：只说明去哪里登录，不假装已经授权。
-Future<void> showTraktLoginDialog(BuildContext context) => showDialog<void>(
+Future<void> showTraktLoginDialog(BuildContext context) => showRemoteDialog<void>(
   context: context,
   builder: (_) => AlertDialog(
     backgroundColor: Colors.white,
@@ -235,7 +236,7 @@ Future<String?> _promptName(
   String initial = '',
 }) async {
   final controller = TextEditingController(text: initial);
-  final result = await showDialog<String>(
+  final result = await showRemoteDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: Colors.white,

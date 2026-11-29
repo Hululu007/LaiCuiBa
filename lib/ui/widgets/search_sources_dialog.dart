@@ -6,6 +6,8 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import 'shell_bottom_nav.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
 
 /// 搜索哪些资源 -- the source picker behind the header's grid glyph and the
 /// circular button in the bottom-right corner.
@@ -17,7 +19,7 @@ import 'shell_bottom_nav.dart';
 Future<void> showSearchSourcesSheet(BuildContext context) {
   final search = LcbSearchScope.of(context);
   final store = StoreScope.of(context);
-  return showDialog<void>(
+  return showRemoteDialog<void>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) =>
@@ -147,7 +149,7 @@ class _CircleButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: onTap,
         child: Container(
           width: 28,
@@ -172,7 +174,7 @@ class _ClearAllPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: onTap,
         child: Container(
           height: 30,
@@ -229,7 +231,7 @@ class _SourceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: onTap,
         child: Container(
           height: 58,

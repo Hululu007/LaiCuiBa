@@ -11,6 +11,8 @@ import '../../services/source_probe.dart';
 import '../../services/store.dart';
 import 'progress_snackbar.dart';
 import 'source_icon_picker.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
 
 /// Source management dialogs.
 ///
@@ -21,7 +23,7 @@ import 'source_icon_picker.dart';
 /// than to a placeholder, because this is what proves the rest of the pipeline:
 /// what is added here is what the search page fans out over.
 Future<void> showAddSourceDialog(BuildContext context) {
-  return showDialog<void>(
+  return showRemoteDialog<void>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => const _AddSourceDialog(),
@@ -32,7 +34,7 @@ Future<void> showAddSourceDialog(BuildContext context) {
 /// original's four items.
 Future<void> showSourceMenu(BuildContext context, SourceInfo source) async {
   final store = StoreScope.of(context);
-  final action = await showDialog<_SourceAction>(
+  final action = await showRemoteDialog<_SourceAction>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _SourceMenuDialog(
@@ -249,7 +251,7 @@ bool _isLocalSpider(SourceInfo source) {
 }
 
 Future<void> showEditSourceDialog(BuildContext context, SourceInfo source) {
-  return showDialog<void>(
+  return showRemoteDialog<void>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _EditSourceDialog(source: source),
@@ -257,7 +259,7 @@ Future<void> showEditSourceDialog(BuildContext context, SourceInfo source) {
 }
 
 Future<void> showDeleteSourceDialog(BuildContext context, SourceInfo source) {
-  return showDialog<void>(
+  return showRemoteDialog<void>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _DeleteSourceDialog(source: source),
@@ -266,7 +268,7 @@ Future<void> showDeleteSourceDialog(BuildContext context, SourceInfo source) {
 
 /// 「放进分组」：给一个组名，留空就回到按类型自动分组。
 Future<void> showSourceGroupDialog(BuildContext context, SourceInfo source) {
-  return showDialog<void>(
+  return showRemoteDialog<void>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _SourceGroupDialog(source: source),
@@ -279,7 +281,7 @@ Future<bool?> showDeleteSourcesConfirm(
   BuildContext context,
   List<String> ids,
 ) {
-  return showDialog<bool>(
+  return showRemoteDialog<bool>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _DeleteSourcesDialog(ids: ids),
@@ -340,7 +342,7 @@ class _TitleRow extends StatelessWidget {
           ),
         ),
         const Spacer(),
-        GestureDetector(
+        RemoteGestureDetector(
           onTap: () => Navigator.of(context).pop(),
           behavior: HitTestBehavior.opaque,
           child: circularClose
@@ -435,7 +437,7 @@ class _PrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onTap != null;
-    return GestureDetector(
+    return RemoteGestureDetector(
       onTap: onTap,
       child: Container(
         height: 42,
@@ -691,7 +693,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
             icon: CupertinoIcons.link,
           ),
           const SizedBox(height: 14),
-          GestureDetector(
+          RemoteGestureDetector(
             onTap: sites.isEmpty
                 ? null
                 : () => setState(() => _showSites = !_showSites),
@@ -941,7 +943,7 @@ class _MenuRowState extends State<_MenuRow> {
           cursor: interactive ? SystemMouseCursors.click : SystemMouseCursors.basic,
           onEnter: interactive ? (_) => setState(() => _hovered = true) : null,
           onExit: interactive ? (_) => setState(() => _hovered = false) : null,
-          child: GestureDetector(
+          child: RemoteGestureDetector(
             onTap: interactive ? widget.onTap : null,
             behavior: HitTestBehavior.opaque,
             child: Container(
@@ -1009,7 +1011,7 @@ class _DeleteSourceDialog extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          GestureDetector(
+          RemoteGestureDetector(
             onTap: () async {
               await store.removeSource(source.id);
               if (!context.mounted) return;
@@ -1069,7 +1071,7 @@ class _DeleteSourcesDialog extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          GestureDetector(
+          RemoteGestureDetector(
             onTap: () => Navigator.of(context).pop(true),
             child: Container(
               height: 42,
@@ -1153,7 +1155,7 @@ class _SourceGroupDialogState extends State<_SourceGroupDialog> {
               runSpacing: 8,
               children: [
                 for (final name in existing)
-                  GestureDetector(
+                  RemoteGestureDetector(
                     onTap: () => setState(() => _group.text = name),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
@@ -1209,7 +1211,7 @@ Future<void> showGroupManager(
   required String label,
   required int count,
 }) async {
-  final action = await showDialog<GroupAction>(
+  final action = await showRemoteDialog<GroupAction>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _GroupMenu(label: label, count: count),
@@ -1288,7 +1290,7 @@ class _MenuTileState extends State<_MenuTile> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: Container(
@@ -1319,7 +1321,7 @@ class _MenuTileState extends State<_MenuTile> {
 }
 
 Future<void> _showGroupRename(BuildContext context, String label) {
-  return showDialog<void>(
+  return showRemoteDialog<void>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _GroupRenameDialog(label: label),
@@ -1396,7 +1398,7 @@ class _GroupRenameDialogState extends State<_GroupRenameDialog> {
               runSpacing: 8,
               children: [
                 for (final name in others)
-                  GestureDetector(
+                  RemoteGestureDetector(
                     onTap: () => setState(() => _group.text = name),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
@@ -1437,7 +1439,7 @@ Future<void> _showGroupDissolve(
   String label,
   int count,
 ) async {
-  final ok = await showDialog<bool>(
+  final ok = await showRemoteDialog<bool>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _DissolveGroupDialog(label: label, count: count),
@@ -1481,7 +1483,7 @@ class _DissolveGroupDialog extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          GestureDetector(
+          RemoteGestureDetector(
             onTap: () => Navigator.of(context).pop(true),
             child: Container(
               height: 42,

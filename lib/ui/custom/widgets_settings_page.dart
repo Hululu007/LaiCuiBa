@@ -7,6 +7,7 @@ import '../../services/widgets/widget_center.dart';
 import '../../services/widgets/widget_models.dart';
 import 'page_editor.dart';
 import 'widget_repo_settings.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// 设置里的「自定义页面」子页，对应原版 `widgets_settings_page.dart`。
 class CustomPagesSettings extends StatefulWidget {
@@ -40,7 +41,7 @@ class _CustomPagesSettingsState extends State<CustomPagesSettings> {
 
   Future<void> _delete(CustomPage page) async {
     final store = StoreScope.of(context);
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showRemoteDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('删除页面'),

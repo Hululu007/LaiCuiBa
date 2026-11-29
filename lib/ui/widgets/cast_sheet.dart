@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
 import '../../services/cast/dlna.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// 投屏设备列表。发现是真 SSDP，找不到设备就说原版那句话，不列假设备。
-Future<DlnaDevice?> showCastSheet(BuildContext context) => showDialog<DlnaDevice>(
+Future<DlnaDevice?> showCastSheet(BuildContext context) => showRemoteDialog<DlnaDevice>(
   context: context,
   builder: (_) => const _CastSheet(),
 );

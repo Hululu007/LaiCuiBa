@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// 原版顶栏的「评论」抽屉。Bangumi / 豆瓣 两个来源目前都没有真实接口，
 /// 所以只摆出原版的外壳和空态，不写死评论、不回落演示数据。
-Future<void> showCommentsDialog(BuildContext context) => showDialog<void>(
+Future<void> showCommentsDialog(BuildContext context) => showRemoteDialog<void>(
   context: context,
   builder: (_) => const _CommentsDialog(),
 );

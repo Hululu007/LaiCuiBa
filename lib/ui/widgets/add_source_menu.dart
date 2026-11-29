@@ -11,6 +11,8 @@ import '../../services/emby_client.dart';
 import '../../services/webdav_client.dart';
 import '../../services/source_import.dart';
 import 'source_dialogs.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
 
 /// The entries of the original's 添加资源 sheet, in its three groups. WebDAV is
 /// ours: the original shipped no share-based source, and the entry sits with
@@ -34,7 +36,7 @@ enum AddSourceAction {
 /// finish entirely on this machine (imports); the rest either record what the
 /// user typed for a later networked step or say plainly that the step needs one.
 Future<void> showAddSourceMenu(BuildContext context) async {
-  final action = await showDialog<AddSourceAction>(
+  final action = await showRemoteDialog<AddSourceAction>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => const _AddSourceMenu(),
@@ -187,7 +189,7 @@ Future<String?> showImportGroupForm(
   required int count,
   required List<String> existing,
 }) {
-  return showDialog<String>(
+  return showRemoteDialog<String>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _ImportGroupForm(count: count, existing: existing),
@@ -241,7 +243,7 @@ class _ImportGroupFormState extends State<_ImportGroupForm> {
               runSpacing: 8,
               children: [
                 for (final name in widget.existing)
-                  GestureDetector(
+                  RemoteGestureDetector(
                     onTap: () => setState(() => _group.text = name),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
@@ -313,7 +315,7 @@ class _TitleRow extends StatelessWidget {
           ),
         ),
         const Spacer(),
-        GestureDetector(
+        RemoteGestureDetector(
           onTap: () => Navigator.of(context).pop(),
           behavior: HitTestBehavior.opaque,
           child: const Padding(
@@ -388,7 +390,7 @@ class _PrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onTap != null;
-    return GestureDetector(
+    return RemoteGestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
@@ -427,7 +429,7 @@ Future<void> _showUrlForm(
   required String urlHint,
   required String note,
 }) {
-  return showDialog<void>(
+  return showRemoteDialog<void>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _UrlForm(
@@ -533,7 +535,7 @@ Future<void> _showServerForm(
   required String title,
   required String hint,
 }) {
-  return showDialog<void>(
+  return showRemoteDialog<void>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _ServerForm(type: type, title: title, hint: hint),
@@ -930,7 +932,7 @@ class _MenuRowState extends State<_MenuRow> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => Navigator.of(context).pop(widget.action),
         child: Container(

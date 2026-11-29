@@ -46,6 +46,7 @@ import '../widgets/rate_panel.dart';
 import '../widgets/episode_panel.dart';
 import '../widgets/playback_error_overlay.dart';
 import '../widgets/subtitle_panel.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// 窗口管理（最小化 / 最大化 / 全屏 / 小窗 / 关闭）是桌面专属能力，
 /// `window_manager` 在 Android 没有 MethodChannel 实现，调用会抛
@@ -1056,7 +1057,7 @@ class _PlayerPageState extends State<PlayerPage> {
         if ((raw['id'] as String?)?.isNotEmpty ?? false)
           SubtitleSite.fromJson(raw),
     ];
-    final picked = await showDialog<SubtitleFile>(
+    final picked = await showRemoteDialog<SubtitleFile>(
       context: context,
       builder: (_) => SubtitleSearchDialog(sites: sites),
     );
@@ -1089,7 +1090,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   /// 压缩包里有不止一条字幕时让用户挑；取消返回 null。
   Future<SubtitleFile?> _chooseFromArchive(List<SubtitleFile> files) {
-    return showDialog<SubtitleFile>(
+    return showRemoteDialog<SubtitleFile>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF1C1C1E),

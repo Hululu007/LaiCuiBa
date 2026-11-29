@@ -10,13 +10,15 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/app_icons.dart';
 import '../../services/icon_packs.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
 
 /// 「更换图标」：the bundled 图标包, grouped the way the pack groups itself.
 ///
 /// Picking one saves immediately and closes — the card behind updates through
 /// the store, so there is no separate 确认 step to forget.
 Future<void> showSourceIconPicker(BuildContext context, SourceInfo source) {
-  return showDialog<void>(
+  return showRemoteDialog<void>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _SourceIconPicker(source: source),
@@ -132,7 +134,7 @@ class _SourceIconPickerState extends State<_SourceIconPicker> {
                     ),
                   ),
                   const Spacer(),
-                  GestureDetector(
+                  RemoteGestureDetector(
                     onTap: () => Navigator.of(context).pop(),
                     behavior: HitTestBehavior.opaque,
                     child: const Padding(
@@ -291,7 +293,7 @@ class _DefaultRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Container(
@@ -351,7 +353,7 @@ class _IconTileState extends State<_IconTile> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: widget.onTap,
         behavior: HitTestBehavior.opaque,
         child: Tooltip(
@@ -420,7 +422,7 @@ class _ChoiceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Container(
@@ -464,7 +466,7 @@ class _FileIconTile extends StatelessWidget {
         '${Platform.pathSeparator}${pack.id}${Platform.pathSeparator}$file';
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Tooltip(

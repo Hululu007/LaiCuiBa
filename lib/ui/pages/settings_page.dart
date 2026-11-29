@@ -25,6 +25,7 @@ import '../widgets/backup_dialog.dart';
 import '../widgets/kernel_dialog.dart';
 import '../widgets/subtitle_sites_settings.dart';
 import '../widgets/subtitle_style.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// Settings root + the sub-pages reachable from it.
 ///
@@ -104,7 +105,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast('当前没有可清除的 TMDB 缓存');
       return;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showRemoteDialog<bool>(
       context: context,
       barrierColor: const Color(0x78000000),
       builder: (ctx) => AlertDialog(
@@ -144,7 +145,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast('当前没有可清除的图片缓存');
       return;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showRemoteDialog<bool>(
       context: context,
       barrierColor: const Color(0x78000000),
       builder: (ctx) => AlertDialog(
@@ -494,7 +495,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _showAiTranslationSettings() async {
     final store = StoreScope.of(context);
-    await showDialog<void>(
+    await showRemoteDialog<void>(
       context: context,
       builder: (_) => _AiTranslationDialog(store: store),
     );
@@ -504,7 +505,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _showKernelSettings() async {
     final store = StoreScope.of(context);
-    await showDialog<void>(
+    await showRemoteDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('内核设置'),
@@ -579,7 +580,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _setTmdbKey() async {
     final store = StoreScope.of(context);
-    final key = await showDialog<String>(
+    final key = await showRemoteDialog<String>(
       context: context,
       builder: (_) => _ApiKeyDialog(current: store.settings.tmdbApiKey),
     );
@@ -601,7 +602,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast('当前没有短剧预载缓存');
       return;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showRemoteDialog<bool>(
       context: context,
       barrierColor: const Color(0x78000000),
       builder: (ctx) => AlertDialog(
@@ -637,7 +638,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 浏览器 UA：留空回到平台默认值。改完立刻影响新的抓取/播放请求。
   Future<void> _setBrowserUA(AppStore store) async {
-    final ua = await showDialog<String>(
+    final ua = await showRemoteDialog<String>(
       context: context,
       builder: (_) => _TextValueDialog(
         title: '浏览器 UA',
@@ -655,7 +656,7 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 默认倍速写进 store 而不是只改当前播放；下一次开播由 shell 作为
   /// initialRate 交给播放页。滑块范围与底栏 RatePanel 一致（0.25x–10x）。
   Future<void> _setDefaultRate(AppStore store) async {
-    final rate = await showDialog<double>(
+    final rate = await showRemoteDialog<double>(
       context: context,
       builder: (_) => _RateDialog(current: store.settings.playerRate),
     );
@@ -667,7 +668,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 首页顶部平台按钮的文字上限。0 表示整名显示；范围内钳制由模型和这里各做一次。
   Future<void> _setPlatformNameLimit(AppStore store) async {
-    final raw = await showDialog<String>(
+    final raw = await showRemoteDialog<String>(
       context: context,
       builder: (_) => _TextValueDialog(
         title: '首页平台字数限制',
@@ -800,7 +801,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast('观看历史已经是空的');
       return;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showRemoteDialog<bool>(
       context: context,
       barrierColor: const Color(0x78000000),
       builder: (ctx) => AlertDialog(
@@ -1517,7 +1518,7 @@ class _SettingsPageState extends State<SettingsPage> {
     AppStore store,
     DanmakuSource? source,
   ) async {
-    final result = await showDialog<Object>(
+    final result = await showRemoteDialog<Object>(
       context: context,
       builder: (_) => _DanmakuSourceDialog(source: source),
     );
@@ -1616,7 +1617,7 @@ class _SettingsPageState extends State<SettingsPage> {
       return;
     }
     final live = store.externalSubtitleCount;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showRemoteDialog<bool>(
       context: context,
       barrierColor: const Color(0x78000000),
       builder: (ctx) => AlertDialog(
@@ -1657,7 +1658,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast('还没有哪条线路记过轨道选择');
       return;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showRemoteDialog<bool>(
       context: context,
       barrierColor: const Color(0x78000000),
       builder: (ctx) => AlertDialog(
@@ -1696,7 +1697,7 @@ class _SettingsPageState extends State<SettingsPage> {
     List<({T value, String label, String? hint})> options, {
     required bool Function(T value) isCurrent,
   }) {
-    return showDialog<T>(
+    return showRemoteDialog<T>(
       context: context,
       barrierColor: const Color(0x78000000),
       builder: (ctx) => AlertDialog(
@@ -2615,7 +2616,7 @@ class _IconPacksSectionState extends State<_IconPacksSection> {
   }
 
   Future<void> _rename(IconPack pack) async {
-    final name = await showDialog<String>(
+    final name = await showRemoteDialog<String>(
       context: context,
       builder: (_) => _IconPackNameDialog(current: pack.name),
     );
@@ -2632,7 +2633,7 @@ class _IconPacksSectionState extends State<_IconPacksSection> {
   }
 
   Future<void> _delete(IconPack pack) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showRemoteDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('删除图标包'),

@@ -7,12 +7,14 @@ import '../../services/app_icons.dart';
 import '../../services/spider_client.dart';
 import '../../services/widgets/widget_center.dart';
 import '../../services/widgets/widget_models.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
 
 Future<bool> showPageEditor(
   BuildContext context, {
   CustomPage? page,
 }) async {
-  final saved = await showDialog<bool>(
+  final saved = await showRemoteDialog<bool>(
     context: context,
     barrierColor: const Color(0x60000000),
     builder: (_) => _PageEditor(page: page),
@@ -69,7 +71,7 @@ class _PageEditorState extends State<_PageEditor> {
       setState(() => _error = '这个资源没有分类，先给资源加一个可用的站点');
       return;
     }
-    final edited = await showDialog<PageSection>(
+    final edited = await showRemoteDialog<PageSection>(
       context: context,
       builder: (_) => _SectionEditor(
         categories: categories,
@@ -91,7 +93,7 @@ class _PageEditorState extends State<_PageEditor> {
     final original = _sections[index];
     final categories = await _categories;
     if (!mounted) return;
-    final edited = await showDialog<PageSection>(
+    final edited = await showRemoteDialog<PageSection>(
       context: context,
       builder: (_) => _SectionEditor(
         categories: categories,
@@ -316,7 +318,7 @@ class _SectionRow extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: GestureDetector(
+            child: RemoteGestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: onEdit,
               child: Column(
