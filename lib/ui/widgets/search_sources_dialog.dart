@@ -5,6 +5,7 @@ import '../../core/search_state.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
+import 'shell_bottom_nav.dart';
 
 /// 搜索哪些资源 -- the source picker behind the header's grid glyph and the
 /// circular button in the bottom-right corner.
@@ -32,18 +33,22 @@ class _SearchSourcesDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
     return Dialog(
       backgroundColor: Colors.white,
       // Centring happens inside the inset box, so reserving the sidebar on the
-      // left pushes the sheet over the content column.
-      insetPadding: const EdgeInsets.only(
-        left: LcbMetrics.sidebarWidth,
-        top: 24,
-        bottom: 24,
-      ),
+      // left pushes the sheet over the content column. On a phone there is no
+      // sidebar to reserve, and a fixed 558px sheet would overflow a 411dp one.
+      insetPadding: compact
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 24)
+          : const EdgeInsets.only(
+              left: LcbMetrics.sidebarWidth,
+              top: 24,
+              bottom: 24,
+            ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: SizedBox(
-        width: 558,
+        width: compact ? double.maxFinite : 558,
         height: 561,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),

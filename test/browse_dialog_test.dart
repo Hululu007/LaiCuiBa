@@ -51,8 +51,9 @@ void main() {
     WidgetTester tester,
     void Function(BrowseChoice?) onDone, {
     Future<SpiderHome?> Function()? load,
+    Size size = const Size(1600, 1000),
   }) async {
-    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -218,5 +219,14 @@ void main() {
     await tester.tap(find.text('查看筛选项结果'));
     await tester.pumpAndSettle();
     expect(choice!.filters, {'year': '2010'});
+  });
+
+  testWidgets('browse panel fits a 411dp phone without overflow', (tester) async {
+    await openPanel(tester, (_) {}, size: const Size(411, 800));
+    expect(tester.takeException(), isNull);
+    expect(find.text('浏览内容'), findsOneWidget);
+    final dialog = tester.getRect(find.byType(Dialog));
+    expect(dialog.left, greaterThanOrEqualTo(0));
+    expect(dialog.right, lessThanOrEqualTo(411));
   });
 }

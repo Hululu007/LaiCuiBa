@@ -1,0 +1,126 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:lai_cui_ba/main.dart';
+import 'package:lai_cui_ba/models/models.dart';
+import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/ui/shell.dart';
+import 'package:lai_cui_ba/ui/widgets/shell_bottom_nav.dart';
+
+void main() {
+  test('compact breakpoint matches the original platform sidebar switch', () {
+    expect(shellUsesBottomNav(320), isTrue);
+    expect(shellUsesBottomNav(411), isTrue); // the measured overflowing phone
+    expect(shellUsesBottomNav(599), isTrue);
+    expect(shellUsesBottomNav(600), isFalse);
+    expect(shellUsesBottomNav(1280), isFalse);
+  });
+
+  test('bottom nav exposes the same five pages as the desktop rail', () {
+    expect(
+      shellNavItems.map((item) => item.$3).toList(),
+      const [
+        LcbPage.home,
+        LcbPage.resources,
+        LcbPage.favorites,
+        LcbPage.history,
+        LcbPage.settings,
+      ],
+    );
+    expect(shellNavItems.map((item) => item.$2).toList(), const [
+      '首页',
+      '资源',
+      '收藏',
+      '历史',
+      '设置',
+    ]);
+  });
+
+  testWidgets('bottom nav shows the current page and reports taps', (tester) async {
+    LcbPage? picked;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ShellBottomNav(
+          current: LcbPage.history,
+          onSelect: (page) => picked = page,
+        ),
+      ),
+    ));
+
+    final nav = find.byKey(const ValueKey('shell-bottom-nav'));
+    expect(nav, findsOneWidget);
+    expect(tester.widget<NavigationBar>(nav).selectedIndex, 3);
+
+    await tester.tap(find.widgetWithText(NavigationDestination, '资源'));
+    await tester.pumpAndSettle();
+    expect(picked, LcbPage.resources);
+  });
+
+  testWidgets('compact shell layout has no overflow on a phone viewport',
+      (tester) async {
+    tester.view.physicalSize = const Size(411, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Column(
+          children: [
+            const SizedBox(height: 60),
+            const Expanded(child: Center(child: Text('content'))),
+            ShellBottomNav(current: LcbPage.home, onSelect: (_) {}),
+          ],
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('content'), findsOneWidget);
+    expect(find.byKey(const ValueKey('shell-bottom-nav')), findsOneWidget);
+  });
+
+  /// Real end-to-end regression: on a phone-sized viewport the full Shell used
+  /// to throw `RIGHT OVERFLOWED BY 56 PIXELS` because the 224px sidebar stayed
+  /// resident. Flutter surfaces that layout error through tester.takeException,
+  /// so this is a direct反证 of the fix without needing a flaky emulator.
+  testWidgets('full Shell on a 411dp phone: bottom nav, no sidebar, no overflow',
+      (tester) async {
+    tester.view.physicalSize = const Size(411, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Shell), findsOneWidget);
+    expect(find.byKey(const ValueKey('shell-bottom-nav')), findsOneWidget);
+    // The desktop rail's group captions are gone in compact mode.
+    expect(find.text('媒体库'), findsNothing);
+    // The brand block and frameless-window buttons are gone too.
+    expect(find.text('LaiCuiBa'), findsNothing);
+
+    // Walk every destination: each page has its own header controls, and a
+    // fixed-width row on any one of them would reintroduce the overflow.
+    for (final label in ['资源', '收藏', '历史', '设置', '首页']) {
+      await tester.tap(find.widgetWithText(NavigationDestination, label));
+      await tester.pumpAndSettle();
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: '$label 页在窄屏下布局溢出',
+      );
+    }
+  });
+}

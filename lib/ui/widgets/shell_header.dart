@@ -1,8 +1,15 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../core/app_info.dart';
 import '../../core/theme.dart';
+
+/// `window_manager` has no Android implementation; calling it throws
+/// MissingPluginException. Top-level and injectable so the platform split can
+/// be proven in widget tests, where `Platform.isAndroid` is always false.
+bool shellWindowingOnDesktop() => !Platform.isAndroid;
 
 /// The single 60px strip at the top of the window.
 ///
@@ -11,10 +18,13 @@ import '../../core/theme.dart';
 /// Splitting this into a separate title bar plus a page bar pushed every page
 /// down by 34px, so the two are composed here instead.
 class ShellHeader extends StatefulWidget {
-  const ShellHeader({super.key, required this.content});
+  const ShellHeader({super.key, required this.content, this.compact = false});
 
   /// Page-specific controls: back button, title, filters, search.
   final Widget content;
+
+  /// Phone layout: no brand block, no frameless-window buttons or drag area.
+  final bool compact;
 
   @override
   State<ShellHeader> createState() => _ShellHeaderState();
@@ -23,9 +33,12 @@ class ShellHeader extends StatefulWidget {
 class _ShellHeaderState extends State<ShellHeader> with WindowListener {
   bool _maximized = false;
 
+  bool get _desktop => !widget.compact && shellWindowingOnDesktop();
+
   @override
   void initState() {
     super.initState();
+    if (!_desktop) return;
     try {
       windowManager.addListener(this);
       _syncMaximized();
@@ -36,9 +49,11 @@ class _ShellHeaderState extends State<ShellHeader> with WindowListener {
 
   @override
   void dispose() {
-    try {
-      windowManager.removeListener(this);
-    } catch (_) {}
+    if (_desktop) {
+      try {
+        windowManager.removeListener(this);
+      } catch (_) {}
+    }
     super.dispose();
   }
 
@@ -56,6 +71,7 @@ class _ShellHeaderState extends State<ShellHeader> with WindowListener {
   void onWindowUnmaximize() => setState(() => _maximized = false);
 
   void _toggleMaximize() {
+    if (!_desktop) return;
     if (_maximized) {
       windowManager.unmaximize();
     } else {
@@ -65,28 +81,30 @@ class _ShellHeaderState extends State<ShellHeader> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
+    final desktop = _desktop;
     return SizedBox(
       height: LcbMetrics.headerHeight,
       child: Row(
         children: [
-          _DragArea(
-            onDoubleTap: _toggleMaximize,
-            child: Container(
-              width: LcbMetrics.sidebarWidth,
-              padding: const EdgeInsets.only(left: 24),
-              alignment: Alignment.centerLeft,
-              color: LcbColors.page,
-              child: const Text(
-                LcbAppInfo.name,
-                style: TextStyle(
-                  fontFamily: LcbText.body,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: LcbColors.text,
+          if (desktop)
+            _DragArea(
+              onDoubleTap: _toggleMaximize,
+              child: Container(
+                width: LcbMetrics.sidebarWidth,
+                padding: const EdgeInsets.only(left: 24),
+                alignment: Alignment.centerLeft,
+                color: LcbColors.page,
+                child: const Text(
+                  LcbAppInfo.name,
+                  style: TextStyle(
+                    fontFamily: LcbText.body,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: LcbColors.text,
+                  ),
                 ),
               ),
             ),
-          ),
           Expanded(
             child: DecoratedBox(
               decoration: const BoxDecoration(
@@ -98,20 +116,22 @@ class _ShellHeaderState extends State<ShellHeader> with WindowListener {
               child: Row(
                 children: [
                   Expanded(child: widget.content),
-                  _WinButton(
-                    icon: Icons.remove,
-                    onTap: () => windowManager.minimize(),
-                  ),
-                  _WinButton(
-                    icon: _maximized ? Icons.filter_none : Icons.crop_square,
-                    iconSize: 13,
-                    onTap: _toggleMaximize,
-                  ),
-                  _WinButton(
-                    icon: Icons.close,
-                    danger: true,
-                    onTap: () => windowManager.close(),
-                  ),
+                  if (desktop) ...[
+                    _WinButton(
+                      icon: Icons.remove,
+                      onTap: () => windowManager.minimize(),
+                    ),
+                    _WinButton(
+                      icon: _maximized ? Icons.filter_none : Icons.crop_square,
+                      iconSize: 13,
+                      onTap: _toggleMaximize,
+                    ),
+                    _WinButton(
+                      icon: Icons.close,
+                      danger: true,
+                      onTap: () => windowManager.close(),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -133,8 +153,8 @@ class _DragArea extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onPanStart: (_) => windowManager.startDragging(),
-      onDoubleTap: onDoubleTap,
+      onPanStart: shellWindowingOnDesktop() ? (_) => windowManager.startDragging() : null,
+      onDoubleTap: shellWindowingOnDesktop() ? onDoubleTap : null,
       child: child,
     );
   }
@@ -146,16 +166,19 @@ class HeaderDragGap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final desktop = shellWindowingOnDesktop();
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onPanStart: (_) => windowManager.startDragging(),
-      onDoubleTap: () => windowManager.isMaximized().then((v) {
-        if (v) {
-          windowManager.unmaximize();
-        } else {
-          windowManager.maximize();
-        }
-      }),
+      onPanStart: desktop ? (_) => windowManager.startDragging() : null,
+      onDoubleTap: desktop
+          ? () => windowManager.isMaximized().then((v) {
+                if (v) {
+                  windowManager.unmaximize();
+                } else {
+                  windowManager.maximize();
+                }
+              })
+          : null,
       child: const SizedBox(height: LcbMetrics.headerHeight),
     );
   }

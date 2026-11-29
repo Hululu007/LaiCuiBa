@@ -35,6 +35,7 @@ import 'widgets/manage_folders_sheet.dart';
 import 'widgets/search_sources_dialog.dart';
 import 'widgets/browse_dialog.dart';
 import 'widgets/shell_header.dart';
+import 'widgets/shell_bottom_nav.dart';
 import 'widgets/add_source_menu.dart';
 import 'widgets/site_picker_dialog.dart';
 import 'widgets/source_dialogs.dart';
@@ -668,6 +669,7 @@ class _ShellState extends State<Shell> {
   }
 
   Widget _buildScaffold() {
+    final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
     return Scaffold(
       backgroundColor: LcbColors.surface,
       body: LcbSearchScope(
@@ -701,6 +703,7 @@ class _ShellState extends State<Shell> {
                       child: Column(
                         children: [
                           ShellHeader(
+                            compact: compact,
                             content: _HeaderContent(
                               page: _page,
                               detail: _detail != null,
@@ -710,6 +713,7 @@ class _ShellState extends State<Shell> {
                               onOpenBrowse: _openBrowse,
                               grid: _grid != null,
                               resources: _resources,
+                              compact: compact,
                             ),
                           ),
                           Expanded(
@@ -719,7 +723,8 @@ class _ShellState extends State<Shell> {
                               // gets centred and floats down.
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                _Sidebar(current: _page, onSelect: _select),
+                                if (!compact)
+                                  _Sidebar(current: _page, onSelect: _select),
                                 Expanded(
                                   child: Builder(
                                     // Detail wins over search: tapping a result
@@ -736,6 +741,11 @@ class _ShellState extends State<Shell> {
                               ],
                             ),
                           ),
+                          if (compact)
+                            ShellBottomNav(
+                              current: _page,
+                              onSelect: _select,
+                            ),
                         ],
                       ),
                     ),
@@ -946,9 +956,14 @@ class _HeaderContent extends StatelessWidget {
     required this.onOpenBrowse,
     this.grid = false,
     required this.resources,
+    this.compact = false,
   });
 
   final LcbPage page;
+
+  /// Phone layout: shrink the 40px content gutter so the header fits a 411dp
+  /// viewport (the desktop gutter was the other half of the overflow).
+  final bool compact;
 
   /// Owns the 资源 page's view mode. The header's three tool icons drive it, so
   /// the stateless header needs the object rather than reading it from a scope.
@@ -981,7 +996,7 @@ class _HeaderContent extends StatelessWidget {
     // field and not the source chips.
     if ((detail || grid) && onBack != null) {
       return Padding(
-        padding: const EdgeInsets.only(left: 24),
+        padding: EdgeInsets.only(left: compact ? 12 : 24),
         child: Row(
           children: [
             _BackButton(onTap: onBack, circle: 36, iconSize: 19),
@@ -1007,7 +1022,7 @@ class _HeaderContent extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(40, 0, 8, 0),
+      padding: EdgeInsets.fromLTRB(compact ? 16 : 40, 0, 8, 0),
       // The whole strip sits 2px below the optical centre of the 60px header in
       // the original; YaHei UI centres it higher, so nudge the row down.
       child: Transform.translate(
@@ -1019,9 +1034,12 @@ class _HeaderContent extends StatelessWidget {
               const SizedBox(width: 6),
             ],
             // Each page owns its own left-side header content.
-            _buildHeaderLeft(context, page, header),
+            _buildHeaderLeft(context, page, header, compact: compact),
             const Expanded(child: HeaderDragGap()),
-            if (header.showSearch) _SearchBox(onTap: onOpenSearch),
+            if (header.showSearch)
+              compact
+                  ? _CompactSearchButton(onTap: onOpenSearch)
+                  : _SearchBox(onTap: onOpenSearch),
           ],
         ),
       ),
@@ -1094,8 +1112,9 @@ class _HeaderContent extends StatelessWidget {
   Widget _buildHeaderLeft(
     BuildContext context,
     LcbPage page,
-    LcbPageHeader header,
-  ) {
+    LcbPageHeader header, {
+    bool compact = false,
+  }) {
     switch (page) {
       case LcbPage.home:
         return ListenableBuilder(
@@ -1121,7 +1140,10 @@ class _HeaderContent extends StatelessWidget {
                     color: LcbColors.text,
                   ),
                 ),
-                if (settings.homeSourceButton) ...[
+                // On a phone the 232px search field plus two chips overflowed
+                // the 387px header by 181px; the chips are shortcuts only —
+                // the same switches stay reachable from 资源/首页设置.
+                if (settings.homeSourceButton && !compact) ...[
                   gap(),
                   KeyedSubtree(
                     key: const ValueKey('home-source-button'),
@@ -1133,7 +1155,7 @@ class _HeaderContent extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (settings.homePlatformButton) ...[
+                if (settings.homePlatformButton && !compact) ...[
                   gap(),
                   KeyedSubtree(
                     key: const ValueKey('home-platform-button'),
@@ -1151,7 +1173,7 @@ class _HeaderContent extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (settings.homeCategoryButton) ...[
+                if (settings.homeCategoryButton && !compact) ...[
                   gap(),
                   KeyedSubtree(
                     key: const ValueKey('home-category-button'),
@@ -1768,6 +1790,32 @@ class _HeaderToolIconState extends State<_HeaderToolIcon> {
       ),
     );
   }
+}
+
+/// Phone header: a 36px search icon instead of the fixed 232px field with its
+/// desktop Ctrl+K caps. Same action, a fraction of the width.
+class _CompactSearchButton extends StatelessWidget {
+  const _CompactSearchButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: LcbColors.searchFill,
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: const Icon(
+        CupertinoIcons.search,
+        size: 17,
+        color: LcbColors.textSecondary,
+      ),
+    ),
+  );
 }
 
 class _SearchBox extends StatefulWidget {

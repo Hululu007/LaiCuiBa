@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/spider_client.dart';
+import 'shell_bottom_nav.dart';
 
 /// What the browse panel was asked to show: one category plus any narrowing
 /// conditions, ready for `GridPage`.
@@ -132,18 +133,20 @@ class _BrowseSheetState extends State<_BrowseSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
     return Dialog(
       backgroundColor: LcbColors.card,
       // The original anchors the panel to the top-left of the content column,
       // 15px in from the sidebar and 6px under the header -- not centred.
-      alignment: Alignment.topLeft,
-      insetPadding: const EdgeInsets.only(
-        left: LcbMetrics.sidebarWidth + 8,
-        top: 66,
-      ),
+      // On a phone there is no sidebar, so let it fill the width instead of
+      // reserving 232px that no longer exists.
+      alignment: compact ? Alignment.center : Alignment.topLeft,
+      insetPadding: compact
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 24)
+          : const EdgeInsets.only(left: LcbMetrics.sidebarWidth + 8, top: 66),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: SizedBox(
-        width: 591,
+        width: compact ? double.maxFinite : 591,
         // Wrapping the filter rows makes the panel taller on sources with many
         // options (17 years). Keep the whole panel scrollable so it never
         // overflows a short window; on a normal window it stays its natural
