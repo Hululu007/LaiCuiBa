@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show DeviceOrientation;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:lai_cui_ba/services/picture.dart';
@@ -94,6 +95,31 @@ void main() {
     expect(desktopCalls, 1);
     expect(androidCalls, 1);
     expect(androidNext, isFalse);
+  });
+
+  test('全屏旋转：Android 锁横屏/还原竖屏，桌面一次都不调', () async {
+    final applied = <List<DeviceOrientation>>[];
+
+    await applyPlayerOrientation(
+      desktop: false,
+      fullScreen: true,
+      apply: (value) async => applied.add(value),
+    );
+    await applyPlayerOrientation(
+      desktop: false,
+      fullScreen: false,
+      apply: (value) async => applied.add(value),
+    );
+    await applyPlayerOrientation(
+      desktop: true,
+      fullScreen: true,
+      apply: (value) async => applied.add(value),
+    );
+
+    expect(applied, [
+      [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
+      [DeviceOrientation.portraitUp],
+    ], reason: '桌面不能跟着播放页转屏');
   });
 
   testWidgets('底栏画中画按钮：桌面回调在时显示，Android 传 null 则不摆',

@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show SystemChrome, SystemUiMode;
+import 'package:flutter/services.dart'
+    show DeviceOrientation, SystemChrome, SystemUiMode;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/window_manager.dart';
@@ -63,6 +64,25 @@ Future<void> dispatchFullScreen({
   required Future<void> Function(bool) onDesktop,
   required Future<void> Function(bool) onAndroid,
 }) => desktop ? onDesktop(next) : onAndroid(next);
+
+/// Android's fullscreen button must actually rotate to landscape: hiding the
+/// status bars alone leaves a portrait screen with huge black bars. Desktop
+/// keeps its own window geometry and must never be rotation-locked.
+Future<void> applyPlayerOrientation({
+  required bool desktop,
+  required bool fullScreen,
+  required Future<void> Function(List<DeviceOrientation>) apply,
+}) {
+  if (desktop) return Future.value();
+  return apply(
+    fullScreen
+        ? const [
+            DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
+          ]
+        : const [DeviceOrientation.portraitUp],
+  );
+}
 
 /// 弹幕的初始状态只由设置页的「默认显示弹幕」决定。
 /// 抽成顶层函数是为了在没有 libmpv 的测试环境里也能验证这条接线。
@@ -1199,6 +1219,11 @@ class _PlayerPageState extends State<PlayerPage> {
         value ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
       ),
     );
+    await applyPlayerOrientation(
+      desktop: playerDesktopWindowing(),
+      fullScreen: next,
+      apply: SystemChrome.setPreferredOrientations,
+    );
     if (mounted) setState(() => _fullScreen = next);
   }
 
@@ -1674,6 +1699,11 @@ class _PlayerPageState extends State<PlayerPage> {
       );
     }
     widget.onPrefs?.call(_volume.round(), _rate);
+    // A landscape lock is scoped to this route; leaving in landscape must not
+    // pin the rest of the app sideways. Desktop is never rotation-locked.
+    if (!playerDesktopWindowing()) {
+      SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+    }
     _awake.release();
     _player.dispose();
     _shortcutFocus.dispose();
@@ -2113,13 +2143,21 @@ class _TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The player is a standalone full-screen route, not the shell, so it does
+    // not inherit the shell's SafeArea. Without the top inset the title sits
+    // under the phone's status bar/icons.
+    final topInset = MediaQuery.paddingOf(context).top;
+    final titleWidth = (MediaQuery.sizeOf(context).width - 190).clamp(
+      120.0,
+      480.0,
+    );
     return AnimatedOpacity(
       opacity: visible ? 1 : 0,
       duration: const Duration(milliseconds: 180),
       child: IgnorePointer(
         ignoring: !visible,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 0, 0),
+          padding: EdgeInsets.fromLTRB(20, topInset + 10, 0, 0),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2128,7 +2166,7 @@ class _TopBar extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
+                constraints: BoxConstraints(maxWidth: titleWidth),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,

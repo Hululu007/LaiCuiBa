@@ -67,6 +67,21 @@ abstract final class LcbMetrics {
   static const pagePadding = 40.0;
   static const settingsPaddingLeft = 40.0;
   static const settingsPaddingRight = 40.0;
+
+  /// A 411dp phone had only 331dp of content with the desktop 40px gutter,
+  /// which turned poster rails into ~45px slivers and crushed the detail hero.
+  /// The bottom-nav breakpoint is the single source of truth for "phone".
+  static const pagePaddingPhone = 16.0;
+  static const settingsPaddingPhone = 16.0;
+
+  static double pagePaddingFor(double width) =>
+      width < 600 ? pagePaddingPhone : pagePadding;
+
+  static double settingsPaddingFor(double width) =>
+      width < 600 ? settingsPaddingPhone : settingsPaddingLeft;
+
+  static double settingsPaddingRightFor(double width) =>
+      width < 600 ? settingsPaddingPhone : settingsPaddingRight;
   static const contentMaxWidth = 1600.0;
 
   /// Vertical poster card, measured 196x294 (exactly 2:3) with an 18px gutter.

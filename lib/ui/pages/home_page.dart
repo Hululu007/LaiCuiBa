@@ -14,15 +14,18 @@ import '../../services/store.dart';
 import '../widgets/hero_banner.dart';
 import '../widgets/media_card.dart';
 import '../widgets/rail.dart';
+import '../widgets/shell_bottom_nav.dart';
 import '../widgets/site_picker_dialog.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
-  /// Poster rails shrink with the window: 196 wide at 1680 content, 161 at
-  /// 1168. Fitted as `min(contentWidth / 7.25, 196)`, capped so a maximised
-  /// window does not blow the covers up.
+  /// Desktop rails fit ~7.25 covers across and cap at 196. On a phone that
+  /// formula produced 45px slivers; show about three readable covers instead.
   static double posterWidthFor(double contentWidth) {
+    if (shellUsesBottomNav(contentWidth)) {
+      return math.min(contentWidth / 3.1, 150);
+    }
     return math.min(contentWidth / 7.25, LcbMetrics.posterWidth);
   }
 
@@ -231,6 +234,9 @@ class _HomePageState extends State<HomePage> {
             LayoutBuilder(
               builder: (context, constraints) {
                 final contentWidth = constraints.maxWidth;
+                final phone = shellUsesBottomNav(contentWidth);
+                final pad = LcbMetrics.pagePaddingFor(contentWidth);
+                final railGap = phone ? 12.0 : LcbMetrics.posterGap;
                 final landscapeWidth = LandscapeCard.widthFor(contentWidth);
                 final landscapeHeight = landscapeWidth * 9 / 16;
                 final posterWidth = HomePage.posterWidthFor(contentWidth);
@@ -248,12 +254,7 @@ class _HomePageState extends State<HomePage> {
                       // 假装是刚拿到的。
                       if (_staleError != null)
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            LcbMetrics.pagePadding,
-                            0,
-                            LcbMetrics.pagePadding,
-                            4,
-                          ),
+                          padding: EdgeInsets.fromLTRB(pad, 0, pad, 4),
                           child: _StaleRailsNote(
                             message: _staleError!,
                             siteName: _feedSite,
@@ -264,9 +265,7 @@ class _HomePageState extends State<HomePage> {
                       // the original hides the whole rail when it is empty.
                       if (continueWatching.isNotEmpty) ...[
                         Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: LcbMetrics.pagePadding,
-                          ),
+                          padding: EdgeInsets.symmetric(horizontal: pad),
                           child: SectionHeader(
                             title: '继续观看',
                             // 原版这一行通向完整的观看记录，不是一个死按钮。
@@ -281,6 +280,8 @@ class _HomePageState extends State<HomePage> {
                           height: landscapeHeight + 9 + 20 + 4 + 16,
                           artHeight: landscapeHeight,
                           cardWidth: landscapeWidth,
+                          gap: railGap,
+                          leading: pad,
                           itemCount: continueWatching.length,
                           itemBuilder: (_, i) {
                             final c = continueWatching[i];
@@ -304,9 +305,7 @@ class _HomePageState extends State<HomePage> {
                       for (final section in sections) ...[
                         const SizedBox(height: 35),
                         Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: LcbMetrics.pagePadding,
-                          ),
+                          padding: EdgeInsets.symmetric(horizontal: pad),
                           child: SectionHeader(
                             title: section.title,
                             // 影院库（挂载）这类不是站点分类，没有 id 就不该
@@ -325,6 +324,8 @@ class _HomePageState extends State<HomePage> {
                           height: posterWidth * 1.5 + 10 + 20,
                           artHeight: posterWidth * 1.5,
                           cardWidth: posterWidth,
+                          gap: railGap,
+                          leading: pad,
                           itemCount: section.items.length,
                           itemBuilder: (_, i) => PosterCard(
                             item: section.items[i],

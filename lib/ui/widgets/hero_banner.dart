@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import 'poster_art.dart';
 import 'remote_focusable.dart';
+import 'shell_bottom_nav.dart';
 
 /// Full-bleed hero carousel.
 ///
@@ -54,12 +55,27 @@ class _HeroBannerState extends State<HeroBanner> {
     _startAutoPlay();
   }
 
+  /// Swipe advances the carousel the same way the dots do. Only the phone
+  /// banner installs this; the desktop hero is click/dot driven like the
+  /// original. Threshold is deliberately low so a short thumb flick works.
+  void _onHorizontalDragEnd(DragEndDetails details) {
+    if (widget.items.length < 2) return;
+    final velocity = details.primaryVelocity ?? 0;
+    if (velocity.abs() < 120) return;
+    // Drag left (negative velocity) shows the next item, like a gallery.
+    final step = velocity < 0 ? 1 : -1;
+    _goTo((_index + step + widget.items.length) % widget.items.length);
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = widget.items[_index];
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        if (shellUsesBottomNav(constraints.maxWidth)) {
+          return _phoneHero(context, item, constraints.maxWidth);
+        }
         final height = _heroHeight(constraints.maxWidth, context);
 
         return SizedBox(
@@ -170,6 +186,150 @@ class _HeroBannerState extends State<HeroBanner> {
           ),
         );
       },
+    );
+  }
+
+  /// On a phone the desktop hero leaves the copy off-screen (`right: 420`)
+  /// and shows a lone poster in a wide dark band. Keep the same carousel, but
+  /// lay it out as a real banner: cover on the left, title/actions on the
+  /// right, dots at the bottom.
+  Widget _phoneHero(BuildContext context, MediaItem item, double width) {
+    final height = (width * 0.42).clamp(154.0, 190.0);
+    final posterHeight = height - 30;
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      // A horizontal flick switches slides just like tapping a dot. translucent
+      // keeps the play/detail buttons tappable — GestureDetector only claims
+      // the drag, not the tap.
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragEnd: _onHorizontalDragEnd,
+        child: ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: 32, sigmaY: 32),
+                  child: PosterArt(
+                    seed: item.posterSeed,
+                    image: item.image,
+                    alignment: Alignment.center,
+                    plain: false,
+                  ),
+                ),
+              ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [Color(0xE6000000), Color(0x66000000)],
+                  ),
+                ),
+              ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x00FFFFFF), Color(0xFFFFFFFF)],
+                    stops: [0.72, 1.0],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: posterHeight * 0.71,
+                      height: posterHeight,
+                      child: _HeroPoster(item: item, height: posterHeight),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: serifStyle(19, height: 1.2).copyWith(
+                              color: Colors.white,
+                              shadows: const [
+                                Shadow(
+                                  color: Color(0x99000000),
+                                  blurRadius: 6,
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (item.score != null || item.tag != null) ...[
+                            const SizedBox(height: 7),
+                            // Row + mainAxisSize.min: a Wrap hands its children
+                            // the full available width, and _MetaTag's centred
+                            // Container stretched 「正片」 across the entire
+                            // copy column on a phone (44px on desktop).
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (item.score != null)
+                                  _ScoreBadge(score: item.score!),
+                                if (item.tag != null)
+                                  _MetaTag(label: item.tag!),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _PillButton(
+                                icon: Icons.play_arrow_rounded,
+                                label: '播放',
+                                filled: true,
+                                onTap: () =>
+                                    LcbPlayScope.playOf(context, item),
+                              ),
+                              const SizedBox(width: 8),
+                              _PillButton(
+                                icon: Icons.info_outline_rounded,
+                                label: '详情',
+                                filled: false,
+                                onTap: () =>
+                                    LcbDetailScope.openOf(context, item),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 4,
+                child: Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < widget.items.length; i++)
+                        _Dot(active: i == _index, onTap: () => _goTo(i)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

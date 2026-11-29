@@ -1217,9 +1217,41 @@ class _HeaderContent extends StatelessWidget {
                     color: LcbColors.text,
                   ),
                 ),
-                // On a phone the 232px search field plus two chips overflowed
-                // the 387px header by 181px; the chips are shortcuts only —
-                // the same switches stay reachable from 资源/首页设置.
+                // A phone cannot fit the two labelled chips, but hiding the
+                // entries altogether made source/site switching unreachable
+                // from the home page. Keep the same actions as compact icons.
+                if (compact) ...[
+                  if (settings.homeSourceButton) ...[
+                    gap(),
+                    KeyedSubtree(
+                      key: const ValueKey('home-source-button'),
+                      child: _IconGhost(
+                        icon: CupertinoIcons.folder,
+                        onTap: () => onSelectPage(LcbPage.resources),
+                      ),
+                    ),
+                  ],
+                  if (settings.homePlatformButton) ...[
+                    gap(),
+                    KeyedSubtree(
+                      key: const ValueKey('home-platform-button'),
+                      child: _IconGhost(
+                        icon: CupertinoIcons.layers,
+                        onTap: () => showSitePicker(context),
+                      ),
+                    ),
+                  ],
+                  if (settings.homeCategoryButton) ...[
+                    gap(),
+                    KeyedSubtree(
+                      key: const ValueKey('home-category-button'),
+                      child: _IconGhost(
+                        icon: CupertinoIcons.square_grid_2x2,
+                        onTap: onOpenBrowse,
+                      ),
+                    ),
+                  ],
+                ],
                 if (settings.homeSourceButton && !compact) ...[
                   gap(),
                   KeyedSubtree(

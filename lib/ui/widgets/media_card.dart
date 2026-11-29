@@ -8,6 +8,7 @@ import '../../models/models.dart';
 import 'media_badges.dart';
 import 'poster_art.dart';
 import 'remote_focusable.dart';
+import 'shell_bottom_nav.dart';
 
 class SectionHeader extends StatelessWidget {
   const SectionHeader({
@@ -112,6 +113,9 @@ class LandscapeCard extends StatefulWidget {
   final VoidCallback? onTap;
 
   static double widthFor(double contentWidth) {
+    if (shellUsesBottomNav(contentWidth)) {
+      return math.min(contentWidth / 1.8, 260);
+    }
     return math.min(contentWidth / 3.5, 360);
   }
 

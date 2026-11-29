@@ -28,6 +28,8 @@ import '../widgets/subtitle_sites_settings.dart';
 import '../widgets/subtitle_style.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
+import '../widgets/shell_bottom_nav.dart';
+
 /// Settings root + the sub-pages reachable from it.
 ///
 /// Structure, wording and metrics come from the original 1.0.6 build. The root
@@ -204,6 +206,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
+    final width = MediaQuery.sizeOf(context).width;
     return PopScope(
       // 子页是页面内状态切换（_open 改 _sub），不是 Navigator 路由。没有这层
       // PopScope 时 Android/TV 的系统返回键会直接结束 Activity 退出 app，
@@ -220,13 +223,13 @@ class _SettingsPageState extends State<SettingsPage> {
             .copyWith(scrollbars: false),
         child: ListView(
           padding: EdgeInsets.fromLTRB(
-            LcbMetrics.settingsPaddingLeft,
+            LcbMetrics.settingsPaddingFor(width),
             // Sub-pages use the same 17px top inset as the home page and the
             // 「查看全部」grid, so the first card sits the same distance below
             // the header on every page. The root keeps its smaller inset
             // because its first child is the 通用 group label.
             _sub != null ? 17 : 8,
-            LcbMetrics.settingsPaddingRight,
+            LcbMetrics.settingsPaddingRightFor(width),
             40,
           ),
           children: _sub != null ? _subRows(_sub!, store) : _rootRows(store),
@@ -1976,6 +1979,7 @@ class _Group extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: LcbColors.card,
@@ -1985,13 +1989,13 @@ class _Group extends StatelessWidget {
         children: [
           for (var i = 0; i < rows.length; i++) ...[
             if (i > 0)
-              const Divider(
+              Divider(
                 height: 1,
                 thickness: 1,
                 // Starts where the row's text does (icon disc 36 + gap 14 +
                 // row padding 16 = 66 from the card, 106 from the gutter) and
                 // stops 16px short of the trailing edge.
-                indent: 106,
+                indent: compact ? 74 : 106,
                 endIndent: 16,
                 color: LcbColors.cardDivider,
               ),
@@ -2052,6 +2056,7 @@ class _RowState extends State<_Row> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -2063,15 +2068,19 @@ class _RowState extends State<_Row> {
           height: widget.subtitle != null
               ? LcbMetrics.settingsRowHeight
               : LcbMetrics.settingsRowCompactHeight,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 16),
           decoration: BoxDecoration(
             color: _hover ? Colors.black.withValues(alpha: 0.025) : null,
             borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
           ),
           child: Row(
             children: [
-              _IconDisc(icon: widget.icon, color: widget.color),
-              const SizedBox(width: 14),
+              _IconDisc(
+                icon: widget.icon,
+                color: widget.color,
+                size: compact ? 32 : 36,
+              ),
+              SizedBox(width: compact ? 10 : 14),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -2109,8 +2118,8 @@ class _RowState extends State<_Row> {
                 const SizedBox(width: 12),
                 Text(
                   widget.value!,
-                  style: const TextStyle(
-                    fontSize: 14.5,
+                  style: TextStyle(
+                    fontSize: compact ? 12.5 : 14.5,
                     color: LcbColors.settingsQuiet,
                   ),
                 ),
@@ -2139,18 +2148,19 @@ class _RowState extends State<_Row> {
 }
 
 class _IconDisc extends StatelessWidget {
-  const _IconDisc({required this.icon, required this.color});
+  const _IconDisc({required this.icon, required this.color, this.size = 36});
 
   final IconData icon;
   final Color color;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 36,
-      height: 36,
+      width: size,
+      height: size,
       decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-      child: Icon(icon, size: 19, color: Colors.white),
+      child: Icon(icon, size: size * 0.53, color: Colors.white),
     );
   }
 }

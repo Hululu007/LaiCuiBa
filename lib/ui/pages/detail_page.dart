@@ -10,6 +10,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../widgets/media_badges.dart';
 import '../widgets/poster_art.dart';
+import '../widgets/shell_bottom_nav.dart';
 
 /// 详情页 — 影片详情（hero + 选集 + 演员阵容 + 分类）。
 ///
@@ -155,6 +156,7 @@ class _DetailPageState extends State<DetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    final pad = LcbMetrics.pagePaddingFor(MediaQuery.sizeOf(context).width);
     final ranges = <int>[
       for (var i = 0; i < (episodes.length / _rangeSize).ceil(); i++)
         i * _rangeSize,
@@ -208,12 +210,7 @@ class _DetailPageState extends State<DetailPage> {
               onComments: () => showCommentsDialog(context),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(
-                LcbMetrics.pagePadding,
-                25,
-                LcbMetrics.pagePadding,
-                0,
-              ),
+              padding: EdgeInsets.fromLTRB(pad, 25, pad, 0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -308,6 +305,9 @@ class _Hero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (shellUsesBottomNav(MediaQuery.sizeOf(context).width)) {
+      return _phoneHero(context);
+    }
     // The hero was a fixed 386-high Stack with an OverflowBox-clipped copy
     // block. On a narrow window the six action pills overflowed their Row
     // (RenderFlex overflow — the yellow/black stripe in the screenshot), and
@@ -407,6 +407,104 @@ class _Hero extends StatelessWidget {
                     ],
                   ),
                 ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Phones cannot fit a 204px poster, a 32px gap and six pills side by side.
+  /// Keep the cover and title together, then give the chips and actions the
+  /// full card width instead of a crushed 90px column.
+  Widget _phoneHero(BuildContext context) {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: _Backdrop(image: item.image, seed: item.posterSeed),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            LcbMetrics.pagePaddingPhone,
+            24,
+            LcbMetrics.pagePaddingPhone,
+            32,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: SizedBox(
+                      width: 124,
+                      height: 186,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          PosterArt(
+                            seed: item.posterSeed,
+                            image: item.image,
+                            fit: BoxFit.cover,
+                          ),
+                          MediaBadgeRow(
+                            item: item,
+                            settings: StoreScope.of(context).settings,
+                            location: MediaBadgeLocation.detail,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                            height: 1.18,
+                          ),
+                        ),
+                        const SizedBox(height: 9),
+                        _MetaChips(item: item),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (item.overview != null && item.overview!.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  item.overview!,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    height: 1.5,
+                    color: Color(0xFFE2E2E2),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              _ActionRow(
+                resumeLabel: resumeLabel,
+                favorite: favorite,
+                onFavorite: onFavorite,
+                onPlay: onPlay,
+                onPlatform: onPlatform,
+                onDownload: onDownload,
+                onFollow: onFollow,
+                onComments: onComments,
               ),
             ],
           ),
@@ -714,6 +812,73 @@ class _EpisodeHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (shellUsesBottomNav(MediaQuery.sizeOf(context).width)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const _SectionTitle('选集'),
+              _FilterChip(
+                label: siteLabel,
+                icon: CupertinoIcons.layers,
+                caret: true,
+                onTap: onPlatform,
+              ),
+              _LineChip(
+                lineNames: lineNames,
+                selectedLine: selectedLine,
+                onSelectLine: onSelectLine,
+              ),
+              _FilterChip(
+                label: '原集名',
+                icon: CupertinoIcons.arrow_right_arrow_left,
+                selected: originalNames,
+                onTap: onOriginalNames,
+              ),
+              _FilterChip(
+                label: descending ? '倒序' : '正序',
+                icon: CupertinoIcons.arrow_up_arrow_down,
+                selected: descending,
+                onTap: onDescending,
+              ),
+              _FilterChip(
+                label: '定位',
+                icon: CupertinoIcons.scope,
+                onTap: onLocate,
+              ),
+              Text(
+                '共 $total 集',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: LcbColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+          if (ranges.length > 1) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                for (final (i, start) in ranges.indexed)
+                  _RangePill(
+                    label: descending
+                        ? '${(start + _pageSize).clamp(0, total)}-${start + 1}'
+                        : '${start + 1}-${(start + _pageSize).clamp(0, total)}',
+                    selected: i == selectedRange,
+                    onTap: () => onRange(i),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

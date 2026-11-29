@@ -56,10 +56,11 @@ class ResourcesPage extends StatelessWidget {
             if (query.isEmpty || _matches(source, query)) source,
         ];
 
-        const padding = EdgeInsets.fromLTRB(
-          LcbMetrics.settingsPaddingLeft,
+        final width = MediaQuery.sizeOf(context).width;
+        final padding = EdgeInsets.fromLTRB(
+          LcbMetrics.settingsPaddingFor(width),
           6,
-          LcbMetrics.settingsPaddingRight,
+          LcbMetrics.settingsPaddingRightFor(width),
           40,
         );
         final searchBar = state.filtering
@@ -863,7 +864,7 @@ class FavoritesPage extends StatelessWidget {
                 child: const _EmptyHint(
                   icon: CupertinoIcons.heart,
                   title: '这里还没有收藏',
-                  subtitle: '在影视详情页点收藏、在直播首页长按频道，就会出现在这里。',
+                  subtitle: '在详情页点收藏，或在直播首页长按频道，就会出现在这里。',
                 ),
               ),
             )
@@ -905,17 +906,13 @@ class _FavoritesBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pad = LcbMetrics.pagePaddingFor(MediaQuery.sizeOf(context).width);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (searchOpen)
           Padding(
-            padding: const EdgeInsets.fromLTRB(
-              LcbMetrics.pagePadding,
-              12,
-              LcbMetrics.pagePadding,
-              0,
-            ),
+            padding: EdgeInsets.fromLTRB(pad, 12, pad, 0),
             child: TextField(
               autofocus: true,
               onChanged: onQuery,
@@ -927,12 +924,7 @@ class _FavoritesBody extends StatelessWidget {
             ),
           ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(
-            LcbMetrics.pagePadding,
-            18,
-            LcbMetrics.pagePadding,
-            14,
-          ),
+          padding: EdgeInsets.fromLTRB(pad, 18, pad, 14),
           child: _FolderFilterRow(
             folders: folders,
             favorites: favorites,
@@ -1076,13 +1068,9 @@ class _FavoritesGrid extends StatelessWidget {
         final cellWidth =
             (constraints.maxWidth - gutter * (columns - 1)) / columns;
 
+        final pad = LcbMetrics.pagePaddingFor(constraints.maxWidth);
         return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(
-            LcbMetrics.pagePadding,
-            4,
-            LcbMetrics.pagePadding,
-            40,
-          ),
+          padding: EdgeInsets.fromLTRB(pad, 4, pad, 40),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
             mainAxisSpacing: 24,
@@ -1135,20 +1123,27 @@ class HistoryPage extends StatelessWidget {
         }
         return ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              LcbMetrics.pagePadding,
-              17,
-              LcbMetrics.pagePadding,
-              40,
-            ),
-            child: Wrap(
-              spacing: 20,
-              runSpacing: 12,
-              children: [
-                for (final entry in entries) _HistoryRow(entry: entry),
-              ],
-            ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final pad = LcbMetrics.pagePaddingFor(constraints.maxWidth);
+              // On a phone each row fills the content column, the same width a
+              // 资源 page source card gets. Desktop keeps the original 347px
+              // card so the two-column wrap is unchanged.
+              final rowWidth = constraints.maxWidth < 600
+                  ? constraints.maxWidth - pad * 2
+                  : 347.0;
+              return Padding(
+                padding: EdgeInsets.fromLTRB(pad, 17, pad, 40),
+                child: Wrap(
+                  spacing: 20,
+                  runSpacing: 12,
+                  children: [
+                    for (final entry in entries)
+                      _HistoryRow(entry: entry, width: rowWidth),
+                  ],
+                ),
+              );
+            },
           ),
         );
       },
@@ -1211,9 +1206,13 @@ class _EmptyHint extends StatelessWidget {
 /// + time line, and a play button on the right. Hovering the card reveals a
 /// delete button in its top-right corner.
 class _HistoryRow extends StatelessWidget {
-  const _HistoryRow({required this.entry});
+  const _HistoryRow({required this.entry, this.width = 347});
 
   final HistoryEntry entry;
+
+  /// Row width. On a phone the caller passes the full content width (same as a
+  /// resource card); desktop keeps the original 347px for the two-column wrap.
+  final double width;
 
   String get _progressLabel {
     final pct = (entry.progress * 100).round();
@@ -1260,7 +1259,7 @@ class _HistoryRow extends StatelessWidget {
           }
         },
         child: Container(
-          width: 347,
+          width: width,
           height: 104,
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(

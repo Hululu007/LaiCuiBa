@@ -6,8 +6,11 @@ import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/player_page.dart' show initialDanmakuOn;
 
-Future<AppStore> _pumpApp(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(1920, 1040);
+Future<AppStore> _pumpApp(
+  WidgetTester tester, {
+  Size size = const Size(1920, 1040),
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -78,6 +81,15 @@ void main() {
     expect(find.byKey(const ValueKey('home-platform-button')), findsNothing);
     // 分类入口仍在，验证「只隐藏、不删能力」。
     expect(find.byKey(const ValueKey('home-category-button')), findsOneWidget);
+  });
+
+  testWidgets('手机宽度的首页仍保留源/站点/分类入口图标', (tester) async {
+    await _pumpApp(tester, size: const Size(411, 915));
+    // 之前 compact 分支把三个入口全砍掉，手机上无法换源/换站点。
+    expect(find.byKey(const ValueKey('home-source-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-platform-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-category-button')), findsOneWidget);
+    expect(tester.takeException(), isNull, reason: '顶栏图标不能把手机宽度撑爆');
   });
 
   testWidgets('操作按钮入口切文字/图标，默认显示弹幕开关写入 store', (

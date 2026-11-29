@@ -6,6 +6,7 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/player/volume_step.dart' show maxVolume;
 import 'glass_surface.dart';
+import 'shell_bottom_nav.dart';
 
 /// 播放页底部那条悬浮控制条，完全照用户给的原版全屏截图排：
 ///
@@ -124,6 +125,8 @@ class PlayerBar extends StatelessWidget {
         ? 0.0
         : (position.inMilliseconds / totalMs).clamp(0.0, 1.0);
     final glass = StoreScope.maybeOf(context)?.settings.liquidGlass ?? false;
+    final viewWidth = MediaQuery.sizeOf(context).width;
+    final phone = shellUsesBottomNav(viewWidth);
 
     return AnimatedOpacity(
       opacity: visible ? 1 : 0,
@@ -137,12 +140,20 @@ class PlayerBar extends StatelessWidget {
             color: Colors.transparent,
             borderRadius: BorderRadius.circular(14),
             child: Container(
-              margin: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 10),
-              // 原版在 1360 的窗口里这条是 1088 宽（80%）；1920 时约 1536。
+              margin: EdgeInsets.fromLTRB(
+                phone ? 12 : 20,
+                0,
+                phone ? 12 : 20,
+                phone ? 12 : 20,
+              ),
+              padding: EdgeInsets.fromLTRB(phone ? 12 : 18, 8, phone ? 12 : 18, 10),
+              // Desktop keeps the original 80%-of-window bar. A phone has no
+              // room for a 480px minimum, so let it use the full safe width.
               constraints: BoxConstraints(
-                minWidth: 480,
-                maxWidth: math.min(MediaQuery.sizeOf(context).width * 0.8, 1600),
+                minWidth: phone ? 0 : 480,
+                maxWidth: phone
+                    ? viewWidth - 24
+                    : math.min(viewWidth * 0.8, 1600),
               ),
               decoration: BoxDecoration(
                 color: glass

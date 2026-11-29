@@ -5,7 +5,8 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/widgets/widget_center.dart';
-import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import 'remote_dialog_scope.dart';
+import 'shell_bottom_nav.dart';
 
 /// Picks which site the home feed speaks for.
 ///
@@ -49,12 +50,18 @@ class _SitePickerDialogState extends State<_SitePickerDialog> {
         ? sites
         : sites.where((site) => site.name.contains(needle)).toList();
 
+    // On a phone match the 浏览内容 panel: 12px side gutters and the full
+    // remaining width, instead of a zero-inset 420px sheet that nearly covers
+    // the whole screen. Desktop keeps the fixed 420px card.
+    final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
     return Dialog(
       backgroundColor: Colors.white,
-      insetPadding: EdgeInsets.zero,
+      insetPadding: compact
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 24)
+          : EdgeInsets.zero,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: SizedBox(
-        width: 420,
+        width: compact ? double.maxFinite : 420,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(22, 18, 16, 18),
           child: Column(
