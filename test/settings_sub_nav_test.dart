@@ -73,6 +73,53 @@ void main() {
     expect(find.text('清除图片缓存'), findsOneWidget);
   });
 
+  testWidgets('账号管理打开真实 TMDB Key 入口，保存后回显已设置', (tester) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('账号管理'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('填写 TMDB API Key'), findsOneWidget);
+    expect(find.text('未设置'), findsOneWidget);
+
+    await tester.tap(find.text('填写 TMDB API Key'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'tmdb-key');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已设置'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.text('TMDB 已设置'), findsOneWidget);
+  });
+
+  testWidgets('AI 大模型打开真实配置弹窗，保存后回显已配置', (tester) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('AI 大模型'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('字幕翻译'), findsOneWidget);
+    expect(find.text('未配置'), findsOneWidget);
+
+    await tester.tap(find.text('字幕翻译'));
+    await tester.pumpAndSettle();
+    expect(find.text('AI 翻译字幕'), findsOneWidget);
+
+    // 接口地址 / 模型有默认值，补上 Key 才满足真实翻译的 ready 条件。
+    await tester.enterText(find.byType(TextField).at(2), 'sk-test');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已配置'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.text('已配置'), findsOneWidget);
+  });
+
   testWidgets('播放 → 弹幕 → 弹幕源三级可达，逐级返回不跳级', (tester) async {
     await _pumpApp(tester);
     await _openPlayback(tester);

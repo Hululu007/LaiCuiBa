@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_info.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
+import '../../services/ai/subtitle_translate.dart' show AiTranslationConfig;
 import '../../services/badge_rule.dart';
 import '../../services/danmaku/danmaku_api.dart';
 import '../../services/icon_packs.dart';
@@ -280,15 +281,16 @@ class _SettingsPageState extends State<SettingsPage> {
               color: LcbColors.sysBlueDark,
               title: '账号管理',
               subtitle: 'TMDB、服务代理、Trakt、Bangumi、豆瓣',
-              value: '未登录',
+              value:
+                  store.settings.tmdbApiKey.isEmpty ? 'TMDB 未设置' : 'TMDB 已设置',
               onTap: () => _open('账号管理'),
             ),
             _Row(
               icon: CupertinoIcons.sparkles,
               color: LcbColors.sysViolet,
               title: 'AI 大模型',
-              subtitle: '集名净化、Py 源安全检测、字幕翻译',
-              value: '未配置',
+              subtitle: '字幕翻译；集名净化、Py 源安全检测未实现',
+              value: _aiConfigured(store) ? '已配置' : '未配置',
               onTap: () => _open('AI 大模型'),
             ),
             _Row(
@@ -418,15 +420,32 @@ class _SettingsPageState extends State<SettingsPage> {
       case '自定义页面':
         return const [CustomPagesSettings()];
       case '账号管理':
-        return _infoRows(
-          '账号管理',
-          'TMDB API Key 在「搜索与输入 → TMDB」里填写；Trakt / Bangumi / 豆瓣 账号与接口尚未接入，不显示未经验证的登录状态。',
-        );
+        return [
+          const _GroupLabel('账号与服务'),
+          _Group(rows: [_tmdbKeyRow(store)]),
+          const _Note(
+            'Trakt / Bangumi / 豆瓣 账号与接口尚未接入；浏览器 UA 与系统代理在「播放」里配置。当前不显示未经验证的登录状态。',
+          ),
+        ];
       case 'AI 大模型':
-        return _infoRows(
-          'AI 大模型',
-          '集名净化、Py 源安全检测与字幕翻译需要真实模型接口；当前未配置，不调用也不编造结果。',
-        );
+        return [
+          const _GroupLabel('AI 大模型'),
+          _Group(
+            rows: [
+              _Row(
+                icon: CupertinoIcons.sparkles,
+                color: LcbColors.sysViolet,
+                title: '字幕翻译',
+                subtitle: '接口地址、模型、API Key 与目标语言；只保存在本机，不进备份',
+                value: _aiConfigured(store) ? '已配置' : '未配置',
+                onTap: _showAiTranslationSettings,
+              ),
+            ],
+          ),
+          const _Note(
+            '当前只有字幕翻译会调用这份配置；集名净化与 Py 源安全检测尚未实现，不调用也不编造结果。',
+          ),
+        ];
       case 'TVBox 功能':
         return _infoRows(
           'TVBox 功能',
@@ -516,6 +535,22 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
   }
+
+  _Row _tmdbKeyRow(AppStore store) => _Row(
+        icon: Icons.key,
+        color: LcbColors.sysBlue,
+        title: '填写 TMDB API Key',
+        subtitle: '只保存在本机，不进备份；留空保存即清除',
+        value: store.settings.tmdbApiKey.isEmpty ? '未设置' : '已设置',
+        onTap: _setTmdbKey,
+      );
+
+  bool _aiConfigured(AppStore store) => AiTranslationConfig(
+        baseUrl: store.settings.aiBaseUrl,
+        model: store.settings.aiModel,
+        apiKey: store.settings.aiApiKey,
+        targetLang: store.settings.aiTargetLang,
+      ).ready;
 
   Future<void> _setTmdbKey() async {
     final store = StoreScope.of(context);
@@ -678,14 +713,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const _GroupLabel('数据'),
         _Group(
           rows: [
-            _Row(
-              icon: Icons.key,
-              color: LcbColors.sysBlue,
-              title: '填写 TMDB API Key',
-              subtitle: '只保存在本机，不进备份；留空保存即清除',
-              value: store.settings.tmdbApiKey.isEmpty ? '未设置' : '已设置',
-              onTap: _setTmdbKey,
-            ),
+            _tmdbKeyRow(store),
             _Row(
               icon: CupertinoIcons.chart_pie_fill,
               color: LcbColors.sysPurple,
@@ -1821,7 +1849,9 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
-        const _Note('点右上角 + 用链接导入徽章包；长按导入的徽章包可以更新或删除。'),
+        const _Note(
+          '当前只有内置徽章包，没有可导入的第三方徽章包；内置徽章可在上方逐枚开关。',
+        ),
         const SizedBox(height: 23),
         const _GroupLabel('效果预览'),
         _Group(
@@ -2985,7 +3015,7 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
               controller: _key,
               obscureText: true,
               decoration: const InputDecoration(
-                labelText: 'API Key（可不填）',
+                labelText: 'API Key（本机保存，翻译需填写）',
                 isDense: true,
                 border: OutlineInputBorder(),
               ),
