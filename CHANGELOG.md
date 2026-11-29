@@ -6,6 +6,26 @@ the section whose heading matches the pushed tag.
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-11-29
+
+### Changed
+- Header action icons on the resources, favourites, history and settings pages
+  now use the same filled 32px rounded tile as the home page, with matching
+  spacing. Active resource filters tint the glyph instead of the tile. The
+  history page's text-only clear action became a labelled delete icon; the
+  confirmation flow is unchanged.
+- The permanent movie-search entry is now limited to the home page. Resources
+  and favourites keep their local search, and Ctrl+K still opens search from
+  any page; only the repeated box/icon on the other roots was removed.
+
+### Fixed
+- Phone-width layouts no longer inherit desktop gutters and card sizes. Root
+  pages use compact padding, the hero banner and detail header reflow instead
+  of overflowing, the header's source/site/category shortcuts stay reachable,
+  the site picker matches the browse dialog width, and history rows now match
+  the resource cards' width. The status bar no longer covers the title, and
+  fullscreen playback locks landscape on Android.
+
 ## [0.1.6] - 2026-11-29
 
 > Re-release: this section replaces the one published with the first 0.1.6
