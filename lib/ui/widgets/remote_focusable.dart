@@ -197,6 +197,7 @@ class RemoteGestureDetector extends StatelessWidget {
     this.onTap,
     this.onTapDown,
     this.onSecondaryTap,
+    this.onLongPress,
     this.behavior,
     this.debugLabel,
     this.borderRadius = 8,
@@ -206,6 +207,7 @@ class RemoteGestureDetector extends StatelessWidget {
   final VoidCallback? onTap;
   final GestureTapDownCallback? onTapDown;
   final GestureTapCallback? onSecondaryTap;
+  final VoidCallback? onLongPress;
   final HitTestBehavior? behavior;
   final String? debugLabel;
   final double borderRadius;
@@ -220,6 +222,7 @@ class RemoteGestureDetector extends StatelessWidget {
         onTap: onTap,
         onTapDown: onTapDown,
         onSecondaryTap: onSecondaryTap,
+        onLongPress: onLongPress,
         behavior: behavior,
         child: child,
       ),

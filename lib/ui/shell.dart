@@ -1319,22 +1319,31 @@ class _HeaderContent extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 22),
-                  _HeaderAction(
-                    label: '全选',
-                    color: LcbColors.primaryDim,
-                    onTap: store.selectAllHistory,
+                  KeyedSubtree(
+                    key: const ValueKey('history-select-all-button'),
+                    child: _HeaderAction(
+                      label: '全选',
+                      color: LcbColors.primaryDim,
+                      onTap: store.selectAllHistory,
+                    ),
                   ),
                   const SizedBox(width: 18),
-                  _HeaderAction(
-                    label: '删除',
-                    color: const Color(0xFFE5484D),
-                    onTap: () => _confirmDeleteSelectedHistory(context),
+                  KeyedSubtree(
+                    key: const ValueKey('history-delete-selected-button'),
+                    child: _HeaderAction(
+                      label: '删除',
+                      color: const Color(0xFFE5484D),
+                      onTap: () => _confirmDeleteSelectedHistory(context),
+                    ),
                   ),
                   const SizedBox(width: 18),
-                  _HeaderAction(
-                    label: '完成',
-                    color: LcbColors.primaryDim,
-                    onTap: store.exitHistorySelection,
+                  KeyedSubtree(
+                    key: const ValueKey('history-done-button'),
+                    child: _HeaderAction(
+                      label: '完成',
+                      color: LcbColors.primaryDim,
+                      onTap: store.exitHistorySelection,
+                    ),
                   ),
                 ],
               );
@@ -1350,6 +1359,18 @@ class _HeaderContent extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 16),
+                // Touch screens have no right-click. This is the same batch
+                // selection mode the desktop enters with a right-click on a
+                // row; rows additionally accept a long-press.
+                KeyedSubtree(
+                  key: const ValueKey('history-select-button'),
+                  child: _HeaderGlyph(
+                    icon: CupertinoIcons.checkmark_circle,
+                    semanticLabel: '批量选择观看记录',
+                    onTap: store.beginHistorySelection,
+                  ),
+                ),
+                const SizedBox(width: 8),
                 KeyedSubtree(
                   key: const ValueKey('history-clear-button'),
                   child: _HeaderGlyph(

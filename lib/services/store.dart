@@ -402,6 +402,17 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Enter the batch-selection mode without pre-picking a row. Touch screens
+  /// have no right-click, so the history header exposes this as an explicit
+  /// 多选 entry; the rows themselves also accept a long-press, which routes to
+  /// [enterHistorySelection] and pre-picks the pressed row like the desktop
+  /// right-click does.
+  void beginHistorySelection() {
+    _selectedHistoryKeys.clear();
+    historySelecting = true;
+    notifyListeners();
+  }
+
   void toggleHistorySelection(String key) {
     if (!_selectedHistoryKeys.remove(key)) _selectedHistoryKeys.add(key);
     notifyListeners();

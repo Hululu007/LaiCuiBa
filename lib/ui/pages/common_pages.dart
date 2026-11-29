@@ -1251,6 +1251,9 @@ class _HistoryRow extends StatelessWidget {
       child: RemoteGestureDetector(
         behavior: HitTestBehavior.opaque,
         onSecondaryTap: () => store.enterHistorySelection(entry.key),
+        // Touch has no right-click: long-press a row enters the same batch
+        // selection mode with that row pre-picked, then normal taps toggle.
+        onLongPress: () => store.enterHistorySelection(entry.key),
         onTap: () {
           if (store.historySelecting) {
             store.toggleHistorySelection(entry.key);
