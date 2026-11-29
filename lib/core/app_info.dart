@@ -4,6 +4,6 @@ abstract final class LcbAppInfo {
   /// Product name shown to users. Dart package names stay snake_case, so the
   /// display name is kept here rather than derived from `package:` metadata.
   static const name = 'LaiCuiBa';
-  static const version = '0.1.7';
-  static const build = 9;
+  static const version = '0.1.8';
+  static const build = 10;
 }

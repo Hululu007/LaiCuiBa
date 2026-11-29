@@ -6,6 +6,25 @@ the section whose heading matches the pushed tag.
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-11-29
+
+### Added
+- The settings magnifier now opens 搜索设置 instead of the global movie search.
+  It expands inside the settings content area with the sidebar/bottom nav fixed,
+  shows a live result count, and each result displays a
+  `设置·子页·分组` breadcrumb that jumps straight to the owning sub-page. The
+  index is generated from the very rows the settings page renders, so it cannot
+  drift from the UI.
+
+### Fixed
+- History batch selection is now reachable on touch screens: long-pressing a row
+  enters selection with that row pre-picked (same semantics as the desktop
+  right-click), and a header multi-select action enters with an empty selection.
+  Desktop right-click behaviour is unchanged.
+- The favourites grid's poster more button is always visible on phone layouts,
+  so 取消收藏 can be reached without hover. Desktop keeps the original
+  hover-only behaviour, and other poster call sites are unaffected.
+
 ## [0.1.7] - 2026-11-29
 
 ### Changed
