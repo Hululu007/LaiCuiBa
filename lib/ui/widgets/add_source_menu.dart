@@ -112,10 +112,7 @@ void _run(BuildContext context, AddSourceAction action) {
 // ---------------------------------------------------------------------------
 
 Future<void> _importFiles(BuildContext context) async {
-  const group = XTypeGroup(
-    label: '源文件',
-    extensions: importableExtensions,
-  );
+  const group = XTypeGroup(label: '源文件', extensions: importableExtensions);
   final files = await openFiles(acceptedTypeGroups: [group]);
   if (files.isEmpty || !context.mounted) return;
   final outcome = await importPaths(files.map((file) => file.path));
@@ -159,7 +156,8 @@ Future<void> _finishImport(BuildContext context, ImportOutcome outcome) async {
   final store = StoreScope.of(context);
   var group = '';
   if (outcome.sources.length > 1 && context.mounted) {
-    group = await showImportGroupForm(
+    group =
+        await showImportGroupForm(
           context,
           count: outcome.sources.length,
           existing: store.customGroups,
@@ -287,11 +285,20 @@ Widget _sheet({required Widget child}) => Dialog(
   backgroundColor: Colors.white,
   insetPadding: EdgeInsets.zero,
   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-  child: SizedBox(
-    width: _sheetWidth,
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(22, 18, 16, 18),
-      child: child,
+  // 和一级菜单一样限高 + 可滚动：二级表单字段多时（尤其 TV 矮视口）
+  // 也不能把末尾的按钮裁掉。
+  child: LayoutBuilder(
+    builder: (context, constraints) => ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+      child: SingleChildScrollView(
+        child: SizedBox(
+          width: _sheetWidth,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 18, 16, 18),
+            child: child,
+          ),
+        ),
+      ),
     ),
   ),
 );
@@ -699,11 +706,7 @@ class _ServerFormState extends State<_ServerForm> {
         children: [
           _TitleRow(widget.title),
           const SizedBox(height: 16),
-          _Field(
-            controller: _name,
-            hint: '名称（可不填）',
-            icon: CupertinoIcons.at,
-          ),
+          _Field(controller: _name, hint: '名称（可不填）', icon: CupertinoIcons.at),
           const SizedBox(height: 12),
           _Field(
             controller: _url,
@@ -720,17 +723,12 @@ class _ServerFormState extends State<_ServerForm> {
           const SizedBox(height: 12),
           _Field(
             controller: _password,
-            hint: widget.type == 'webdav'
-                ? '密码（保存在本机配置里，用于每次访问）'
-                : '密码（不保存）',
+            hint: widget.type == 'webdav' ? '密码（保存在本机配置里，用于每次访问）' : '密码（不保存）',
             icon: CupertinoIcons.lock,
             obscure: true,
           ),
           const SizedBox(height: 10),
-          const Text(
-            '点「添加」时会真正登录一次；成功后只保存登录令牌，密码不写入本机。',
-            style: _noteStyle,
-          ),
+          const Text('点「添加」时会真正登录一次；成功后只保存登录令牌，密码不写入本机。', style: _noteStyle),
           if (_error != null) ...[
             const SizedBox(height: 8),
             Text(
@@ -741,9 +739,7 @@ class _ServerFormState extends State<_ServerForm> {
           ],
           const SizedBox(height: 12),
           _PrimaryButton(
-            label: _busy
-                ? (widget.type == 'webdav' ? '正在连接…' : '正在登录…')
-                : '添加',
+            label: _busy ? (widget.type == 'webdav' ? '正在连接…' : '正在登录…') : '添加',
             onTap: _ready ? _save : null,
           ),
         ],
@@ -765,104 +761,111 @@ class _AddSourceMenu extends StatelessWidget {
       backgroundColor: Colors.white,
       insetPadding: EdgeInsets.zero,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      child: const SizedBox(
-        width: 520,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(22, 18, 16, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _TitleRow('添加资源'),
-              SizedBox(height: 14),
-              _GroupLabel('媒体服务器'),
-              _Group(
-                rows: [
-                  _MenuRow(
-                    icon: CupertinoIcons.tv,
-                    color: LcbColors.sysGreen,
-                    title: 'Emby 服务器',
-                    subtitle: '用账号登录自己的或朋友分享的 Emby',
-                    action: AddSourceAction.emby,
-                  ),
-                  _MenuRow(
-                    icon: CupertinoIcons.play_circle_fill,
-                    color: LcbColors.sysBlue,
-                    title: '飞牛影视 / Jellyfin',
-                    subtitle: '飞牛 NAS（fnOS）影视与 Jellyfin 服务器',
-                    action: AddSourceAction.jellyfin,
-                  ),
-                  _MenuRow(
-                    icon: CupertinoIcons.folder_fill,
-                    color: LcbColors.sysIndigo,
-                    title: 'WebDAV / AList 网盘',
-                    subtitle: 'AList、群晖、坚果云等共享目录，按目录当片单',
-                    action: AddSourceAction.webdav,
-                  ),
-                ],
+      child: LayoutBuilder(
+        builder: (context, constraints) => ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+          child: const SingleChildScrollView(
+            child: SizedBox(
+              width: 520,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(22, 18, 16, 18),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _TitleRow('添加资源'),
+                    SizedBox(height: 14),
+                    _GroupLabel('媒体服务器'),
+                    _Group(
+                      rows: [
+                        _MenuRow(
+                          icon: CupertinoIcons.tv,
+                          color: LcbColors.sysGreen,
+                          title: 'Emby 服务器',
+                          subtitle: '用账号登录自己的或朋友分享的 Emby',
+                          action: AddSourceAction.emby,
+                        ),
+                        _MenuRow(
+                          icon: CupertinoIcons.play_circle_fill,
+                          color: LcbColors.sysBlue,
+                          title: '飞牛影视 / Jellyfin',
+                          subtitle: '飞牛 NAS（fnOS）影视与 Jellyfin 服务器',
+                          action: AddSourceAction.jellyfin,
+                        ),
+                        _MenuRow(
+                          icon: CupertinoIcons.folder_fill,
+                          color: LcbColors.sysIndigo,
+                          title: 'WebDAV / AList 网盘',
+                          subtitle: 'AList、群晖、坚果云等共享目录，按目录当片单',
+                          action: AddSourceAction.webdav,
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 16),
+                    _GroupLabel('影视源'),
+                    _Group(
+                      rows: [
+                        _MenuRow(
+                          icon: CupertinoIcons.square_stack_3d_up,
+                          color: LcbColors.sysBlueDark,
+                          title: 'TVBox 影视源',
+                          subtitle: '填配置地址；电脑版能用其中的采集站与 Python 站点',
+                          action: AddSourceAction.tvboxUrl,
+                        ),
+                        _MenuRow(
+                          icon: CupertinoIcons.waveform_path_ecg,
+                          color: LcbColors.sysOrange,
+                          title: '直播频道',
+                          subtitle: 'M3U / TXT 直播列表地址',
+                          action: AddSourceAction.liveUrl,
+                        ),
+                        _MenuRow(
+                          icon: CupertinoIcons.doc_text,
+                          color: LcbColors.sysSky,
+                          title: '粘贴站点 / 配置文本',
+                          subtitle: '一两个站点（含 js 源），或整份配置 JSON',
+                          action: AddSourceAction.pasteText,
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 16),
+                    _GroupLabel('从本地导入'),
+                    _Group(
+                      rows: [
+                        _MenuRow(
+                          icon: CupertinoIcons.arrow_down_doc_fill,
+                          color: LcbColors.sysIndigo,
+                          title: '导入文件',
+                          subtitle: 'py / php / TVBox 配置 / 直播列表，可多选',
+                          action: AddSourceAction.importFiles,
+                        ),
+                        _MenuRow(
+                          icon: CupertinoIcons.waveform_path_ecg,
+                          color: LcbColors.sysOrange,
+                          title: '导入直播列表文件',
+                          subtitle: '本地 M3U / TXT 直播源，可多选',
+                          action: AddSourceAction.importLive,
+                        ),
+                        _MenuRow(
+                          icon: CupertinoIcons.folder_fill,
+                          color: LcbColors.sysPurple,
+                          title: '导入文件夹里的源',
+                          subtitle: '递归导入文件夹中的 py / php / json / txt / m3u',
+                          action: AddSourceAction.importFolder,
+                        ),
+                        _MenuRow(
+                          icon: CupertinoIcons.archivebox_fill,
+                          color: LcbColors.sysGray,
+                          title: '从 ZIP 本地包导入',
+                          subtitle: 'TVBox 本地包、drpy-node（DS）本地包、PHP 源包',
+                          action: AddSourceAction.importZip,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-              SizedBox(height: 16),
-              _GroupLabel('影视源'),
-              _Group(
-                rows: [
-                  _MenuRow(
-                    icon: CupertinoIcons.square_stack_3d_up,
-                    color: LcbColors.sysBlueDark,
-                    title: 'TVBox 影视源',
-                    subtitle: '填配置地址；电脑版能用其中的采集站与 Python 站点',
-                    action: AddSourceAction.tvboxUrl,
-                  ),
-                  _MenuRow(
-                    icon: CupertinoIcons.waveform_path_ecg,
-                    color: LcbColors.sysOrange,
-                    title: '直播频道',
-                    subtitle: 'M3U / TXT 直播列表地址',
-                    action: AddSourceAction.liveUrl,
-                  ),
-                  _MenuRow(
-                    icon: CupertinoIcons.doc_text,
-                    color: LcbColors.sysSky,
-                    title: '粘贴站点 / 配置文本',
-                    subtitle: '一两个站点（含 js 源），或整份配置 JSON',
-                    action: AddSourceAction.pasteText,
-                  ),
-                ],
-              ),
-              SizedBox(height: 16),
-              _GroupLabel('从本地导入'),
-              _Group(
-                rows: [
-                  _MenuRow(
-                    icon: CupertinoIcons.arrow_down_doc_fill,
-                    color: LcbColors.sysIndigo,
-                    title: '导入文件',
-                    subtitle: 'py / php / TVBox 配置 / 直播列表，可多选',
-                    action: AddSourceAction.importFiles,
-                  ),
-                  _MenuRow(
-                    icon: CupertinoIcons.waveform_path_ecg,
-                    color: LcbColors.sysOrange,
-                    title: '导入直播列表文件',
-                    subtitle: '本地 M3U / TXT 直播源，可多选',
-                    action: AddSourceAction.importLive,
-                  ),
-                  _MenuRow(
-                    icon: CupertinoIcons.folder_fill,
-                    color: LcbColors.sysPurple,
-                    title: '导入文件夹里的源',
-                    subtitle: '递归导入文件夹中的 py / php / json / txt / m3u',
-                    action: AddSourceAction.importFolder,
-                  ),
-                  _MenuRow(
-                    icon: CupertinoIcons.archivebox_fill,
-                    color: LcbColors.sysGray,
-                    title: '从 ZIP 本地包导入',
-                    subtitle: 'TVBox 本地包、drpy-node（DS）本地包、PHP 源包',
-                    action: AddSourceAction.importZip,
-                  ),
-                ],
-              ),
-            ],
+            ),
           ),
         ),
       ),
