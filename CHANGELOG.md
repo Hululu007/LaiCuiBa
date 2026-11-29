@@ -6,6 +6,49 @@ the section whose heading matches the pushed tag.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-11-29
+
+### Added
+- 下载管理 hands real playback links to the viewer's own download tool instead
+  of faking a download engine. The detail dialog lists each episode's real URL
+  without rendering it, with a per-episode copy button and a 复制全部 button;
+  sources that need a `play` round-trip are resolved before copying and a failed
+  resolution copies nothing. Batch copy writes `名称<TAB>URL` per line so common
+  download tools can split it for named files, keeping the original episode
+  index even when an episode fails to resolve.
+- 内置徽章 is now a real sub-page listing all 20 built-in badges grouped by
+  分辨率 / HDR / 音频规格 / 来源, with one switch each writing back to the
+  badge preferences. Cards, detail and the player all follow the enabled set.
+- 清理 TMDB 缓存 now reads and clears a real on-disk cache; hits skip the
+  network, and failed responses (401 / HTTP errors / malformed JSON) are never
+  cached. The settings row shows the real file count and size.
+
+### Changed
+- 账号管理 opens the real TMDB API Key entry and reports whether a key is set;
+  AI 大模型 opens the real subtitle-translation config dialog. Both used to be
+  explanatory placeholders. The badge-pack note now matches the actual state:
+  only built-in badges exist, no third-party pack import.
+- Settings rows with no implementation are now honest read-only rows labelled
+  `本版未接入` instead of switches that wrote preferences nothing ever read
+  (startup stats/notifications, theme, language, adaptive colour, TV keyboard,
+  auto kernel switch, live switch style, Korean layout, background playback,
+  second home screen). Old preferences still load; the fields are untouched.
+- README documents the release build and the runtime packaging step; the
+  playback-error and subtitle/danmaku settings entries are back from a previous
+  regression.
+
+### Fixed
+- Toggling danmaku off in the player bar now persists to settings, and installs
+  that had the old on-by-default value stored are migrated off once.
+- 隐藏状态栏 now really hides the Android system bar via
+  `SystemChrome.setEnabledSystemUIMode` (immersive when on, edge-to-edge when
+  off) at startup and on change; Windows has no system bar and is skipped.
+- 字幕 / 弹幕 / 字幕网站 / 弹幕源 are reachable from settings again after an
+  earlier rewrite dropped the two navigation rows.
+- A release build now bundles Node / Python: `sync_runtime.sh --release` copies
+  the assembled runtimes next to the exe after the build, so the packaged app
+  has working sources (previously it started with every source unavailable).
+
 ## [0.1.4] - 2026-11-29
 
 ### Added
