@@ -149,6 +149,33 @@ jobs:
       - name: Enable Android
         run: flutter config --enable-android
 
+      # APKs must share one signing identity with local builds: Android blocks
+      # upgrades when the certificate changes. The keystore is never committed;
+      # CI restores it from Secrets and fails loudly if they are absent rather
+      # than silently falling back to a per-runner debug key.
+      - name: Restore release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing Android signing secret: $name"
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/laicuiba-player.keystore
+          cat > android/key.properties <<EOF
+          storeFile=app/laicuiba-player.keystore
+          storePassword=$STORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          test -s android/app/laicuiba-player.keystore
+          test -s android/key.properties
+
       - name: Build release APKs
         run: |
           # setup-python puts 3.11 at the front of PATH; Chaquopy's buildPython
