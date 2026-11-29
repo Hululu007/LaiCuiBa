@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
+import 'remote_focusable.dart';
 
 /// A horizontal rail of posters that can be paged with the mouse.
 ///
@@ -88,8 +89,10 @@ class _LcbRailState extends State<LcbRail> {
     final position = _controller.position;
     final step = widget.cardWidth + widget.gap;
     final perPage = (position.viewportDimension / step).ceil();
-    final target = (position.pixels + perPage * step * direction)
-        .clamp(0.0, position.maxScrollExtent);
+    final target = (position.pixels + perPage * step * direction).clamp(
+      0.0,
+      position.maxScrollExtent,
+    );
     if ((target - position.pixels).abs() < 0.5) return;
     _controller.animateTo(
       target,
@@ -162,10 +165,7 @@ class _LcbRailState extends State<LcbRail> {
           opacity: visible ? 1 : 0,
           duration: const Duration(milliseconds: 160),
           curve: Curves.easeOut,
-          child: _RailArrow(
-            left: left,
-            onTap: () => _page(left ? -1 : 1),
-          ),
+          child: _RailArrow(left: left, onTap: () => _page(left ? -1 : 1)),
         ),
       ),
     );
@@ -192,7 +192,7 @@ class _RailArrowState extends State<_RailArrow> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
@@ -212,7 +212,9 @@ class _RailArrowState extends State<_RailArrow> {
             ],
           ),
           child: Icon(
-            widget.left ? CupertinoIcons.chevron_left : CupertinoIcons.chevron_right,
+            widget.left
+                ? CupertinoIcons.chevron_left
+                : CupertinoIcons.chevron_right,
             size: 20,
             color: Colors.white,
           ),

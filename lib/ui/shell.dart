@@ -37,6 +37,7 @@ import 'widgets/browse_dialog.dart';
 import 'widgets/shell_header.dart';
 import 'widgets/shell_bottom_nav.dart';
 import 'widgets/remote_nav_focus.dart';
+import 'widgets/remote_focusable.dart';
 import 'widgets/add_source_menu.dart';
 import 'widgets/site_picker_dialog.dart';
 import 'widgets/source_dialogs.dart';
@@ -243,11 +244,7 @@ class _ShellState extends State<Shell> {
 
   /// Opens one category as a paged grid, replacing the page in the content
   /// column (the sidebar keeps its 首页 selection).
-  void _openGrid(
-    String title,
-    String typeId,
-    Map<String, String> filters,
-  ) {
+  void _openGrid(String title, String typeId, Map<String, String> filters) {
     setState(() {
       _detail = null;
       _detailEpisode = null;
@@ -345,20 +342,20 @@ class _ShellState extends State<Shell> {
     // only serve it to the referer the source scraped with. Resolve through the
     // source even though the row already carries a URL.
     if (_store.resolvesPlayUrl) {
-      _store
-          .playTargetReal(item, flag: line?.name, nid: episodeIndex)
-          .then((target) {
-            if (!mounted || target == null || target.url.isEmpty) return;
-            if (_navigatedAway(item)) return;
-            _showPlayer(
-              item,
-              episodeIndex,
-              lineIndex,
-              target.url,
-              extraHeaders: target.headers,
-              carry: carry,
-            );
-          });
+      _store.playTargetReal(item, flag: line?.name, nid: episodeIndex).then((
+        target,
+      ) {
+        if (!mounted || target == null || target.url.isEmpty) return;
+        if (_navigatedAway(item)) return;
+        _showPlayer(
+          item,
+          episodeIndex,
+          lineIndex,
+          target.url,
+          extraHeaders: target.headers,
+          carry: carry,
+        );
+      });
       return;
     }
 
@@ -399,7 +396,8 @@ class _ShellState extends State<Shell> {
     // [carry] wins over that: it is where the viewer was a moment ago, when the
     // page is being reopened on another line, and it already carries its own
     // total so the same check still applies.
-    final resume = carry ??
+    final resume =
+        carry ??
         (episodeIndex == null
             ? null
             : _store.resumePointFor(item, episodeIndex: episodeIndex));
@@ -417,10 +415,9 @@ class _ShellState extends State<Shell> {
         url: url,
         preloadFile: cached,
         headers: {..._store.playbackHeaders, ...extraHeaders},
-        subtitle: StoreScope.of(context).siteNameOfKey(
-          item.siteKey,
-          fallback: item.sourceName ?? '',
-        ),
+        subtitle: StoreScope.of(
+          context,
+        ).siteNameOfKey(item.siteKey, fallback: item.sourceName ?? ''),
         episodes: item.episodes,
         episodeIndex: episodeIndex,
         lineIndex: lineIndex,
@@ -509,10 +506,7 @@ class _ShellState extends State<Shell> {
   void _autoSwitchLine(_PlayerSession session, ResumePoint carry) {
     if (session.lines.length < 2) return;
     final key = _lineAttemptKey(session.item, session.episodeIndex);
-    final attempts = _autoLineAttempts.putIfAbsent(
-      key,
-      () => LineAutoSwitch(),
-    );
+    final attempts = _autoLineAttempts.putIfAbsent(key, () => LineAutoSwitch());
     attempts.markTried(session.lineIndex);
     final next = attempts.next(session.lineIndex, session.lines.length);
     if (next == null || next == session.lineIndex) return;
@@ -639,9 +633,7 @@ class _ShellState extends State<Shell> {
             secondarySubtitle: SecondarySubtitle.parse(
               _store.settings.secondarySubtitle,
             ),
-            initialSubtitleFile: _store.externalSubtitleFor(
-              player.subtitleKey,
-            ),
+            initialSubtitleFile: _store.externalSubtitleFor(player.subtitleKey),
             onSubtitleFile: (path) =>
                 _store.saveExternalSubtitle(player.subtitleKey, path),
             danmakuSources: _store.danmakuSources,
@@ -683,11 +675,8 @@ class _ShellState extends State<Shell> {
             onOutro: () => _onOutro(player),
             onDurationChanged: _onDurationChanged,
             onClose: _closePlayer,
-            onProgress: (pos, dur) => _recordProgress(
-              player,
-              position: pos,
-              duration: dur,
-            ),
+            onProgress: (pos, dur) =>
+                _recordProgress(player, position: pos, duration: dur),
           ),
       ],
     );
@@ -706,17 +695,17 @@ class _ShellState extends State<Shell> {
         top: true,
         bottom: false,
         child: LcbSearchScope(
-        search: _search,
-        child: LcbDetailScope(
-          open: _openDetail,
-          child: LcbNavScope(
-            openPage: _select,
-            child: LcbPlayScope(
-              play: _playItem,
-              child: LcbGridScope(
-                open: _openGrid,
-                child: LcbPageHeaderScope(
-                  controller: _header,
+          search: _search,
+          child: LcbDetailScope(
+            open: _openDetail,
+            child: LcbNavScope(
+              openPage: _select,
+              child: LcbPlayScope(
+                play: _playItem,
+                child: LcbGridScope(
+                  open: _openGrid,
+                  child: LcbPageHeaderScope(
+                    controller: _header,
                     child: CallbackShortcuts(
                       bindings: {
                         // The field advertises Ctrl+K, so it has to work from
@@ -725,68 +714,72 @@ class _ShellState extends State<Shell> {
                           LogicalKeyboardKey.keyK,
                           control: true,
                         ): _openSearch,
-                        const SingleActivator(
-                          LogicalKeyboardKey.escape,
-                        ): _closeSearch,
+                        const SingleActivator(LogicalKeyboardKey.escape):
+                            _closeSearch,
                         // 原版「老板键」：当前是应用内热键，藏窗后靠点任务栏恢复。
                         shortcuts.bossKeyActivator: _triggerBossKey,
-                        // 方向键/确认键在侧栏 5 项之间移动焦点。Compact 底栏的
-                        // 节点没挂进树，不注册这些绑定，避免方向键落空。
-                        if (!compact) ..._navFocus.bindings,
+                        // 侧栏 5 项走显式线性序列（上次 TV 自证已通过）。顶栏和
+                        // 卡片的 RemoteFocusable 会就地消费方向键并触发自己的
+                        // 遍历，不会冒泡到这里被弹回侧栏。
+                        if (!compact) ...{
+                          ..._navFocus.bindings,
+                          // 右键不在侧栏内循环，而是跨出侧栏进入顶栏/内容区。
+                          // 侧栏与顶栏不在同一行，方向遍历按几何找不到落点。
+                          const SingleActivator(LogicalKeyboardKey.arrowRight):
+                              RemoteFocusRegistry.focusFirst,
+                        },
                       },
-                    child: Focus(
-                      autofocus: true,
-                      child: Column(
-                        children: [
-                          ShellHeader(
-                            compact: compact,
-                            content: _HeaderContent(
-                              page: _page,
-                              detail: _detail != null,
-                              onOpenSearch: _openSearch,
-                              onCloseSearch: _closeSearch,
-                              onSelectPage: _select,
-                              onOpenBrowse: _openBrowse,
-                              grid: _grid != null,
-                              resources: _resources,
+                      child: Focus(
+                        autofocus: true,
+                        child: Column(
+                          children: [
+                            ShellHeader(
                               compact: compact,
+                              content: _HeaderContent(
+                                page: _page,
+                                detail: _detail != null,
+                                onOpenSearch: _openSearch,
+                                onCloseSearch: _closeSearch,
+                                onSelectPage: _select,
+                                onOpenBrowse: _openBrowse,
+                                grid: _grid != null,
+                                resources: _resources,
+                                compact: compact,
+                              ),
                             ),
-                          ),
-                          Expanded(
-                            child: Row(
-                              // Stretch, otherwise a page whose content is
-                              // shorter than the viewport (the detail page)
-                              // gets centred and floats down.
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (!compact)
-                                  _Sidebar(
-                                    current: _page,
-                                    onSelect: _select,
-                                    navFocus: _navFocus,
+                            Expanded(
+                              child: Row(
+                                // Stretch, otherwise a page whose content is
+                                // shorter than the viewport (the detail page)
+                                // gets centred and floats down.
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (!compact)
+                                    _Sidebar(
+                                      current: _page,
+                                      onSelect: _select,
+                                      navFocus: _navFocus,
+                                    ),
+                                  Expanded(
+                                    child: Builder(
+                                      // Detail wins over search: tapping a result
+                                      // opens the detail page while the search
+                                      // stays open, so going back returns to the
+                                      // results.
+                                      builder: (ctx) => _detail != null
+                                          ? _body()
+                                          : (LcbSearchScope.of(ctx).isOpen
+                                                ? const SearchPage()
+                                                : _body()),
+                                    ),
                                   ),
-                                Expanded(
-                                  child: Builder(
-                                    // Detail wins over search: tapping a result
-                                    // opens the detail page while the search
-                                    // stays open, so going back returns to the
-                                    // results.
-                                    builder: (ctx) => _detail != null
-                                        ? _body()
-                                        : (LcbSearchScope.of(ctx).isOpen
-                                              ? const SearchPage()
-                                              : _body()),
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                          if (compact)
-                            ShellBottomNav(
-                              current: _page,
-                              onSelect: _select,
-                            ),
-                        ],
+                            if (compact)
+                              ShellBottomNav(current: _page, onSelect: _select),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -794,7 +787,6 @@ class _ShellState extends State<Shell> {
               ),
             ),
           ),
-        ),
         ),
       ),
     );
@@ -1112,10 +1104,7 @@ class _HeaderContent extends StatelessWidget {
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text(
-              '删除',
-              style: TextStyle(color: Color(0xFFE5484D)),
-            ),
+            child: const Text('删除', style: TextStyle(color: Color(0xFFE5484D))),
           ),
         ],
       ),
@@ -1359,7 +1348,8 @@ class _HeaderContent extends StatelessWidget {
                 const SizedBox(width: 18),
                 _HeaderGlyph(
                   icon: CupertinoIcons.pencil,
-                  onTap: () => _showSettingsHint(context, '编辑组件', '页面编辑与组件仓库请在这个页面里操作。'),
+                  onTap: () =>
+                      _showSettingsHint(context, '编辑组件', '页面编辑与组件仓库请在这个页面里操作。'),
                 ),
                 const SizedBox(width: 18),
                 _HeaderGlyph(
@@ -1373,7 +1363,8 @@ class _HeaderContent extends StatelessWidget {
                 const SizedBox(width: 18),
                 _HeaderGlyph(
                   icon: CupertinoIcons.plus,
-                  onTap: () => _showSettingsHint(context, '新建页面', '请在这个页面底部点「新建页面」。'),
+                  onTap: () =>
+                      _showSettingsHint(context, '新建页面', '请在这个页面底部点「新建页面」。'),
                 ),
               ] else if (header.title == '媒体徽章') ...[
                 const SizedBox(width: 18),
@@ -1388,10 +1379,7 @@ class _HeaderContent extends StatelessWidget {
               ],
             ] else ...[
               const SizedBox(width: 18),
-              _HeaderGlyph(
-                icon: CupertinoIcons.search,
-                onTap: onOpenSearch,
-              ),
+              _HeaderGlyph(icon: CupertinoIcons.search, onTap: onOpenSearch),
             ],
           ],
         );
@@ -1441,7 +1429,7 @@ class _BackButtonState extends State<_BackButton> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: widget.onTap,
         child: Container(
           width: isCircle ? widget.circle : 30,
@@ -1539,7 +1527,7 @@ class _SourceChipState extends State<_SourceChip> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: widget.onTap,
         behavior: HitTestBehavior.opaque,
         child: Container(
@@ -1607,7 +1595,7 @@ class _IconGhostState extends State<_IconGhost> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: widget.onTap,
         child: Container(
           width: 32,
@@ -1645,7 +1633,7 @@ class _HeaderGlyphState extends State<_HeaderGlyph> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: widget.onTap,
         child: Container(
           width: 32,
@@ -1700,7 +1688,7 @@ class _FavoritesHeaderTabs extends StatelessWidget {
       final selected = i == activeTab;
       return MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(
+        child: RemoteGestureDetector(
           onTap: () => store.setFavoritesTab(i),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -1764,7 +1752,7 @@ class _HeaderIconButtonState extends State<_HeaderIconButton> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: widget.onTap,
         child: Container(
           width: 28,
@@ -1788,11 +1776,7 @@ class _HeaderIconButtonState extends State<_HeaderIconButton> {
 /// header's three buttons: a transparent 28px tile with a quiet glyph that
 /// darkens on hover, instead of a permanently filled #F6F6F8 square.
 class _HeaderToolIcon extends StatefulWidget {
-  const _HeaderToolIcon({
-    required this.icon,
-    this.onTap,
-    this.active = false,
-  });
+  const _HeaderToolIcon({required this.icon, this.onTap, this.active = false});
 
   final IconData icon;
 
@@ -1827,8 +1811,8 @@ class _HeaderToolIconState extends State<_HeaderToolIcon> {
         color: widget.active
             ? LcbColors.primary
             : _hover
-                ? LcbColors.text
-                : LcbColors.settingsQuiet,
+            ? LcbColors.text
+            : LcbColors.settingsQuiet,
       ),
     );
     if (widget.onTap == null) return box;
@@ -1836,7 +1820,7 @@ class _HeaderToolIconState extends State<_HeaderToolIcon> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: widget.onTap,
         behavior: HitTestBehavior.opaque,
         child: box,
@@ -1853,7 +1837,7 @@ class _CompactSearchButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => RemoteGestureDetector(
     onTap: onTap,
     child: Container(
       width: 36,
@@ -1889,7 +1873,7 @@ class _SearchBoxState extends State<_SearchBox> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: widget.onTap,
         child: Container(
           width: 232,
@@ -2007,7 +1991,7 @@ class _SearchField extends StatelessWidget {
           if (search.query.isNotEmpty)
             MouseRegion(
               cursor: SystemMouseCursors.click,
-              child: GestureDetector(
+              child: RemoteGestureDetector(
                 onTap: search.clearQuery,
                 child: Container(
                   width: 18,
@@ -2042,7 +2026,7 @@ class _StrictPill extends StatelessWidget {
     final on = search.strict;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: search.toggleStrict,
         child: Container(
           width: 42,
@@ -2075,7 +2059,7 @@ class _SourcePickerButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: () => showSearchSourcesSheet(context),
         child: const Padding(
           padding: EdgeInsets.all(4),
@@ -2099,7 +2083,7 @@ class _CancelButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: onTap,
         child: const Padding(
           padding: EdgeInsets.symmetric(vertical: 8),

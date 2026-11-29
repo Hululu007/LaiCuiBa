@@ -11,7 +11,8 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
 
 import '../../services/player/focus_navigation.dart';
 
@@ -19,8 +20,7 @@ class RemoteNavFocus {
   RemoteNavFocus({required this.length, required this.onActivate})
     : _nav = FocusNavigation(length: length),
       nodes = [
-        for (var i = 0; i < length; i++)
-          FocusNode(debugLabel: 'LcbNavItem$i'),
+        for (var i = 0; i < length; i++) FocusNode(debugLabel: 'LcbNavItem$i'),
       ];
 
   final int length;
@@ -32,10 +32,14 @@ class RemoteNavFocus {
 
   /// CallbackShortcuts 绑定表：上下左右移动、确认键激活当前项。
   Map<ShortcutActivator, VoidCallback> get bindings => {
-    const SingleActivator(LogicalKeyboardKey.arrowUp): () => _move(FocusMove.previous),
-    const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _move(FocusMove.previous),
-    const SingleActivator(LogicalKeyboardKey.arrowDown): () => _move(FocusMove.next),
-    const SingleActivator(LogicalKeyboardKey.arrowRight): () => _move(FocusMove.next),
+    const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+        _move(FocusMove.previous),
+    const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+        _move(FocusMove.previous),
+    const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+        _move(FocusMove.next),
+    const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+        _move(FocusMove.next),
     const SingleActivator(LogicalKeyboardKey.select): _activate,
     const SingleActivator(LogicalKeyboardKey.enter): _activate,
     const SingleActivator(LogicalKeyboardKey.space): _activate,
@@ -60,11 +64,28 @@ class RemoteNavFocus {
   }
 
   /// 用 Focus 包住第 [index] 个导航项，画焦点框，并在获得焦点时同步索引。
+  ///
+  /// onKey 只处理确认键；方向键返回 ignored 冒泡给 WidgetsApp 的方向键遍历，
+  /// 这样焦点才能按几何走到顶栏和网格，而不再被侧栏独占。旧调用方若自己在
+  /// 外层挂了 [bindings]，方向键会先被那层消费，行为保持不变。
   Widget wrap(int index, Widget child, {Color? focusColor}) {
     return Focus(
       focusNode: nodes[index],
       onFocusChange: (focused) {
         if (focused) _nav.select(index);
+      },
+      onKeyEvent: (node, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isAltPressed ||
+            HardwareKeyboard.instance.isMetaPressed) {
+          return KeyEventResult.ignored;
+        }
+        if (isActivateKey(event.logicalKey)) {
+          onActivate(index);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
       },
       child: Builder(
         builder: (context) {

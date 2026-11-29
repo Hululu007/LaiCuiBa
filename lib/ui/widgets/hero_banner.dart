@@ -8,6 +8,7 @@ import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import 'poster_art.dart';
+import 'remote_focusable.dart';
 
 /// Full-bleed hero carousel.
 ///
@@ -121,7 +122,7 @@ class _HeroBannerState extends State<HeroBanner> {
                         Color(0x00FFFFFF),
                         Color(0x00FFFFFF),
                         Color(0x80FFFFFF),
-                        Color(0xFFFFFFFF)
+                        Color(0xFFFFFFFF),
                       ],
                       // The original only reaches pure white 9px lower than a
                       // 0.96 end stop did: 613 against our 604.
@@ -196,7 +197,10 @@ class _HeroPoster extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         boxShadow: const [
           BoxShadow(
-              color: Color(0x59000000), blurRadius: 34, offset: Offset(0, 14)),
+            color: Color(0x59000000),
+            blurRadius: 34,
+            offset: Offset(0, 14),
+          ),
         ],
       ),
       clipBehavior: Clip.antiAlias,
@@ -232,9 +236,10 @@ class _HeroCopy extends StatelessWidget {
             color: Colors.white,
             shadows: const [
               Shadow(
-                  color: Color(0x4D000000),
-                  blurRadius: 18,
-                  offset: Offset(0, 3))
+                color: Color(0x4D000000),
+                blurRadius: 18,
+                offset: Offset(0, 3),
+              ),
             ],
           ),
         ),
@@ -382,7 +387,7 @@ class _PillButtonState extends State<_PillButton> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 140),
@@ -397,9 +402,10 @@ class _PillButtonState extends State<_PillButton> {
             boxShadow: filled
                 ? const [
                     BoxShadow(
-                        color: Color(0x409186C2),
-                        blurRadius: 16,
-                        offset: Offset(0, 6))
+                      color: Color(0x409186C2),
+                      blurRadius: 16,
+                      offset: Offset(0, 6),
+                    ),
                   ]
                 : null,
           ),
@@ -411,7 +417,10 @@ class _PillButtonState extends State<_PillButton> {
               Text(
                 widget.label,
                 style: const TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w600, color: fg),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                ),
               ),
             ],
           ),
@@ -429,7 +438,7 @@ class _Dot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return RemoteGestureDetector(
       onTap: onTap,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,

@@ -12,6 +12,7 @@ import '../../services/store.dart';
 import '../widgets/manage_folders_sheet.dart';
 import '../widgets/media_card.dart';
 import '../widgets/poster_art.dart';
+import '../widgets/remote_focusable.dart';
 import '../widgets/source_dialogs.dart';
 
 /// 资源页：源订阅与网络挂载的列表。
@@ -304,7 +305,7 @@ class _GroupHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Padding(
@@ -339,7 +340,7 @@ class _GroupHeader extends StatelessWidget {
               ),
               if (onManage != null) ...[
                 const Spacer(),
-                GestureDetector(
+                RemoteGestureDetector(
                   key: ValueKey('resource-group-menu-$label'),
                   behavior: HitTestBehavior.opaque,
                   onTap: onManage,
@@ -371,16 +372,14 @@ class _SelectFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final count = state.selectedCount;
-    final allPicked =
-        visibleIds.isNotEmpty && count >= visibleIds.length;
+    final allPicked = visibleIds.isNotEmpty && count >= visibleIds.length;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Row(
         children: [
           TextButton(
-            onPressed: () => allPicked
-                ? state.clearSelected()
-                : state.selectAll(visibleIds),
+            onPressed: () =>
+                allPicked ? state.clearSelected() : state.selectAll(visibleIds),
             style: TextButton.styleFrom(
               padding: EdgeInsets.zero,
               minimumSize: Size.zero,
@@ -649,7 +648,7 @@ class _SourceCard extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(
+        child: RemoteGestureDetector(
           onTap: onTap,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -781,14 +780,11 @@ class _SourceCard extends StatelessWidget {
                 // checkbox on the same row would be ambiguous to click.
                 if (onMenu != null) ...[
                   const SizedBox(width: 8),
-                  GestureDetector(
+                  RemoteGestureDetector(
                     onTap: onMenu,
                     behavior: HitTestBehavior.opaque,
                     child: const Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 6,
-                      ),
+                      padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                       child: Icon(
                         CupertinoIcons.ellipsis,
                         size: 18,
@@ -856,9 +852,7 @@ class FavoritesPage extends StatelessWidget {
     final query = store.favoritesQuery.trim();
     final visible = query.isEmpty
         ? store.visibleFavorites
-        : store.visibleFavorites
-            .where((e) => e.title.contains(query))
-            .toList();
+        : store.visibleFavorites.where((e) => e.title.contains(query)).toList();
 
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
@@ -947,9 +941,7 @@ class _FavoritesBody extends StatelessWidget {
             onSelected: onFolderSelected,
           ),
         ),
-        Expanded(
-          child: _FavoritesGrid(entries: favorites),
-        ),
+        Expanded(child: _FavoritesGrid(entries: favorites)),
       ],
     );
   }
@@ -1017,7 +1009,7 @@ class _FolderChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textColor = selected ? Colors.white : LcbColors.text;
-    return GestureDetector(
+    return RemoteGestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -1055,10 +1047,7 @@ Future<void> _showFavoriteMenu(
     items: const [
       PopupMenuItem<String>(
         value: 'remove',
-        child: Text(
-          '取消收藏',
-          style: TextStyle(color: Color(0xFFE5484D)),
-        ),
+        child: Text('取消收藏', style: TextStyle(color: Color(0xFFE5484D))),
       ),
     ],
   );
@@ -1111,8 +1100,7 @@ class _FavoritesGrid extends StatelessWidget {
               item: item,
               width: cellWidth,
               onTap: () => LcbDetailScope.openOf(context, item),
-              onMore: (position) =>
-                  _showFavoriteMenu(context, entry, position),
+              onMore: (position) => _showFavoriteMenu(context, entry, position),
             );
           },
         );
@@ -1146,8 +1134,7 @@ class HistoryPage extends StatelessWidget {
           );
         }
         return ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context)
-              .copyWith(scrollbars: false),
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
               LcbMetrics.pagePadding,
@@ -1262,7 +1249,7 @@ class _HistoryRow extends StatelessWidget {
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: RemoteGestureDetector(
         behavior: HitTestBehavior.opaque,
         onSecondaryTap: () => store.enterHistorySelection(entry.key),
         onTap: () {
@@ -1353,7 +1340,9 @@ class _HistoryRow extends StatelessWidget {
                       ? CupertinoIcons.check_mark_circled_solid
                       : CupertinoIcons.circle,
                   size: 22,
-                  color: selected ? LcbColors.primaryDim : LcbColors.textTertiary,
+                  color: selected
+                      ? LcbColors.primaryDim
+                      : LcbColors.textTertiary,
                 )
               else
                 _PlayButton(onTap: openDetail),
@@ -1372,7 +1361,7 @@ class _PlayButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return RemoteGestureDetector(
       onTap: onTap,
       child: Container(
         width: 24,
