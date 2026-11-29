@@ -7,6 +7,7 @@ import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/shell.dart';
 import 'package:lai_cui_ba/ui/widgets/shell_bottom_nav.dart';
+import 'package:lai_cui_ba/ui/widgets/shell_header.dart';
 
 void main() {
   test('compact breakpoint matches the original platform sidebar switch', () {
@@ -122,5 +123,59 @@ void main() {
         reason: '$label 页在窄屏下布局溢出',
       );
     }
+  });
+
+  /// Real-device regression: screen-recorded on an x86_64 Android emulator in
+  /// edge-to-edge mode, the status bar clock/battery sat on top of the app's
+  /// "首页" title and search icon. Widget tests use a zero-padding MediaQuery,
+  /// so the only way to catch it is to inject a realistic viewPadding.top.
+  /// With SafeArea(top) the header must start at or below the status bar;
+  /// with immersiveSticky (hideStatusBar) viewPadding.top is 0 and it starts
+  /// at 0 again -- both are asserted here.
+  testWidgets('edge-to-edge status bar does not overlap the header',
+      (tester) async {
+    tester.view.physicalSize = const Size(411, 800);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 24);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetPadding();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+
+    final headerTop = tester.getTopLeft(find.byType(ShellHeader)).dy;
+    expect(
+      headerTop,
+      greaterThanOrEqualTo(24),
+      reason: '状态栏（viewPadding.top=24）压住了标题栏',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('immersive mode without system bars keeps the header at the top',
+      (tester) async {
+    tester.view.physicalSize = const Size(411, 800);
+    tester.view.devicePixelRatio = 1;
+    // hideStatusBar uses immersiveSticky: the system bar is gone, so top
+    // padding is zero and the header must not leave an empty band.
+    tester.view.padding = const FakeViewPadding(top: 0);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetPadding();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+
+    expect(tester.getTopLeft(find.byType(ShellHeader)).dy, 0);
+    expect(tester.takeException(), isNull);
   });
 }

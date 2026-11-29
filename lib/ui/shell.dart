@@ -672,7 +672,15 @@ class _ShellState extends State<Shell> {
     final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
     return Scaffold(
       backgroundColor: LcbColors.surface,
-      body: LcbSearchScope(
+      // edge-to-edge (the default when 隐藏状态栏 is off) paints content
+      // under the system status bar. Reserve only the top inset so the
+      // clock/battery cannot overlap the title row; the bottom nav already
+      // sits above the gesture bar, and immersiveSticky reports top=0 so
+      // 隐藏状态栏 still fills the screen.
+      body: SafeArea(
+        top: true,
+        bottom: false,
+        child: LcbSearchScope(
         search: _search,
         child: LcbDetailScope(
           open: _openDetail,
@@ -754,6 +762,7 @@ class _ShellState extends State<Shell> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );
