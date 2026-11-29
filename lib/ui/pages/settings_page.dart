@@ -342,27 +342,17 @@ class _SettingsPageState extends State<SettingsPage> {
               title: '用户协议',
               onTap: () => _open('用户协议'),
             ),
-            _Row(
+            _unavailableRow(
               icon: CupertinoIcons.chart_bar_alt_fill,
               color: LcbColors.sysGreen,
               title: '匿名启动统计',
-              subtitle: '启动时只报一个随机安装编号、版本和平台，用来统计每天、每月有多少人在用',
-              toggle: true,
-              toggleValue: store.settings.startupStats,
-              onToggle: (value) => store.updateSettings(
-                store.settings.copyWith(startupStats: value),
-              ),
+              subtitle: '没有上报后端，本版不会发送任何统计',
             ),
-            _Row(
+            _unavailableRow(
               icon: CupertinoIcons.bell_circle_fill,
               color: LcbColors.sysOrange,
               title: '启动时弹出通知',
-              subtitle: '关闭后启动时不再弹窗（包括更新提示），通知仍可在“历史通知”里查看',
-              toggle: true,
-              toggleValue: store.settings.startupNotify,
-              onToggle: (value) => store.updateSettings(
-                store.settings.copyWith(startupNotify: value),
-              ),
+              subtitle: '没有通知服务，本版不会在启动时弹窗',
             ),
             _Row(
               icon: CupertinoIcons.bell_solid,
@@ -536,6 +526,22 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  static const _notAvailable = '本版未接入';
+
+  _Row _unavailableRow({
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String subtitle,
+  }) =>
+      _Row(
+        icon: icon,
+        color: color,
+        title: title,
+        subtitle: subtitle,
+        value: _notAvailable,
+      );
+
   _Row _tmdbKeyRow(AppStore store) => _Row(
         icon: Icons.key,
         color: LcbColors.sysBlue,
@@ -656,28 +662,6 @@ class _SettingsPageState extends State<SettingsPage> {
     await store.updateSettings(store.settings.copyWith(platformNameLimit: limit));
     if (!mounted) return;
     _toast(limit == 0 ? '平台名显示完整名称' : '平台名最多显示 $limit 字');
-  }
-
-  String _themeModeLabel(String mode) {
-    switch (mode) {
-      case 'dark':
-        return '深色';
-      case 'light':
-        return '浅色';
-      default:
-        return '自动';
-    }
-  }
-
-  String _languageLabel(String lang) {
-    switch (lang) {
-      case 'en':
-        return 'English';
-      case 'zh-TW':
-        return '繁體中文';
-      default:
-        return '简体中文';
-    }
   }
 
   // ---------------------------------------------------------------------------
@@ -840,33 +824,29 @@ class _SettingsPageState extends State<SettingsPage> {
   List<Widget> _appearanceRows(AppStore store) => [
         _Group(
           rows: [
-            _Row(
+            _unavailableRow(
               icon: Icons.contrast,
               color: LcbColors.sysIndigo,
               title: '外观模式',
-              value: _themeModeLabel(store.settings.themeMode),
-              onTap: () {},
+              subtitle: '当前构建固定浅色主题，深浅色切换尚未接入',
             ),
-            _Row(
+            _unavailableRow(
               icon: Icons.water_drop_outlined,
               color: LcbColors.sysBlue,
               title: '强调色',
-              dot: LcbColors.primary,
-              onTap: () {},
+              subtitle: '当前构建使用固定强调色，颜色选择器尚未接入',
             ),
-            _Row(
+            _unavailableRow(
               icon: Icons.image_outlined,
               color: LcbColors.sysGreen,
               title: '自定义背景',
-              value: '未设置',
-              onTap: () {},
+              subtitle: '当前构建没有背景图片设置入口',
             ),
-            _Row(
+            _unavailableRow(
               icon: Icons.translate,
               color: LcbColors.sysBlue,
               title: '语言',
-              value: _languageLabel(store.settings.language),
-              onTap: () {},
+              subtitle: 'i18n 文件随包分发，但运行时仍固定显示简体中文',
             ),
             _Row(
               icon: Icons.text_fields,
@@ -875,15 +855,11 @@ class _SettingsPageState extends State<SettingsPage> {
               value: '${(store.settings.fontScale * 100).round()}%',
               onTap: () => _pickFontScale(store),
             ),
-            _Row(
+            _unavailableRow(
               icon: Icons.palette_outlined,
               color: LcbColors.sysPurple,
               title: '自适应颜色',
-              subtitle: '首页配色跟随顶部推荐封面的主色',
-              toggle: true,
-              toggleValue: store.settings.adaptiveColor,
-              onToggle: (v) =>
-                  store.updateSettings(store.settings.copyWith(adaptiveColor: v)),
+              subtitle: '当前构建使用固定配色，没有从封面取色的实现',
             ),
             _Row(
               icon: Icons.blur_on,
@@ -895,24 +871,17 @@ class _SettingsPageState extends State<SettingsPage> {
               onToggle: (v) =>
                   store.updateSettings(store.settings.copyWith(liquidGlass: v)),
             ),
-            _Row(
+            _unavailableRow(
               icon: Icons.tv,
               color: LcbColors.sysBlue,
               title: '电视模式',
-              subtitle: '顶部导航、遥控器方向键操作；盒子没被识别成电视时手动开启',
-              value: '自动（非电视）',
-              onTap: () {},
+              subtitle: '当前构建只有桌面布局，电视界面尚未接入',
             ),
-            _Row(
+            _unavailableRow(
               icon: Icons.auto_fix_high_outlined,
               color: LcbColors.sysPurple,
               title: '隐藏状态栏',
-              subtitle: '让首页封面延伸到屏幕顶端',
-              toggle: true,
-              toggleValue: store.settings.hideStatusBar,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(hideStatusBar: v),
-              ),
+              subtitle: 'Windows 构建没有系统状态栏；Android 版本尚未接入',
             ),
           ],
         ),
@@ -967,13 +936,12 @@ class _SettingsPageState extends State<SettingsPage> {
   List<Widget> _homeNavRows(AppStore store) => [
         _Group(
           rows: [
-            _Row(
+            const _Row(
               icon: CupertinoIcons.list_bullet,
               color: LcbColors.sysOrange,
               title: '导航栏',
-              subtitle: '入口排序、显示哪些、底栏行为',
+              subtitle: '侧栏固定为 首页 / 资源 / 收藏 / 历史 / 设置',
               value: '5 个入口',
-              onTap: () => _toast('侧栏固定为 首页 / 资源 / 收藏 / 历史 / 设置'),
             ),
             _Row(
               icon: CupertinoIcons.rectangle_grid_2x2,
@@ -1003,16 +971,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 store.settings.copyWith(homeBannerEnabled: v),
               ),
             ),
-            _Row(
+            _unavailableRow(
               icon: CupertinoIcons.square_on_square,
               color: LcbColors.sysPurple,
               title: '第二媒体界面',
-              subtitle: '按住底部“媒体”往上滑到切换，或在首页往右滑',
-              toggle: true,
-              toggleValue: store.settings.secondHome,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(secondHome: v),
-              ),
+              subtitle: '当前构建只有一套媒体界面，滑动切换尚未接入',
             ),
           ],
         ),
@@ -1058,20 +1021,11 @@ class _SettingsPageState extends State<SettingsPage> {
         const _GroupLabel('输入'),
         _Group(
           rows: [
-            _Row(
+            _unavailableRow(
               icon: CupertinoIcons.keyboard,
               color: LcbColors.sysIndigo,
               title: '遥控器键盘',
-              subtitle:
-                  '开启后，点输入框会弹出应用自带的键盘，用遥控器方向键连续输入，支持拼音打中文。'
-                  '全键盘：字母直接拼音（全拼或首字母）；九宫格：按字母所在的数字键拼音，'
-                  '也能用遥控器上的数字键。适合电视上系统输入法不好用的情况。',
-              value: store.settings.tvKeyboard ? '开启' : '关闭',
-              onTap: () => store.updateSettings(
-                store.settings.copyWith(
-                  tvKeyboard: !store.settings.tvKeyboard,
-                ),
-              ),
+              subtitle: '当前使用系统输入法；应用内遥控器键盘尚未接入',
             ),
           ],
         ),
@@ -1109,19 +1063,14 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: CupertinoIcons.slider_horizontal_3,
               color: LcbColors.sysOrange,
               title: '内置设置',
-              subtitle: '当前内核的画质、硬解、缓存与日志设置',
+              subtitle: '当前只有 mpv 的硬件解码开关；缓冲、缓存与日志尚未接入',
               onTap: _showKernelSettings,
             ),
-            _Row(
+            _unavailableRow(
               icon: CupertinoIcons.arrow_2_squarepath,
               color: LcbColors.sysTeal,
               title: '播放失败自动切换内核',
-              subtitle: '打开内核的自动切换，下一集仍以默认内核播放',
-              toggle: true,
-              toggleValue: store.settings.autoSwitchKernel,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(autoSwitchKernel: v),
-              ),
+              subtitle: '当前只有 MPV 一个内核；换线路/来源仍会自动尝试',
             ),
             _Row(
               icon: CupertinoIcons.arrow_right_arrow_left,
@@ -1140,31 +1089,17 @@ class _SettingsPageState extends State<SettingsPage> {
         const _GroupLabel('播放设置'),
         _Group(
           rows: [
-            _Row(
+            _unavailableRow(
               icon: CupertinoIcons.rectangle_grid_1x2,
               color: LcbColors.sysPurple,
               title: '直播切换样式',
-              subtitle: '频道切换时的提示样式',
-              value: store.settings.liveSwitchStyle == 'text' ? '文字' : '图标',
-              onTap: () => store.updateSettings(
-                store.settings.copyWith(
-                  liveSwitchStyle: store.settings.liveSwitchStyle == 'text'
-                      ? 'icon'
-                      : 'text',
-                ),
-              ),
+              subtitle: '当前构建没有直播频道切换模块，这项不提供切换',
             ),
-            _Row(
+            _unavailableRow(
               icon: CupertinoIcons.rectangle_on_rectangle,
               color: LcbColors.sysTeal,
               title: '韩国版视频布局',
-              subtitle: '另外用两种架构显示，上线后还是这样显示',
-              value: store.settings.koreanVideoLayout ? '开启' : '关闭',
-              onTap: () => store.updateSettings(
-                store.settings.copyWith(
-                  koreanVideoLayout: !store.settings.koreanVideoLayout,
-                ),
-              ),
+              subtitle: '当前构建只有一套视频布局，这项不提供切换',
             ),
             _Row(
               icon: CupertinoIcons.globe,
@@ -1177,16 +1112,11 @@ class _SettingsPageState extends State<SettingsPage> {
                   : store.settings.browserUA,
               onTap: () => _setBrowserUA(store),
             ),
-            _Row(
+            _unavailableRow(
               icon: CupertinoIcons.play_circle,
               color: LcbColors.sysGreen,
               title: '后台播放',
-              subtitle: '熄屏或切换到别的应用以后继续播放，可在通知栏控制',
-              toggle: true,
-              toggleValue: store.settings.backgroundPlay,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(backgroundPlay: v),
-              ),
+              subtitle: '当前构建没有后台服务与通知栏控制',
             ),
             _Row(
               icon: CupertinoIcons.settings,
@@ -2045,7 +1975,6 @@ class _Row extends StatefulWidget {
     required this.title,
     this.subtitle,
     this.value,
-    this.dot,
     this.toggle,
     this.toggleValue,
     this.onToggle,
@@ -2057,7 +1986,6 @@ class _Row extends StatefulWidget {
   final String title;
   final String? subtitle;
   final String? value;
-  final Color? dot;
 
   /// Non-null renders a switch instead of the chevron.
   final bool? toggle;
@@ -2149,17 +2077,6 @@ class _RowState extends State<_Row> {
                   style: const TextStyle(
                     fontSize: 14.5,
                     color: LcbColors.settingsQuiet,
-                  ),
-                ),
-              ],
-              if (widget.dot != null) ...[
-                const SizedBox(width: 10),
-                Container(
-                  width: 14,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: widget.dot,
-                    shape: BoxShape.circle,
                   ),
                 ),
               ],

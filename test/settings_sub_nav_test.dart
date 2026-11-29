@@ -5,8 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
 
-Future<void> _pumpApp(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(1920, 1040);
+Future<void> _pumpApp(WidgetTester tester, {double height = 1040}) async {
+  tester.view.physicalSize = Size(1920, height);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -23,6 +23,11 @@ Future<void> _openPlayback(WidgetTester tester) async {
   await tester.tap(find.text('播放'));
   await tester.pumpAndSettle();
 }
+
+int _switchCount(WidgetTester tester) => find
+    .byWidgetPredicate((widget) => widget is AnimatedAlign)
+    .evaluate()
+    .length;
 
 void main() {
   testWidgets('播放 → 字幕 → 字幕网站三级可达，逐级返回不跳级', (tester) async {
@@ -145,5 +150,39 @@ void main() {
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
     expect(find.text('默认倍速'), findsOneWidget);
+  });
+
+  testWidgets('关于页的统计与通知不再伪装成可切换', (tester) async {
+    await _pumpApp(tester, height: 2000);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('匿名启动统计'), findsOneWidget);
+    expect(find.text('启动时弹出通知'), findsOneWidget);
+    expect(find.text('本版未接入'), findsNWidgets(2));
+    expect(_switchCount(tester), 0);
+  });
+
+  testWidgets('外观页只保留真实开关，假入口统一显示未接入', (tester) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('外观'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('本版未接入'), findsNWidgets(7));
+    // 只剩「液态玻璃」一个真实开关。
+    expect(_switchCount(tester), 1);
+  });
+
+  testWidgets('播放页四项假开关不再显示状态值', (tester) async {
+    await _pumpApp(tester);
+    await _openPlayback(tester);
+
+    expect(find.text('本版未接入'), findsNWidgets(4));
+    expect(find.text('播放失败自动切换内核'), findsOneWidget);
+    expect(find.text('直播切换样式'), findsOneWidget);
+    expect(find.text('韩国版视频布局'), findsOneWidget);
+    expect(find.text('后台播放'), findsOneWidget);
   });
 }
