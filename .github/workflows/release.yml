@@ -38,9 +38,14 @@ jobs:
           channel: stable
           cache: true
 
+      # Use the minor version, not an exact patch: setup-python only ships a
+      # limited set of patches per Ubuntu image, so pinning 3.11.9 breaks when
+      # ubuntu-latest moves to a newer image (e.g. 26.04). Chaquopy targets
+      # CPython 3.11 and the build step asserts major.minor == (3, 11), so any
+      # 3.11.x patch is fine.
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.11.9'
+          python-version: '3.11'
 
       - name: Check pinned toolchain
         run: dart run tool/verify_toolchain.dart
@@ -120,10 +125,14 @@ jobs:
       # Chaquopy compiles the bundled .py sources (and its pip dependencies)
       # with a matching CPython at build time. build.gradle.kts pins 3.11 and
       # reads LAI_CUI_BA_BUILD_PYTHON; the bare fallback path is Windows-only,
-      # so the Linux runner must provide the interpreter explicitly.
+      # so the Linux runner must provide the interpreter explicitly. Use the
+      # minor version rather than an exact patch: setup-python ships only a
+      # limited set of patches per Ubuntu image, and pinning 3.11.9 breaks on
+      # ubuntu-latest 26.04. Chaquopy targets 3.11 and the build step asserts
+      # major.minor == (3, 11), so any 3.11.x patch works.
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.11.9'
+          python-version: '3.11'
 
       - uses: subosito/flutter-action@v2
         with:
