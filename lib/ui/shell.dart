@@ -1345,11 +1345,14 @@ class _HeaderContent extends StatelessWidget {
                     color: LcbColors.text,
                   ),
                 ),
-                const SizedBox(width: 27),
-                _HeaderAction(
-                  label: '清空',
-                  color: LcbColors.primaryDim,
-                  onTap: () => _confirmClearHistory(context),
+                const SizedBox(width: 16),
+                KeyedSubtree(
+                  key: const ValueKey('history-clear-button'),
+                  child: _HeaderGlyph(
+                    icon: CupertinoIcons.delete,
+                    semanticLabel: '清空观看记录',
+                    onTap: () => _confirmClearHistory(context),
+                  ),
                 ),
               ],
             );
@@ -1368,30 +1371,30 @@ class _HeaderContent extends StatelessWidget {
                   color: LcbColors.text,
                 ),
               ),
-              const SizedBox(width: 35),
+              const SizedBox(width: 16),
               _HeaderToolIcon(
                 icon: CupertinoIcons.slider_horizontal_3,
                 active: resources.grouped,
                 onTap: resources.toggleGrouped,
               ),
-              const SizedBox(width: 11),
+              const SizedBox(width: 8),
               _HeaderToolIcon(
                 icon: CupertinoIcons.search,
                 active: resources.filtering,
                 onTap: resources.toggleFilter,
               ),
-              const SizedBox(width: 11),
+              const SizedBox(width: 8),
               _HeaderToolIcon(
                 icon: CupertinoIcons.plus,
                 onTap: () => showAddSourceMenu(context),
               ),
-              const SizedBox(width: 11),
+              const SizedBox(width: 8),
               _HeaderToolIcon(
                 icon: CupertinoIcons.checkmark_circle,
                 active: resources.selecting,
                 onTap: resources.toggleSelecting,
               ),
-              const SizedBox(width: 11),
+              const SizedBox(width: 8),
               _HeaderToolIcon(
                 icon: CupertinoIcons.waveform_path_ecg,
                 onTap: () => checkAllSources(context),
@@ -1412,13 +1415,13 @@ class _HeaderContent extends StatelessWidget {
             ),
             if (header.onBack != null) ...[
               if (header.title == '组件') ...[
-                const SizedBox(width: 18),
+                const SizedBox(width: 16),
                 _HeaderGlyph(
                   icon: CupertinoIcons.pencil,
                   onTap: () =>
                       _showSettingsHint(context, '编辑组件', '页面编辑与组件仓库请在这个页面里操作。'),
                 ),
-                const SizedBox(width: 18),
+                const SizedBox(width: 8),
                 _HeaderGlyph(
                   icon: CupertinoIcons.question_circle,
                   onTap: () => _showSettingsHint(
@@ -1427,14 +1430,14 @@ class _HeaderContent extends StatelessWidget {
                     '组件运行在沙箱里，可以读取数据源；这里不展示未经核实的说明文字。',
                   ),
                 ),
-                const SizedBox(width: 18),
+                const SizedBox(width: 8),
                 _HeaderGlyph(
                   icon: CupertinoIcons.plus,
                   onTap: () =>
                       _showSettingsHint(context, '新建页面', '请在这个页面底部点「新建页面」。'),
                 ),
               ] else if (header.title == '媒体徽章') ...[
-                const SizedBox(width: 18),
+                const SizedBox(width: 16),
                 _HeaderGlyph(
                   icon: CupertinoIcons.plus,
                   onTap: () => _showSettingsHint(
@@ -1445,7 +1448,7 @@ class _HeaderContent extends StatelessWidget {
                 ),
               ],
             ] else ...[
-              const SizedBox(width: 18),
+              const SizedBox(width: 16),
               _HeaderGlyph(icon: CupertinoIcons.search, onTap: onOpenSearch),
             ],
           ],
@@ -1678,14 +1681,19 @@ class _IconGhostState extends State<_IconGhost> {
   }
 }
 
-/// A borderless header icon (the faded search glyph on non-home pages). The
-/// original tints it with the muted primary (#9186C2), which is also what the
-/// settings list uses for its 猫源 row.
+/// Filled rounded-square header action, matching the home page's three icon
+/// entries: 32px tile with 15px dark glyph. Used by settings sub-pages and by
+/// the history page's clear-records action.
 class _HeaderGlyph extends StatefulWidget {
-  const _HeaderGlyph({required this.icon, required this.onTap});
+  const _HeaderGlyph({
+    required this.icon,
+    required this.onTap,
+    this.semanticLabel,
+  });
 
   final IconData icon;
   final VoidCallback onTap;
+  final String? semanticLabel;
 
   @override
   State<_HeaderGlyph> createState() => _HeaderGlyphState();
@@ -1706,10 +1714,15 @@ class _HeaderGlyphState extends State<_HeaderGlyph> {
           width: 32,
           height: 32,
           decoration: BoxDecoration(
-            color: _hover ? const Color(0xFFE8E8EC) : Colors.transparent,
+            color: _hover ? const Color(0xFFE8E8EC) : LcbColors.searchFill,
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(widget.icon, size: 18, color: LcbColors.primaryDim),
+          child: Icon(
+            widget.icon,
+            size: 15,
+            color: LcbColors.text,
+            semanticLabel: widget.semanticLabel,
+          ),
         ),
       ),
     );
@@ -1777,17 +1790,17 @@ class _FavoritesHeaderTabs extends StatelessWidget {
         tab('收藏', 0),
         const SizedBox(width: 19),
         tab('追剧', 1),
-        const SizedBox(width: 36),
+        const SizedBox(width: 16),
         _HeaderIconButton(
           icon: CupertinoIcons.search,
           onTap: store.toggleFavoritesSearch,
         ),
-        const SizedBox(width: 26),
+        const SizedBox(width: 8),
         _HeaderIconButton(
           icon: CupertinoIcons.folder_badge_plus,
           onTap: () => showCreateFolderDialog(context),
         ),
-        const SizedBox(width: 26),
+        const SizedBox(width: 8),
         _HeaderIconButton(
           icon: CupertinoIcons.slider_horizontal_3,
           onTap: () => showManageFoldersSheet(context),
@@ -1797,9 +1810,9 @@ class _FavoritesHeaderTabs extends StatelessWidget {
   }
 }
 
-/// A small square hoverable icon button used in the favourites header (folder
-/// management). Mirrors the header tool icons' 32px rounded tile but without
-/// the filled background so it sits flush with the plain text tabs.
+/// A filled rounded-square header button for the favourites header (search,
+/// create folder, manage folders). Same tile and glyph size as the home page
+/// entries so all four pages read as one control family.
 class _HeaderIconButton extends StatefulWidget {
   const _HeaderIconButton({required this.icon, required this.onTap});
 
@@ -1822,26 +1835,22 @@ class _HeaderIconButtonState extends State<_HeaderIconButton> {
       child: RemoteGestureDetector(
         onTap: widget.onTap,
         child: Container(
-          width: 28,
-          height: 28,
+          width: 32,
+          height: 32,
           decoration: BoxDecoration(
-            color: _hover ? LcbColors.hover : Colors.transparent,
+            color: _hover ? const Color(0xFFE8E8EC) : LcbColors.searchFill,
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(
-            widget.icon,
-            size: 17,
-            color: _hover ? LcbColors.text : LcbColors.settingsQuiet,
-          ),
+          child: Icon(widget.icon, size: 15, color: LcbColors.text),
         ),
       ),
     );
   }
 }
 
-/// A header tool button on the resources page, styled like the favourites
-/// header's three buttons: a transparent 28px tile with a quiet glyph that
-/// darkens on hover, instead of a permanently filled #F6F6F8 square.
+/// A header tool button on the resources page. Same filled rounded tile as
+/// the home page entries; the active mode tints the glyph rather than the
+/// tile so 分组 / 搜索 / 多选 stay readable on hover.
 class _HeaderToolIcon extends StatefulWidget {
   const _HeaderToolIcon({required this.icon, this.onTap, this.active = false});
 
@@ -1866,20 +1875,16 @@ class _HeaderToolIconState extends State<_HeaderToolIcon> {
   @override
   Widget build(BuildContext context) {
     final box = Container(
-      width: 28,
-      height: 28,
+      width: 32,
+      height: 32,
       decoration: BoxDecoration(
-        color: _hover ? LcbColors.hover : Colors.transparent,
+        color: _hover ? const Color(0xFFE8E8EC) : LcbColors.searchFill,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Icon(
         widget.icon,
-        size: 17,
-        color: widget.active
-            ? LcbColors.primary
-            : _hover
-            ? LcbColors.text
-            : LcbColors.settingsQuiet,
+        size: 15,
+        color: widget.active ? LcbColors.primary : LcbColors.text,
       ),
     );
     if (widget.onTap == null) return box;

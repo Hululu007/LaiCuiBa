@@ -253,7 +253,7 @@ void main() {
     // Back returns to the history page, not to the home page.
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
-    expect(find.text('清空'), findsOneWidget);
+    expect(find.byKey(const ValueKey('history-clear-button')), findsOneWidget);
     expect(find.text('选集'), findsNothing);
   });
 
