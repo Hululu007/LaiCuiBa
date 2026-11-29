@@ -6,6 +6,8 @@ the section whose heading matches the pushed tag.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-11-29
+
 ### Added
 - Settings that used to be persisted but never read now drive real behaviour:
   - 首页轮播海报 off hides the home hero carousel (and keeps the rails intact).
