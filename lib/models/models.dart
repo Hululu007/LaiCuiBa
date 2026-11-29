@@ -780,6 +780,7 @@ class AppSettings {
     this.longPressRate = 2.0,
     this.subtitlePriority = 'follow',
     this.preloadMaxMinutes = 5,
+    this.platformNameLimit = 10,
     this.badgeInPlayer = true,
     this.badgeFollowControls = true,
     this.badgeInCards = true,
@@ -838,6 +839,7 @@ class AppSettings {
   final double longPressRate;
   final String subtitlePriority;
   final int preloadMaxMinutes;
+  final int platformNameLimit;
   final bool badgeInPlayer;
   final bool badgeFollowControls;
   final bool badgeInCards;
@@ -1011,6 +1013,7 @@ class AppSettings {
     double? longPressRate,
     String? subtitlePriority,
     int? preloadMaxMinutes,
+    int? platformNameLimit,
     bool? badgeInPlayer,
     bool? badgeFollowControls,
     bool? badgeInCards,
@@ -1086,6 +1089,7 @@ class AppSettings {
       longPressRate: longPressRate ?? this.longPressRate,
       subtitlePriority: subtitlePriority ?? this.subtitlePriority,
       preloadMaxMinutes: preloadMaxMinutes ?? this.preloadMaxMinutes,
+      platformNameLimit: platformNameLimit ?? this.platformNameLimit,
       badgeInPlayer: badgeInPlayer ?? this.badgeInPlayer,
       badgeFollowControls: badgeFollowControls ?? this.badgeFollowControls,
       badgeInCards: badgeInCards ?? this.badgeInCards,
@@ -1165,6 +1169,7 @@ class AppSettings {
     'longPressRate': longPressRate,
     'subtitlePriority': subtitlePriority,
     'preloadMaxMinutes': preloadMaxMinutes,
+    'platformNameLimit': platformNameLimit,
     'badgeInPlayer': badgeInPlayer,
     'badgeFollowControls': badgeFollowControls,
     'badgeInCards': badgeInCards,
@@ -1262,6 +1267,7 @@ class AppSettings {
       longPressRate: pop('longPressRate', 2.0),
       subtitlePriority: pop('subtitlePriority', 'follow'),
       preloadMaxMinutes: pop('preloadMaxMinutes', 5),
+      platformNameLimit: _readPlatformNameLimit(extra.remove('platformNameLimit')),
       badgeInPlayer: pop('badgeInPlayer', true),
       badgeFollowControls: pop('badgeFollowControls', true),
       badgeInCards: pop('badgeInCards', true),
@@ -1388,6 +1394,15 @@ int _readSubtitleSize(Object? raw) {
   final v = raw.toInt();
   if (v < 16) return 16;
   if (v > 96) return 96;
+  return v;
+}
+
+/// 首页平台按钮最多显示的字数。允许 0 表示整名显示，上限防止把顶栏撑爆。
+int _readPlatformNameLimit(Object? raw) {
+  if (raw is! num) return 10;
+  final v = raw.toInt();
+  if (v < 0) return 0;
+  if (v > 40) return 40;
   return v;
 }
 

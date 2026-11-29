@@ -542,6 +542,24 @@ class _SettingsPageState extends State<SettingsPage> {
     _toast('默认倍速已设为 ${_formatRate(rate)}');
   }
 
+  /// 首页顶部平台按钮的文字上限。0 表示整名显示；范围内钳制由模型和这里各做一次。
+  Future<void> _setPlatformNameLimit(AppStore store) async {
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (_) => _TextValueDialog(
+        title: '首页平台字数限制',
+        label: '最多显示的字数（0=整名，最多 40）',
+        current: '${store.settings.platformNameLimit}',
+      ),
+    );
+    if (raw == null) return;
+    final parsed = int.tryParse(raw.trim()) ?? store.settings.platformNameLimit;
+    final limit = parsed < 0 ? 0 : (parsed > 40 ? 40 : parsed);
+    await store.updateSettings(store.settings.copyWith(platformNameLimit: limit));
+    if (!mounted) return;
+    _toast(limit == 0 ? '平台名显示完整名称' : '平台名最多显示 $limit 字');
+  }
+
   String _themeModeLabel(String mode) {
     switch (mode) {
       case 'dark':
@@ -854,9 +872,11 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: CupertinoIcons.textformat_size,
               color: LcbColors.sysTeal,
               title: '首页平台字数限制',
-              subtitle: '首页顶部中间按钮最多显示的文本数',
-              value: '10 字',
-              onTap: () => _toast('平台名按 10 字宽度截断'),
+              subtitle: '首页顶部中间按钮最多显示的文本数，0 为完整显示',
+              value: store.settings.platformNameLimit == 0
+                  ? '完整'
+                  : '${store.settings.platformNameLimit} 字',
+              onTap: () => _setPlatformNameLimit(store),
             ),
             _Row(
               icon: CupertinoIcons.photo_fill_on_rectangle_fill,

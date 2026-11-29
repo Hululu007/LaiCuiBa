@@ -39,6 +39,14 @@ import 'widgets/add_source_menu.dart';
 import 'widgets/site_picker_dialog.dart';
 import 'widgets/source_dialogs.dart';
 
+/// 首页顶部平台按钮的文字上限。0 表示整名显示；按 rune 截断，避免切坏 emoji。
+String clipPlatformName(String name, int limit) {
+  if (limit <= 0) return name;
+  final runes = name.runes;
+  if (runes.length <= limit) return name;
+  return '${String.fromCharCodes(runes.take(limit))}…';
+}
+
 class Shell extends StatefulWidget {
   const Shell({super.key});
 
@@ -1131,7 +1139,10 @@ class _HeaderContent extends StatelessWidget {
                       iconSize: 15,
                       // The site the cards and the detail page claim to come from --
                       // real name from the config (`「直」荐片`), not a literal.
-                      label: StoreScope.of(context).homeSite?.name ?? '全部站点',
+                      label: clipPlatformName(
+                        StoreScope.of(context).homeSite?.name ?? '全部站点',
+                        settings.platformNameLimit,
+                      ),
                       labelGap: 5,
                       onTap: () => showSitePicker(context),
                     ),

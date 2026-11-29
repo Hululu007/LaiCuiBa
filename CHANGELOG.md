@@ -49,6 +49,8 @@ the section whose heading matches the pushed tag.
     and clears both cached and live images instead of claiming a permanent 0 KB.
   - 液态玻璃 now makes the playback control bar and floating panels use a
     translucent blurred surface; turning it off restores the solid colours.
+  - 首页平台字数限制 now edits a real setting; the home header truncates the
+    platform name to that many runes (0 shows the full name).
 
 ### Fixed
 - Catvod `type_name` / `vod_actor` fields that arrive comma-joined (ASCII or
