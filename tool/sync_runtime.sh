@@ -11,6 +11,32 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 NODE_DEST="$HERE/assets/runtime/node"
 PY_DEST="$HERE/assets/runtime/python"
 
+# --release: copy the already-assembled runtimes into the Release output only.
+# `flutter build windows --release` recreates that directory, so this must run
+# AFTER the build. It skips the slow pip install done by a full sync.
+if [[ "${1:-}" == "--release" ]]; then
+  RELEASE_ROOT="$HERE/build/windows/x64/runner/Release/runtime"
+  for required in "$NODE_DEST/node.exe" "$PY_DEST/python.exe" "$HERE/assets/runtime/pyhost/py_host.py"; do
+    if [[ ! -f "$required" ]]; then
+      echo "缺少 $required。先运行一次完整同步：bash tool/sync_runtime.sh" >&2
+      exit 1
+    fi
+  done
+  if [[ ! -d "$(dirname "$RELEASE_ROOT")" ]]; then
+    echo "找不到 Release 输出目录。先运行：flutter build windows --release" >&2
+    exit 1
+  fi
+  mkdir -p "$RELEASE_ROOT/node" "$RELEASE_ROOT/python" "$RELEASE_ROOT/pyhost"
+  cp "$NODE_DEST/node.exe" "$RELEASE_ROOT/node/node.exe"
+  cp "$NODE_DEST/"*.js "$RELEASE_ROOT/node/"
+  cp -r "$PY_DEST/." "$RELEASE_ROOT/python/"
+  cp -r "$HERE/assets/runtime/pyhost/." "$RELEASE_ROOT/pyhost/"
+  "$RELEASE_ROOT/node/node.exe" --version
+  "$RELEASE_ROOT/python/python.exe" -c 'import requests, lxml, pyquery, Crypto; print("release runtime ok")'
+  echo "Release runtime 已就位：$RELEASE_ROOT"
+  exit 0
+fi
+
 PY_DEPS=(
   requests==2.34.2
   lxml==6.1.3
