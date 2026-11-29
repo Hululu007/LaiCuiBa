@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_info.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
+import '../../services/badge_rule.dart';
 import '../../services/danmaku/danmaku_api.dart';
 import '../../services/icon_packs.dart';
 import '../../services/image_cache_stats.dart';
@@ -406,6 +407,8 @@ class _SettingsPageState extends State<SettingsPage> {
         return const [CustomPagesSettings()];
       case '媒体徽章':
         return _badgeRows(store);
+      case '内置徽章':
+        return _builtinBadgeRows(store);
       case '数据与存储':
         return _dataRows(store);
       case '源图标包':
@@ -1788,8 +1791,10 @@ class _SettingsPageState extends State<SettingsPage> {
               color: LcbColors.sysPurple,
               title: '内置徽章',
               subtitle: '分辨率、HDR、音频规格',
-              value: '✓',
-              onTap: () => _toast('当前使用内置徽章包'),
+              // 只数规则表里真实存在的徽章；遗留数据里未知的 slug 不参与计数。
+              value:
+                  '${BadgeRule.all.where((b) => store.settings.badgeSpecs[b.slug] != false).length}/${BadgeRule.all.length}',
+              onTap: () => _open('内置徽章'),
             ),
           ],
         ),
@@ -1826,6 +1831,72 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ];
 
+  /// 内置徽章 — 列出 BadgeRule.all 里真实存在的每一枚徽章，按分组逐枚开关。
+  ///
+  /// 开关写进 AppSettings.badgeSpecs：缺省视为开，显式 false 才算关。
+  /// media_badges.dart 已按这份映射过滤识别结果，所以这里改一次，卡片、
+  /// 详情与播放器上真正画出来的徽章会跟着变。
+  List<Widget> _builtinBadgeRows(AppStore store) {
+    const order = <BadgeGroup>[
+      BadgeGroup.quality,
+      BadgeGroup.hdr,
+      BadgeGroup.audio,
+      BadgeGroup.source,
+    ];
+    const labels = <BadgeGroup, String>{
+      BadgeGroup.quality: '分辨率',
+      BadgeGroup.hdr: 'HDR',
+      BadgeGroup.audio: '音频规格',
+      BadgeGroup.source: '来源',
+    };
+    const colors = <BadgeGroup, Color>{
+      BadgeGroup.quality: LcbColors.sysOrange,
+      BadgeGroup.hdr: LcbColors.sysViolet,
+      BadgeGroup.audio: LcbColors.sysBlueDark,
+      BadgeGroup.source: LcbColors.sysGray,
+    };
+
+    final rows = <Widget>[];
+    for (final group in order) {
+      final badges = BadgeRule.all
+          .where((b) => b.group == group)
+          .toList(growable: false);
+      if (badges.isEmpty) continue;
+      rows.add(_GroupLabel(labels[group]!));
+      rows.add(
+        _Group(
+          rows: [
+            for (final badge in badges)
+              _Row(
+                icon: CupertinoIcons.tag_fill,
+                color: colors[group]!,
+                title: badge.label,
+                value: badge.short,
+                toggle: true,
+                toggleValue: store.settings.badgeSpecs[badge.slug] != false,
+                onToggle: (enabled) {
+                  final specs = Map<String, bool>.from(
+                    store.settings.badgeSpecs,
+                  );
+                  if (enabled) {
+                    // 回到缺省（未列出即开启），不留一条冗余的 true。
+                    specs.remove(badge.slug);
+                  } else {
+                    specs[badge.slug] = false;
+                  }
+                  store.updateSettings(
+                    store.settings.copyWith(badgeSpecs: specs),
+                  );
+                },
+              ),
+          ],
+        ),
+      );
+      rows.add(const SizedBox(height: 23));
+    }
+    rows.add(const _Note('关闭后这一类规格不再识别；缺省全部开启。'));
+    return rows;
+  }
 }
 
 /// 一节说明文字。设置页里凡是要讲清「为什么这里没有开关」的地方都用它。
