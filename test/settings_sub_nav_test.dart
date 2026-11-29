@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -170,9 +171,49 @@ void main() {
     await tester.tap(find.text('外观'));
     await tester.pumpAndSettle();
 
-    expect(find.text('本版未接入'), findsNWidgets(7));
-    // 只剩「液态玻璃」一个真实开关。
-    expect(_switchCount(tester), 1);
+    expect(find.text('本版未接入'), findsNWidgets(6));
+    // 真实开关只剩「液态玻璃」和「隐藏状态栏」。
+    expect(_switchCount(tester), 2);
+  });
+
+  testWidgets('隐藏状态栏切换写入设置并通知系统 UI 模式', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    final applied = <bool>[];
+    tester.view.physicalSize = const Size(1920, 1040);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      LcbApp(
+        store: store,
+        statusBarApplier: (hide) async => applied.add(hide),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 900));
+
+    expect(applied, isEmpty);
+    expect(statusBarModeFor(true), SystemUiMode.immersiveSticky);
+    expect(statusBarModeFor(false), SystemUiMode.edgeToEdge);
+
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('外观'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('隐藏状态栏'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('隐藏状态栏'));
+    await tester.pumpAndSettle();
+
+    expect(store.settings.hideStatusBar, isTrue);
+    expect(applied, [true]);
+
+    await tester.tap(find.text('隐藏状态栏'));
+    await tester.pumpAndSettle();
+
+    expect(store.settings.hideStatusBar, isFalse);
+    expect(applied, [true, false]);
   });
 
   testWidgets('播放页四项假开关不再显示状态值', (tester) async {

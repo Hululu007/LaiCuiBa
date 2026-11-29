@@ -877,11 +877,16 @@ class _SettingsPageState extends State<SettingsPage> {
               title: '电视模式',
               subtitle: '当前构建只有桌面布局，电视界面尚未接入',
             ),
-            _unavailableRow(
+            _Row(
               icon: Icons.auto_fix_high_outlined,
               color: LcbColors.sysPurple,
               title: '隐藏状态栏',
-              subtitle: 'Windows 构建没有系统状态栏；Android 版本尚未接入',
+              subtitle: 'Android 上隐藏系统状态栏，让首页封面铺到屏幕顶端；Windows 无系统状态栏',
+              toggle: true,
+              toggleValue: store.settings.hideStatusBar,
+              onToggle: (v) => store.updateSettings(
+                store.settings.copyWith(hideStatusBar: v),
+              ),
             ),
           ],
         ),

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -16,6 +18,22 @@ import 'services/widgets/widget_models.dart';
 import 'services/widgets/widget_runtime.dart';
 import 'ui/shell.dart';
 
+/// 隐藏状态栏用沉浸式（状态栏与导航栏收起，从边缘划出可临时显示）；
+/// 关闭时回到 edge-to-edge，系统栏重新可见且内容仍然铺到屏幕边缘。
+/// 抽成纯映射是为了让测试不依赖平台通道。
+SystemUiMode statusBarModeFor(bool hide) => hide
+    ? SystemUiMode.immersiveSticky
+    : SystemUiMode.edgeToEdge;
+
+typedef StatusBarApplier = Future<void> Function(bool hide);
+
+/// Android 上把「隐藏状态栏」写进系统 UI；Windows 自绘无边框窗口没有系统
+/// 状态栏，调用也没有意义，直接跳过。
+Future<void> applyStatusBarPreference(bool hide) async {
+  if (!Platform.isAndroid) return;
+  await SystemChrome.setEnabledSystemUIMode(statusBarModeFor(hide));
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await windowManager.ensureInitialized();
@@ -27,6 +45,7 @@ Future<void> main() async {
   // Load persisted state before the first frame so the pages open populated.
   final store = await AppStore.load();
   NetworkSettings.apply(store.settings);
+  await applyStatusBarPreference(store.settings.hideStatusBar);
 
   // Wire the catvod runtime when node.exe + cat_host.js are present, so search
   // and detail reach the real source. Absent binaries leave nothing to answer
@@ -100,9 +119,17 @@ Future<void> main() async {
 }
 
 class LcbApp extends StatefulWidget {
-  const LcbApp({super.key, required this.store});
+  const LcbApp({
+    super.key,
+    required this.store,
+    this.statusBarApplier,
+  });
 
   final AppStore store;
+
+  /// Injection point for tests: production applies the Android platform mode,
+  /// widget tests observe the requested `hide` value instead of the channel.
+  final StatusBarApplier? statusBarApplier;
 
   @override
   State<LcbApp> createState() => _LcbAppState();
@@ -110,11 +137,13 @@ class LcbApp extends StatefulWidget {
 
 class _LcbAppState extends State<LcbApp> {
   late double _fontScale;
+  late bool _hideStatusBar;
 
   @override
   void initState() {
     super.initState();
     _fontScale = widget.store.settings.fontScale;
+    _hideStatusBar = widget.store.settings.hideStatusBar;
     widget.store.addListener(_onStoreChanged);
   }
 
@@ -130,6 +159,13 @@ class _LcbAppState extends State<LcbApp> {
   void _onStoreChanged() {
     // UA / 代理没有 UI 反馈，但下一次请求就该用新值，不能等重启。
     NetworkSettings.apply(widget.store.settings);
+    final hideStatusBar = widget.store.settings.hideStatusBar;
+    if (hideStatusBar != _hideStatusBar) {
+      _hideStatusBar = hideStatusBar;
+      unawaited(
+        (widget.statusBarApplier ?? applyStatusBarPreference)(hideStatusBar),
+      );
+    }
     final scale = widget.store.settings.fontScale;
     if (scale == _fontScale) return;
     setState(() => _fontScale = scale);
