@@ -620,6 +620,9 @@ class _ShellState extends State<Shell> {
                 _store.saveExternalSubtitle(player.subtitleKey, path),
             danmakuSources: _store.danmakuSources,
             danmakuEnabled: _store.settings.danmakuEnabled,
+            onDanmakuChanged: (value) => _store.updateSettings(
+              _store.settings.copyWith(danmakuEnabled: value),
+            ),
             danmakuBlockTop: _store.settings.danmakuBlockTop,
             danmakuBlockBottom: _store.settings.danmakuBlockBottom,
             onDanmakuBlockTop: (value) => _store.updateSettings(

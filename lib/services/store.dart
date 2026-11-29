@@ -111,6 +111,12 @@ class AppStore extends ChangeNotifier {
   /// Set once the fixture rows left behind by earlier builds are gone.
   static const _kPurgedFixtures = 'purgedFixtureRows';
 
+  /// Earlier builds shipped `danmakuEnabled = true`, so real installs persisted
+  /// a true the code-level default can no longer undo (fromJson only falls back
+  /// when the key is missing). Flip that stored value off exactly once; after
+  /// this the user's own choice, on or off, is left alone.
+  static const _kDanmakuDefaultOff = 'danmakuDefaultOff';
+
   /// Whether a first launch starts with a sample history row and favourite.
   ///
   /// Defaults to [demo.lcbSeedSampleUserData] (off). Tests that need rows to
@@ -156,6 +162,17 @@ class AppStore extends ChangeNotifier {
     var settings = AppSettings.fromJson(
       _decodeMap(prefs.getString(_kSettings)),
     );
+
+    // One-time repair for installs that persisted the old on-by-default value.
+    // Only a stored `true` is flipped; a missing key already means off, and once
+    // the marker is set the user's own on/off choice is never touched again.
+    if (!(prefs.getBool(_kDanmakuDefaultOff) ?? false)) {
+      if (settings.danmakuEnabled) {
+        settings = settings.copyWith(danmakuEnabled: false);
+        await prefs.setString(_kSettings, jsonEncode(settings.toJson()));
+      }
+      await prefs.setBool(_kDanmakuDefaultOff, true);
+    }
 
     // Seed on the true first launch only, tracked by an explicit flag. Seeding
     // on "list is empty" would resurrect rows after the user clears their

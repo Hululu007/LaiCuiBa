@@ -46,9 +46,34 @@ import '../widgets/episode_panel.dart';
 import '../widgets/playback_error_overlay.dart';
 import '../widgets/subtitle_panel.dart';
 
-/// 弹幕的初始状态只由设置页的「默认显示弹幕」决定；底栏按钮只改本次播放。
+/// 弹幕的初始状态只由设置页的「默认显示弹幕」决定。
 /// 抽成顶层函数是为了在没有 libmpv 的测试环境里也能验证这条接线。
 bool initialDanmakuOn(bool configured) => configured;
+
+/// 底栏弹幕按钮的切换决策。
+///
+/// 关掉一定写回 false——用户下次进播放页不该再看到高亮的弹幕按钮。想开时若
+/// 内置源缺凭据就拦住，既不改本地也不写回（不发注定 401 的请求）。抽成顶层
+/// 函数是为了在没有 libmpv 的测试环境里验证「关→写回」这条接线。
+enum DanmakuToggleOutcome { turnOn, turnOff, blocked }
+
+extension DanmakuToggleOutcomeX on DanmakuToggleOutcome {
+  bool get shouldPersist => this != DanmakuToggleOutcome.blocked;
+  bool get persistedValue => this == DanmakuToggleOutcome.turnOn;
+}
+
+DanmakuToggleOutcome danmakuToggleOutcome({
+  required bool current,
+  required Iterable<DanmakuSource> sources,
+}) {
+  final next = !current;
+  if (next && danmakuSourcesNeedCredentials(sources)) {
+    return DanmakuToggleOutcome.blocked;
+  }
+  return next
+      ? DanmakuToggleOutcome.turnOn
+      : DanmakuToggleOutcome.turnOff;
+}
 
 /// 播放页 — 全屏视频播放。
 ///
@@ -105,6 +130,7 @@ class PlayerPage extends StatefulWidget {
     this.danmakuEnabled = false,
     this.danmakuBlockTop = false,
     this.danmakuBlockBottom = false,
+    this.onDanmakuChanged,
     this.onDanmakuBlockTop,
     this.onDanmakuBlockBottom,
     this.buttonsIcon = false,
@@ -248,6 +274,9 @@ class PlayerPage extends StatefulWidget {
   final bool danmakuEnabled;
   final bool danmakuBlockTop;
   final bool danmakuBlockBottom;
+
+  /// 底栏弹幕开关切换后写回设置，让下次进播放页沿用同一状态。
+  final ValueChanged<bool>? onDanmakuChanged;
   final ValueChanged<bool>? onDanmakuBlockTop;
   final ValueChanged<bool>? onDanmakuBlockBottom;
 
@@ -715,8 +744,11 @@ class _PlayerPageState extends State<PlayerPage> {
   void _toggleDanmakuPanel() => _togglePanel(_PlayerPanel.danmaku);
 
   void _toggleDanmaku() {
-    final next = !_danmakuOn;
-    if (next && danmakuSourcesNeedCredentials(widget.danmakuSources)) {
+    final outcome = danmakuToggleOutcome(
+      current: _danmakuOn,
+      sources: widget.danmakuSources,
+    );
+    if (outcome == DanmakuToggleOutcome.blocked) {
       // 用户主动想开才说一次；没读到配置就直接拦住，不发注定 401 的请求。
       _showNotice(
         '弹弹play 要求 AppId/AppSecret：到 dandanplay 开发者后台申请，'
@@ -724,7 +756,10 @@ class _PlayerPageState extends State<PlayerPage> {
       );
       return;
     }
+    final next = outcome.persistedValue;
     setState(() => _danmakuOn = next);
+    // 写回设置：下次进播放页读到的就是这个状态，底栏不会再莫名高亮。
+    widget.onDanmakuChanged?.call(next);
     if (!next) {
       _showNotice('弹幕已关');
       return;
