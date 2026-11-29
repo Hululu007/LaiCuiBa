@@ -241,7 +241,7 @@ packages:
     source: hosted
     version: "4.13.1"
   jni:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: jni
       sha256: "822c3f004742158b80b558773ebed29891f407058d5798992436a68bdf14ccda"

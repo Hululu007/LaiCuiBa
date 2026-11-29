@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+    id("com.chaquo.python")
 }
 
 android {
@@ -23,6 +24,11 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // Chaquopy ships arm64 native Python. Match the original APK.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildTypes {
@@ -42,4 +48,29 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// Python sources run in-process via Chaquopy. Versions mirror the original
+// BieCuiLe 1.1.4 APK so TVBox `.py` sites work unchanged. `buildPython` must
+// be the same 3.11 minor; override with LAI_CUI_BA_BUILD_PYTHON if relocated.
+chaquopy {
+    defaultConfig {
+        version = "3.11"
+        buildPython(
+            System.getenv("LAI_CUI_BA_BUILD_PYTHON")
+                ?: "D:/Program/pvm/v3.11.9/python.exe",
+        )
+        pip {
+            install("requests==2.34.2")
+            install("lxml==5.3.0")
+            install("pycryptodome==3.21.0")
+            install("pyquery==2.1.0")
+            install("beautifulsoup4==4.15.0")
+        }
+    }
+    sourceSets {
+        getByName("main") {
+            setSrcDirs(listOf("src/main/python"))
+        }
+    }
 }

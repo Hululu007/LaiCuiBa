@@ -25,6 +25,10 @@ dependencies:
   media_kit_video: ^2.0.1
   media_kit_libs_video: ^1.0.7
   wakelock_plus: ^1.8.2
+  # Direct dependency on the JNI bridge used to call Chaquopy's in-process
+  # Python runtime on Android (a transitive dep via shared_preferences_android
+  # is not importable). No effect on the Windows build.
+  jni: 1.2.0
 
 dev_dependencies:
   flutter_test:

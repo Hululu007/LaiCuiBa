@@ -21,6 +21,9 @@ plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
     id("com.android.application") version "9.0.1" apply false
     id("org.jetbrains.kotlin.android") version "2.3.20" apply false
+    // Chaquopy 17.x is the first line supporting AGP 9.x; the Python sources
+    // are loaded in-process (no subprocess on Android).
+    id("com.chaquo.python") version "17.0.0" apply false
 }
 
 include(":app")

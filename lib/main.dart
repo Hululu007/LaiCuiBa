@@ -9,6 +9,7 @@ import 'package:window_manager/window_manager.dart';
 import 'core/app_info.dart';
 import 'core/store_scope.dart';
 import 'core/theme.dart';
+import 'services/chaquopy_py_host.dart';
 import 'services/network_settings.dart';
 import 'services/script_runtime.dart';
 import 'services/runtime_paths.dart';
@@ -36,7 +37,11 @@ Future<void> applyStatusBarPreference(bool hide) async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await windowManager.ensureInitialized();
+  // window_manager is desktop-only; calling it on Android throws
+  // MissingPluginException before the first frame.
+  if (!Platform.isAndroid) {
+    await windowManager.ensureInitialized();
+  }
 
   // Initialise the libmpv backend shipped by media_kit_libs_video. No external
   // libmpv is passed, so the plugin's own stable build is used.
@@ -74,7 +79,11 @@ Future<void> main() async {
   // from a config are fetched once and kept under `pysrc/`.
   final pyPaths = PyRuntimePaths.resolve(executableDir: executableDir);
   final jsAvailable = runtime != null && runtime.jsAvailable;
-  if (pyPaths.available || jsAvailable) {
+  // On Android the Python sources run inside Chaquopy, so there is no
+  // python.exe / py_host.py on disk to probe — the in-process bridge is the
+  // runtime. JS/猫源 still need an external Node and stay unavailable.
+  final pyReady = Platform.isAndroid || pyPaths.available;
+  if (pyReady || jsAvailable) {
     store.scripts = ScriptRuntime(
       pythonPath: pyPaths.python,
       hostScript: pyPaths.hostScript,
@@ -82,9 +91,10 @@ Future<void> main() async {
       nodePath: jsAvailable ? runtime.node : null,
       jsHostScript: jsAvailable ? runtime.jsSiteHost : null,
       jsDataDir: jsAvailable ? '$dataRoot${sep}jssrc' : null,
+      hostFactory: Platform.isAndroid ? () => ChaquopyPyHost() : null,
     );
     debugPrint(
-      'LcbScript: python=${pyPaths.available} js=$jsAvailable',
+      'LcbScript: python=$pyReady js=$jsAvailable',
     );
   } else {
     debugPrint('LcbScript: runtime absent, TVBox sources unavailable');
@@ -110,10 +120,12 @@ Future<void> main() async {
     windowButtonVisibility: false,
   );
 
-  await windowManager.waitUntilReadyToShow(options, () async {
-    await windowManager.show();
-    await windowManager.focus();
-  });
+  if (!Platform.isAndroid) {
+    await windowManager.waitUntilReadyToShow(options, () async {
+      await windowManager.show();
+      await windowManager.focus();
+    });
+  }
 
   runApp(LcbApp(store: store));
 }

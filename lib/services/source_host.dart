@@ -178,7 +178,7 @@ class SourceHost {
       status: (result['status'] as num?)?.toInt() ?? 502,
       mime: '${result['mime'] ?? 'text/plain'}',
       body: base64Decode('${result['body'] ?? ''}'),
-      headers: _headersOf(result['headers']),
+      headers: headersOf(result['headers']),
     );
   }
 
@@ -255,7 +255,9 @@ class SourceHost {
     if (completer != null && !completer.isCompleted) completer.complete(reply);
   }
 
-  static Map<String, String> _headersOf(Object? raw) {
+  /// Shared by the in-process Android host, which decodes the same proxy
+  /// reply but never goes through a stdin/stdout pipe.
+  static Map<String, String> headersOf(Object? raw) {
     if (raw is Map) {
       return {
         for (final entry in raw.entries) '${entry.key}': '${entry.value}',
