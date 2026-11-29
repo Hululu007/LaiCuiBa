@@ -197,7 +197,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final parent = _parents.isEmpty ? null : _parents.removeLast();
     setState(() => _sub = parent);
     if (parent == null) {
-      LcbPageHeaderScope.of(context).reset(_title);
+      LcbPageHeaderScope.of(context).reset(_title, showSearch: false);
     } else {
       LcbPageHeaderScope.of(context).push(parent, _back, showSearch: false);
     }

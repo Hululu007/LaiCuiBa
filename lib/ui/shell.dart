@@ -51,6 +51,10 @@ String clipPlatformName(String name, int limit) {
   return '${String.fromCharCodes(runes.take(limit))}…';
 }
 
+/// 全局影视搜索只在首页常驻。资源/收藏各有自己的局部搜索，历史/设置没有
+/// 影视搜索场景；Ctrl+K 仍可在任何页唤出搜索，只是不摆常驻入口。
+bool shellPageShowsSearch(LcbPage page) => page == LcbPage.home;
+
 class Shell extends StatefulWidget {
   const Shell({super.key});
 
@@ -188,7 +192,7 @@ class _ShellState extends State<Shell> {
       _grid = null;
     });
     _search.close();
-    _header.reset(_titles[page]!);
+    _header.reset(_titles[page]!, showSearch: shellPageShowsSearch(page));
     // 点击切页后同步焦点索引，方向键从新页面继续，不跳回首页。
     final idx = shellNavItems.indexWhere((item) => item.$3 == page);
     if (idx >= 0) _navFocus.select(idx);
@@ -214,7 +218,7 @@ class _ShellState extends State<Shell> {
   void _closeSearch() {
     if (!_search.isOpen) return;
     setState(() => _search.close());
-    _header.reset(_titles[_page]!);
+    _header.reset(_titles[_page]!, showSearch: shellPageShowsSearch(_page));
   }
 
   /// Pushes the detail page into the content column; the sidebar keeps its
@@ -249,7 +253,7 @@ class _ShellState extends State<Shell> {
       _header.push(grid.title, _closeGrid, showSearch: false);
       return;
     }
-    _header.reset(_titles[_page]!);
+    _header.reset(_titles[_page]!, showSearch: shellPageShowsSearch(_page));
   }
 
   /// Opens one category as a paged grid, replacing the page in the content
@@ -273,7 +277,7 @@ class _ShellState extends State<Shell> {
   void _closeGrid() {
     if (!mounted) return;
     setState(() => _grid = null);
-    _header.reset(_titles[_page]!);
+    _header.reset(_titles[_page]!, showSearch: shellPageShowsSearch(_page));
   }
 
   /// Plays a card that was not opened through the detail page -- the hero's
@@ -1912,6 +1916,7 @@ class _CompactSearchButton extends StatelessWidget {
   Widget build(BuildContext context) => RemoteGestureDetector(
     onTap: onTap,
     child: Container(
+      key: const ValueKey('global-search-entry'),
       width: 36,
       height: 36,
       decoration: BoxDecoration(
@@ -1948,6 +1953,7 @@ class _SearchBoxState extends State<_SearchBox> {
       child: RemoteGestureDetector(
         onTap: widget.onTap,
         child: Container(
+          key: const ValueKey('global-search-entry'),
           width: 232,
           height: 36,
           padding: const EdgeInsets.only(left: 12, right: 12),

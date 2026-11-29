@@ -30,11 +30,11 @@ class LcbPageHeader extends ChangeNotifier {
   }
 
   /// Returns to a root-level title without a back arrow.
-  void reset(String title) {
-    if (_title == title && _onBack == null && _showSearch) return;
+  void reset(String title, {bool showSearch = true}) {
+    if (_title == title && _onBack == null && _showSearch == showSearch) return;
     _title = title;
     _onBack = null;
-    _showSearch = true;
+    _showSearch = showSearch;
     notifyListeners();
   }
 
