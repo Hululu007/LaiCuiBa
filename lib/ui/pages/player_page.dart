@@ -46,6 +46,10 @@ import '../widgets/episode_panel.dart';
 import '../widgets/playback_error_overlay.dart';
 import '../widgets/subtitle_panel.dart';
 
+/// 弹幕的初始状态只由设置页的「默认显示弹幕」决定；底栏按钮只改本次播放。
+/// 抽成顶层函数是为了在没有 libmpv 的测试环境里也能验证这条接线。
+bool initialDanmakuOn(bool configured) => configured;
+
 /// 播放页 — 全屏视频播放。
 ///
 /// Renders the video through media_kit's libmpv backend and paints a minimal
@@ -479,7 +483,7 @@ class _PlayerPageState extends State<PlayerPage> {
   /// 开关来自设置页（`显示弹幕`），底栏的按钮只改这一次播放；[_danmakuNote]
   /// 存「为什么没有」——没源、要凭据、没匹配到，都要能在画面上说出来。
   List<DanmakuComment> _danmaku = const [];
-  bool _danmakuOn = false;
+  late bool _danmakuOn;
   bool _danmakuLoading = false;
   bool _danmakuAsked = false;
   String? _danmakuNote;
@@ -508,6 +512,7 @@ class _PlayerPageState extends State<PlayerPage> {
       if (mounted) _shortcutFocus.requestFocus();
     });
     _decoderMode = widget.decoderMode;
+    _danmakuOn = initialDanmakuOn(widget.danmakuEnabled);
     windowManager.isMaximized().then((value) {
       if (mounted) setState(() => _maximized = value);
     });

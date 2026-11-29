@@ -1087,38 +1087,69 @@ class _HeaderContent extends StatelessWidget {
   ) {
     switch (page) {
       case LcbPage.home:
-        return Row(
-          children: [
-            Text(
-              header.title,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: LcbColors.text,
-              ),
-            ),
-            const SizedBox(width: 16),
-            _SourceChip(
-              label: StoreScope.of(context).currentSource?.name ?? '未选择源',
-              glyph: const _SourceGlyph(),
-              onTap: () => onSelectPage(LcbPage.resources),
-            ),
-            const SizedBox(width: 8),
-            _SourceChip(
-              icon: CupertinoIcons.layers,
-              iconSize: 15,
-              // The site the cards and the detail page claim to come from --
-              // real name from the config (`「直」荐片`), not a literal.
-              label: StoreScope.of(context).homeSite?.name ?? '全部站点',
-              labelGap: 5,
-              onTap: () => showSitePicker(context),
-            ),
-            const SizedBox(width: 8),
-            _IconGhost(
-              icon: CupertinoIcons.square_grid_2x2,
-              onTap: onOpenBrowse,
-            ),
-          ],
+        return ListenableBuilder(
+          listenable: StoreScope.of(context),
+          builder: (context, _) {
+            final settings = StoreScope.of(context).settings;
+            // 「首页布局」的三个开关只隐藏入口，不改能力：资源/平台仍可从
+            // 资源页切换，分类仍可从资源页进入。第一个可见入口前留 16px。
+            var firstChip = true;
+            Widget gap() {
+              final widget = SizedBox(width: firstChip ? 16 : 8);
+              firstChip = false;
+              return widget;
+            }
+
+            return Row(
+              children: [
+                Text(
+                  header.title,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: LcbColors.text,
+                  ),
+                ),
+                if (settings.homeSourceButton) ...[
+                  gap(),
+                  KeyedSubtree(
+                    key: const ValueKey('home-source-button'),
+                    child: _SourceChip(
+                      label:
+                          StoreScope.of(context).currentSource?.name ?? '未选择源',
+                      glyph: const _SourceGlyph(),
+                      onTap: () => onSelectPage(LcbPage.resources),
+                    ),
+                  ),
+                ],
+                if (settings.homePlatformButton) ...[
+                  gap(),
+                  KeyedSubtree(
+                    key: const ValueKey('home-platform-button'),
+                    child: _SourceChip(
+                      icon: CupertinoIcons.layers,
+                      iconSize: 15,
+                      // The site the cards and the detail page claim to come from --
+                      // real name from the config (`「直」荐片`), not a literal.
+                      label: StoreScope.of(context).homeSite?.name ?? '全部站点',
+                      labelGap: 5,
+                      onTap: () => showSitePicker(context),
+                    ),
+                  ),
+                ],
+                if (settings.homeCategoryButton) ...[
+                  gap(),
+                  KeyedSubtree(
+                    key: const ValueKey('home-category-button'),
+                    child: _IconGhost(
+                      icon: CupertinoIcons.square_grid_2x2,
+                      onTap: onOpenBrowse,
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
         );
       case LcbPage.favorites:
         return const _FavoritesHeaderTabs();

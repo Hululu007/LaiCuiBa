@@ -1,0 +1,104 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:lai_cui_ba/main.dart';
+import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/ui/pages/player_page.dart' show initialDanmakuOn;
+
+Future<AppStore> _pumpApp(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(1920, 1040);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+
+  SharedPreferences.setMockInitialValues({});
+  final store = await AppStore.load();
+  await tester.pumpWidget(LcbApp(store: store));
+  await tester.pump(const Duration(milliseconds: 900));
+  return store;
+}
+
+Future<void> _openSettings(WidgetTester tester) async {
+  await tester.tap(find.text('设置').first);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  test('弹幕初始开关跟随设置，不再固定关闭', () {
+    expect(initialDanmakuOn(true), isTrue);
+    expect(initialDanmakuOn(false), isFalse);
+  });
+
+  testWidgets('默认倍速弹窗把值写进 store，行上立即显示新值', (tester) async {
+    final store = await _pumpApp(tester);
+    await _openSettings(tester);
+    await tester.tap(find.text('播放'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1x'), findsOneWidget);
+    await tester.tap(find.text('默认倍速'));
+    await tester.pumpAndSettle();
+
+    final slider = find.byType(Slider);
+    expect(slider, findsOneWidget);
+    await tester.drag(slider, const Offset(60, 0));
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(store.settings.playerRate, greaterThan(1.0));
+    expect(find.textContaining('默认倍速已设为'), findsOneWidget);
+  });
+
+  testWidgets('首页布局三开关写入 store 并即时隐藏顶栏入口', (tester) async {
+    final store = await _pumpApp(tester);
+    expect(find.byKey(const ValueKey('home-source-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-platform-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-category-button')), findsOneWidget);
+
+    await _openSettings(tester);
+    await tester.tap(find.text('首页与导航'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('首页布局'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('左上角资源按钮'), findsOneWidget);
+    expect(find.text('顶部平台按钮'), findsOneWidget);
+    expect(find.text('右下角分类按钮'), findsOneWidget);
+
+    await tester.tap(find.text('左上角资源按钮'));
+    await tester.tap(find.text('顶部平台按钮'));
+    await tester.pumpAndSettle();
+    expect(store.settings.homeSourceButton, isFalse);
+    expect(store.settings.homePlatformButton, isFalse);
+
+    await tester.tap(find.text('首页').first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-source-button')), findsNothing);
+    expect(find.byKey(const ValueKey('home-platform-button')), findsNothing);
+    // 分类入口仍在，验证「只隐藏、不删能力」。
+    expect(find.byKey(const ValueKey('home-category-button')), findsOneWidget);
+  });
+
+  testWidgets('操作按钮入口切文字/图标，默认显示弹幕开关写入 store', (
+    tester,
+  ) async {
+    final store = await _pumpApp(tester);
+    await _openSettings(tester);
+    await tester.tap(find.text('播放'));
+    await tester.pumpAndSettle();
+
+    expect(store.settings.playerButtons, 'icon');
+    await tester.ensureVisible(find.text('操作按钮'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('操作按钮'));
+    await tester.pumpAndSettle();
+    expect(store.settings.playerButtons, 'text');
+
+    // A fresh install starts with danmaku off; the switch itself still writes through.
+    expect(store.settings.danmakuEnabled, isFalse);
+    await tester.tap(find.text('默认显示弹幕'));
+    await tester.pumpAndSettle();
+    expect(store.settings.danmakuEnabled, isTrue);
+  });
+}

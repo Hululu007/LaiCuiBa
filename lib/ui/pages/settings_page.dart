@@ -276,6 +276,8 @@ class _SettingsPageState extends State<SettingsPage> {
         return _appearanceRows(store);
       case '首页与导航':
         return _homeNavRows(store);
+      case '首页布局':
+        return _homeLayoutRows(store);
       case '搜索与输入':
         return _searchInputRows(store);
       case '播放':
@@ -471,6 +473,19 @@ class _SettingsPageState extends State<SettingsPage> {
     await store.updateSettings(store.settings.copyWith(browserUA: value));
     if (!mounted) return;
     _toast(value.isEmpty ? '浏览器 UA 已恢复默认' : '浏览器 UA 已保存');
+  }
+
+  /// 默认倍速写进 store 而不是只改当前播放；下一次开播由 shell 作为
+  /// initialRate 交给播放页。滑块范围与底栏 RatePanel 一致（0.25x–10x）。
+  Future<void> _setDefaultRate(AppStore store) async {
+    final rate = await showDialog<double>(
+      context: context,
+      builder: (_) => _RateDialog(current: store.settings.playerRate),
+    );
+    if (rate == null) return;
+    await store.updateSettings(store.settings.copyWith(playerRate: rate));
+    if (!mounted) return;
+    _toast('默认倍速已设为 ${_formatRate(rate)}');
   }
 
   String _themeModeLabel(String mode) {
@@ -719,6 +734,51 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ];
 
+  /// 原版「首页布局」的三个入口开关。字段名与 app.so 明文一一对应：
+  /// 左上角资源按钮 / 顶部平台按钮 / 右下角分类按钮。关掉后入口不再出现在
+  /// 首页顶栏，但仍能从资源页或搜索页切换，不会把能力彻底藏死。
+  List<Widget> _homeLayoutRows(AppStore store) => [
+        const _Note('关掉只是不在首页顶栏显示，仍可从资源页换源、从资源弹窗换平台。'),
+        const SizedBox(height: 12),
+        _Group(
+          rows: [
+            _Row(
+              icon: CupertinoIcons.square_grid_2x2,
+              color: LcbColors.sysBlue,
+              title: '左上角资源按钮',
+              subtitle: '关掉后仍可从资源页切换',
+              toggle: true,
+              toggleValue: store.settings.homeSourceButton,
+              onToggle: (v) => store.updateSettings(
+                store.settings.copyWith(homeSourceButton: v),
+              ),
+            ),
+            _Row(
+              icon: CupertinoIcons.layers,
+              color: LcbColors.sysTeal,
+              title: '顶部平台按钮',
+              subtitle: '隐藏后可从资源弹窗切换平台',
+              toggle: true,
+              toggleValue: store.settings.homePlatformButton,
+              onToggle: (v) => store.updateSettings(
+                store.settings.copyWith(homePlatformButton: v),
+              ),
+            ),
+            _Row(
+              icon: CupertinoIcons.rectangle_grid_2x2,
+              color: LcbColors.sysPurple,
+              title: '右下角分类按钮',
+              subtitle: '打开浏览内容弹框；关掉后分类仍可从资源页进入',
+              toggle: true,
+              toggleValue: store.settings.homeCategoryButton,
+              onToggle: (v) => store.updateSettings(
+                store.settings.copyWith(homeCategoryButton: v),
+              ),
+            ),
+          ],
+        ),
+      ];
+
   /// 首页与导航 — home carousel, home categories and the navigation bar.
   List<Widget> _homeNavRows(AppStore store) => [
         _Group(
@@ -736,7 +796,7 @@ class _SettingsPageState extends State<SettingsPage> {
               color: LcbColors.sysBlue,
               title: '首页布局',
               subtitle: '设置分类、资源和平台入口',
-              onTap: () => _toast('首页布局由自定义页面控制，可在「组件」里编辑'),
+              onTap: () => _open('首页布局'),
             ),
             _Row(
               icon: CupertinoIcons.textformat_size,
@@ -978,8 +1038,23 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: CupertinoIcons.speedometer,
               color: LcbColors.sysGreen,
               title: '默认倍速',
-              value: '${store.settings.playerRate.toStringAsFixed(1)}x',
-              onTap: () => _toast('默认倍速请从播放页底栏调整'),
+              subtitle: '下次打开播放页时生效；播放中仍可在底栏随时调整',
+              value: _formatRate(store.settings.playerRate),
+              onTap: () => _setDefaultRate(store),
+            ),
+            _Row(
+              icon: Icons.swap_horiz,
+              color: LcbColors.sysIndigo,
+              title: '操作按钮',
+              subtitle: '倍速、字幕、弹幕、内核这些操作按钮显示成文字还是图标',
+              value: store.settings.playerButtons == 'icon' ? '图标' : '文字',
+              onTap: () => store.updateSettings(
+                store.settings.copyWith(
+                  playerButtons: store.settings.playerButtons == 'icon'
+                      ? 'text'
+                      : 'icon',
+                ),
+              ),
             ),
             _Row(
               icon: CupertinoIcons.play_arrow_solid,
@@ -1170,7 +1245,7 @@ class _SettingsPageState extends State<SettingsPage> {
             icon: CupertinoIcons.chat_bubble_2_fill,
             color: LcbColors.sysTeal,
             title: '显示弹幕',
-            subtitle: '总开关；关掉后弹幕按钮也不再向弹幕源发请求。每次进播放页仍默认关闭',
+            subtitle: '打开后每次进播放页默认显示弹幕；关掉后弹幕按钮也不再向弹幕源发请求',
             toggle: true,
             toggleValue: store.settings.danmakuEnabled,
             onToggle: (v) => store.updateSettings(
@@ -1919,6 +1994,85 @@ class _Switch extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 1x 而不是 1.0x；非整数保留最多两位小数。
+String _formatRate(double rate) {
+  if (rate == rate.roundToDouble()) return '${rate.round()}x';
+  return '${rate.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '')}x';
+}
+
+/// 与播放页 RatePanel 同一根 0.25x–10x 滑块，但写进设置而不是当前播放。
+class _RateDialog extends StatefulWidget {
+  const _RateDialog({required this.current});
+
+  final double current;
+
+  @override
+  State<_RateDialog> createState() => _RateDialogState();
+}
+
+class _RateDialogState extends State<_RateDialog> {
+  late double _rate = widget.current.clamp(0.25, 10.0);
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Text(
+        '默认倍速',
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+      ),
+      content: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 2),
+              child: Text(
+                _formatRate(_rate),
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: LcbColors.text,
+                ),
+              ),
+            ),
+            Slider(
+              value: _rate,
+              min: 0.25,
+              max: 10,
+              divisions: 39,
+              onChanged: (value) => setState(() => _rate = value),
+            ),
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('0.25x', style: TextStyle(fontSize: 10.5)),
+                Text('1x', style: TextStyle(fontSize: 10.5)),
+                Text('2x', style: TextStyle(fontSize: 10.5)),
+                Text('3x', style: TextStyle(fontSize: 10.5)),
+                Text('10x', style: TextStyle(fontSize: 10.5)),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(_rate),
+          child: const Text('保存'),
+        ),
+      ],
     );
   }
 }

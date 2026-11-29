@@ -36,6 +36,15 @@ the section whose heading matches the pushed tag.
     `play` round-trip are skipped rather than cached as useless bytes.
   - 清理短剧预载缓存 now counts the real files on disk, asks for confirmation
     and deletes them.
+  - 默认显示弹幕 now actually sets the player's initial danmaku state instead of
+    being ignored, while the shipped default stays off.
+  - 默认倍速 opens a 0.25x–10x slider that writes the chosen rate to settings;
+    the next playback starts at that rate instead of always 1x.
+  - 首页布局 exposes the original 左上角资源按钮 / 顶部平台按钮 / 右下角分类按钮
+    switches. Turning one off hides only that home header entry; the resource
+    and platform pickers remain reachable from other pages.
+  - 操作按钮 is back in 设置 > 播放: switching between text and icon labels now
+    works from settings again instead of only through stored preferences.
 
 ### Fixed
 - Catvod `type_name` / `vod_actor` fields that arrive comma-joined (ASCII or
