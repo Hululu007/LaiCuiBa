@@ -11,6 +11,7 @@ import 'core/store_scope.dart';
 import 'core/theme.dart';
 import 'services/chaquopy_py_host.dart';
 import 'services/network_settings.dart';
+import 'services/node_channel.dart';
 import 'services/script_runtime.dart';
 import 'services/runtime_paths.dart';
 import 'services/spider_session.dart';
@@ -56,14 +57,33 @@ Future<void> main() async {
   // and detail reach the real source. Absent binaries leave nothing to answer
   // spider requests, and the pages report that instead of showing samples.
   final sep = Platform.pathSeparator;
-  final executableDir = File(Platform.resolvedExecutable).parent.path;
-  final appData = Platform.environment['APPDATA'];
-  final dataRoot = appData != null && appData.isNotEmpty
-      ? '$appData${sep}LaiCuiBa${sep}LaiCuiBa'
-      : '${Directory.systemTemp.path}${sep}lcb_data';
+  // Android has neither APPDATA nor a meaningful resolvedExecutable. Use the
+  // app's own files dir for caches there; desktop keeps its known layout.
+  final dataRoot = Platform.isAndroid
+      ? '${Directory.systemTemp.path}${sep}lcb_data'
+      : () {
+          final appData = Platform.environment['APPDATA'];
+          return appData != null && appData.isNotEmpty
+              ? '$appData${sep}LaiCuiBa${sep}LaiCuiBa'
+              : '${Directory.systemTemp.path}${sep}lcb_data';
+        }();
+  final executableDir = Platform.isAndroid
+      ? dataRoot
+      : File(Platform.resolvedExecutable).parent.path;
 
   final runtime = RuntimePaths.resolve(executableDir: executableDir);
-  if (runtime != null && runtime.available) {
+  if (Platform.isAndroid) {
+    // The Node host runs inside the app via JNI on Android; SpiderSession only
+    // needs the CatControl seam. Whether libnode.so is installed is checked on
+    // first use (state()), so an uninstalled runtime shows an honest message.
+    store.spider = SpiderSession(
+      nodePath: '',
+      hostScript: '',
+      bundleRoot: Directory('$dataRoot${sep}cat'),
+      hostFactory: () => AndroidCatHost(),
+    );
+    debugPrint('LcbSpider: android in-process host');
+  } else if (runtime != null && runtime.available) {
     store.spider = SpiderSession(
       nodePath: runtime.node,
       hostScript: runtime.hostScript,
@@ -79,9 +99,10 @@ Future<void> main() async {
   // from a config are fetched once and kept under `pysrc/`.
   final pyPaths = PyRuntimePaths.resolve(executableDir: executableDir);
   final jsAvailable = runtime != null && runtime.jsAvailable;
-  // On Android the Python sources run inside Chaquopy, so there is no
-  // python.exe / py_host.py on disk to probe — the in-process bridge is the
-  // runtime. JS/猫源 still need an external Node and stay unavailable.
+  // On Android Python sources run inside Chaquopy (no python.exe to probe).
+  // 猫源 also runs in-process via the JNI Node host above. Single-file TVBox
+  // `.js` sites still need js_site_host.js, which is not bundled on Android,
+  // so they stay honestly unavailable there.
   final pyReady = Platform.isAndroid || pyPaths.available;
   if (pyReady || jsAvailable) {
     store.scripts = ScriptRuntime(

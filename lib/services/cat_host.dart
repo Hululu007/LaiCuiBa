@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'cat_control.dart';
+
 /// Host-side management of the catvod (猫源) Node runtime.
 ///
 /// The original ships a `node.exe` plus a small `cat_host.js` bridge and drives
@@ -13,7 +15,7 @@ import 'dart:math';
 ///
 /// It never throws: problems surface through the returned results so callers
 /// can show an honest message instead of crashing.
-class CatHost {
+class CatHost implements CatControl {
   CatHost({
     required this.nodePath,
     required this.hostScript,
@@ -38,12 +40,14 @@ class CatHost {
   int? _controlPort;
   bool _stopping = false;
 
+  @override
   bool get isRunning => _process != null;
 
   /// Starts the host and waits until `/ping` answers.
   ///
   /// [controlPort] 0 lets the OS pick a free port (recommended); a fixed port is
   /// useful in tests. Returns the control port on success, or throws on failure.
+  @override
   Future<int> start({int controlPort = 0}) async {
     if (_process != null) return _controlPort!;
     _stopping = false;
@@ -86,6 +90,7 @@ class CatHost {
   /// Loads a source bundle (a directory holding `index.js`).
   ///
   /// Returns the source's HTTP port, or throws if the source failed to boot.
+  @override
   Future<int> loadSource(String id, String dir) async {
     final reply = await _post('/load', {'id': id, 'dir': dir});
     final port = reply?['port'];
@@ -93,10 +98,12 @@ class CatHost {
     throw CatHostException('加载源失败：${reply?['error'] ?? '无端口回传'}');
   }
 
+  @override
   Future<void> unloadSource(String id) async {
     await _post('/unload', {'id': id});
   }
 
+  @override
   Future<void> stop() async {
     _stopping = true;
     final process = _process;

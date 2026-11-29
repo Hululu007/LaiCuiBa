@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:file_selector/file_selector.dart'
     show XTypeGroup, openFile;
 import 'package:flutter/cupertino.dart';
@@ -11,6 +13,7 @@ import '../../services/badge_rule.dart';
 import '../../services/danmaku/danmaku_api.dart';
 import '../../services/icon_packs.dart';
 import '../../services/image_cache_stats.dart';
+import '../../services/node_channel.dart';
 import '../../services/short_drama_preload.dart';
 import '../../services/store.dart';
 import '../../services/tmdb_cache.dart';
@@ -447,10 +450,7 @@ class _SettingsPageState extends State<SettingsPage> {
           '打开分享、剪贴板或其他设备推来的链接需要系统分享与设备发现权限；当前未接入。',
         );
       case '猫源配置与网盘登录':
-        return _infoRows(
-          '猫源配置与网盘登录',
-          '源的配置网页由当前猫源提供；没有可用的配置地址时不打开空白页。',
-        );
+        return _catConfigRows();
       case '用户协议':
         return _infoRows('用户协议', '当前构建没有捆绑用户协议文本，不显示占位内容。');
       case '历史通知':
@@ -472,6 +472,25 @@ class _SettingsPageState extends State<SettingsPage> {
       ],
     ),
   ];
+
+  /// 猫源配置：Android 上额外提供 Node 运行时状态与安装入口（原版同款
+  /// nodejs-mobile 18.20.4 libnode.so），桌面端只保留说明行。
+  List<Widget> _catConfigRows() {
+    final rows = <Widget>[
+      const _Group(
+        rows: [
+          _Row(
+            icon: CupertinoIcons.link,
+            color: LcbColors.sysPurple,
+            title: '猫源配置网页',
+            subtitle: '源的配置网页由当前猫源提供；没有可用的配置地址时不打开空白页。',
+          ),
+        ],
+      ),
+    ];
+    if (Platform.isAndroid) rows.add(const _NodeRuntimeSection());
+    return rows;
+  }
 
   Future<void> _showAiTranslationSettings() async {
     final store = StoreScope.of(context);
@@ -2979,6 +2998,103 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
             Navigator.of(context).pop();
           },
           child: const Text('保存'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Android-only section: shows the state of the user-installed Node runtime
+/// (needed for 猫源) and lets the user install the nodejs-mobile libnode.so,
+/// mirroring the original APK's Node install flow. Never claims readiness it
+/// has not verified -- [NodeChannel.state] is the single source of truth.
+class _NodeRuntimeSection extends StatefulWidget {
+  const _NodeRuntimeSection();
+
+  @override
+  State<_NodeRuntimeSection> createState() => _NodeRuntimeSectionState();
+}
+
+class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
+  final NodeChannel _node = NodeChannel();
+  NodeState? _state;
+  String? _message;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final state = await _node.state();
+      if (mounted) setState(() => _state = state);
+    } on Object catch (e) {
+      if (mounted) setState(() => _message = '$e');
+    }
+  }
+
+  Future<void> _install() async {
+    final file = await openFile(
+      acceptedTypeGroups: [
+        const XTypeGroup(
+          label: 'Node.js 运行环境',
+          extensions: ['so', 'zip'],
+        ),
+      ],
+    );
+    if (file == null) return;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      final state = await _node.install(file.path);
+      if (mounted) setState(() => _state = state);
+    } on Object catch (e) {
+      if (mounted) setState(() => _message = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = _state;
+    final subtitle = state == null
+        ? '正在读取 Node.js 运行环境状态…'
+        : state.ready
+            ? '已安装 nodejs-mobile ${state.version}（${state.abi}）'
+            : state.supported
+                ? '还没有安装 Node.js 运行环境，猫源无法使用'
+                : '这台设备的架构（${state.abi}）没有对应的 Node.js';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Group(
+          rows: [
+            _Row(
+              icon: CupertinoIcons.gear,
+              color: LcbColors.sysBlue,
+              title: 'Node.js 运行环境',
+              subtitle: subtitle,
+              onTap: _busy ? null : _install,
+              value: _busy ? '安装中' : (state?.ready == true ? '已安装' : '安装'),
+            ),
+            if (_message != null)
+              _Row(
+                icon: CupertinoIcons.exclamationmark_circle,
+                color: LcbColors.sysRed,
+                title: '安装失败',
+                subtitle: _message!,
+              ),
+          ],
+        ),
+        const _Note(
+          '猫源需要 nodejs-mobile 18.20.4 的 libnode.so（原版同款，带 SHA256 校验）；'
+          '选择 .so 或官方发布 zip，安装失败会说明原因，不会假装就绪。',
         ),
       ],
     );

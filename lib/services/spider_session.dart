@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/models.dart';
 import 'cat_bundle.dart';
+import 'cat_control.dart';
 import 'cat_host.dart';
 import 'spider_client.dart';
 
@@ -25,7 +26,15 @@ class SpiderSession {
     required this.bundleRoot,
     this.messagePort = 0,
     SpiderClient Function(int port)? clientFactory,
-  }) : _clientFactory = clientFactory ?? ((port) => SpiderClient(port));
+    CatControl Function()? hostFactory,
+  })  : _clientFactory = clientFactory ?? ((port) => SpiderClient(port)),
+        _hostFactory = hostFactory ?? (() => CatHost(
+              nodePath: nodePath,
+              hostScript: hostScript,
+              messagePort: messagePort,
+            ));
+
+  final CatControl Function() _hostFactory;
 
   /// Absolute path to the embedded `node.exe`.
   final String nodePath;
@@ -43,7 +52,7 @@ class SpiderSession {
   /// point the session at a fake HTTP server without booting node.exe.
   final SpiderClient Function(int port) _clientFactory;
 
-  CatHost? _host;
+  CatControl? _host;
   SpiderClient? _client;
 
   /// The source id currently loaded (matches the host's `sources` key).
@@ -89,11 +98,7 @@ class SpiderSession {
 
     try {
       if (_host == null) {
-        _host = CatHost(
-          nodePath: nodePath,
-          hostScript: hostScript,
-          messagePort: messagePort,
-        );
+        _host = _hostFactory();
         await _host!.start();
       }
       final port = await _host!.loadSource(id, resolved.dir);

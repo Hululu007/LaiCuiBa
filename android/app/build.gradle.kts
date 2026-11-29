@@ -29,6 +29,19 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
+        // Tiny JNI shim that dlopen()s the user-installed libnode.so. Mirrors
+        // the original APK's libnodeshim.so; no Node runtime is bundled.
+        externalNativeBuild {
+            cmake {
+                abiFilters += listOf("arm64-v8a")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/jni/CMakeLists.txt")
+        }
     }
 
     buildTypes {
