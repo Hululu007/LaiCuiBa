@@ -203,8 +203,17 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
-    return ListenableBuilder(
-      listenable: store,
+    return PopScope(
+      // 子页是页面内状态切换（_open 改 _sub），不是 Navigator 路由。没有这层
+      // PopScope 时 Android/TV 的系统返回键会直接结束 Activity 退出 app，
+      // 而 TV 用户主要靠返回键导航，子页里误退非常容易。根页放行，保持
+      // 原来的「返回键退出」语义。弹窗是独立路由，会先于这里消费返回键。
+      canPop: _sub == null,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _back();
+      },
+      child: ListenableBuilder(
+        listenable: store,
       builder: (context, _) => ScrollConfiguration(
         behavior: ScrollConfiguration.of(context)
             .copyWith(scrollbars: false),
@@ -220,6 +229,7 @@ class _SettingsPageState extends State<SettingsPage> {
             40,
           ),
           children: _sub != null ? _subRows(_sub!, store) : _rootRows(store),
+        ),
         ),
       ),
     );

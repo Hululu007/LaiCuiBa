@@ -588,10 +588,34 @@ class _ShellState extends State<Shell> {
     }
   }
 
+  /// 系统返回键（Android BACK / TV 遥控器返回）要关闭最上层的应用内覆盖，
+  /// 而不是直接结束 Activity。这些覆盖都是页面内状态切换、不是 Navigator 路由，
+  /// 没有 PopScope 时返回键会直接退出 app。优先级按视觉层级：播放 > 详情 >
+  /// 分类网格 > 搜索。设置子页由 SettingsPage 自己的 PopScope 处理（二者互斥）。
+  bool get _hasShellOverlay =>
+      _player != null || _detail != null || _grid != null || _search.isOpen;
+
+  void _handleSystemBack() {
+    if (_player != null) {
+      _closePlayer();
+    } else if (_detail != null) {
+      _closeDetail();
+    } else if (_grid != null) {
+      _closeGrid();
+    } else if (_search.isOpen) {
+      _closeSearch();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final player = _player;
-    return Stack(
+    return PopScope(
+      canPop: !_hasShellOverlay,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _handleSystemBack();
+      },
+      child: Stack(
       children: [
         _buildScaffold(),
         if (player != null)
@@ -688,7 +712,8 @@ class _ShellState extends State<Shell> {
             onProgress: (pos, dur) =>
                 _recordProgress(player, position: pos, duration: dur),
           ),
-      ],
+        ],
+      ),
     );
   }
 
