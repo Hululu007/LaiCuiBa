@@ -12,6 +12,10 @@ class LcbPageHeader extends ChangeNotifier {
   VoidCallback? _onBack;
   bool _showSearch = true;
 
+  /// Optional page-specific action for the title-adjacent magnifier. The
+  /// settings page uses it to open 搜索设置 instead of the global movie search.
+  VoidCallback? _onTitleAction;
+
   String get title => _title;
 
   /// Non-null when the page is a sub-page and the bar should show a back arrow.
@@ -19,6 +23,15 @@ class LcbPageHeader extends ChangeNotifier {
 
   /// Whether the bar keeps its search field. The detail page drops it.
   bool get showSearch => _showSearch;
+
+  /// Page-specific action bound to the title-adjacent search glyph, or null
+  /// when the glyph should fall back to the global movie search.
+  VoidCallback? get onTitleAction => _onTitleAction;
+
+  /// Bind without notifying. The magnifier's onTap reads [onTitleAction] at
+  /// tap time, so no rebuild is needed; avoiding notify lets the settings page
+  /// bind from didChangeDependencies (build phase) safely.
+  void setTitleAction(VoidCallback? action) => _onTitleAction = action;
 
   /// Shows a sub-page title with a back arrow.
   void push(String title, VoidCallback onBack, {bool showSearch = true}) {

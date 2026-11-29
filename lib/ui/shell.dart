@@ -1453,7 +1453,19 @@ class _HeaderContent extends StatelessWidget {
               ],
             ] else ...[
               const SizedBox(width: 16),
-              _HeaderGlyph(icon: CupertinoIcons.search, onTap: onOpenSearch),
+              _HeaderGlyph(
+                key: const ValueKey('settings-search-trigger'),
+                icon: CupertinoIcons.search,
+                semanticLabel: header.onTitleAction != null ? '搜索设置项' : null,
+                onTap: () {
+                  final action = header.onTitleAction;
+                  if (action != null) {
+                    action();
+                  } else {
+                    onOpenSearch();
+                  }
+                },
+              ),
             ],
           ],
         );
@@ -1690,6 +1702,7 @@ class _IconGhostState extends State<_IconGhost> {
 /// the history page's clear-records action.
 class _HeaderGlyph extends StatefulWidget {
   const _HeaderGlyph({
+    super.key,
     required this.icon,
     required this.onTap,
     this.semanticLabel,

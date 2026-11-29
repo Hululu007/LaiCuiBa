@@ -21,6 +21,7 @@ import '../../services/tmdb_cache.dart';
 import '../../services/track_choice.dart';
 import '../../services/widgets/widget_center.dart';
 import '../page_header.dart';
+import 'settings_search_view.dart' show SettingsSearchView, SettingsSearchEntry;
 import '../custom/widgets_settings_page.dart';
 import '../widgets/backup_dialog.dart';
 import '../widgets/kernel_dialog.dart';
@@ -60,6 +61,102 @@ class _SettingsPageState extends State<SettingsPage> {
   final ShortDramaPreloader _preloadCache = ShortDramaPreloader();
   final ImageCacheStats _imageCache = ImageCacheStats();
   final TmdbCache _tmdbCache = TmdbCache();
+
+  LcbPageHeader? _headerController;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final header = LcbPageHeaderScope.of(context);
+    if (_headerController == header) return;
+    _headerController = header;
+    // The magnifier's onTap reads onTitleAction at tap time; binding without a
+    // notify keeps this safe from the build phase.
+    header.setTitleAction(_openSettingsSearch);
+  }
+
+  @override
+  void dispose() {
+    // Don't leave a stale action behind for the next root page's magnifier.
+    _headerController?.setTitleAction(null);
+    super.dispose();
+  }
+
+  /// The original opens 搜索设置 inside the settings content area with the
+  /// sidebar/bottom nav fixed, driven by the same ← title as every sub-page.
+  /// So this is a normal settings sub-page, not a Navigator route.
+  void _openSettingsSearch() => _open(_searchSub);
+
+  static const _searchSub = '搜索设置';
+
+  void _onSearchPick(SettingsSearchEntry entry) {
+    if (entry.subPage.isEmpty) {
+      _back();
+      return;
+    }
+    // Results carry the exact owning sub id. Pop the search sub-page first so
+    // the back stack stays coherent, then open the target.
+    if (_parents.isNotEmpty && _parents.last == _searchSub) {
+      _parents.removeLast();
+    }
+    _open(entry.subPage);
+  }
+
+  /// Build the searchable index from the very same row builders the settings
+  /// page renders, so a row can never appear in settings but be missing from
+  /// search (or the other way round). Each `_GroupLabel` sets the breadcrumb's
+  /// last segment; each `_Row` becomes one entry pointing at its owning sub.
+  List<SettingsSearchEntry> _buildSearchIndex(AppStore store) {
+    final result = <SettingsSearchEntry>[];
+
+    void collect(List<Widget> rows, String sub, String group) {
+      for (final row in rows) {
+        if (row is _GroupLabel) {
+          group = row.text;
+        } else if (row is _Group) {
+          for (final child in row.rows) {
+            result.add(
+              SettingsSearchEntry(
+                title: child.title,
+                subtitle: child.subtitle,
+                path: sub.isEmpty ? '设置·$group' : '设置·$sub·$group',
+                subPage: sub,
+              ),
+            );
+          }
+        }
+      }
+    }
+
+    collect(_rootRows(store), '', '');
+    for (final sub in _indexedSubs) {
+      collect(_subRows(sub, store), sub, '');
+    }
+    // De-duplicate by title+sub: a few rows are intentionally reachable from
+    // two places (e.g. 弹幕源) and should not produce two identical results.
+    final seen = <String>{};
+    return result.where((e) => seen.add('${e.subPage}|${e.title}')).toList();
+  }
+
+  /// Sub-pages whose rows are real settings rows (as opposed to the plugin
+  /// pages like 组件/字幕网站 that expose no [_Row]s to index).
+  static const _indexedSubs = [
+    '外观',
+    '首页与导航',
+    '首页布局',
+    '搜索与输入',
+    '播放',
+    '字幕',
+    '弹幕',
+    '弹幕源',
+    '媒体徽章',
+    '内置徽章',
+    '数据与存储',
+    '下载管理',
+    '账号管理',
+    'AI 大模型',
+    '猫源配置与网盘登录',
+  ];
 
   ({int files, int bytes}) _preloadStats = (files: 0, bytes: 0);
   int _imageCacheBytes = 0;
@@ -218,23 +315,39 @@ class _SettingsPageState extends State<SettingsPage> {
       },
       child: ListenableBuilder(
         listenable: store,
-      builder: (context, _) => ScrollConfiguration(
-        behavior: ScrollConfiguration.of(context)
-            .copyWith(scrollbars: false),
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(
-            LcbMetrics.settingsPaddingFor(width),
-            // Sub-pages use the same 17px top inset as the home page and the
-            // 「查看全部」grid, so the first card sits the same distance below
-            // the header on every page. The root keeps its smaller inset
-            // because its first child is the 通用 group label.
-            _sub != null ? 17 : 8,
-            LcbMetrics.settingsPaddingRightFor(width),
-            40,
-          ),
-          children: _sub != null ? _subRows(_sub!, store) : _rootRows(store),
-        ),
-        ),
+        builder: (context, _) {
+          if (_sub == _searchSub) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                LcbMetrics.settingsPaddingFor(width),
+                17,
+                LcbMetrics.settingsPaddingRightFor(width),
+                0,
+              ),
+              child: SettingsSearchView(
+                entries: _buildSearchIndex(store),
+                onPick: _onSearchPick,
+              ),
+            );
+          }
+          return ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context)
+                .copyWith(scrollbars: false),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                LcbMetrics.settingsPaddingFor(width),
+                // Sub-pages use the same 17px top inset as the home page and the
+                // 「查看全部」grid, so the first card sits the same distance below
+                // the header on every page. The root keeps its smaller inset
+                // because its first child is the 通用 group label.
+                _sub != null ? 17 : 8,
+                LcbMetrics.settingsPaddingRightFor(width),
+                40,
+              ),
+              children: _sub != null ? _subRows(_sub!, store) : _rootRows(store),
+            ),
+          );
+        },
       ),
     );
   }
