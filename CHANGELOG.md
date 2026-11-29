@@ -6,6 +6,64 @@ the section whose heading matches the pushed tag.
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-11-29
+
+> Re-release: this section replaces the one published with the first 0.1.6
+> (build 7) APK, which could not run at all. Build 8 is the working definition
+> of this version.
+
+### Added
+- Android Python sources run in-process through Chaquopy: a JNI bridge maps the
+  same one-line JSON protocol the desktop host uses onto `SourceHost`, with the
+  runner/spider/proxy sources bundled and their pip dependencies pinned to the
+  versions the original APK ships. No subprocess, no bundled CPython.
+- Android catvod sources run through an in-process Node runtime, mirroring the
+  original APK's `libnodeshim.so`: the user installs a matching 18.20.4
+  `libnode.so`, Kotlin verifies its SHA256 per ABI and a small JNI shim calls
+  `node::Start`. `cat_host.js` serves the same `/ping /load /unload` control
+  protocol as the desktop host. Single-file TVBox `.js` sites remain unavailable
+  on Android and say so rather than faking support.
+- One-click Node runtime install: the Node.js settings row downloads the official
+  v18.20.4 release zip through `gh-proxy.org` / `ghfast.top` proxies with a direct
+  GitHub fallback, streams it to disk and hands it to the existing native SHA256
+  verifier. A verify failure is surfaced as-is and never retried on another proxy.
+  Manual `.so` / zip selection stays as a fallback.
+- Remote (TV / D-pad) navigation now covers the whole shell: arrow keys move
+  focus across the sidebar, header buttons and content cards, dialogs take and
+  restore focus, and the system Back key routes through in-app overlays instead
+  of quitting the app.
+
+### Changed
+- Phone-width viewports switch from the desktop sidebar to a bottom navigation
+  bar, and the status-bar inset is reserved so it no longer covers the header.
+  The `hideStatusBar` preference now drives `SystemChrome` on Android.
+- Android releases now ship two APKs matching the original's x64 / x32 builds:
+  `arm64-v8a` and `armeabi-v7a`. Both ABIs are covered by Chaquopy's Python 3.11,
+  media_kit's libmpv and the JNI node shim.
+- CI's Android job installs CPython 3.11 by minor version (not an exact patch)
+  and exports `LAI_CUI_BA_BUILD_PYTHON`, so a runner image without 3.11.9 no
+  longer fails before the build starts.
+- On Android the 猫源配置网页 and Node.js rows share one settings card, with
+  local-file install as the fallback row.
+
+### Fixed
+- Disable Kotlin incremental compilation: cross-drive builds (Flutter pub cache
+  on `C:`, this checkout on `E:`) threw "different roots" and left stale caches.
+- Desktop-only `window_manager` calls in the player are gated so the Android
+  build no longer hits a missing MethodChannel.
+- Add-source dialogs are constrained to the viewport so they stay usable on
+  short TV screens.
+- The release manifest now grants `android.permission.INTERNET`. Only the debug
+  and profile manifests had it (Flutter adds those for hot reload), so a release
+  APK had no network permission and every source failed with a misleading
+  "No address associated with hostname".
+- Bundle the NDK `libc++_shared.so` for both ARM ABIs. `libnode.so` needs it at
+  load time and the system copy under `/system_ext` is not visible to the app's
+  linker namespace, which made every cat source fail with "没有答上来".
+- An installed Node.js row is no longer tappable for another 55 MB download, and
+  unsupported architectures get no download entry at all. Reinstall is explicit
+  through local-file install, which overwrites the current version.
+
 ## [0.1.5] - 2026-11-29
 
 ### Added
