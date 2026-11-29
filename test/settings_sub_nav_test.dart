@@ -53,6 +53,26 @@ void main() {
     expect(find.text('默认倍速'), findsOneWidget);
   });
 
+  testWidgets('数据与存储 → 下载管理说明可达，逐级返回', (tester) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('数据与存储'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('下载管理'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下载管理'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('交给下载工具'), findsOneWidget);
+    expect(find.textContaining('不内置下载器'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.text('清除图片缓存'), findsOneWidget);
+  });
+
   testWidgets('播放 → 弹幕 → 弹幕源三级可达，逐级返回不跳级', (tester) async {
     await _pumpApp(tester);
     await _openPlayback(tester);

@@ -183,7 +183,27 @@ class _DetailPageState extends State<DetailPage> {
               onFavorite: _toggleFavorite,
               onPlay: _onPlayPrimary,
               onPlatform: () => showPlatformDialog(context, item.title),
-              onDownload: () => showDownloadDialog(context, episodes),
+              onDownload: () {
+                final store = StoreScope.of(context);
+                final selected = lines.isEmpty ? null : lines[_line];
+                showDownloadDialog(
+                  context,
+                  episodes,
+                  line: selected,
+                  // 脚本源的 detail url 只是 playerContent 的 id；交给下载工具
+                  // 之前必须问源站换回真实地址，不能把 id 当链接复制。
+                  resolveUrl: store.resolvesPlayUrl
+                      ? (i) async {
+                          final target = await store.playTargetReal(
+                            item,
+                            flag: selected?.name,
+                            nid: i,
+                          );
+                          return target?.url ?? '';
+                        }
+                      : null,
+                );
+              },
               onFollow: () => showFollowDialog(context, item.title),
               onComments: () => showCommentsDialog(context),
             ),

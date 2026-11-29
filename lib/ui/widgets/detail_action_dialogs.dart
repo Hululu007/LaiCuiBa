@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/theme.dart';
 import '../../models/models.dart';
@@ -33,52 +34,303 @@ Future<void> showPlatformDialog(BuildContext context, String title) =>
       ),
     );
 
-/// 下载：列出真实集数，但下载引擎未接入，底部按钮明确不可用。
-Future<void> showDownloadDialog(BuildContext context, List<String> episodes) =>
+/// 一集可交给下载工具的地址。
+///
+/// 对需要 `play()` 二次解析的源，detail 里的 url 只是交给 playerContent 的 id，
+/// 直接复制会给用户一个假地址；那一类必须由调用方传入解析器拿真实地址。
+/// 其余源直接取 detail 里已经写好的 URL。解析不出来就返回空串，绝不编造。
+Future<String> resolveDownloadUrl({
+  required PlayLine? line,
+  required int index,
+  Future<String> Function(int index)? resolveUrl,
+}) async {
+  if (resolveUrl != null) return resolveUrl(index);
+  if (line == null || index < 0 || index >= line.episodes.length) return '';
+  return line.episodes[index].url;
+}
+
+/// 一键复制时逐集解析：顺序执行，避免对同一源同时发一堆 play 请求。
+///
+/// 失败的集跳过并计数，不让一集失败把整批地址都吞掉。每条保留原始下标，
+/// 这样跳过中间集后仍能按集号找回剧集名——只返回 URL 列表会把对应关系丢掉。
+Future<({List<({int index, String url})> entries, int failed})>
+    resolveAllDownloadUrls({
+  required int count,
+  required PlayLine? line,
+  Future<String> Function(int index)? resolveUrl,
+}) async {
+  final entries = <({int index, String url})>[];
+  var failed = 0;
+  for (var i = 0; i < count; i++) {
+    final url = await resolveDownloadUrl(
+      line: line,
+      index: i,
+      resolveUrl: resolveUrl,
+    );
+    if (url.isEmpty) {
+      failed++;
+    } else {
+      entries.add((index: i, url: url));
+    }
+  }
+  return (entries: entries, failed: failed);
+}
+
+/// 把解析结果写成「剧集名<TAB>URL」每行一条，纯文本，交给用户自己的下载工具。
+///
+/// 下载器不会解析 URL 里嵌的名字，所以名字单独放一列：人眼能看出是哪一集，
+/// 常见脚本 `while read -r name url` 也能直接拆开批量命名。剧集名里的 TAB /
+/// 换行压成空格，避免破坏每行的两列结构；数量对不上时回退为「第N集」。
+String formatDownloadList(
+  List<String> episodes,
+  List<({int index, String url})> entries,
+) {
+  final lines = <String>[];
+  for (final entry in entries) {
+    final name = entry.index >= 0 && entry.index < episodes.length
+        ? episodes[entry.index].replaceAll(RegExp(r'[\t\n\r]'), ' ').trim()
+        : '第${entry.index + 1}集';
+    lines.add('$name\t${entry.url}');
+  }
+  return lines.join('\n');
+}
+
+/// 下载：不内置下载器，把真实播放地址交给用户自己的下载工具。
+///
+/// 原版有「交给下载工具 / 复制播放地址 / 已交给下载工具」这套明文，模块清单里
+/// 也有 `services/download/external_downloader.dart`。Windows 构建没有应用间
+/// 下载 intent，因此这一步落到剪贴板，由用户粘贴到常用工具；不假装已经启动
+/// 了外部下载器。
+Future<void> showDownloadDialog(
+  BuildContext context,
+  List<String> episodes, {
+  PlayLine? line,
+  Future<String> Function(int index)? resolveUrl,
+}) =>
     showDialog<void>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('下载'),
-        content: SizedBox(
-          width: 420,
-          height: 420,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '共 ${episodes.length} 集 · 下载引擎尚未接入',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: LcbColors.textSecondary,
+      builder: (_) => _DownloadDialog(
+        episodes: episodes,
+        line: line,
+        resolveUrl: resolveUrl,
+      ),
+    );
+
+class _DownloadDialog extends StatefulWidget {
+  const _DownloadDialog({
+    required this.episodes,
+    required this.line,
+    required this.resolveUrl,
+  });
+
+  final List<String> episodes;
+  final PlayLine? line;
+  final Future<String> Function(int index)? resolveUrl;
+
+  @override
+  State<_DownloadDialog> createState() => _DownloadDialogState();
+}
+
+class _DownloadDialogState extends State<_DownloadDialog> {
+  bool _copying = false;
+
+  Future<void> _copyOne(int index) async {
+    // 在 await 之前取 messenger：异步解析期间弹框可能被关掉。
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final url = await resolveDownloadUrl(
+      line: widget.line,
+      index: index,
+      resolveUrl: widget.resolveUrl,
+    );
+    if (url.isEmpty) {
+      messenger?.showSnackBar(
+        const SnackBar(content: Text('没有返回播放地址，请换一条线路')),
+      );
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: url));
+    messenger?.showSnackBar(const SnackBar(content: Text('地址已复制')));
+  }
+
+  Future<void> _copyAll() async {
+    if (_copying) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    setState(() => _copying = true);
+    try {
+      final result = await resolveAllDownloadUrls(
+        count: widget.episodes.length,
+        line: widget.line,
+        resolveUrl: widget.resolveUrl,
+      );
+      if (result.entries.isEmpty) {
+        messenger?.showSnackBar(
+          const SnackBar(content: Text('没有返回播放地址，请换一条线路')),
+        );
+        return;
+      }
+      await Clipboard.setData(
+        ClipboardData(
+          text: formatDownloadList(widget.episodes, result.entries),
+        ),
+      );
+      final message = result.failed == 0
+          ? '已复制 ${result.entries.length} 个播放地址'
+          : '已复制 ${result.entries.length} 个播放地址，${result.failed} 个解析失败';
+      messenger?.showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _copying = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
+      title: Row(
+        children: [
+          const Expanded(
+            child: Text(
+              '下载',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: LcbColors.text,
+              ),
+            ),
+          ),
+          Text(
+            '共 ${widget.episodes.length} 集',
+            style: const TextStyle(
+              fontSize: 12,
+              color: LcbColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+      contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              height: 56,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: LcbColors.card,
+                borderRadius: BorderRadius.circular(
+                  LcbMetrics.settingsCardRadius,
                 ),
               ),
-              const SizedBox(height: 10),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: episodes.length,
-                  itemBuilder: (_, i) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  const Expanded(
                     child: Text(
-                      '${i + 1}. ${episodes[i]}',
+                      '复制播放地址后交给下载工具',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: LcbColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton.icon(
+                    onPressed: _copying ? null : _copyAll,
+                    icon: Icon(
+                      _copying ? Icons.hourglass_top : Icons.copy_all,
+                      size: 15,
+                    ),
+                    label: Text(_copying ? '正在解析…' : '复制全部'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: LcbColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      minimumSize: const Size(0, 40),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 280),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: LcbColors.card,
+                  borderRadius: BorderRadius.circular(
+                    LcbMetrics.settingsCardRadius,
+                  ),
+                ),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  itemCount: widget.episodes.length,
+                  separatorBuilder: (_, __) => const Divider(
+                    height: 1,
+                    thickness: 1,
+                    indent: 52,
+                    endIndent: 12,
+                    color: LcbColors.cardDivider,
+                  ),
+                  itemBuilder: (_, i) => ListTile(
+                    dense: true,
+                    leading: Container(
+                      width: 26,
+                      height: 26,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: LcbColors.surface,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '${i + 1}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: LcbColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    title: Text(
+                      '${i + 1}. ${widget.episodes[i]}',
                       style: const TextStyle(
-                        fontSize: 13,
+                        fontSize: 13.5,
                         color: LcbColors.text,
                       ),
+                    ),
+                    trailing: IconButton(
+                      tooltip: '复制本集',
+                      icon: const Icon(
+                        Icons.copy_all,
+                        size: 18,
+                        color: LcbColors.primaryDim,
+                      ),
+                      onPressed: () => _copyOne(i),
                     ),
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('关闭'),
-          ),
-        ],
       ),
+      actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 18),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+      ],
     );
+  }
+}
 
 /// 追更：原版会去 Trakt / Bangumi 匹配。没有账号与接口时不假装匹配成功。
 Future<void> showFollowDialog(BuildContext context, String title) =>

@@ -23,7 +23,7 @@ void main() {
     expect(find.textContaining('没有可用的跨源搜索结果'), findsOneWidget);
   });
 
-  testWidgets('下载列出真实集数并说明引擎未接入', (tester) async {
+  testWidgets('下载列出真实集数并给出复制入口', (tester) async {
     await _open(
       tester,
       () => showDownloadDialog(
@@ -32,8 +32,10 @@ void main() {
       ),
     );
     expect(find.text('下载'), findsOneWidget);
-    expect(find.textContaining('下载引擎尚未接入'), findsOneWidget);
+    expect(find.textContaining('复制播放地址后交给下载工具'), findsOneWidget);
     expect(find.text('1. 第1集'), findsOneWidget);
+    expect(find.text('复制全部'), findsOneWidget);
+    expect(find.byTooltip('复制本集'), findsNWidgets(2));
   });
 
   testWidgets('追更没有账号时如实说明', (tester) async {

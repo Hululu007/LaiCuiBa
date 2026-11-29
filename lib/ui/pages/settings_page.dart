@@ -411,6 +411,8 @@ class _SettingsPageState extends State<SettingsPage> {
         return _builtinBadgeRows(store);
       case '数据与存储':
         return _dataRows(store);
+      case '下载管理':
+        return _downloadRows();
       case '源图标包':
         return const [_IconPacksSection()];
       case '自定义页面':
@@ -647,6 +649,28 @@ class _SettingsPageState extends State<SettingsPage> {
   // 数据与存储
   // ---------------------------------------------------------------------------
 
+  /// 下载管理 — 本版不内置下载器，如实说明链接从哪里拿。
+  ///
+  /// 详情页的「下载」会逐集给出真实播放地址（需要二次解析的源先解析），
+  /// 用户粘贴到自己的下载工具即可；这里没有队列，所以「0 个」是真实状态。
+  List<Widget> _downloadRows() => [
+        const _GroupLabel('下载管理'),
+        const _Group(
+          rows: [
+            _Row(
+              icon: CupertinoIcons.arrow_down_circle_fill,
+              color: LcbColors.sysBlue,
+              title: '交给下载工具',
+              subtitle: '在详情页点「下载」，逐集复制播放地址，再粘贴到常用下载工具',
+            ),
+          ],
+        ),
+        const _Note(
+          '本版不内置下载器，也没有下载队列；「0 个」是真实状态。'
+          '需要二次解析的源会先向源站取真实地址再复制。',
+        ),
+      ];
+
   /// The original's seven rows in its order, with every number read from the
   /// store. 本机数据 on top is ours -- the original has no summary row -- because
   /// "1 个源 · 59 个站点" is the one place a user sees what this install holds.
@@ -685,10 +709,9 @@ class _SettingsPageState extends State<SettingsPage> {
               color: LcbColors.sysBlue,
               title: '下载管理',
               subtitle: '正在下载与已完成的任务',
-              // Nothing can be downloaded until playback resolves a real URL, so
-              // this stays an honest zero rather than a fabricated count.
+              // 本版不内置下载器，没有队列；0 个是真实状态而不是占位。
               value: '0 个',
-              onTap: () => _toast('下载要等播放链路接上真实地址后才能做'),
+              onTap: () => _open('下载管理'),
             ),
             _Row(
               icon: CupertinoIcons.settings,
