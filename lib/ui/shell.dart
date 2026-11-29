@@ -36,6 +36,7 @@ import 'widgets/search_sources_dialog.dart';
 import 'widgets/browse_dialog.dart';
 import 'widgets/shell_header.dart';
 import 'widgets/shell_bottom_nav.dart';
+import 'widgets/remote_nav_focus.dart';
 import 'widgets/add_source_menu.dart';
 import 'widgets/site_picker_dialog.dart';
 import 'widgets/source_dialogs.dart';
@@ -113,6 +114,14 @@ class _ShellState extends State<Shell> {
   /// shortcut scope, and only reaches the shell through callbacks.
   final BossKeyNotifier _bossKey = BossKeyNotifier();
 
+  /// 遥控器/方向键焦点：5 个导航项在侧栏竖排，底栏横排，共用一条序列。
+  /// 只在非 compact（侧栏可见）时挂到 widget 树；手机底栏用 Material 的
+  /// NavigationBar，自带焦点处理，不走这里。
+  late final RemoteNavFocus _navFocus = RemoteNavFocus(
+    length: shellNavItems.length,
+    onActivate: (i) => _select(shellNavItems[i].$3),
+  );
+
   static const _titles = {
     LcbPage.home: '首页',
     LcbPage.resources: '资源',
@@ -128,11 +137,24 @@ class _ShellState extends State<Shell> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    // 电视/桌面打开就有可见焦点落在首个导航项；手机底栏节点没挂到树上，
+    // context 为 null 时跳过，交给 Material NavigationBar 自己处理。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _navFocus.nodes.first.context != null) {
+        _navFocus.focusFirst();
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _header.dispose();
     _search.dispose();
     _resources.dispose();
     _bossKey.dispose();
+    _navFocus.dispose();
     super.dispose();
   }
 
@@ -156,6 +178,9 @@ class _ShellState extends State<Shell> {
     });
     _search.close();
     _header.reset(_titles[page]!);
+    // 点击切页后同步焦点索引，方向键从新页面继续，不跳回首页。
+    final idx = shellNavItems.indexWhere((item) => item.$3 == page);
+    if (idx >= 0) _navFocus.select(idx);
   }
 
   /// Enters 搜索 mode and puts the caret in the field.
@@ -692,20 +717,23 @@ class _ShellState extends State<Shell> {
                 open: _openGrid,
                 child: LcbPageHeaderScope(
                   controller: _header,
-                  child: CallbackShortcuts(
-                    bindings: {
-                      // The field advertises Ctrl+K, so it has to work from
-                      // anywhere.
-                      const SingleActivator(
-                        LogicalKeyboardKey.keyK,
-                        control: true,
-                      ): _openSearch,
-                      const SingleActivator(
-                        LogicalKeyboardKey.escape,
-                      ): _closeSearch,
-                      // 原版「老板键」：当前是应用内热键，藏窗后靠点任务栏恢复。
-                      shortcuts.bossKeyActivator: _triggerBossKey,
-                    },
+                    child: CallbackShortcuts(
+                      bindings: {
+                        // The field advertises Ctrl+K, so it has to work from
+                        // anywhere.
+                        const SingleActivator(
+                          LogicalKeyboardKey.keyK,
+                          control: true,
+                        ): _openSearch,
+                        const SingleActivator(
+                          LogicalKeyboardKey.escape,
+                        ): _closeSearch,
+                        // 原版「老板键」：当前是应用内热键，藏窗后靠点任务栏恢复。
+                        shortcuts.bossKeyActivator: _triggerBossKey,
+                        // 方向键/确认键在侧栏 5 项之间移动焦点。Compact 底栏的
+                        // 节点没挂进树，不注册这些绑定，避免方向键落空。
+                        if (!compact) ..._navFocus.bindings,
+                      },
                     child: Focus(
                       autofocus: true,
                       child: Column(
@@ -732,7 +760,11 @@ class _ShellState extends State<Shell> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 if (!compact)
-                                  _Sidebar(current: _page, onSelect: _select),
+                                  _Sidebar(
+                                    current: _page,
+                                    onSelect: _select,
+                                    navFocus: _navFocus,
+                                  ),
                                 Expanded(
                                   child: Builder(
                                     // Detail wins over search: tapping a result
@@ -828,10 +860,15 @@ class _PlayerSession {
 }
 
 class _Sidebar extends StatelessWidget {
-  const _Sidebar({required this.current, required this.onSelect});
+  const _Sidebar({
+    required this.current,
+    required this.onSelect,
+    required this.navFocus,
+  });
 
   final LcbPage current;
   final ValueChanged<LcbPage> onSelect;
+  final RemoteNavFocus navFocus;
 
   @override
   Widget build(BuildContext context) {
@@ -876,12 +913,19 @@ class _Sidebar extends StatelessWidget {
                 padding: EdgeInsets.only(
                   bottom: ii == group.$2.length - 1 ? 0 : 3,
                 ),
-                child: _NavItem(
-                  icon: item.$1,
-                  text: item.$2,
-                  selected: item.$3 == current,
-                  onTap: () => onSelect(item.$3),
-                ),
+                child: () {
+                  // 展平索引必须与 RemoteNavFocus / shellNavItems 的顺序一致。
+                  final flat = shellNavItems.indexWhere((e) => e.$3 == item.$3);
+                  return navFocus.wrap(
+                    flat < 0 ? 0 : flat,
+                    _NavItem(
+                      icon: item.$1,
+                      text: item.$2,
+                      selected: item.$3 == current,
+                      onTap: () => onSelect(item.$3),
+                    ),
+                  );
+                }(),
               ),
           ],
         ],

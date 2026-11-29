@@ -1,0 +1,94 @@
+/// 把方向键/确认键接到一组线性导航项上的 widget 胶水层。
+///
+/// 策略在 [FocusNavigation]（纯 Dart，单测覆盖），这里只负责三件事：
+/// 1. 给每个导航项建一个 [FocusNode] 并用 [Focus] 包起来 —— shell 的导航项
+///    原来是 GestureDetector，不进焦点树，遥控器方向键没有任何可移动目标；
+/// 2. 把方向键/确认键翻译成移动 + [FocusNode.requestFocus] + 激活回调；
+/// 3. 画一个可见的焦点框，让电视上能看出焦点落在哪一项。
+///
+/// 不依赖 Shell / store / mpv：测试可以单独 pump 这个 widget，发真实按键，
+/// 断言焦点移动和激活 —— 修复前的裸 GestureDetector 结构会真实失败。
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+
+import '../../services/player/focus_navigation.dart';
+
+class RemoteNavFocus {
+  RemoteNavFocus({required this.length, required this.onActivate})
+    : _nav = FocusNavigation(length: length),
+      nodes = [
+        for (var i = 0; i < length; i++)
+          FocusNode(debugLabel: 'LcbNavItem$i'),
+      ];
+
+  final int length;
+  final ValueChanged<int> onActivate;
+  final FocusNavigation _nav;
+  final List<FocusNode> nodes;
+
+  int get index => _nav.index;
+
+  /// CallbackShortcuts 绑定表：上下左右移动、确认键激活当前项。
+  Map<ShortcutActivator, VoidCallback> get bindings => {
+    const SingleActivator(LogicalKeyboardKey.arrowUp): () => _move(FocusMove.previous),
+    const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _move(FocusMove.previous),
+    const SingleActivator(LogicalKeyboardKey.arrowDown): () => _move(FocusMove.next),
+    const SingleActivator(LogicalKeyboardKey.arrowRight): () => _move(FocusMove.next),
+    const SingleActivator(LogicalKeyboardKey.select): _activate,
+    const SingleActivator(LogicalKeyboardKey.enter): _activate,
+    const SingleActivator(LogicalKeyboardKey.space): _activate,
+    const SingleActivator(LogicalKeyboardKey.keyK): _activate,
+  };
+
+  void _move(FocusMove direction) {
+    final next = _nav.move(direction);
+    nodes[next].requestFocus();
+  }
+
+  void _activate() => onActivate(_nav.index);
+
+  /// 外部点击/选中某项时同步内部索引，使方向键从那项继续，而不总从第 0 项起。
+  void select(int value) {
+    _nav.select(value);
+  }
+
+  /// 进入页面时把焦点交给首项（电视上打开就有可见焦点）。
+  void focusFirst() {
+    nodes[_nav.index].requestFocus();
+  }
+
+  /// 用 Focus 包住第 [index] 个导航项，画焦点框，并在获得焦点时同步索引。
+  Widget wrap(int index, Widget child, {Color? focusColor}) {
+    return Focus(
+      focusNode: nodes[index],
+      onFocusChange: (focused) {
+        if (focused) _nav.select(index);
+      },
+      child: Builder(
+        builder: (context) {
+          final focused = Focus.of(context).hasFocus;
+          return Container(
+            decoration: focused
+                ? BoxDecoration(
+                    border: Border.all(
+                      color: focusColor ?? const Color(0xFF5B4BDB),
+                      width: 2,
+                    ),
+                    borderRadius: BorderRadius.circular(8),
+                  )
+                : null,
+            child: child,
+          );
+        },
+      ),
+    );
+  }
+
+  void dispose() {
+    for (final node in nodes) {
+      node.dispose();
+    }
+  }
+}
