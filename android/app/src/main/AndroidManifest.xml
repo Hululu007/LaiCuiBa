@@ -1,4 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The debug/profile manifests also declare this for hot reload, but a
+         release APK gets neither: without it every HTTP call fails with
+         "No address associated with hostname", which looks like a DNS problem
+         on the seed source but is really a missing permission app-wide. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="LaiCuiBa"
         android:name=".LcbApplication"
