@@ -302,8 +302,16 @@ class _PosterCardState extends State<PosterCard> {
                           item: widget.item,
                           settings: StoreScope.of(context).settings,
                         ),
-                        if (_hover && widget.onMore != null)
+                        // Touch screens have no hover, so on a phone the
+                        // more button (e.g. 取消收藏 on the favourites grid)
+                        // must stay visible; desktop keeps the hover-only
+                        // behaviour to match the original.
+                        if ((_hover ||
+                                shellUsesBottomNav(
+                                    MediaQuery.sizeOf(context).width)) &&
+                            widget.onMore != null)
                           Positioned(
+                            key: const ValueKey('poster-more-button'),
                             right: 6,
                             top: 6,
                             child: GestureDetector(
