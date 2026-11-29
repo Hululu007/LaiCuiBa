@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models/models.dart';
+import 'tmdb_cache.dart';
 
 /// TMDB v3 的最小真实数据源，只做首页组件区域需要的「热门片单」。
 ///
@@ -13,21 +14,49 @@ class TmdbService {
   static const baseUrl = 'https://api.themoviedb.org/3';
   static const imageBase = 'https://image.tmdb.org/t/p/w500';
 
+  /// 取原始响应体。抽成可替换的函数是为了在没有网络的测试里验证缓存命中/
+  /// 未命中；默认实现走真实 HttpClient。
+  static Future<String> Function(Uri uri) fetchBody = _fetchBody;
+
+  /// 缓存实例。测试可换成临时目录，不碰用户的真实缓存。
+  static TmdbCache cache = TmdbCache();
+
   static Future<List<MediaItem>> trending(
     String apiKey, {
     String kind = 'movie',
     int page = 1,
   }) async {
+    // 命中直接用上次的响应，不发网络请求；失败响应从不落盘，见下方 write。
+    final cached = cache.read(apiKey, kind, page);
+    if (cached != null) return parseTrending(jsonDecode(cached), kind: kind);
+
     final uri = Uri.parse(
       '$baseUrl/trending/$kind/week?api_key=${Uri.encodeComponent(apiKey)}'
       '&language=zh-CN&page=$page',
     );
+    try {
+      final body = await fetchBody(uri);
+      // 只有成功解析的响应才落盘；401 / HTTP 错误 / 坏 JSON 都不会缓存，
+      // 下次仍会重新请求，不会把失败状态记住。
+      final items = parseTrending(jsonDecode(body), kind: kind);
+      cache.write(apiKey, kind, page, body);
+      return items;
+    } on FormatException {
+      rethrow;
+    } on Object catch (error) {
+      throw FormatException('TMDB 推荐加载失败：$error');
+    }
+  }
+
+  /// 默认取网实现：[fetchBody] 的替换点。
+  static Future<String> _fetchBody(Uri uri) async {
     final client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 15);
     try {
       final request = await client.getUrl(uri);
       request.headers.set('accept', 'application/json');
-      final response = await request.close().timeout(const Duration(seconds: 20));
+      final response =
+          await request.close().timeout(const Duration(seconds: 20));
       final body = await response.transform(utf8.decoder).join();
       if (response.statusCode == 401) {
         throw const FormatException('TMDB API Key 无效');
@@ -35,11 +64,7 @@ class TmdbService {
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw FormatException('TMDB 推荐加载失败，HTTP ${response.statusCode}');
       }
-      return parseTrending(jsonDecode(body), kind: kind);
-    } on FormatException {
-      rethrow;
-    } on Object catch (error) {
-      throw FormatException('TMDB 推荐加载失败：$error');
+      return body;
     } finally {
       client.close();
     }

@@ -11,6 +11,7 @@ import '../../services/icon_packs.dart';
 import '../../services/image_cache_stats.dart';
 import '../../services/short_drama_preload.dart';
 import '../../services/store.dart';
+import '../../services/tmdb_cache.dart';
 import '../../services/track_choice.dart';
 import '../../services/widgets/widget_center.dart';
 import '../page_header.dart';
@@ -49,9 +50,11 @@ class _SettingsPageState extends State<SettingsPage> {
 
   final ShortDramaPreloader _preloadCache = ShortDramaPreloader();
   final ImageCacheStats _imageCache = ImageCacheStats();
+  final TmdbCache _tmdbCache = TmdbCache();
 
   ({int files, int bytes}) _preloadStats = (files: 0, bytes: 0);
   int _imageCacheBytes = 0;
+  ({int files, int bytes}) _tmdbStats = (files: 0, bytes: 0);
 
   /// Cache size is read from disk, not invented: entering 播放 refreshes it and
   /// clearing it refreshes again, so the row never claims "0 KB" with files
@@ -76,6 +79,58 @@ class _SettingsPageState extends State<SettingsPage> {
     } else {
       _imageCacheBytes = bytes;
     }
+  }
+
+  /// TMDB 缓存按真实文件统计：进「数据与存储」读一次，清完再读一次。
+  void _refreshTmdbCache() {
+    final stats = _tmdbCache.stats();
+    if (mounted &&
+        (stats.files != _tmdbStats.files ||
+            stats.bytes != _tmdbStats.bytes)) {
+      setState(() => _tmdbStats = stats);
+    } else {
+      _tmdbStats = stats;
+    }
+  }
+
+  Future<void> _clearTmdbCache() async {
+    if (_tmdbStats.files == 0) {
+      _refreshTmdbCache();
+      _toast('当前没有可清除的 TMDB 缓存');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierColor: const Color(0x78000000),
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          '清理 TMDB 缓存？',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          '当前缓存 ${_tmdbStats.files} 份片单、'
+          '${_cacheSizeLabel(_tmdbStats.bytes)}。'
+          '清理后下次打开 TMDB 片单会重新请求。',
+          style: const TextStyle(fontSize: 13.5, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('清理', style: TextStyle(color: LcbColors.sysRed)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    _tmdbCache.clear();
+    _refreshTmdbCache();
+    _toast('TMDB 缓存已清理');
   }
 
   Future<void> _clearImageCache() async {
@@ -119,7 +174,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _open(String sub) {
     if (sub == '播放') _refreshPreloadCache();
-    if (sub == '数据与存储') _refreshImageCache();
+    if (sub == '数据与存储') {
+      _refreshImageCache();
+      _refreshTmdbCache();
+    }
     _parents.add(_sub);
     setState(() => _sub = sub);
     LcbPageHeaderScope.of(context).push(sub, _back, showSearch: false);
@@ -656,8 +714,10 @@ class _SettingsPageState extends State<SettingsPage> {
               color: LcbColors.sysSky,
               title: '清理 TMDB 缓存',
               subtitle: '网络数据占满给标题与 TMDB 资料；清理后下次打开会重新刷新',
-              value: '0 KB',
-              onTap: () => _toast('没有 TMDB 缓存：片单还没走真实接口'),
+              value: _tmdbStats.files == 0
+                  ? '0 KB'
+                  : '${_tmdbStats.files} 份 · ${_cacheSizeLabel(_tmdbStats.bytes)}',
+              onTap: () => _clearTmdbCache(),
             ),
             _Row(
               icon: CupertinoIcons.time,
