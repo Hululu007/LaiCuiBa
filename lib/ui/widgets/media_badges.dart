@@ -19,6 +19,7 @@ class MediaBadgeRow extends StatelessWidget {
     required this.settings,
     this.location = MediaBadgeLocation.card,
     this.controlsVisible = true,
+    this.playbackOk = true,
     this.onTap,
   });
 
@@ -28,6 +29,10 @@ class MediaBadgeRow extends StatelessWidget {
 
   /// 播放控制条是否可见。只在「随播放控件显示或隐藏」打开时起作用。
   final bool controlsVisible;
+
+  /// 播放器专用：这一集是否真的打开了。失败态只有标题里的规格文本，
+  /// 没有实际画面，画一枚「HDR」会让人误以为已经在播 HDR。
+  final bool playbackOk;
   final VoidCallback? onTap;
 
   /// 识别 + 按设置过滤，供海报角落、详情页与播放器共用同一份取舍。
@@ -36,6 +41,7 @@ class MediaBadgeRow extends StatelessWidget {
     AppSettings settings, {
     MediaBadgeLocation location = MediaBadgeLocation.card,
     bool controlsVisible = true,
+    bool playbackOk = true,
   }) {
     if (!settings.mediaBadgesEnabled) return const [];
     switch (location) {
@@ -43,6 +49,7 @@ class MediaBadgeRow extends StatelessWidget {
         if (!settings.badgeInCards) return const [];
       case MediaBadgeLocation.player:
         if (!settings.badgeInPlayer) return const [];
+        if (!playbackOk) return const [];
         if (settings.badgeFollowControls && !controlsVisible) {
           return const [];
         }
@@ -68,6 +75,7 @@ class MediaBadgeRow extends StatelessWidget {
       settings,
       location: location,
       controlsVisible: controlsVisible,
+      playbackOk: playbackOk,
     );
     if (badges.isEmpty) return const SizedBox.shrink();
 

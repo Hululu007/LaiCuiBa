@@ -116,6 +116,7 @@ void main() {
       MediaBadgeLocation location,
       AppSettings settings, {
       bool controlsVisible = true,
+      bool playbackOk = true,
     }) {
       return MaterialApp(
         home: Scaffold(
@@ -127,6 +128,7 @@ void main() {
               settings: settings,
               location: location,
               controlsVisible: controlsVisible,
+              playbackOk: playbackOk,
             ),
           ),
         ),
@@ -154,6 +156,31 @@ void main() {
       );
       await tester.pumpWidget(badge(MediaBadgeLocation.player, settings));
       expect(find.text('4K'), findsNothing);
+    });
+
+    testWidgets('这一集打不开时不画播放器徽章，卡片和详情不受影响', (tester) async {
+      const settings = AppSettings(mediaBadgesEnabled: true);
+      await tester.pumpWidget(
+        badge(MediaBadgeLocation.player, settings, playbackOk: false),
+      );
+      expect(find.text('4K'), findsNothing);
+      expect(find.text('HDR10'), findsNothing);
+
+      // 失败只是播放器没有画面，卡片/详情仍按标题里的真实规格画。
+      await tester.pumpWidget(
+        badge(MediaBadgeLocation.card, settings, playbackOk: false),
+      );
+      expect(find.text('4K'), findsOneWidget);
+      await tester.pumpWidget(
+        badge(MediaBadgeLocation.detail, settings, playbackOk: false),
+      );
+      expect(find.text('4K'), findsOneWidget);
+
+      // 打开成功就恢复画。
+      await tester.pumpWidget(
+        badge(MediaBadgeLocation.player, settings, playbackOk: true),
+      );
+      expect(find.text('4K'), findsOneWidget);
     });
 
     testWidgets('播放器徽章随控制条显隐，关掉跟随则常驻', (tester) async {

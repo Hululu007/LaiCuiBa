@@ -1818,7 +1818,9 @@ class _PlayerPageState extends State<PlayerPage> {
                     : null,
               ),
             ),
-          // 规格徽章只在设置允许时出现；「随播放控件」打开时跟控制条一起隐。
+          // 规格徽章只在设置允许、且这一集真的打开时出现；打不开时标题里
+          // 就算带 HDR 也不画，免得失败画面上挂一枚假的规格标。
+          // 「随播放控件」打开时还跟控制条一起隐。
           if (widget.badgeItem != null)
             Positioned(
               top: 118,
@@ -1832,6 +1834,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     settings: StoreScope.of(context).settings,
                     location: MediaBadgeLocation.player,
                     controlsVisible: chromeVisible,
+                    playbackOk: _openError == null,
                   ),
                 ),
               ),
