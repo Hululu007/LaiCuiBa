@@ -12,6 +12,7 @@ import 'danmaku/danmaku_api.dart';
 import 'danmaku/source_danmaku.dart';
 import 'demo_data.dart' as demo;
 import 'emby_client.dart';
+import 'github_mirrors.dart';
 import 'source_catalogue.dart';
 import 'source_import.dart' show countLiveChannels;
 import 'source_probe.dart';
@@ -2327,7 +2328,7 @@ class AppStore extends ChangeNotifier {
     type: 'tvbox',
     name: '豆儿猫源',
     url:
-        'https://gh-proxy.com/raw.githubusercontent.com/Darklessing/catvod/refs/heads/main/douer/index.js.md5',
+        '${GitHubMirrors.primary}raw.githubusercontent.com/Darklessing/catvod/refs/heads/main/douer/index.js.md5',
     latencyMs: 5000,
     movieCount: 58,
     showCount: 1,

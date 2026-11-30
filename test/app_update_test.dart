@@ -158,21 +158,6 @@ void main() {
     });
   });
 
-  group('proxiedDownloadUrl', () {
-    test('only rewrites GitHub release links', () {
-      expect(
-        proxiedDownloadUrl(
-          'https://github.com/zhujinrun/LaiCuiBa/releases/download/v0.1.9/a.apk',
-        ),
-        'https://gh-proxy.org/https://github.com/zhujinrun/LaiCuiBa/releases/download/v0.1.9/a.apk',
-      );
-      expect(proxiedDownloadUrl('https://example.test/a.apk'),
-          'https://example.test/a.apk');
-      expect(proxiedDownloadUrl('https://gh-proxy.org/https://github.com/a'),
-          'https://gh-proxy.org/https://github.com/a');
-    });
-  });
-
   group('pickReleaseAsset', () {
     // Mirrors the real CI asset order: APKs first, Windows zip last.
     const assets = [

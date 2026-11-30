@@ -1,4 +1,5 @@
 import 'dart:async' show unawaited;
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../../core/app_info.dart';
 import '../../core/theme.dart';
 import '../../services/app_update.dart';
+import '../../services/github_mirrors.dart';
 import '../../services/system_browser.dart' show openInSystemBrowser;
 import 'remote_dialog_scope.dart';
 
@@ -163,7 +165,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         if (newer && (asset != null || release.assets.isNotEmpty))
           TextButton(
             onPressed: () => unawaited(_openLink(
-              asset != null ? proxiedDownloadUrl(asset) : release.pageUrl,
+              asset != null
+                  ? GitHubMirrors.accelerated(asset)
+                  : release.pageUrl,
             )),
             // No matching build (e.g. macOS/Linux): the button can only open
             // the release page, so say that instead of promising a download.

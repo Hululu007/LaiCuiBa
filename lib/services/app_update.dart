@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../core/app_info.dart';
+import 'github_mirrors.dart';
 import 'network_settings.dart';
 
 /// A published release, reduced to what the update dialog actually shows.
@@ -73,19 +74,6 @@ int compareAppVersion(String a, String b) {
   return 0;
 }
 
-/// Rewrites a GitHub release asset URL through the same proxy Node downloads
-/// already use. Non-GitHub links are left alone; the official URL stays in
-/// [AppRelease.assets] for 「复制官方下载地址」.
-String proxiedDownloadUrl(String url) {
-  const prefix = 'https://gh-proxy.org/';
-  if (url.startsWith(prefix)) return url;
-  if (url.startsWith('https://github.com/') ||
-      url.startsWith('https://objects.githubusercontent.com/')) {
-    return '$prefix$url';
-  }
-  return url;
-}
-
 /// Picks the release asset built for the current device.
 ///
 /// CI publishes exactly three assets, in this order: arm64 APK, armv7 APK,
@@ -113,11 +101,9 @@ String? pickReleaseAsset(
 
 /// Checks the project's GitHub Releases for a newer version.
 ///
-/// One mainland-friendly proxy is tried first, direct GitHub last: both were
-/// measured on 2026-11-30 (gh-proxy 200/1.6s, direct 200/0.9s here). Other
-/// mirrors were checked and rejected — jsDelivr cannot proxy the Releases API,
-/// gitmirror-style hosts were unreachable or returned 404, and gh-proxy.com is
-/// the same service as gh-proxy.org (no real redundancy).
+/// Endpoint candidates come from [GitHubMirrors], which keeps the API list
+/// separate from downloads: ghfast works for release files but returns 403
+/// for api.github.com. A blocked first route silently falls through.
 /// [http] and [endpoints] are injectable so tests use a local HttpServer.
 class AppUpdateChecker {
   AppUpdateChecker({
@@ -140,12 +126,9 @@ class AppUpdateChecker {
 
   List<Uri> endpoints() =>
       _endpointOverrides ??
-      [
-        Uri.parse(
-          'https://gh-proxy.org/https://api.github.com/repos/$repo/releases/latest',
-        ),
-        Uri.parse('https://api.github.com/repos/$repo/releases/latest'),
-      ];
+      GitHubMirrors.apiEndpoints(
+        'https://api.github.com/repos/$repo/releases/latest',
+      );
 
   /// Tries every endpoint in order; only a total failure becomes an error,
   /// so a blocked proxy never hides a reachable release.

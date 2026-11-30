@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'github_mirrors.dart';
 import 'network_settings.dart';
 import 'node_channel.dart';
 
@@ -34,16 +35,10 @@ class NodeRelease {
 
   /// Candidate download URLs, most likely to work in mainland China first.
   ///
-  /// A proxy prefix takes the full upstream URL as its path, e.g.
-  /// `https://gh-proxy.org/https://github.com/...`. Both proxies were verified
+  /// Mirrors are centralised in [GitHubMirrors]; both prefixes were verified
   /// on 2026-11-29 to serve the exact same 54.63 MB zip whose libnode.so hashes
-  /// match [NodeRuntime]'s pinned values. Direct GitHub is kept last for users
-  /// who can reach it natively. No fake/mirror-only hosts are hardcoded.
-  static List<String> urls() => [
-    'https://gh-proxy.org/$upstream',
-    'https://ghfast.top/$upstream',
-    upstream,
-  ];
+  /// match [NodeRuntime]'s pinned values. No fake/mirror-only hosts are used.
+  static List<String> urls() => GitHubMirrors.downloadUrls(upstream);
 
   final HttpClient _client;
   final List<String> _urls;
