@@ -193,9 +193,11 @@ class _ShellState extends State<Shell> {
     });
     _search.close();
     _header.reset(_titles[page]!, showSearch: shellPageShowsSearch(page));
-    // 点击切页后同步焦点索引，方向键从新页面继续，不跳回首页。
+    // 点击切页后把物理焦点也移到新项，方向键从新页面继续。
+    // 只 select(index) 不够：焦点仍停在旧项，旧项继续画焦点框，
+    // 于是出现「首页紫框 + 资源紫底」两个高亮并存的假象。
     final idx = shellNavItems.indexWhere((item) => item.$3 == page);
-    if (idx >= 0) _navFocus.select(idx);
+    if (idx >= 0) _navFocus.focusIndex(idx);
   }
 
   /// Enters 搜索 mode and puts the caret in the field.

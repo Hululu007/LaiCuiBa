@@ -8,10 +8,18 @@ import 'package:lai_cui_ba/ui/widgets/remote_nav_focus.dart';
 /// `wrapped=true` 时用 RemoteNavFocus.wrap 把 GestureDetector 包成可聚焦项；
 /// `wrapped=false` 还原修复前的裸 GestureDetector —— 用来反证。
 class _RailHarness extends StatefulWidget {
-  const _RailHarness({required this.wrapped, required this.onSelect});
+  const _RailHarness({
+    required this.wrapped,
+    required this.onSelect,
+    this.focusOnTap = false,
+  });
 
   final bool wrapped;
   final ValueChanged<int> onSelect;
+
+  /// Mirrors Shell._select: tapping an item also moves the physical focus.
+  /// Defaults off so the original keyboard tests keep exercising raw focus.
+  final bool focusOnTap;
 
   @override
   State<_RailHarness> createState() => _RailHarnessState();
@@ -50,7 +58,10 @@ class _RailHarnessState extends State<_RailHarness> {
                     _focus.wrap(
                       i,
                       GestureDetector(
-                        onTap: () => widget.onSelect(i),
+                        onTap: () {
+                          if (widget.focusOnTap) _focus.focusIndex(i);
+                          widget.onSelect(i);
+                        },
                         child: SizedBox(height: 40, child: Text('项$i')),
                       ),
                     )
@@ -133,5 +144,56 @@ void main() {
       ),
     );
     expect(decorated, findsWidgets, reason: '焦点项应画出可见焦点框');
+  });
+
+  /// 还原用户看到的现象：当前页是「资源」(第 1 项)，但「首页」(第 0 项) 还画着紫色焦点框。
+  bool hasFocusBorder(WidgetTester tester, int index) {
+    final decorated = find.descendant(
+      of: find.byWidgetPredicate(
+        (w) => w is Focus && w.debugLabel == 'LcbNavItem$index',
+      ),
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is Container &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).border != null,
+      ),
+    );
+    return decorated.evaluate().isNotEmpty;
+  }
+
+  testWidgets('反证：切页只同步索引不移动焦点，旧项仍画着焦点框', (tester) async {
+    await tester.pumpWidget(
+      _RailHarness(wrapped: true, focusOnTap: false, onSelect: (_) {}),
+    );
+    await tester.pumpAndSettle();
+
+    // 模拟点「资源」但 _select 只用 select(index)、没有移焦点（修复前）。
+    final focus = FocusManager.instance.primaryFocus;
+    expect(focus?.debugLabel, 'LcbNavItem0');
+
+    await tester.tap(find.text('项1'));
+    await tester.pump();
+
+    // 旧项（首页）仍持有焦点、仍画框 —— 这正是截图里的「首页莫名高亮」。
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'LcbNavItem0');
+    expect(hasFocusBorder(tester, 0), isTrue);
+  });
+
+  testWidgets('点导航项后焦点落到新项，旧项不再画焦点框', (tester) async {
+    await tester.pumpWidget(
+      _RailHarness(wrapped: true, focusOnTap: true, onSelect: (_) {}),
+    );
+    await tester.pumpAndSettle();
+
+    expect(hasFocusBorder(tester, 0), isTrue);
+
+    await tester.tap(find.text('项1'));
+    await tester.pump();
+
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'LcbNavItem1');
+    expect(hasFocusBorder(tester, 1), isTrue);
+    expect(hasFocusBorder(tester, 0), isFalse,
+        reason: '旧项不能再留着焦点框，否则和新页选中态变成两个高亮');
   });
 }

@@ -58,10 +58,20 @@ class RemoteNavFocus {
     _nav.select(value);
   }
 
-  /// 进入页面时把焦点交给首项（电视上打开就有可见焦点）。
-  void focusFirst() {
-    nodes[_nav.index].requestFocus();
+  /// 把物理焦点交给指定项，并同步内部索引。
+  ///
+  /// 点侧栏切页时必须调用：否则 [select] 只改了键盘起点，物理焦点还留在旧项，
+  /// 旧项继续画焦点框（首页紫框 + 资源紫底两个高亮同时出现）。
+  void focusIndex(int index) {
+    if (index < 0 || index >= nodes.length) return;
+    _nav.select(index);
+    final node = nodes[index];
+    // 手机底栏节点不挂树（context 为 null），交给 Material NavigationBar。
+    if (node.context != null) node.requestFocus();
   }
+
+  /// 进入页面时把焦点交给首项（电视上打开就有可见焦点）。
+  void focusFirst() => focusIndex(0);
 
   /// 用 Focus 包住第 [index] 个导航项，画焦点框，并在获得焦点时同步索引。
   ///
