@@ -45,6 +45,7 @@ import '../widgets/player_info_overlay.dart';
 import '../widgets/aspect_panel.dart';
 import '../widgets/player_bar.dart';
 import '../widgets/rate_panel.dart';
+import '../widgets/shell_bottom_nav.dart';
 import '../widgets/episode_panel.dart';
 import '../widgets/playback_error_overlay.dart';
 import '../widgets/subtitle_panel.dart';
@@ -2125,6 +2126,7 @@ class _PlayerPageState extends State<PlayerPage> {
 /// 原版顶栏六项，实测自 BieCuiLe 播放窗口：
 /// `MPV`(播放内核) / 闪电(硬解开关) / |<(把当前点设为片头结束) /
 /// 紫色 >>(自动跳过片头片尾设置) / >|(把当前剩余设为片尾长度) / 评论抽屉。
+/// 竖屏只保留紫色的自动跳过入口；其余在设置页或详情页有对应入口。
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.title,
@@ -2162,72 +2164,44 @@ class _TopBar extends StatelessWidget {
     // not inherit the shell's SafeArea. Without the top inset the title sits
     // under the phone's status bar/icons.
     final topInset = MediaQuery.paddingOf(context).top;
-    final titleWidth = (MediaQuery.sizeOf(context).width - 190).clamp(
-      120.0,
-      480.0,
-    );
+    final phone = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
+    // Title must yield to the action cluster: on a phone even a 7-character
+    // name pushed the six original buttons past the right edge. Expanded gives
+    // the title whatever is left and ellipsises it instead of moving buttons.
+    final leadingPad = phone ? 16.0 : 20.0;
+    final titleGap = phone ? 8.0 : 12.0;
+    final iconGap = phone ? 6.0 : 10.0;
+    final actionLead = phone ? 8.0 : 14.0;
+    final trailingPad = phone ? 8.0 : 12.0;
     return AnimatedOpacity(
       opacity: visible ? 1 : 0,
       duration: const Duration(milliseconds: 180),
       child: IgnorePointer(
         ignoring: !visible,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(20, topInset + 10, 0, 0),
+          padding: EdgeInsets.fromLTRB(leadingPad, topInset + 10, 0, 0),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _BackArrow(
                 onTap: onClose ?? () => Navigator.of(context).maybePop(),
               ),
-              const SizedBox(width: 12),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: titleWidth),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                        shadows: [
-                          Shadow(color: Color(0x99000000), blurRadius: 4),
-                        ],
-                      ),
-                    ),
-                    if (subtitle != null && subtitle!.isNotEmpty)
+              SizedBox(width: titleGap),
+              Expanded(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: phone ? double.infinity : 480,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        subtitle!,
+                        title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFFE0E0E4),
-                          shadows: [
-                            Shadow(color: Color(0x99000000), blurRadius: 4),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onKernel,
-                      child: const Text(
-                        'MPV',
-                        style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 16,
                           fontWeight: FontWeight.w700,
                           color: Colors.white,
                           shadows: [
@@ -2235,40 +2209,83 @@ class _TopBar extends StatelessWidget {
                           ],
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 14),
-                    _TopIcon(
-                      icon: hardware ? Icons.bolt : Icons.offline_bolt,
-                      tooltip: hardware ? '硬解已开，点击关闭' : '硬解已关，点击开启',
-                      onTap: onToggleHardware,
-                    ),
-                    const SizedBox(width: 10),
-                    _TopIcon(
-                      icon: Icons.skip_previous,
-                      tooltip: '片头：把当前点设为片头结束',
-                      onTap: onIntro,
-                    ),
-                    const SizedBox(width: 10),
+                      if (subtitle != null && subtitle!.isNotEmpty)
+                        Text(
+                          subtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFFE0E0E4),
+                            shadows: [
+                              Shadow(color: Color(0x99000000), blurRadius: 4),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(width: phone ? 8 : 0),
+              Padding(
+                padding: EdgeInsets.only(right: trailingPad),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // 竖屏只留最常用的「自动跳过片头片尾」。内核/硬解在设置页
+                    // 的「播放内核」「默认解码」里仍可改；批注在详情页有入口。
+                    if (!phone) ...[
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onKernel,
+                        child: const Text(
+                          'MPV',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                            shadows: [
+                              Shadow(color: Color(0x99000000), blurRadius: 4),
+                            ],
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: actionLead),
+                      _TopIcon(
+                        icon: hardware ? Icons.bolt : Icons.offline_bolt,
+                        tooltip: hardware ? '硬解已开，点击关闭' : '硬解已关，点击开启',
+                        onTap: onToggleHardware,
+                      ),
+                      SizedBox(width: iconGap),
+                      _TopIcon(
+                        icon: Icons.skip_previous,
+                        tooltip: '片头：把当前点设为片头结束',
+                        onTap: onIntro,
+                      ),
+                      SizedBox(width: iconGap),
+                    ],
                     _TopIcon(
                       icon: Icons.fast_forward,
                       tooltip: '自动跳过片头片尾',
                       color: const Color(0xFFC8B6FF),
                       onTap: onSkipSettings,
                     ),
-                    const SizedBox(width: 10),
-                    _TopIcon(
-                      icon: Icons.skip_next,
-                      tooltip: '片尾：把当前剩余设为片尾长度',
-                      onTap: onOutro,
-                    ),
-                    const SizedBox(width: 10),
-                    _TopIcon(
-                      icon: Icons.chat_bubble,
-                      tooltip: '评论',
-                      onTap: onComments,
-                    ),
+                    if (!phone) ...[
+                      SizedBox(width: iconGap),
+                      _TopIcon(
+                        icon: Icons.skip_next,
+                        tooltip: '片尾：把当前剩余设为片尾长度',
+                        onTap: onOutro,
+                      ),
+                      SizedBox(width: iconGap),
+                      _TopIcon(
+                        icon: Icons.chat_bubble,
+                        tooltip: '评论',
+                        onTap: onComments,
+                      ),
+                    ],
                     if (windowing) ...[
-                      const SizedBox(width: 14),
+                      SizedBox(width: actionLead),
                       _SmallWinButton(
                         icon: Icons.remove,
                         tooltip: '最小化',

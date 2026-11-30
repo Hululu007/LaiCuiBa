@@ -16,6 +16,7 @@ import 'shell_bottom_nav.dart';
 ///   画中画 / 音量 / 全屏。
 ///
 /// 原版没有「轨道」按钮，也没有片头胶囊；这两件事分别放在画面面板和右键进度条里。
+/// 竖屏按「只留常用」收起：上一集、投屏、比例、画面、信息不显示；桌面端保持原版一排。
 class PlayerBar extends StatelessWidget {
   const PlayerBar({
     super.key,
@@ -203,17 +204,19 @@ class PlayerBar extends StatelessWidget {
                       children: [
                         Text(
                           '${_fmt(position)} / ${_fmt(duration)}',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: Color(0xFFDDDDDD),
+                          style: TextStyle(
+                            fontSize: phone ? 10.5 : 11.5,
+                            color: const Color(0xFFDDDDDD),
                           ),
                         ),
-                        const SizedBox(width: 14),
-                        if (onPrev != null) ...[
+                        SizedBox(width: phone ? 8 : 14),
+                        // 竖屏用「选集」面板回到上一集，底栏不再并排塞两个切集键。
+                        if (onPrev != null && !phone) ...[
                           _RoundButton(
                             key: const ValueKey('player-prev'),
                             icon: Icons.skip_previous,
                             onTap: onPrev,
+                            compact: phone,
                           ),
                           const SizedBox(width: 2),
                         ],
@@ -221,18 +224,21 @@ class PlayerBar extends StatelessWidget {
                           key: const ValueKey('player-back-10'),
                           icon: Icons.replay_10,
                           onTap: onBack10,
+                          compact: phone,
                         ),
                         const SizedBox(width: 2),
                         _RoundButton(
                           key: const ValueKey('player-play-pause'),
                           icon: playing ? Icons.pause : Icons.play_arrow,
                           onTap: onTogglePlay,
+                          compact: phone,
                         ),
                         const SizedBox(width: 2),
                         _RoundButton(
                           key: const ValueKey('player-forward-10'),
                           icon: Icons.forward_10,
                           onTap: onForward10,
+                          compact: phone,
                         ),
                         if (onNext != null) ...[
                           const SizedBox(width: 2),
@@ -240,6 +246,7 @@ class PlayerBar extends StatelessWidget {
                             key: const ValueKey('player-next'),
                             icon: Icons.skip_next,
                             onTap: onNext,
+                            compact: phone,
                           ),
                         ],
                         if (buffering) ...[
@@ -255,6 +262,10 @@ class PlayerBar extends StatelessWidget {
                         ],
                       ],
                     ),
+                    // The right-hand icon rail scrolls from the end. Without a
+                    // dedicated gutter its left edge (volume slider) sits right
+                    // against the next-episode button on a phone.
+                    if (phone) const SizedBox(width: 10),
                     Expanded(
                       child: ScrollConfiguration(
                         behavior: ScrollConfiguration.of(
@@ -293,42 +304,46 @@ class PlayerBar extends StatelessWidget {
                                 onTap: onDanmaku,
                                 iconMode: iconMode,
                               ),
-                              const SizedBox(width: 4),
-                              _BarButton(
-                                key: const ValueKey('player-aspect'),
-                                label: '比例',
-                                icon: Icons.aspect_ratio,
-                                active: aspectOpen,
-                                onTap: onAspect,
-                                iconMode: iconMode,
-                              ),
-                              const SizedBox(width: 4),
-                              _BarButton(
-                                key: const ValueKey('player-picture'),
-                                label: '画面',
-                                icon: Icons.tune,
-                                active: pictureOpen,
-                                onTap: onPicture,
-                                iconMode: iconMode,
-                              ),
-                              const SizedBox(width: 4),
-                              _BarButton(
-                                key: const ValueKey('player-info'),
-                                label: '信息',
-                                icon: Icons.info_outline,
-                                active: infoOpen,
-                                onTap: onInfo,
-                                iconMode: iconMode,
-                              ),
-                              const SizedBox(width: 4),
-                              _BarButton(
-                                key: const ValueKey('player-cast'),
-                                label: '投屏',
-                                icon: Icons.cast,
-                                active: casting,
-                                onTap: onCast ?? () {},
-                                iconMode: iconMode,
-                              ),
+                              // 竖屏只留常用项：比例/画面/信息/投屏在手机上
+                              // 收起，桌面原版那一排保持不变。
+                              if (!phone) ...[
+                                const SizedBox(width: 4),
+                                _BarButton(
+                                  key: const ValueKey('player-aspect'),
+                                  label: '比例',
+                                  icon: Icons.aspect_ratio,
+                                  active: aspectOpen,
+                                  onTap: onAspect,
+                                  iconMode: iconMode,
+                                ),
+                                const SizedBox(width: 4),
+                                _BarButton(
+                                  key: const ValueKey('player-picture'),
+                                  label: '画面',
+                                  icon: Icons.tune,
+                                  active: pictureOpen,
+                                  onTap: onPicture,
+                                  iconMode: iconMode,
+                                ),
+                                const SizedBox(width: 4),
+                                _BarButton(
+                                  key: const ValueKey('player-info'),
+                                  label: '信息',
+                                  icon: Icons.info_outline,
+                                  active: infoOpen,
+                                  onTap: onInfo,
+                                  iconMode: iconMode,
+                                ),
+                                const SizedBox(width: 4),
+                                _BarButton(
+                                  key: const ValueKey('player-cast'),
+                                  label: '投屏',
+                                  icon: Icons.cast,
+                                  active: casting,
+                                  onTap: onCast ?? () {},
+                                  iconMode: iconMode,
+                                ),
+                              ],
                               if (episodeCount > 1) ...[
                                 const SizedBox(width: 4),
                                 _BarButton(
@@ -354,7 +369,7 @@ class PlayerBar extends StatelessWidget {
                                 ),
                               ],
                               const SizedBox(width: 6),
-                              _volumeControl(context),
+                              _volumeControl(context, compact: phone),
                               const SizedBox(width: 6),
                               _BarButton(
                                 key: const ValueKey('player-fullscreen'),
@@ -382,7 +397,7 @@ class PlayerBar extends StatelessWidget {
     );
   }
 
-  Widget _volumeControl(BuildContext context) {
+  Widget _volumeControl(BuildContext context, {required bool compact}) {
     final icon = volume <= 0 ? Icons.volume_off : Icons.volume_up;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -390,7 +405,7 @@ class PlayerBar extends StatelessWidget {
         Icon(icon, size: 18, color: Colors.white),
         const SizedBox(width: 6),
         SizedBox(
-          width: 64,
+          width: compact ? 44 : 64,
           height: 22,
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
@@ -425,10 +440,16 @@ String _fmt(Duration d) {
 }
 
 class _RoundButton extends StatefulWidget {
-  const _RoundButton({super.key, required this.icon, this.onTap});
+  const _RoundButton({
+    super.key,
+    required this.icon,
+    this.onTap,
+    this.compact = false,
+  });
 
   final IconData icon;
   final VoidCallback? onTap;
+  final bool compact;
 
   @override
   State<_RoundButton> createState() => _RoundButtonState();
@@ -446,13 +467,13 @@ class _RoundButtonState extends State<_RoundButton> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: Container(
-          width: 32,
-          height: 32,
+          width: widget.compact ? 28 : 32,
+          height: widget.compact ? 28 : 32,
           decoration: BoxDecoration(
             color: _hover ? const Color(0x33FFFFFF) : Colors.transparent,
             shape: BoxShape.circle,
           ),
-          child: Icon(widget.icon, size: 20, color: Colors.white),
+          child: Icon(widget.icon, size: widget.compact ? 18 : 20, color: Colors.white),
         ),
       ),
     );
