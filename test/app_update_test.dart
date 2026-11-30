@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lai_cui_ba/services/app_update.dart';
 import 'package:lai_cui_ba/models/models.dart';
+import 'package:lai_cui_ba/ui/widgets/update_dialog.dart';
+import 'package:lai_cui_ba/ui/widgets/shell_bottom_nav.dart';
 
 void main() {
   group('compareAppVersion', () {
@@ -227,6 +229,21 @@ void main() {
       expect(roundTrip.skippedUpdateVersion, '0.2.0');
       // Original settings are unchanged.
       expect(settings.autoCheckUpdate, isTrue);
+    });
+  });
+
+  group('update dialog width follows the site picker', () {
+    test('phone widths get the full-width dialog with stacked actions', () {
+      // A 375px phone viewport is compact, so the update dialog uses the
+      // same 12px gutters and double.maxFinite content as the site picker.
+      expect(updateDialogIsCompact(375), isTrue);
+      expect(updateDialogIsCompact(375), shellUsesBottomNav(375));
+      expect(updateDialogIsCompact(599), isTrue);
+    });
+
+    test('desktop widths keep the fixed 591px card and original row', () {
+      expect(updateDialogIsCompact(600), isFalse);
+      expect(updateDialogIsCompact(1920), isFalse);
     });
   });
 
