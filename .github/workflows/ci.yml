@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze-and-test:
+    name: Analyze and test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+
+      - name: Check pinned toolchain
+        run: dart run tool/verify_toolchain.dart
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      # E2E tests that need assets/runtime/{node,python} skip themselves when
+      # those binaries are absent, so no runtime sync is required here. Local
+      # runs with the runtimes present exercise the skipped cases.
+      - name: Test
+        run: flutter test

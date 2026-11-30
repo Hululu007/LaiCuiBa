@@ -1,34 +1,100 @@
 # LaiCuiBa
 
-A self-maintained Flutter desktop media client, reimplemented from scratch to
-stay close to BieCuiLe 1.0.6 (Windows) in look and feel while fixing the
-playback defects that the original cannot escape.
+English | [简体中文](README_zh.md)
+
+**A media client you can actually point at your own sources — and it plays.**
+A from-scratch Flutter reimplementation of BieCuiLe 1.0.6 (Windows), built to
+keep the look and navigation you know while fixing the playback failures the
+original cannot escape.
+
+[![CI](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml/badge.svg)](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml) ![Flutter](https://img.shields.io/badge/Flutter-3.44.9-02569B?logo=flutter) ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android-lightgrey) ![Tests](https://img.shields.io/badge/tests-875%20passing-brightgreen) ![Version](https://img.shields.io/badge/version-0.1.9-blue) ![License](https://img.shields.io/badge/license-MIT-blue)
+
+![LaiCuiBa home — carousel, continue watching, live categories](docs/screenshots/home.jpg)
 
 > LaiCuiBa is an independent project. It shares no code with the original —
-> that build is a Flutter AOT snapshot and cannot be decompiled. It uses the
-> `libmpv` shipped by `media_kit_libs_video` and the OFL-licensed title typeface;
+> that build is a Flutter AOT snapshot and cannot be decompiled. It ships the
+> `libmpv` from `media_kit_libs_video` and the OFL-licensed title typeface;
 > Node / Python runtimes are assembled from matching local installations.
+
+---
+
+## Download
+
+Every tagged release ships prebuilt packages on the
+[GitHub Releases page](https://github.com/zhujinrun/LaiCuiBa/releases):
+
+- `LaiCuiBa-windows-x64.zip` — Windows desktop; unzip and run `LaiCuiBa.exe`.
+- `LaiCuiBa-android-arm64-v8a.apk` — Android arm64 (most modern phones and TVs).
+- `LaiCuiBa-android-armeabi-v7a.apk` — Android 32-bit ARM (older devices).
+
+The Android packages bundle Python and mpv. Catvod `.js` sources additionally
+need the original's 18.20.4 `libnode.so` installed from the 猫源 settings row;
+see [Android](#android). To build from source instead, jump to [Run](#run).
+
+## Quick start
+
+1. **Add a source.** On the Resources page open **添加资源** and pick a source
+   type: paste a catvod / TVBox subscription URL, an Emby / Jellyfin server, a
+   live playlist URL, or import a local file or folder. The nine entries mirror
+   the original's sheet; imports run entirely on your machine.
+2. **Wait for the live probe.** Adding a source kicks off a real HTTP probe.
+   The resource page reports measured site counts — no numbers are invented.
+   A source that fails the probe is shown as such.
+3. **Configure cat sources (optional).** Settings → **猫源配置与网盘登录** →
+   **猫源配置网页**: pick a configured cat source and the app opens its
+   `/website` in your system browser. Logins are stored by the source itself,
+   never by the app. On Android, install the original's `libnode.so` from the
+   same sub-page if catvod `.js` sources are unavailable.
+4. **Browse and play.** Open a title from Resources or Home, pick an episode,
+   and playback runs through a single `PlaybackClock`. Track, subtitle, aspect
+   ratio and danmaku controls live in the player bar; intro/outro skipping is
+   opt-in.
+
+Nothing is seeded: with no sources configured you get an empty state and a
+retry button, never sample content.
+
+## Why LaiCuiBa
+
+- **Real sources, really running** — catvod, Python spiders, TVBox `.js`, Emby / Jellyfin and live lists each use their own runtime. Adding one triggers a live probe; the resource page shows measured site counts, never a placeholder.
+- **Playback that holds up** — every seek goes through one `PlaybackClock`, HLS ads are stripped before mpv, and intro/outro skipping only applies when you ask for it. Tracks, subtitles, aspect ratio and danmaku are wired through.
+- **No fake data** — no demo catalogue. With nothing configured you get an honest empty state and a retry, never sample content. Features that are not implemented say `本版未接入` instead of pretending to work.
+- **One UI, phone to desktop** — home, resources, favourites, history, settings, detail and search reflow for Windows, tablets and phones; big-screen focus navigation, compact bars on mobile.
+
+## Screenshots
+
+All captures are from a real desktop run with a live catvod source — no seeded
+or mocked content.
+
+**Home** — carousel, continue watching, live categories
+
+![LaiCuiBa home](docs/screenshots/home.jpg)
+
+**Resources** — measured source list
+
+![LaiCuiBa resources](docs/screenshots/resources.jpg)
+
+**Detail** — meta, synopsis, episodes, cast
+
+![LaiCuiBa detail](docs/screenshots/detail.jpg)
+
+**Player** — mpv with the full control bar
+
+![LaiCuiBa player](docs/screenshots/player.jpg)
+
+**Favourites & history** — follow list and real watch progress
+
+![LaiCuiBa favourites](docs/screenshots/favorites.jpg)
+
+![LaiCuiBa history](docs/screenshots/history.jpg)
+
+**Settings** — appearance, playback, media badges, cat-source login
+
+![LaiCuiBa settings](docs/screenshots/settings.jpg)
 
 ## Current state
 
 The app runs on Windows (and has an Android runner). Source ingestion, the
-playback chain and the settings pages are all backed by real data — there is no
-demo catalogue: with no configured source the pages show an honest empty or
-failure state, never sample content.
-
-- **Sources**: catvod bundles, Python spiders, single-file TVBox `.js` sites,
-  and Emby / Jellyfin mounts all resolve through their own runtimes. Adding a
-  source runs a real probe; the resource page reports measured counts, not
-  guesses.
-- **Playback**: one `PlaybackClock` gates every seek, in-stream HLS ads are
-  stripped before mpv sees them, intro/outro skipping only applies when the
-  user configured it. Tracks, aspect ratio, subtitle preferences, external
-  subtitles and danmaku are wired through.
-- **UI**: home / resources / favourites / history / settings / detail / search,
-  plus custom pages backed by real widget data sources. Settings that cannot
-  be truly implemented are labelled `本版未接入` rather than shown as fake
-  switches.
-- **Tests**: 814 passing (`flutter test`).
+playback chain and the settings pages are all backed by real data.
 
 Some areas remain honest gaps: Android ijk/exo/mdk kernels, WebDAV sync,
 Bangumi / Douban scraping, and the download engine (the download dialog hands
@@ -73,7 +139,7 @@ flutter pub get
 bash tool/sync_runtime.sh      # assemble Node 18 / Python 3.11 runtime
 flutter run -d windows          # hot reload
 flutter build windows --debug   # build/windows/x64/runner/Debug/LaiCuiBa.exe
-flutter test                    # full suite (814 tests)
+flutter test                    # full suite (875 tests)
 ```
 
 ### Release build
@@ -130,9 +196,10 @@ lib/
   services/   data sources and runtimes; no demo catalogue
   ui/
     shell.dart          sidebar + top bar + page switching
-    pages/              home, resources, favorites, history, settings, detail, search
+    pages/              home, resources, favourites, history, settings, detail, search
     widgets/            hero banner, media card, poster art, player panels
 tool/         developer scripts, runtime sync, live self-checks, release checks
+docs/screenshots/  real desktop captures used in this README
 windows/      Win32 runner, frameless window
 android/      Android runner (phone / TV)
 assets/fonts/ LcbSerif (SIL OFL 1.1)
@@ -145,8 +212,47 @@ Two probe directories serve different purposes:
   baselines, the extracted source-file inventory, `so_strings_utf16.txt`, and
   the window automation scripts (`win.py`, `shot_win.py`, `click_at.py`).
 
+## FAQ
+
+**Why is the Resources page empty?** No sources are configured, and the app
+never seeds demo content. Add a real source via **添加资源** (see
+[Quick start](#quick-start)); the empty state has a retry button for this reason.
+
+**The home page says Node.js is missing.** Catvod / TVBox `.js` sources need a
+Node runtime. Follow the guide → Settings → **猫源配置与网盘登录** →
+**Node.js 运行环境**. On Android this installs the original's SHA256-verified
+`libnode.so`; on desktop, put a Node 18 runtime under `assets/runtime/node/`.
+
+**The cat-source config page won't open.** It needs a configured cat source and
+opens that source's `/website` in your *system browser*, not an embedded view.
+The app does not store logins — the source does. If no cat source is configured,
+add one first.
+
+**A source shows zero sites / a failed probe.** The probe made a real HTTP
+request and got no usable response. Check the subscription URL is reachable
+from this machine, then retry. Numbers on the resource page are measured, not
+cached placeholders.
+
+**Playback fails with no media badges shown.** That is intentional: badges are
+only drawn when playback is actually OK. Check the source address first; if the
+player reports an error, the error text is shown as-is rather than masked.
+
+**Can I build on Windows while the app is running?** Not reliably — the runner
+holds `LaiCuiBa.exe` open and the build fails. Close the running app first, or
+use `flutter test` / `flutter analyze`, which don't touch the exe.
+
+## Acknowledgments
+
+- [BieCuiLe](https://github.com/hjsdjko/biecui) 1.0.6 — the original whose look
+  and navigation this project reimplements. No code is shared; the original is
+  a Flutter AOT snapshot.
+- [media_kit](https://github.com/media-kit/media-kit) and libmpv — the playback
+  engine, bundled via `media_kit_libs_video`.
+- The SIL OFL 1.1 title typeface bundled in `assets/fonts/`.
+
 ## Docs and releases
 
+- `CONTRIBUTING.md` — setup, checks and PR workflow.
 - `ARCHITECTURE.md` — module map, reconstruction limits, phase roadmap and the
   measured parameters used to match the original.
 - `CHANGELOG.md` — Keep a Changelog format; GitHub releases read the section
@@ -157,3 +263,10 @@ Releases are driven by tags: pushing `vX.Y.Z` triggers
 the Windows x64 package and Android APK, and publishes a Release from the
 matching changelog section. The maintainer pushes and tags manually; the agent
 does not.
+
+## License
+
+MIT — see [LICENSE](LICENSE). LaiCuiBa is independent from the original
+BieCuiLe 1.0.6 build and shares no code with it. Bundled third-party components
+keep their own licenses: `libmpv` via media_kit, the OFL-licensed title font,
+and the assembled Node / Python runtimes.
