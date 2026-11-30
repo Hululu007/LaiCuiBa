@@ -587,6 +587,11 @@ class _MetaChips extends StatelessWidget {
     ];
     return Wrap(
       spacing: 8,
+      // The phone hero stacks these pills into two rows. Without a run gap the
+      // rounded borders touch (and read as one glued block), so keep the same
+      // breathing room vertically as horizontally.
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         for (final label in chips)
           Container(
@@ -816,12 +821,30 @@ class _EpisodeHeader extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 6,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               const _SectionTitle('选集'),
+              const SizedBox(width: 10),
+              Text(
+                '共 $total 集',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: LcbColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          // Each filter used to grow to the full card width inside Wrap: the
+          // internal Row took Wrap's max width instead of its content width,
+          // so five filters read as five stacked bars. Keep them as compact
+          // pills and let them wrap naturally on a phone.
+          Wrap(
+            spacing: 8,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
               _FilterChip(
                 label: siteLabel,
                 icon: CupertinoIcons.layers,
@@ -850,30 +873,32 @@ class _EpisodeHeader extends StatelessWidget {
                 icon: CupertinoIcons.scope,
                 onTap: onLocate,
               ),
-              Text(
-                '共 $total 集',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  color: LcbColors.textSecondary,
-                ),
-              ),
             ],
           ),
           if (ranges.length > 1) ...[
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: [
-                for (final (i, start) in ranges.indexed)
-                  _RangePill(
-                    label: descending
-                        ? '${(start + _pageSize).clamp(0, total)}-${start + 1}'
-                        : '${start + 1}-${(start + _pageSize).clamp(0, total)}',
-                    selected: i == selectedRange,
-                    onTap: () => onRange(i),
-                  ),
-              ],
+            LayoutBuilder(
+              builder: (context, constraints) {
+                // Two page pills share the card width on phones. A fixed 92px
+                // left too much empty space after the compact filter row.
+                const gap = 10.0;
+                final pillWidth = (constraints.maxWidth - gap) / 2;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: 8,
+                  children: [
+                    for (final (i, start) in ranges.indexed)
+                      _RangePill(
+                        label: descending
+                            ? '${(start + _pageSize).clamp(0, total)}-${start + 1}'
+                            : '${start + 1}-${(start + _pageSize).clamp(0, total)}',
+                        selected: i == selectedRange,
+                        width: pillWidth,
+                        onTap: () => onRange(i),
+                      ),
+                  ],
+                );
+              },
             ),
           ],
         ],
@@ -958,11 +983,16 @@ class _RangePill extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.width,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+
+  /// Phones pass half the card width so two page pills fill one row. Desktop
+  /// keeps the content-sized pill from the original layout.
+  final double? width;
 
   @override
   Widget build(BuildContext context) {
@@ -972,6 +1002,7 @@ class _RangePill extends StatelessWidget {
         onTap: onTap,
         child: Container(
           height: 36,
+          width: width,
           padding: const EdgeInsets.symmetric(horizontal: 14),
           alignment: Alignment.center,
           decoration: BoxDecoration(
@@ -1024,18 +1055,29 @@ class _EpisodeGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (labels.isEmpty) return const SizedBox.shrink();
-    return Wrap(
-      spacing: _gap,
-      runSpacing: 10,
-      children: [
-        for (final (i, label) in labels.indexed)
-          _EpisodeChip(
-            key: ValueKey('episode-chip-${indices?[i] ?? i + offset}'),
-            label: label,
-            selected: current != null && current == (indices?[i] ?? i + offset),
-            onTap: () => onEpisode(indices?[i] ?? i + offset),
-          ),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Phones have enough room for four short `第N集` chips per row; the
+        // old adaptive width only fitted three and left a ragged last column.
+        final phone = shellUsesBottomNav(constraints.maxWidth);
+        final chipWidth =
+            phone ? (constraints.maxWidth - _gap * 3) / 4 : null;
+        return Wrap(
+          spacing: _gap,
+          runSpacing: 10,
+          children: [
+            for (final (i, label) in labels.indexed)
+              _EpisodeChip(
+                key: ValueKey('episode-chip-${indices?[i] ?? i + offset}'),
+                label: label,
+                width: chipWidth,
+                selected:
+                    current != null && current == (indices?[i] ?? i + offset),
+                onTap: () => onEpisode(indices?[i] ?? i + offset),
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1046,11 +1088,15 @@ class _EpisodeChip extends StatefulWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.width,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+
+  /// Phones pin four chips per row; desktop keeps the measured content width.
+  final double? width;
 
   @override
   State<_EpisodeChip> createState() => _EpisodeChipState();
@@ -1083,9 +1129,10 @@ class _EpisodeChipState extends State<_EpisodeChip> {
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
     )..layout();
-    final width = (painter.width + 2 * _horizontalPadding)
-        .clamp(_minWidth, _maxWidth)
-        .toDouble();
+    final width = widget.width ??
+        (painter.width + 2 * _horizontalPadding)
+            .clamp(_minWidth, _maxWidth)
+            .toDouble();
     painter.dispose();
 
     return MouseRegion(
@@ -1267,6 +1314,8 @@ class _LineChipState extends State<_LineChip> {
         borderRadius: BorderRadius.circular(9),
       ),
       child: Row(
+        // Sized by its contents, even when Wrap offers the full card width.
+        mainAxisSize: MainAxisSize.min,
         children: [
           const Icon(
             CupertinoIcons.play_circle,
@@ -1360,6 +1409,9 @@ class _FilterChip extends StatelessWidget {
             borderRadius: BorderRadius.circular(9),
           ),
           child: Row(
+            // Without this, Wrap's bounded maxWidth makes every filter a full
+            //-width bar on phones instead of a compact pill.
+            mainAxisSize: MainAxisSize.min,
             children: [
               Icon(icon, size: 13, color: LcbColors.primaryDim),
               const SizedBox(width: 5),
