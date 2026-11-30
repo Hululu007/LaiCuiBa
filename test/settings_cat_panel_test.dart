@@ -26,10 +26,12 @@ void main() {
     await tester.pumpAndSettle();
 
     // The sub page must be reachable from the main list: on Android it holds
-    // Node.js install + local-file install, so a picker here would hide both
-    // (regression of 0d86c67). Node rows are Android-only, so this Windows-run
-    // test checks the sub page via its 猫源配置网页 row and the absence of the
-    // picker.
+    // Node.js install + local-file install, and the home-page install guide
+    // now deep-links straight into this sub page (see
+    // node_install_deeplink_test.dart) instead of stopping at the root list.
+    // A picker here would hide both (regression of 0d86c67). Node rows are
+    // Android-only, so this Windows-run test checks the sub page via its
+    // 猫源配置网页 row and the absence of the picker.
     expect(find.text('猫源配置网页'), findsOneWidget);
     expect(
       find.text('选择猫源，在浏览器中登录网盘或调整站点配置。登录由源自行保存。'),

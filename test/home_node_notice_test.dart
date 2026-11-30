@@ -1,0 +1,70 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:lai_cui_ba/services/node_channel.dart';
+import 'package:lai_cui_ba/ui/pages/home_page.dart';
+
+void main() {
+  Widget notice({
+    required String? error,
+    required bool nodeSetup,
+    VoidCallback? onInstallNode,
+    VoidCallback? onRetry,
+    VoidCallback? onPickSite,
+  }) {
+    return MaterialApp(
+      home: Scaffold(
+        body: HomeNotice(
+          icon: CupertinoIcons.exclamationmark_triangle,
+          title: nodeSetup ? '猫源还不能工作' : '豆儿猫源 没有答上来',
+          subtitle: error ?? '宿主请求超时。',
+          hint: nodeSetup
+              ? '到「设置 → 猫源配置与网盘登录 → Node.js 运行环境」安装一次，猫源就能用了。'
+              : '可以重试一次，或者换一个站点看看它有没有片单。',
+          onInstallNode: onInstallNode,
+          onRetry: onRetry,
+          onPickSite: onPickSite,
+        ),
+      ),
+    );
+  }
+
+  testWidgets('Node 缺失：给安装按钮，不再给无用的重试/换站点', (tester) async {
+    var installed = 0;
+    await tester.pumpWidget(
+      notice(
+        error: nodeMissingNotice,
+        nodeSetup: true,
+        onInstallNode: () => installed++,
+        // 首页在 Node 错误下不会传这两个，反证：即便传了也不该出现重复干扰。
+        onRetry: () {},
+        onPickSite: () {},
+      ),
+    );
+
+    expect(find.text('去安装 Node.js'), findsOneWidget);
+    expect(find.text('猫源还不能工作'), findsOneWidget);
+    expect(find.text(nodeMissingNotice), findsOneWidget);
+    await tester.tap(find.text('去安装 Node.js'));
+    expect(installed, 1);
+  });
+
+  testWidgets('普通源故障：照旧只有重试/换站点，不冒出安装按钮', (tester) async {
+    var retried = 0;
+    await tester.pumpWidget(
+      notice(
+        error: '宿主请求超时，可能站点暂时不可用。',
+        nodeSetup: false,
+        onRetry: () => retried++,
+        onPickSite: () {},
+      ),
+    );
+
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.text('换个站点'), findsOneWidget);
+    expect(find.text('去安装 Node.js'), findsNothing);
+    await tester.tap(find.text('重试'));
+    expect(retried, 1);
+  });
+}

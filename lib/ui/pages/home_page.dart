@@ -9,6 +9,7 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/home_feed_cache.dart';
+import '../../services/node_channel.dart' show isNodeSetupError;
 import '../../services/source_catalogue.dart';
 import '../../services/store.dart';
 import '../widgets/hero_banner.dart';
@@ -166,6 +167,18 @@ class _HomePageState extends State<HomePage> {
   String _sourceNameOf(AppStore store) =>
       store.currentSource?.name ?? '当前来源';
 
+  /// The runtime is a setup step, not a source failure. The button already
+  /// says 去安装 Node.js, so take the user straight to the one settings
+  /// sub-page that holds the install row; stopping at 设置 root made the guide
+  /// look broken and left the user hunting for the entry.
+  void _openNodeInstall(BuildContext context) {
+    LcbNavScope.openOf(
+      context,
+      LcbPage.settings,
+      settingsSub: lcbCatSettingsSub,
+    );
+  }
+
   /// Re-asks the active source for its rails, after a failure.
   void _retry(AppStore store) {
     final id = _askedId;
@@ -210,19 +223,30 @@ class _HomePageState extends State<HomePage> {
             else if (hero.isNotEmpty && store.settings.homeBannerEnabled)
               HeroBanner(items: hero),
             if (!asked)
-              const _HomeNotice(
+              const HomeNotice(
                 icon: CupertinoIcons.tray,
                 title: '还没有可用的来源',
                 subtitle: '在「资源」里添加一个猫源，它的首页片单会显示在这里。',
               )
             else if (_failed)
-              _HomeNotice(
+              HomeNotice(
                 icon: CupertinoIcons.exclamationmark_triangle,
-                title: '${_feedSite.isEmpty ? _sourceNameOf(store) : _feedSite} 没有答上来',
+                title: isNodeSetupError(_feedError)
+                    ? '猫源还不能工作'
+                    : '${_feedSite.isEmpty ? _sourceNameOf(store) : _feedSite} 没有答上来',
                 subtitle: _feedError ?? '宿主请求超时，可能站点暂时不可用。',
-                hint: '可以重试一次，或者换一个站点看看它有没有片单。',
-                onRetry: () => _retry(store),
-                onPickSite: _mount ? null : () => showSitePicker(context),
+                hint: isNodeSetupError(_feedError)
+                    ? '到「设置 → 猫源配置与网盘登录 → Node.js 运行环境」安装一次，猫源就能用了。'
+                    : '可以重试一次，或者换一个站点看看它有没有片单。',
+                onInstallNode: isNodeSetupError(_feedError)
+                    ? () => _openNodeInstall(context)
+                    : null,
+                // A missing runtime will not fix itself on retry. Only offer
+                // the two source-level remedies when the source itself failed.
+                onRetry: isNodeSetupError(_feedError) ? null : () => _retry(store),
+                onPickSite: isNodeSetupError(_feedError) || _mount
+                    ? null
+                    : () => showSitePicker(context),
               )
             else if (answered != null && answered.isEmpty)
               _EmptyCatalogue(
@@ -406,14 +430,16 @@ class _StaleRailsNote extends StatelessWidget {
 /// What the home screen says when the source cannot fill it: no source at all,
 /// or one that failed to answer. Both are stated plainly -- an empty page with
 /// no explanation reads as a broken app, and fixtures read as working content.
-class _HomeNotice extends StatelessWidget {
-  const _HomeNotice({
+class HomeNotice extends StatelessWidget {
+  const HomeNotice({
+    super.key,
     required this.icon,
     required this.title,
     required this.subtitle,
     this.hint,
     this.onRetry,
     this.onPickSite,
+    this.onInstallNode,
   });
 
   final IconData icon;
@@ -421,6 +447,7 @@ class _HomeNotice extends StatelessWidget {
   final String subtitle;
   final String? hint;
   final VoidCallback? onRetry;
+  final VoidCallback? onInstallNode;
 
   /// Opens the site chip's picker. This is the remedy the empty state names,
   /// so it sits right under the sentence instead of only in the header.
@@ -467,11 +494,16 @@ class _HomeNotice extends StatelessWidget {
                 ),
               ),
             ],
-            if (onRetry != null || onPickSite != null) ...[
+            if (onRetry != null || onPickSite != null || onInstallNode != null) ...[
               const SizedBox(height: 14),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  if (onInstallNode != null)
+                    TextButton(
+                      onPressed: onInstallNode,
+                      child: const Text('去安装 Node.js'),
+                    ),
                   if (onRetry != null)
                     TextButton(
                       onPressed: onRetry,

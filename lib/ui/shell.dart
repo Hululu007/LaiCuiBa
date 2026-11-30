@@ -66,6 +66,12 @@ class _ShellState extends State<Shell> {
   LcbPage _page = LcbPage.home;
   final _header = LcbPageHeader('首页');
 
+  /// When a page asks to open a specific settings sub-page, remember it until
+  /// SettingsPage mounts. Reset on every other navigation so the next ordinary
+  /// visit to 设置 still starts at the root list.
+  String? _settingsInitialSub;
+  int _settingsDeepLinkId = 0;
+
   /// The store, captured here so the search mode can resolve which sites to fan
   /// out to. Assigned in didChangeDependencies, which also subscribes the shell
   /// to store changes -- that is what makes a newly added or deleted source
@@ -180,13 +186,19 @@ class _ShellState extends State<Shell> {
     windowManager.minimize();
   }
 
-  void _select(LcbPage page) {
+  void _select(LcbPage page, {String? settingsSub}) {
     // 离开资源页时收起它的临时视图（搜索词、多选）：那些只对那一屏有意义。
     if (_page == LcbPage.resources && page != LcbPage.resources) {
       _resources.resetView();
     }
+    if (page == LcbPage.settings && settingsSub != null) {
+      // A fresh key forces a new SettingsPage even when the shell is already
+      // showing 设置, so repeated deep links always land on the requested row.
+      _settingsDeepLinkId++;
+    }
     setState(() {
       _page = page;
+      _settingsInitialSub = page == LcbPage.settings ? settingsSub : null;
       _detail = null;
       _detailEpisode = null;
       _grid = null;
@@ -590,7 +602,10 @@ class _ShellState extends State<Shell> {
       case LcbPage.history:
         return const HistoryPage();
       case LcbPage.settings:
-        return const SettingsPage();
+        return SettingsPage(
+          key: ValueKey('settings-$_settingsDeepLinkId'),
+          initialSub: _settingsInitialSub,
+        );
     }
   }
 

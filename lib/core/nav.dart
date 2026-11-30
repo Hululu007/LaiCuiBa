@@ -2,6 +2,11 @@ import 'package:flutter/widgets.dart';
 
 import '../models/models.dart';
 
+/// The settings sub-page that owns the Android Node.js runtime install row.
+/// Shared by the home-page install guide and SettingsPage so the deep link and
+/// the row itself cannot drift apart.
+const String lcbCatSettingsSub = '猫源配置与网盘登录';
+
 /// Lets any page ask the shell to start playing a card.
 ///
 /// The player is owned by the shell (it needs the store, the session keys and
@@ -35,13 +40,18 @@ class LcbPlayScope extends InheritedWidget {
 class LcbNavScope extends InheritedWidget {
   const LcbNavScope({super.key, required this.openPage, required super.child});
 
-  final void Function(LcbPage page) openPage;
+  /// [settingsSub] lets a caller land directly on a settings sub-page instead
+  /// of dropping the user on the root list and making them hunt for the row.
+  final void Function(LcbPage page, {String? settingsSub}) openPage;
 
   static LcbNavScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<LcbNavScope>();
 
-  static void openOf(BuildContext context, LcbPage page) =>
-      maybeOf(context)?.openPage(page);
+  static void openOf(
+    BuildContext context,
+    LcbPage page, {
+    String? settingsSub,
+  }) => maybeOf(context)?.openPage(page, settingsSub: settingsSub);
 
   @override
   bool updateShouldNotify(LcbNavScope oldWidget) =>

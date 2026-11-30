@@ -6,6 +6,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app_info.dart';
+import '../../core/nav.dart' show lcbCatSettingsSub;
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart' show SourceInfo;
@@ -43,7 +44,12 @@ import '../widgets/shell_bottom_nav.dart';
 /// placeholders — the wording mirrors the original's i18n keys but the toggles
 /// and pickers are not wired yet.
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({super.key, this.initialSub});
+
+  /// Sub-page to open on mount. Used by the home page's Node.js install guide
+  /// so it lands on the row that actually installs the runtime, not on the
+  /// root list.
+  final String? initialSub;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -66,10 +72,20 @@ class _SettingsPageState extends State<SettingsPage> {
   final TmdbCache _tmdbCache = TmdbCache();
 
   LcbPageHeader? _headerController;
+  bool _initialSubApplied = false;
 
   /// Opening the panel may have to boot the cat host (and download a bundle),
   /// so the row shows a real busy state instead of looking unresponsive.
   bool _catPanelBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // The shell hands the home-page Node.js guide straight to this sub-page.
+    // Starting here (instead of opening it after the first build) keeps the
+    // install row and the header title in the same frame.
+    _sub = widget.initialSub;
+  }
 
   @override
   void didChangeDependencies() {
@@ -80,6 +96,17 @@ class _SettingsPageState extends State<SettingsPage> {
     // The magnifier's onTap reads onTitleAction at tap time; binding without a
     // notify keeps this safe from the build phase.
     header.setTitleAction(_openSettingsSearch);
+    if (!_initialSubApplied && widget.initialSub != null) {
+      _initialSubApplied = true;
+      // push() notifies the header's inherited notifier. Doing that from
+      // didChangeDependencies would dirty an ancestor while it is still being
+      // built, so apply the deep-linked title on the next frame instead.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _headerController == header) {
+          header.push(widget.initialSub!, _back, showSearch: false);
+        }
+      });
+    }
   }
 
   @override
@@ -162,7 +189,7 @@ class _SettingsPageState extends State<SettingsPage> {
     '下载管理',
     '账号管理',
     'AI 大模型',
-    '猫源配置与网盘登录',
+    lcbCatSettingsSub,
   ];
 
   ({int files, int bytes}) _preloadStats = (files: 0, bytes: 0);
@@ -450,7 +477,7 @@ class _SettingsPageState extends State<SettingsPage> {
               color: LcbColors.sysPurple,
               title: '猫源配置与网盘登录',
               subtitle: '配置猫源网页、安装 Node.js 运行环境',
-              onTap: () => _open('猫源配置与网盘登录'),
+              onTap: () => _open(lcbCatSettingsSub),
             ),
           ],
         ),
@@ -584,7 +611,7 @@ class _SettingsPageState extends State<SettingsPage> {
           '推送识别',
           '打开分享、剪贴板或其他设备推来的链接需要系统分享与设备发现权限；当前未接入。',
         );
-      case '猫源配置与网盘登录':
+      case lcbCatSettingsSub:
         return _catConfigRows();
       case '用户协议':
         return _infoRows('用户协议', '当前构建没有捆绑用户协议文本，不显示占位内容。');

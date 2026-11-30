@@ -104,6 +104,32 @@ class NodeChannelException implements Exception {
   String toString() => message;
 }
 
+/// Plain-language reason shown when the Android Node.js runtime is absent or
+/// unsupported. Kept distinct from raw platform errors: users need to know
+/// what to do, not read `PlatformException(NODE, ...)`.
+const String nodeMissingNotice = '这台设备还没安装猫源运行环境（Node.js）';
+const String nodeUnsupportedNotice = '这台设备的架构没有对应的猫源运行环境（Node.js）';
+
+/// Converts a raw runtime failure into a user-facing reason. Returns null for
+/// anything that is not a Node.js setup problem, so callers keep their own
+/// wording for ordinary network/parse failures.
+String? nodeSetupReason(Object? error) {
+  final text = error?.toString() ?? '';
+  if (text.contains('还没有安装 Node.js 运行环境')) return nodeMissingNotice;
+  if (text.contains('没有对应的 Node.js')) return nodeUnsupportedNotice;
+  if (text.contains('NODE')) {
+    // PlatformException(NODE, ...): the native host reported a setup failure
+    // whose detail we could not classify. Still an environment problem.
+    if (text.contains('PlatformException')) return nodeMissingNotice;
+  }
+  return null;
+}
+
+/// Whether [message] is one of the normalised setup notices above. The home
+/// page uses this to offer the install shortcut instead of a useless retry.
+bool isNodeSetupError(String? message) =>
+    message == nodeMissingNotice || message == nodeUnsupportedNotice;
+
 /// A [CatControl] backed by the in-process Android Node host, used by
 /// [SpiderSession] in place of the desktop [CatHost].
 class AndroidCatHost implements CatControl {

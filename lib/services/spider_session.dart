@@ -7,6 +7,7 @@ import '../models/models.dart';
 import 'cat_bundle.dart';
 import 'cat_control.dart';
 import 'cat_host.dart';
+import 'node_channel.dart' show nodeSetupReason;
 import 'spider_client.dart';
 
 /// One loaded 猫源: the Node host plus the bundle it runs.
@@ -116,7 +117,9 @@ class SpiderSession {
       lastError = null;
       return true;
     } on Object catch (e) {
-      lastError = '$e';
+      // A missing Node.js runtime is a setup problem, not a dead source. Say
+      // what the user can do instead of leaking PlatformException(NODE, ...).
+      lastError = nodeSetupReason(e) ?? '$e';
       return false;
     }
   }
