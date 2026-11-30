@@ -135,6 +135,18 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # Maven Central rate-limits GitHub Actions' shared egress IP and returns
+      # 429 for Kotlin artifacts. A warm Gradle cache avoids most of those
+      # fetches; the build step also retries with real backoff.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/**/*.gradle.kts', 'pubspec.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -205,12 +217,36 @@ jobs:
           # Chaquopy needs an explicit abiFilters and AGP forbids that with
           # splits.abi, so build twice with --target-platform instead. Flutter
           # passes -Pdisable-abi-filtering so our per-ABI filter survives.
+          #
+          # Flutter's own retry waits 100ms, which is useless against Maven
+          # Central's 429. Retry with increasing backoff per ABI instead, so
+          # one throttled dependency fetch does not fail the whole release.
+          build_apk() {
+            local platform="$1" abi="$2" attempt=1 delay
+            while :; do
+              echo "::group::Build $abi (attempt $attempt)"
+              if flutter build apk --release \
+                  --target-platform="$platform" \
+                  -Pdisable-abi-filtering=true; then
+                echo "::endgroup::"
+                cp "build/app/outputs/flutter-apk/app-release.apk" \
+                  "LaiCuiBa-${VERSION}-android-$abi.apk"
+                return 0
+              fi
+              echo "::endgroup::"
+              if [ "$attempt" -ge 4 ]; then
+                echo "::error::$abi build failed after $attempt attempts"
+                return 1
+              fi
+              delay=$((attempt * 30))
+              echo "::warning::$abi build failed; retrying in ${delay}s"
+              sleep "$delay"
+              attempt=$((attempt + 1))
+            done
+          }
+
           while IFS=: read -r platform abi; do
-            flutter build apk --release \
-              --target-platform="$platform" \
-              -Pdisable-abi-filtering=true
-            cp "build/app/outputs/flutter-apk/app-release.apk" \
-              "LaiCuiBa-${VERSION}-android-$abi.apk"
+            build_apk "$platform" "$abi"
           done <<'EOF'
           android-arm64:arm64-v8a
           android-arm:armeabi-v7a
