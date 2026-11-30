@@ -6,6 +6,20 @@ the section whose heading matches the pushed tag.
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-11-30
+
+### Added
+- 猫源配置网页现在按 BieCuiLe 1.0.6 的流程在系统浏览器打开：设置 → 猫源配置与网盘登录 → 猫源配置网页 弹出选源框，选中后打开该源运行时的 `/website` 面板。Windows 走系统 shell 以绕开 url_launcher 的 Pigeon channel 错误，macOS/Linux 用 open/xdg-open，移动端仍用外部浏览器。播放失败页复用同一入口，只在当前源能启动猫源时出现。
+
+### Changed
+- Phone layouts were tightened across detail and player pages. Detail meta tags now keep a row gap, episode filters stay content-sized pills, page ranges split the card width, and episodes pin four per row. The player long title ellipsises instead of pushing the top actions off-screen, the bottom control bar keeps a gutter between next-episode and volume, and portrait hides desktop-only actions (kernel, decoder, intro/outro, comments, prev/cast/aspect/picture/info). Desktop layout is unchanged.
+- 首页缺少 Node.js 运行环境时不再显示原始 PlatformException，改成友好提示和直达「设置 → 猫源配置与网盘登录」的安装入口。
+- Release APKs now use a fixed shared keystore instead of the per-machine debug key, so CI and local builds upgrade each other cleanly. An optional `android/key.properties` (gitignored) supplies the store; CI restores it from Secrets and fails early when missing. Debug Android builds include x86_64 so the UI can be run on MuMu; release single-ABI builds are unchanged.
+
+### Fixed
+- Switching pages no longer leaves two highlights: the shell moves the real focus node with the selection. The TV focus ring is no longer painted on desktop, where it read as a stray box; keyboard focus and activation still work.
+- 播放失败态不再画从标题文本识别出来的规格徽章：没有真正打开画面时，错误页上不会再挂一枚假的 HDR 标。卡片与详情页的徽章不受影响。
+
 ## [0.1.8] - 2026-11-29
 
 ### Added
