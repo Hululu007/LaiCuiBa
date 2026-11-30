@@ -15,6 +15,7 @@ import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
 
 import '../../services/player/focus_navigation.dart';
+import 'focus_ring.dart' show showFocusRing;
 
 class RemoteNavFocus {
   RemoteNavFocus({required this.length, required this.onActivate})
@@ -78,7 +79,12 @@ class RemoteNavFocus {
   /// onKey 只处理确认键；方向键返回 ignored 冒泡给 WidgetsApp 的方向键遍历，
   /// 这样焦点才能按几何走到顶栏和网格，而不再被侧栏独占。旧调用方若自己在
   /// 外层挂了 [bindings]，方向键会先被那层消费，行为保持不变。
-  Widget wrap(int index, Widget child, {Color? focusColor}) {
+  Widget wrap(
+    int index,
+    Widget child, {
+    Color? focusColor,
+    bool? showRing,
+  }) {
     return Focus(
       focusNode: nodes[index],
       onFocusChange: (focused) {
@@ -101,7 +107,7 @@ class RemoteNavFocus {
         builder: (context) {
           final focused = Focus.of(context).hasFocus;
           return Container(
-            decoration: focused
+            decoration: focused && showFocusRing(showRing)
                 ? BoxDecoration(
                     border: Border.all(
                       color: focusColor ?? const Color(0xFF5B4BDB),

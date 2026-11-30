@@ -12,10 +12,15 @@ class _RailHarness extends StatefulWidget {
     required this.wrapped,
     required this.onSelect,
     this.focusOnTap = false,
+    this.showRing = true,
   });
 
   final bool wrapped;
   final ValueChanged<int> onSelect;
+
+  /// Tests run on Windows where the ring is off by default; pass true to
+  /// exercise the TV rendering path explicitly.
+  final bool showRing;
 
   /// Mirrors Shell._select: tapping an item also moves the physical focus.
   /// Defaults off so the original keyboard tests keep exercising raw focus.
@@ -64,6 +69,7 @@ class _RailHarnessState extends State<_RailHarness> {
                         },
                         child: SizedBox(height: 40, child: Text('项$i')),
                       ),
+                      showRing: widget.showRing,
                     )
                   else
                     GestureDetector(
@@ -195,5 +201,32 @@ void main() {
     expect(hasFocusBorder(tester, 1), isTrue);
     expect(hasFocusBorder(tester, 0), isFalse,
         reason: '旧项不能再留着焦点框，否则和新页选中态变成两个高亮');
+  });
+
+  testWidgets('桌面端不画焦点框，但方向键焦点照常工作', (tester) async {
+    final selected = <int>[];
+    await tester.pumpWidget(
+      _RailHarness(
+        wrapped: true,
+        showRing: false,
+        focusOnTap: true,
+        onSelect: selected.add,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 焦点功能本身没被去掉，只是不画框。
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'LcbNavItem0');
+    expect(hasFocusBorder(tester, 0), isFalse,
+        reason: '桌面端不该出现紫色焦点框');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'LcbNavItem1');
+    expect(hasFocusBorder(tester, 1), isFalse);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump();
+    expect(selected, [1]);
   });
 }

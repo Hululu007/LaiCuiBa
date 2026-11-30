@@ -15,6 +15,7 @@ import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 
 import '../../services/player/focus_navigation.dart' show isActivateKey;
+import 'focus_ring.dart' show showFocusRing;
 
 /// 已挂载的可聚焦控件登记表。
 ///
@@ -76,6 +77,7 @@ class RemoteFocusable extends StatefulWidget {
     this.focusNode,
     this.borderRadius = 8,
     this.debugLabel,
+    this.showRing,
   });
 
   final Widget child;
@@ -84,6 +86,9 @@ class RemoteFocusable extends StatefulWidget {
   final FocusNode? focusNode;
   final double borderRadius;
   final String? debugLabel;
+
+  /// Overrides the platform ring policy; null uses [showFocusRing].
+  final bool? showRing;
 
   @override
   State<RemoteFocusable> createState() => _RemoteFocusableState();
@@ -170,7 +175,7 @@ class _RemoteFocusableState extends State<RemoteFocusable> {
           // 那里才需要看得见焦点落在哪。
           final wide = MediaQuery.sizeOf(context).width >= 600;
           return Container(
-            decoration: focused && wide
+            decoration: focused && wide && showFocusRing(widget.showRing)
                 ? BoxDecoration(
                     border: Border.all(
                       color: const Color(0xFF5B4BDB),
