@@ -42,11 +42,11 @@ void main() {
         'html_url': 'https://github.com/zhujinrun/LaiCuiBa/releases/tag/v9.9.9',
         'assets': [
           {
-            'name': 'LaiCuiBa-windows-x64.zip',
+            'name': 'LaiCuiBa-9.9.9-windows-x64.zip',
             'browser_download_url': 'https://example.test/win.zip',
           },
           {
-            'name': 'LaiCuiBa-android-arm64-v8a.apk',
+            'name': 'LaiCuiBa-9.9.9-android-arm64-v8a.apk',
             'browser_download_url': 'https://example.test/arm64.apk',
           },
         ],
@@ -161,12 +161,39 @@ void main() {
   });
 
   group('pickReleaseAsset', () {
-    // Mirrors the real CI asset order: APKs first, Windows zip last.
+    // Mirrors the real CI asset order and versioned file names: APKs first,
+    // Windows zip last. The version must not affect platform matching.
     const assets = [
-      'https://github.com/o/r/releases/download/v1/LaiCuiBa-android-arm64-v8a.apk',
-      'https://github.com/o/r/releases/download/v1/LaiCuiBa-android-armeabi-v7a.apk',
-      'https://github.com/o/r/releases/download/v1/LaiCuiBa-windows-x64.zip',
+      'https://github.com/o/r/releases/download/v0.1.9/LaiCuiBa-0.1.9-android-arm64-v8a.apk',
+      'https://github.com/o/r/releases/download/v0.1.9/LaiCuiBa-0.1.9-android-armeabi-v7a.apk',
+      'https://github.com/o/r/releases/download/v0.1.9/LaiCuiBa-0.1.9-windows-x64.zip',
     ];
+
+    test('a different version in the file name still matches the platform', () {
+      const next = [
+        'https://github.com/o/r/releases/download/v0.2.0/LaiCuiBa-0.2.0-android-arm64-v8a.apk',
+        'https://github.com/o/r/releases/download/v0.2.0/LaiCuiBa-0.2.0-windows-x64.zip',
+      ];
+      expect(
+        pickReleaseAsset(next, isAndroid: false, isWindows: true),
+        next[1],
+      );
+      expect(
+        pickReleaseAsset(next, isAndroid: true, isWindows: false),
+        next[0],
+      );
+    });
+
+    test('older unversioned releases still match', () {
+      const legacy = [
+        'https://github.com/o/r/releases/download/v0.1.0/LaiCuiBa-android-arm64-v8a.apk',
+        'https://github.com/o/r/releases/download/v0.1.0/LaiCuiBa-windows-x64.zip',
+      ];
+      expect(
+        pickReleaseAsset(legacy, isAndroid: false, isWindows: true),
+        legacy[1],
+      );
+    });
 
     test('Windows never gets the first asset (an APK)', () {
       final picked = pickReleaseAsset(

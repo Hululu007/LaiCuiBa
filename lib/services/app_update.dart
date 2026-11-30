@@ -78,9 +78,11 @@ int compareAppVersion(String a, String b) {
 ///
 /// CI publishes exactly three assets, in this order: arm64 APK, armv7 APK,
 /// Windows zip. Taking `assets.first` therefore hands Windows users an APK.
-/// Android prefers arm64 and falls back to armv7; other platforms get null so
-/// the caller can fall back to the release page. Matching is by file name,
-/// never by position, so a reordered release stays correct.
+/// Names are `LaiCuiBa-<version>-<platform>.<ext>` (older releases omit the
+/// version). Android prefers arm64 and falls back to armv7; other platforms
+/// get null so the caller can fall back to the release page. Matching is by
+/// platform substring in the file name, never by position or version, so a
+/// reordered or versioned release stays correct.
 String? pickReleaseAsset(
   List<String> assets, {
   required bool isAndroid,

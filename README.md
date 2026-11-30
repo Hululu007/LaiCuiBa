@@ -23,9 +23,12 @@ original cannot escape.
 Every tagged release ships prebuilt packages on the
 [GitHub Releases page](https://github.com/zhujinrun/LaiCuiBa/releases):
 
-- `LaiCuiBa-windows-x64.zip` — Windows desktop; unzip and run `LaiCuiBa.exe`.
-- `LaiCuiBa-android-arm64-v8a.apk` — Android arm64 (most modern phones and TVs).
-- `LaiCuiBa-android-armeabi-v7a.apk` — Android 32-bit ARM (older devices).
+Packages are named `LaiCuiBa-<version>-<platform>.<ext>`, so several releases
+can be kept side by side:
+
+- `LaiCuiBa-<version>-windows-x64.zip` — Windows desktop; unzip and run `LaiCuiBa.exe`.
+- `LaiCuiBa-<version>-android-arm64-v8a.apk` — Android arm64 (most modern phones and TVs).
+- `LaiCuiBa-<version>-android-armeabi-v7a.apk` — Android 32-bit ARM (older devices).
 
 The Android packages bundle Python and mpv. Catvod `.js` sources additionally
 need the original's 18.20.4 `libnode.so` installed from the 猫源 settings row;

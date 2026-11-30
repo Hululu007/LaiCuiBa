@@ -14,6 +14,11 @@ jobs:
   preflight:
     name: Check tag and changelog
     runs-on: ubuntu-latest
+    # One version source for all three asset names. The build jobs use this
+    # instead of re-deriving it, so a tag/pubspec mismatch fails here before
+    # anything is compiled.
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v6
 
@@ -25,10 +30,16 @@ jobs:
           VERSION="$(python tool/ci_release.py version)"
           python tool/ci_release.py release-body "$VERSION" > /dev/null
 
+      - name: Expose version to build jobs
+        id: version
+        run: echo "version=$(python tool/ci_release.py version)" >> "$GITHUB_OUTPUT"
+
   build-windows:
     name: Build Windows x64
     needs: preflight
     runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
     steps:
       - uses: actions/checkout@v6
 
@@ -102,18 +113,22 @@ jobs:
         run: |
           $source = 'build/windows/x64/runner/Release'
           if (-not (Test-Path $source)) { throw "Missing Windows build output: $source" }
-          Compress-Archive -Path "$source/*" -DestinationPath 'LaiCuiBa-windows-x64.zip' -Force
+          $asset = "LaiCuiBa-${env:VERSION}-windows-x64.zip"
+          Compress-Archive -Path "$source/*" -DestinationPath $asset -Force
+          Get-Item $asset | Select-Object Name, Length
 
       - uses: actions/upload-artifact@v6
         with:
           name: windows-x64
-          path: LaiCuiBa-windows-x64.zip
+          path: LaiCuiBa-${{ needs.preflight.outputs.version }}-windows-x64.zip
           if-no-files-found: error
 
   build-android:
     name: Build Android APK
     needs: preflight
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
     steps:
       - uses: actions/checkout@v6
 
@@ -192,7 +207,7 @@ jobs:
               --target-platform="$platform" \
               -Pdisable-abi-filtering=true
             cp "build/app/outputs/flutter-apk/app-release.apk" \
-              "LaiCuiBa-android-$abi.apk"
+              "LaiCuiBa-${VERSION}-android-$abi.apk"
           done <<'EOF'
           android-arm64:arm64-v8a
           android-arm:armeabi-v7a
@@ -201,18 +216,20 @@ jobs:
       - name: Package
         run: |
           for abi in arm64-v8a armeabi-v7a; do
-            test -f "LaiCuiBa-android-$abi.apk"
+            asset="LaiCuiBa-${VERSION}-android-$abi.apk"
+            test -f "$asset"
+            ls -l "$asset"
           done
 
       - uses: actions/upload-artifact@v6
         with:
           name: android-apks
-          path: LaiCuiBa-android-*.apk
+          path: LaiCuiBa-${{ needs.preflight.outputs.version }}-android-*.apk
           if-no-files-found: error
 
   release:
     name: Publish GitHub Release
-    needs: [build-windows, build-android]
+    needs: [preflight, build-windows, build-android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -238,6 +255,6 @@ jobs:
           prerelease: false
           fail_on_unmatched_files: true
           files: |
-            artifacts/windows-x64/LaiCuiBa-windows-x64.zip
-            artifacts/android-apks/LaiCuiBa-android-arm64-v8a.apk
-            artifacts/android-apks/LaiCuiBa-android-armeabi-v7a.apk
+            artifacts/windows-x64/LaiCuiBa-${{ needs.preflight.outputs.version }}-windows-x64.zip
+            artifacts/android-apks/LaiCuiBa-${{ needs.preflight.outputs.version }}-android-arm64-v8a.apk
+            artifacts/android-apks/LaiCuiBa-${{ needs.preflight.outputs.version }}-android-armeabi-v7a.apk

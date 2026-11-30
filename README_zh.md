@@ -17,9 +17,11 @@
 
 每个 tag 的预编译包都在 [GitHub Releases 页面](https://github.com/zhujinrun/LaiCuiBa/releases)：
 
-- `LaiCuiBa-windows-x64.zip` —— Windows 桌面版，解压后运行 `LaiCuiBa.exe`。
-- `LaiCuiBa-android-arm64-v8a.apk` —— Android arm64（多数现代手机与电视）。
-- `LaiCuiBa-android-armeabi-v7a.apk` —— Android 32 位 ARM（较老设备）。
+文件名带版本号（`LaiCuiBa-<版本>-<平台>.<扩展名>`），多个版本可以并存：
+
+- `LaiCuiBa-<版本>-windows-x64.zip` —— Windows 桌面版，解压后运行 `LaiCuiBa.exe`。
+- `LaiCuiBa-<版本>-android-arm64-v8a.apk` —— Android arm64（多数现代手机与电视）。
+- `LaiCuiBa-<版本>-android-armeabi-v7a.apk` —— Android 32 位 ARM（较老设备）。
 
 Android 包已内置 Python 与 mpv。catvod `.js` 片源还需要从「猫源」设置行安装原版的 18.20.4 `libnode.so`，详见 [Android](#android)。想从源码构建请看 [运行](#run)。
 
