@@ -25,6 +25,9 @@ jobs:
       - name: Check tag against pubspec version
         run: python tool/ci_release.py check-tag "$GITHUB_REF_NAME"
 
+      - name: Check release notes convention
+        run: python -m unittest discover -s tool -p 'test_ci_release.py'
+
       - name: Check changelog section
         run: |
           VERSION="$(python tool/ci_release.py version)"

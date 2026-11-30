@@ -4,6 +4,11 @@ All notable changes to LaiCuiBa are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); GitHub releases read
 the section whose heading matches the pushed tag.
 
+Entries are user-facing: write them in Chinese and describe what changes for
+the user, without implementation details (file names, libraries, build flags,
+endpoints). The English category headings are translated to Chinese when the
+release body is published.
+
 ## [Unreleased]
 
 ## [0.1.9] - 2026-11-30

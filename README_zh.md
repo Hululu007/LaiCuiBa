@@ -193,7 +193,7 @@ assets/fonts/  LcbSerif（SIL OFL 1.1）
 
 - `CONTRIBUTING.md` —— 环境、检查与 PR 流程。
 - `ARCHITECTURE.md` —— 模块地图、重建限制、阶段路线图，以及用于对齐原版的实测参数。
-- `CHANGELOG.md` —— 采用 Keep a Changelog 格式；GitHub Release 会读取与推送 tag 同名的那一节。
+- `CHANGELOG.md` —— 采用 Keep a Changelog 格式；GitHub Release 会读取与推送 tag 同名的那一节。更新日志用中文写给用户看，不写实现细节。
 
 发布由 tag 驱动：推送 `vX.Y.Z` 会触发 `.github/workflows/release.yml`，它检查版本与 changelog、构建 Windows x64 包与 Android APK，并用对应 changelog 节发布 Release。维护者手动推送并打 tag；agent 不会代做。
 

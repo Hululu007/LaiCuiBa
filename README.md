@@ -265,7 +265,8 @@ use `flutter test` / `flutter analyze`, which don't touch the exe.
 - `ARCHITECTURE.md` — module map, reconstruction limits, phase roadmap and the
   measured parameters used to match the original.
 - `CHANGELOG.md` — Keep a Changelog format; GitHub releases read the section
-  whose heading matches the pushed tag.
+  whose heading matches the pushed tag. Entries are written in Chinese for the
+  in-app update dialog, without implementation details.
 
 Releases are driven by tags: pushing `vX.Y.Z` triggers
 `.github/workflows/release.yml`, which checks the version and changelog, builds

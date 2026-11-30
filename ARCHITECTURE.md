@@ -15,6 +15,7 @@ BieCuiLe 1.0.6 (Windows) 的 Flutter 重建版。目标不是"抄一份源码"�
 
 发布链路已接入 GitHub Actions：推 `vX.Y.Z` tag 自动校验版本与 `CHANGELOG.md`、
 构建 Windows x64 / Android APK，并从更新日志小节创建 Release（见 `.github/workflows/release.yml`）。
+更新日志就是 App 内「版本更新」看到的正文，必须用中文、面向用户，不写实现细节；发布前会自动校验。
 阶段提交：`13c1385 → e343a1d → b7ab67d → 83e638e → 53a6acb → 2655608 → 147d52b`。
 
 ## 一、复刻的性质（先读这一段）

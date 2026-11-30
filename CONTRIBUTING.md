@@ -43,6 +43,21 @@ A few things to keep in mind:
   behaviour or setup steps change, and add a `CHANGELOG.md` entry for anything
   notable.
 
+## Release notes
+
+The matching `CHANGELOG.md` section becomes the GitHub Release body and is
+shown in the app's 版本更新 dialog. Write it for users, not for reviewers:
+
+- **Chinese sentences only.** `Added` / `Changed` / `Fixed` and the other Keep a
+  Changelog headings are the only English allowed; they are translated to
+  新增 / 调整 / 修复 when the release is published.
+- **No implementation details.** No class or file names, libraries, endpoints,
+  build flags, CI or repository internals. Say what the user can now do or no
+  longer sees — e.g. `修复部分手机上收藏页加载慢的问题`, not how the fix works.
+- `tool/ci_release.py release-body <version>` checks this in release preflight.
+  An English-only line, code backticks, a raw URL/path, a camelCase identifier
+  or an internal component name fails the tag.
+
 ## Pull requests
 
 Open a PR against `master` with a short description of what changed and why.
