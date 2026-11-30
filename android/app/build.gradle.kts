@@ -37,15 +37,21 @@ android {
         // CI builds one APK per ABI with --target-platform instead; Flutter
         // passes that through as -Ptarget-platform. Pin the filter to the
         // single requested ABI so libapp.so and every native library agree.
-        // A plain debug/run build keeps both ARM ABIs (never x86_64, which
-        // has no node shim).
+        // A plain debug/run build also ships x86_64 so `flutter run` works on
+        // x86_64 emulators (MuMu/SDK): MuMu's ARM native-bridge is broken
+        // (do_dlopen libhp12_x86_64.so -> instant crash loop), so an ARM-only
+        // debug APK black-screens there. The device picks x86_64 first from
+        // its abilist, which has a working Python. x86_64 has no Node shim,
+        // but that only affects the cat-source runtime, not UI debugging.
+        // Release builds are pinned to a single ARM ABI via -Ptarget-platform
+        // and never include x86_64.
         val singleAbi = when (project.findProperty("target-platform")?.toString()) {
             "android-arm64" -> "arm64-v8a"
             "android-arm" -> "armeabi-v7a"
             else -> null
         }
         val buildAbis = singleAbi?.let { listOf(it) }
-            ?: listOf("arm64-v8a", "armeabi-v7a")
+            ?: listOf("x86_64", "arm64-v8a", "armeabi-v7a")
         ndk {
             abiFilters += buildAbis
         }
