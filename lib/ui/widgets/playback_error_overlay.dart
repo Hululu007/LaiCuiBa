@@ -7,13 +7,16 @@ import '../../services/player/playback_failure.dart';
 ///
 /// 播放页原来只把失败 `debugPrint` 掉：视频区一片黑，和正在加载没有区别。这里
 /// 把三件事摆出来——发生了什么（一句人话）、播放器原话（grey，给能看懂的人）、
-/// 以及能做的动作（重试 / 切换线路）。线路失效时下一集也播不了，别摆那个按钮。
+/// 以及能做的动作（重试 / 切换线路 / 猫源配置网页）。线路失效时下一集也播不了，
+/// 别摆那个按钮。猫源线路打不开时原版引导去源自己的配置网页确认网盘登录，
+/// 所以有可用猫源时才摆最后一个按钮。
 class PlaybackErrorOverlay extends StatelessWidget {
   const PlaybackErrorOverlay({
     super.key,
     required this.raw,
     required this.onRetry,
     this.onSwitchLine,
+    this.onOpenCatPanel,
     this.retrying = false,
   });
 
@@ -24,6 +27,9 @@ class PlaybackErrorOverlay extends StatelessWidget {
 
   /// 有别的线路才显示，没有就不摆一个按不动的按钮。
   final VoidCallback? onSwitchLine;
+
+  /// 当前源是可启动的猫源时才显示：网盘未登录在这里引导去源的配置网页。
+  final VoidCallback? onOpenCatPanel;
 
   /// 重试请求已经发出、还没结果：按钮改成「正在重试…」并禁掉重复点击。
   final bool retrying;
@@ -94,6 +100,15 @@ class PlaybackErrorOverlay extends StatelessWidget {
                       onTap: onSwitchLine,
                     ),
                   ],
+                  if (onOpenCatPanel != null) ...[
+                    const SizedBox(width: 10),
+                    _Action(
+                      label: '猫源配置网页',
+                      filled: false,
+                      onTap: onOpenCatPanel,
+                      key: const ValueKey('playback-cat-panel'),
+                    ),
+                  ],
                 ],
               ),
             ],
@@ -105,7 +120,12 @@ class PlaybackErrorOverlay extends StatelessWidget {
 }
 
 class _Action extends StatelessWidget {
-  const _Action({required this.label, required this.filled, this.onTap});
+  const _Action({
+    super.key,
+    required this.label,
+    required this.filled,
+    this.onTap,
+  });
 
   final String label;
   final bool filled;

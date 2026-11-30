@@ -27,6 +27,7 @@ import '../../services/skip_rule.dart';
 import '../../services/subtitle/sites.dart';
 import '../../services/track_choice.dart';
 import '../../services/track_map.dart';
+import '../cat_panel_launcher.dart' show openCatPanel;
 import '../widgets/skip_panel.dart';
 import '../widgets/cast_sheet.dart';
 import '../widgets/danmaku_panel.dart';
@@ -901,6 +902,16 @@ class _PlayerPageState extends State<PlayerPage> {
 
   void _retryOpen() {
     unawaited(_open());
+  }
+
+  /// 网盘线路打不开时，原版把人引到源自己的配置网页确认登录。只有当前源
+  /// 真能启动猫源时才摆这个按钮——否则按下去只会得到一个诚实空态。
+  VoidCallback? _catPanelAction() {
+    final store = StoreScope.maybeOf(context);
+    if (store == null || store.spider == null) return null;
+    final source = store.currentSource;
+    if (source == null || store.spiderAddressOf(source) == null) return null;
+    return () => unawaited(openCatPanel(context, store: store));
   }
 
   // ---------------------------------------------------------------------------
@@ -1796,6 +1807,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 raw: _openError!,
                 retrying: _retrying,
                 onRetry: _retryOpen,
+                onOpenCatPanel: _catPanelAction(),
                 onSwitchLine: widget.lines.length > 1 &&
                         TrackPanel.worthShowing(
                           choices: _choices,

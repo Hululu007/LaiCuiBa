@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_info.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
+import '../../models/models.dart' show SourceInfo;
 import '../../services/ai/subtitle_translate.dart' show AiTranslationConfig;
 import '../../services/badge_rule.dart';
 import '../../services/danmaku/danmaku_api.dart';
@@ -21,6 +22,8 @@ import '../../services/tmdb_cache.dart';
 import '../../services/track_choice.dart';
 import '../../services/widgets/widget_center.dart';
 import '../page_header.dart';
+import '../cat_panel_launcher.dart' show openCatPanel;
+import '../widgets/cat_source_picker.dart' show showCatSourcePicker;
 import 'settings_search_view.dart' show SettingsSearchView, SettingsSearchEntry;
 import '../custom/widgets_settings_page.dart';
 import '../widgets/backup_dialog.dart';
@@ -63,6 +66,10 @@ class _SettingsPageState extends State<SettingsPage> {
   final TmdbCache _tmdbCache = TmdbCache();
 
   LcbPageHeader? _headerController;
+
+  /// Opening the panel may have to boot the cat host (and download a bundle),
+  /// so the row shows a real busy state instead of looking unresponsive.
+  bool _catPanelBusy = false;
 
   @override
   void didChangeDependencies() {
@@ -442,7 +449,7 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: CupertinoIcons.link,
               color: LcbColors.sysPurple,
               title: '猫源配置与网盘登录',
-              subtitle: '打开源的配置网页，扫码登录网盘',
+              subtitle: '配置猫源网页、安装 Node.js 运行环境',
               onTap: () => _open('猫源配置与网盘登录'),
             ),
           ],
@@ -604,19 +611,60 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 猫源配置：Android 上额外提供 Node 运行时状态与安装入口（原版同款
   /// nodejs-mobile 18.20.4 libnode.so），桌面端只保留说明行。
   List<Widget> _catConfigRows() {
-    const webRow = _Row(
+    final webRow = _Row(
       icon: CupertinoIcons.link,
       color: LcbColors.sysPurple,
       title: '猫源配置网页',
-      subtitle: '源的配置网页由当前猫源提供；没有可用的配置地址时不打开空白页。',
+      subtitle: '打开源的配置网页，扫码登录网盘',
+      onTap: _catPanelBusy ? null : _showCatSourcePicker,
+      value: _catPanelBusy ? '打开中' : null,
     );
     // Android keeps both sub-items in one card; the web row is injected into
     // the Node section so the two read as a single group. Desktop has no Node
     // section, so the web row keeps its own card there.
     if (Platform.isAndroid) {
-      return [const _NodeRuntimeSection(leadingRow: webRow)];
+      return [_NodeRuntimeSection(leadingRow: webRow)];
     }
-    return const [_Group(rows: [webRow])];
+    return [_Group(rows: [webRow])];
+  }
+
+  /// 原版流程：点「猫源配置与网盘登录」先摆出「选择猫源」弹窗，选中源后才用
+  /// 系统浏览器打开该源的 /website。登录由源自行保存，App 不伪造登录态。
+  Future<void> _showCatSourcePicker() async {
+    final store = StoreScope.of(context);
+    final cats = store.sources
+        .where((source) => store.spiderAddressOf(source) != null)
+        .toList();
+    final pick = await showCatSourcePicker(context, sources: cats);
+    if (pick.source == null || !mounted) return;
+    await _openCatPanel(source: pick.source);
+  }
+
+  /// Opens the picked source's own panel in the system browser. The扫码 and
+  /// Cookie login controls live inside that page; we never synthesise them.
+  Future<void> _openCatPanel({SourceInfo? source}) async {
+    final store = StoreScope.of(context);
+    setState(() => _catPanelBusy = true);
+    try {
+      await openCatPanel(context, store: store, source: source);
+    } on Object catch (e) {
+      if (!mounted) return;
+      await showRemoteDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('猫源配置网页'),
+          content: Text('打开失败：$e'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _catPanelBusy = false);
+    }
   }
 
   Future<void> _showAiTranslationSettings() async {

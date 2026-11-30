@@ -29,6 +29,7 @@ dependencies:
   # Python runtime on Android (a transitive dep via shared_preferences_android
   # is not importable). No effect on the Windows build.
   jni: 1.2.0
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:

@@ -61,6 +61,14 @@ class SpiderSession {
   /// The port the loaded source's fastify server answers on.
   int? _sourcePort;
 
+  /// The port the active source's panel (and API) answers on. Exposed so the
+  /// settings page can open the source's own config panel in an embedded
+  /// WebView instead of guessing an address or opening a blank page.
+  int? get sourcePort => _sourcePort;
+
+  /// The id of the loaded source, when one is running.
+  String? get loadedId => _loadedId;
+
   bool get isLoaded => _sourcePort != null;
 
   /// The last failure message from [ensureLoaded], kept for the UI to show.
