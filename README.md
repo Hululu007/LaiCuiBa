@@ -233,6 +233,12 @@ request and got no usable response. Check the subscription URL is reachable
 from this machine, then retry. Numbers on the resource page are measured, not
 cached placeholders.
 
+**Update check fails / hangs.** The checker tries `gh-proxy.org` first, then
+GitHub's API directly; a blocked first route silently falls through, and a
+total failure only shows up in the manual check. **下载更新** opens the asset
+through the same proxy; **复制官方下载地址** always copies the original GitHub
+URL. Nothing is uploaded during a check.
+
 **Playback fails with no media badges shown.** That is intentional: badges are
 only drawn when playback is actually OK. Check the source address first; if the
 player reports an error, the error text is shown as-is rather than masked.

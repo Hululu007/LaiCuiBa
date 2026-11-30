@@ -19,6 +19,8 @@ import 'services/store.dart';
 import 'services/widgets/widget_models.dart';
 import 'services/widgets/widget_runtime.dart';
 import 'ui/shell.dart';
+import 'ui/widgets/update_dialog.dart' show showUpdateDialog;
+import 'services/app_update.dart' show AppUpdateChecker;
 
 /// 隐藏状态栏用沉浸式（状态栏与导航栏收起，从边缘划出可临时显示）；
 /// 关闭时回到 edge-to-edge，系统栏重新可见且内容仍然铺到屏幕边缘。
@@ -171,6 +173,11 @@ class LcbApp extends StatefulWidget {
 class _LcbAppState extends State<LcbApp> {
   late double _fontScale;
   late bool _hideStatusBar;
+  Timer? _updateTimer;
+
+  // This State owns MaterialApp, so its own context sits ABOVE the Navigator.
+  // A dialog must be shown with a context from inside the Navigator subtree.
+  final _navigatorKey = GlobalKey<NavigatorState>();
 
   @override
   void initState() {
@@ -178,12 +185,37 @@ class _LcbAppState extends State<LcbApp> {
     _fontScale = widget.store.settings.fontScale;
     _hideStatusBar = widget.store.settings.hideStatusBar;
     widget.store.addListener(_onStoreChanged);
+    // 原版启动时检查更新并弹窗。延迟到首帧后，避免拖慢启动；widget test
+    // 通常在几十毫秒内结束，dispose 会取消这个 timer，不会打网络。
+    _updateTimer = Timer(const Duration(seconds: 2), _startupUpdateCheck);
   }
 
   @override
   void dispose() {
+    _updateTimer?.cancel();
     widget.store.removeListener(_onStoreChanged);
     super.dispose();
+  }
+
+  Future<void> _startupUpdateCheck() async {
+    if (!mounted) return;
+    final settings = widget.store.settings;
+    if (!settings.autoCheckUpdate) return;
+    final result = await AppUpdateChecker().check();
+    if (!mounted || !result.hasUpdate) return;
+    if (settings.skippedUpdateVersion == result.release!.version) return;
+    final navigator = _navigatorKey.currentState;
+    if (navigator == null || !navigator.mounted) return;
+    await showUpdateDialog(
+      navigator.context,
+      result,
+      skippedVersion: settings.skippedUpdateVersion,
+      onSkip: (version) async {
+        await widget.store.updateSettings(
+          widget.store.settings.copyWith(skippedUpdateVersion: version),
+        );
+      },
+    );
   }
 
   /// Only a font-scale change needs a new ThemeData; rebuilding for every
@@ -209,6 +241,7 @@ class _LcbAppState extends State<LcbApp> {
     return StoreScope(
       store: widget.store,
       child: MaterialApp(
+        navigatorKey: _navigatorKey,
         title: LcbAppInfo.name,
         debugShowCheckedModeBanner: false,
         theme: buildBclTheme(fontScale: _fontScale),

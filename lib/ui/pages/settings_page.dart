@@ -11,6 +11,7 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart' show SourceInfo;
 import '../../services/ai/subtitle_translate.dart' show AiTranslationConfig;
+import '../../services/app_update.dart' show AppUpdateChecker;
 import '../../services/badge_rule.dart';
 import '../../services/danmaku/danmaku_api.dart';
 import '../../services/icon_packs.dart';
@@ -30,6 +31,7 @@ import '../custom/widgets_settings_page.dart';
 import '../widgets/backup_dialog.dart';
 import '../widgets/kernel_dialog.dart';
 import '../widgets/subtitle_sites_settings.dart';
+import '../widgets/update_dialog.dart' show showUpdateDialog;
 import '../widgets/subtitle_style.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
@@ -507,6 +509,13 @@ class _SettingsPageState extends State<SettingsPage> {
               title: '用户协议',
               onTap: () => _open('用户协议'),
             ),
+            _Row(
+              icon: CupertinoIcons.arrow_down_circle,
+              color: LcbColors.sysSky,
+              title: '版本更新',
+              subtitle: '检查新版本与更新说明',
+              onTap: () => _open('版本更新'),
+            ),
             _unavailableRow(
               icon: CupertinoIcons.chart_bar_alt_fill,
               color: LcbColors.sysGreen,
@@ -568,6 +577,8 @@ class _SettingsPageState extends State<SettingsPage> {
         return _builtinBadgeRows(store);
       case '数据与存储':
         return _dataRows(store);
+      case '版本更新':
+        return _updateRows(store);
       case '下载管理':
         return _downloadRows();
       case '源图标包':
@@ -911,8 +922,61 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ];
 
-  /// The original's seven rows in its order, with every number read from the
-  /// store. 本机数据 on top is ours -- the original has no summary row -- because
+  /// 版本更新：原版在「关于」分组里放这一行，点进去检查 GitHub Releases。
+  List<Widget> _updateRows(AppStore store) => [
+        const _GroupLabel('版本更新'),
+        // ignore: prefer_const_constructors
+        _Group(
+          rows: [
+            // ignore: prefer_const_constructors
+            _Row(
+              icon: CupertinoIcons.info_circle_fill,
+              color: LcbColors.sysIndigo,
+              title: '当前版本',
+              subtitle: '检查更新只读取公开 Release，不上传任何数据',
+              value: '${LcbAppInfo.version}（${LcbAppInfo.build}）',
+            ),
+            _Row(
+              icon: CupertinoIcons.bell_circle_fill,
+              color: LcbColors.sysOrange,
+              title: '启动时自动检查',
+              subtitle: '关闭后启动时不再检查，也不弹更新提示',
+              toggle: true,
+              toggleValue: store.settings.autoCheckUpdate,
+              onToggle: (value) async {
+                await store.updateSettings(
+                  store.settings.copyWith(autoCheckUpdate: value),
+                );
+              },
+            ),
+            _Row(
+              icon: CupertinoIcons.refresh_circled,
+              color: LcbColors.sysGreen,
+              title: '立即检查',
+              subtitle: '点一下检查是否有新版本',
+              onTap: _checkForUpdate,
+            ),
+          ],
+        ),
+      ];
+
+  Future<void> _checkForUpdate() async {
+    if (!mounted) return;
+    _toast('正在检查更新…');
+    final result = await AppUpdateChecker().check();
+    if (!mounted) return;
+    await showUpdateDialog(
+      context,
+      result,
+      skippedVersion: StoreScope.of(context).settings.skippedUpdateVersion,
+      onSkip: (version) async {
+        await StoreScope.of(context).updateSettings(
+          StoreScope.of(context).settings.copyWith(skippedUpdateVersion: version),
+        );
+      },
+    );
+  }
+
   /// "1 个源 · 59 个站点" is the one place a user sees what this install holds.
   List<Widget> _dataRows(AppStore store) => [
         const _GroupLabel('数据'),

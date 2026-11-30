@@ -751,6 +751,8 @@ class AppSettings {
     this.language = 'zh',
     this.startupStats = true,
     this.startupNotify = true,
+    this.autoCheckUpdate = true,
+    this.skippedUpdateVersion = '',
     this.liquidGlass = false,
     this.hideStatusBar = false,
     this.adaptiveColor = true,
@@ -849,6 +851,8 @@ class AppSettings {
   /// 关于页的两个开关，按原版默认都是开。
   final bool startupStats;
   final bool startupNotify;
+  final bool autoCheckUpdate;
+  final String skippedUpdateVersion;
   final bool liquidGlass;
   final bool hideStatusBar;
   final bool adaptiveColor;
@@ -1019,6 +1023,8 @@ class AppSettings {
     bool? badgeInCards,
     bool? startupStats,
     bool? startupNotify,
+    bool? autoCheckUpdate,
+    String? skippedUpdateVersion,
     bool? liquidGlass,
     bool? hideStatusBar,
     bool? adaptiveColor,
@@ -1095,6 +1101,8 @@ class AppSettings {
       badgeInCards: badgeInCards ?? this.badgeInCards,
       startupStats: startupStats ?? this.startupStats,
       startupNotify: startupNotify ?? this.startupNotify,
+      autoCheckUpdate: autoCheckUpdate ?? this.autoCheckUpdate,
+      skippedUpdateVersion: skippedUpdateVersion ?? this.skippedUpdateVersion,
       liquidGlass: liquidGlass ?? this.liquidGlass,
       hideStatusBar: hideStatusBar ?? this.hideStatusBar,
       adaptiveColor: adaptiveColor ?? this.adaptiveColor,
@@ -1175,6 +1183,8 @@ class AppSettings {
     'badgeInCards': badgeInCards,
     'startupStats': startupStats,
     'startupNotify': startupNotify,
+    'autoCheckUpdate': autoCheckUpdate,
+    'skippedUpdateVersion': skippedUpdateVersion,
     'liquidGlass': liquidGlass,
     'hideStatusBar': hideStatusBar,
     'adaptiveColor': adaptiveColor,
@@ -1273,6 +1283,8 @@ class AppSettings {
       badgeInCards: pop('badgeInCards', true),
       startupStats: pop('startupStats', true),
       startupNotify: pop('startupNotify', true),
+      autoCheckUpdate: pop('autoCheckUpdate', true),
+      skippedUpdateVersion: pop('skippedUpdateVersion', ''),
       liquidGlass: pop('liquidGlass', false),
       hideStatusBar: pop('hideStatusBar', false),
       adaptiveColor: pop('adaptiveColor', true),

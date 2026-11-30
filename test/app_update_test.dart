@@ -1,0 +1,248 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lai_cui_ba/services/app_update.dart';
+import 'package:lai_cui_ba/models/models.dart';
+
+void main() {
+  group('compareAppVersion', () {
+    test('compares dotted numeric versions and ignores a leading v', () {
+      expect(compareAppVersion('0.1.9', '0.1.8'), 1);
+      expect(compareAppVersion('v0.1.9', '0.1.9'), 0);
+      expect(compareAppVersion('0.1.9', '0.2.0'), -1);
+      expect(compareAppVersion('1.0', '1.0.0'), 0);
+      expect(compareAppVersion('0.10.0', '0.9.9'), 1);
+    });
+
+    test('non-numeric parts count as zero', () {
+      expect(compareAppVersion('v1.2.0-beta', '1.2.0'), 0);
+    });
+  });
+
+  group('AppUpdateChecker', () {
+    test('default endpoints put one proxy before direct GitHub', () {
+      final endpoints = AppUpdateChecker().endpoints();
+      expect(endpoints, hasLength(2));
+      expect(endpoints[0].host, 'gh-proxy.org');
+      expect(endpoints[1].host, 'api.github.com');
+    });
+
+    late HttpServer server;
+    late Map<String, dynamic> payload;
+    late int status;
+
+    setUp(() async {
+      status = 200;
+      payload = {
+        'tag_name': 'v9.9.9',
+        'body': '## 9.9.9\n- 一个新功能',
+        'html_url': 'https://github.com/zhujinrun/LaiCuiBa/releases/tag/v9.9.9',
+        'assets': [
+          {
+            'name': 'LaiCuiBa-windows-x64.zip',
+            'browser_download_url': 'https://example.test/win.zip',
+          },
+          {
+            'name': 'LaiCuiBa-android-arm64-v8a.apk',
+            'browser_download_url': 'https://example.test/arm64.apk',
+          },
+        ],
+      };
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        if (request.uri.path == '/bad') {
+          request.response
+            ..statusCode = 200
+            ..headers.contentType = ContentType.text
+            ..write('not json')
+            ..close();
+          return;
+        }
+        request.response
+          ..statusCode = request.uri.path == '/first' ? 500 : status
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode(payload))
+          ..close();
+      });
+    });
+
+    tearDown(() async {
+      await server.close(force: true);
+    });
+
+    AppUpdateChecker checker() => AppUpdateChecker(
+      http: HttpClient(),
+      currentVersion: '0.1.9',
+      endpointOverride: Uri.parse(
+        'http://127.0.0.1:${server.port}/releases/latest',
+      ),
+    );
+
+    test('parses a newer release from real HTTP JSON', () async {
+      final result = await checker().check();
+      expect(result.ok, isTrue);
+      expect(result.hasUpdate, isTrue);
+      expect(result.release!.version, '9.9.9');
+      expect(result.release!.notes, contains('一个新功能'));
+      expect(result.release!.assets, hasLength(2));
+      expect(result.release!.assets.first, 'https://example.test/win.zip');
+    });
+
+    test('a same-version release is reported up to date', () async {
+      payload['tag_name'] = 'v0.1.9';
+      final result = await checker().check();
+      expect(result.ok, isTrue);
+      expect(result.hasUpdate, isFalse);
+      expect(result.release!.version, '0.1.9');
+    });
+
+    test('an older release is not an update', () async {
+      payload['tag_name'] = 'v0.1.8';
+      final result = await checker().check();
+      expect(result.hasUpdate, isFalse);
+    });
+
+    test('HTTP failure comes back as an error, never throws', () async {
+      status = 500;
+      final result = await checker().check();
+      expect(result.ok, isFalse);
+      expect(result.error, contains('HTTP 500'));
+    });
+
+    test('malformed JSON and unreachable host come back as errors', () async {
+      final bad = await AppUpdateChecker(
+        http: HttpClient(),
+        endpointOverride: Uri.parse('http://127.0.0.1:${server.port}/bad'),
+      ).check();
+      expect(bad.ok, isFalse);
+      expect(bad.error, contains('检查失败'));
+
+      final closed = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final port = closed.port;
+      await closed.close();
+      final unreachable = await AppUpdateChecker(
+        http: HttpClient(),
+        endpointOverride: Uri.parse('http://127.0.0.1:$port/unreachable'),
+        timeout: const Duration(seconds: 1),
+      ).check();
+      expect(unreachable.ok, isFalse);
+      expect(unreachable.error, isNotNull);
+    });
+
+    test('falls back to the next endpoint when the proxy is blocked', () async {
+      final result = await AppUpdateChecker(
+        http: HttpClient(),
+        currentVersion: '0.1.9',
+        endpoints: [
+          Uri.parse('http://127.0.0.1:${server.port}/first'),
+          Uri.parse('http://127.0.0.1:${server.port}/second'),
+        ],
+      ).check();
+      expect(result.ok, isTrue, reason: '代理 500 后必须继续试直连');
+      expect(result.hasUpdate, isTrue);
+      expect(result.release!.version, '9.9.9');
+    });
+
+    test('reports failure only when every endpoint fails', () async {
+      final result = await AppUpdateChecker(
+        http: HttpClient(),
+        currentVersion: '0.1.9',
+        endpoints: [
+          Uri.parse('http://127.0.0.1:${server.port}/first'),
+          Uri.parse('http://127.0.0.1:${server.port}/first'),
+        ],
+      ).check();
+      expect(result.ok, isFalse);
+      expect(result.error, contains('HTTP 500'));
+    });
+  });
+
+  group('proxiedDownloadUrl', () {
+    test('only rewrites GitHub release links', () {
+      expect(
+        proxiedDownloadUrl(
+          'https://github.com/zhujinrun/LaiCuiBa/releases/download/v0.1.9/a.apk',
+        ),
+        'https://gh-proxy.org/https://github.com/zhujinrun/LaiCuiBa/releases/download/v0.1.9/a.apk',
+      );
+      expect(proxiedDownloadUrl('https://example.test/a.apk'),
+          'https://example.test/a.apk');
+      expect(proxiedDownloadUrl('https://gh-proxy.org/https://github.com/a'),
+          'https://gh-proxy.org/https://github.com/a');
+    });
+  });
+
+  group('pickReleaseAsset', () {
+    // Mirrors the real CI asset order: APKs first, Windows zip last.
+    const assets = [
+      'https://github.com/o/r/releases/download/v1/LaiCuiBa-android-arm64-v8a.apk',
+      'https://github.com/o/r/releases/download/v1/LaiCuiBa-android-armeabi-v7a.apk',
+      'https://github.com/o/r/releases/download/v1/LaiCuiBa-windows-x64.zip',
+    ];
+
+    test('Windows never gets the first asset (an APK)', () {
+      final picked = pickReleaseAsset(
+        assets,
+        isAndroid: false,
+        isWindows: true,
+      );
+      expect(picked, contains('windows-x64.zip'));
+      expect(picked, isNot(contains('.apk')));
+    });
+
+    test('Android prefers arm64 and falls back to armv7', () {
+      expect(
+        pickReleaseAsset(assets, isAndroid: true, isWindows: false),
+        contains('arm64-v8a.apk'),
+      );
+      expect(
+        pickReleaseAsset([assets[1], assets[2]],
+            isAndroid: true, isWindows: false),
+        contains('armeabi-v7a.apk'),
+      );
+    });
+
+    test('no matching build returns null and other platforms are not guessed', () {
+      expect(
+        pickReleaseAsset(assets, isAndroid: false, isWindows: false),
+        isNull,
+      );
+      expect(
+        pickReleaseAsset(const ['https://x/something.dmg'],
+            isAndroid: false, isWindows: true),
+        isNull,
+      );
+    });
+
+    test('asset order does not matter', () {
+      final reversed = assets.reversed.toList();
+      expect(
+        pickReleaseAsset(reversed, isAndroid: false, isWindows: true),
+        contains('windows-x64.zip'),
+      );
+    });
+  });
+
+  group('AppSettings update fields', () {
+    test('persist and toggle through copyWith', () {
+      const settings = AppSettings();
+      expect(settings.autoCheckUpdate, isTrue);
+      expect(settings.skippedUpdateVersion, '');
+
+      final next = settings.copyWith(
+        autoCheckUpdate: false,
+        skippedUpdateVersion: '0.2.0',
+      );
+      expect(next.autoCheckUpdate, isFalse);
+      expect(next.skippedUpdateVersion, '0.2.0');
+
+      final roundTrip = AppSettings.fromJson(next.toJson());
+      expect(roundTrip.autoCheckUpdate, isFalse);
+      expect(roundTrip.skippedUpdateVersion, '0.2.0');
+      // Original settings are unchanged.
+      expect(settings.autoCheckUpdate, isTrue);
+    });
+  });
+
+}
