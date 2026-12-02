@@ -96,7 +96,7 @@ Future<({String line, bool ok})> probeSourceQuietly(
       return (line: '${source.name}：还没登录，编辑它重填一次账号', ok: false);
     }
     final report = await store.probeSource(source, '');
-    return (line: '${source.name}：${_probeSummary(report, mount: true)}', ok: report.ok);
+    return (line: '${source.name}：${probeSummary(report, mount: true)}', ok: report.ok);
   }
 
   final address = store.spiderAddressOf(source);
@@ -105,7 +105,7 @@ Future<({String line, bool ok})> probeSourceQuietly(
       return (line: '${source.name}：没有可用的源运行时', ok: false);
     }
     final report = await store.probeSource(source, address);
-    return (line: '${source.name}：${_probeSummary(report)}', ok: report.ok);
+    return (line: '${source.name}：${probeSummary(report)}', ok: report.ok);
   }
 
   if (store.scriptSitesOf(source).isNotEmpty) {
@@ -113,7 +113,7 @@ Future<({String line, bool ok})> probeSourceQuietly(
       return (line: '${source.name}：没有脚本运行时', ok: false);
     }
     final report = await store.probeSource(source, '');
-    return (line: '${source.name}：${_probeSummary(report)}', ok: report.ok);
+    return (line: '${source.name}：${probeSummary(report)}', ok: report.ok);
   }
 
   if (source.url.trim().isEmpty) {
@@ -220,7 +220,15 @@ Future<void> checkAllSources(BuildContext context) async {
 /// [mount] changes the wording of [ProbeReport.showCount]: for a 猫源 it is how
 /// many categories the home screen declared, for a mount it is how many series
 /// the library holds. Same field, different sentence.
-String _probeSummary(ProbeReport report, {bool mount = false}) {
+///
+/// A 猫源's [ProbeReport.movieCount] is a first-screen sample -- the first page
+/// of the first four categories, deduped -- that moves whenever the upstream
+/// feed changes. That is why the resource card reports 站点数 instead of 部数,
+/// and the check toast follows the same wording. Only a mount, which has a real
+/// library, still reports its movies and series.
+///
+/// Public so the wording regression can be tested without booting a runtime.
+String probeSummary(ProbeReport report, {bool mount = false}) {
   if (!report.ok) {
     final reason = report.error!;
     return report.latencyMs > 0
@@ -230,7 +238,10 @@ String _probeSummary(ProbeReport report, {bool mount = false}) {
   final parts = <String>[
     if (mount && report.showCount > 0) '${report.showCount} 部剧集',
     if (!mount && report.showCount > 0) '${report.showCount} 个分类',
-    mount ? '${report.movieCount} 部电影' : '首页 ${report.movieCount} 部',
+    if (mount)
+      '${report.movieCount} 部电影'
+    else if (report.siteCount > 0)
+      '${report.siteCount} 个站点',
     '用时 ${report.latencyMs} ms',
   ];
   final note = report.note == null ? '' : '（${report.note}）';
