@@ -129,5 +129,65 @@ void main() {
       );
       expect(report.siteCount, updated.searchableSites.length);
     });
+
+    test('probe corrects stale sites from the subscription, keeping disabled flags', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await AppStore.load();
+      store.spider = session;
+      final id = await store.addSource(
+        SourceInfo(
+          id: 'stale-sites',
+          type: 'js',
+          name: '串了旧站点的源',
+          url: url,
+          // 站点名串到了别的订阅上，这些 key 在夹具 bundle 里并不存在。
+          sites: const [
+            SiteInfo(key: 'nodejs_wrong_a', name: '错的 A'),
+            SiteInfo(key: 'nodejs_wrong_b', name: '错的 B'),
+          ],
+          homeSite: 'nodejs_wrong_a',
+        ),
+      );
+
+      final report = await store.probeSource(
+        store.sources.firstWhere((s) => s.id == id),
+        url,
+      );
+
+      expect(report.ok, isTrue, reason: report.error);
+      final updated = store.sources.firstWhere((s) => s.id == id);
+      final keys = updated.sites.map((s) => s.key).toList();
+      expect(keys, contains('nodejs_fixture'));
+      expect(keys, isNot(contains('nodejs_wrong_a')));
+      expect(keys, isNot(contains('nodejs_wrong_b')));
+      // homeSite 指向已被移除的站点时，探测退回第一个站点仍能出结果。
+      expect(updated.searchableSites, isNotEmpty);
+    });
+
+    test('probe keeps a manually disabled site disabled after resync', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await AppStore.load();
+      store.spider = session;
+      final id = await store.addSource(
+        SourceInfo(
+          id: 'disabled-site',
+          type: 'js',
+          name: '禁用过站点的源',
+          url: url,
+          sites: const [
+            SiteInfo(key: 'nodejs_fixture', name: '夹具', enabled: false),
+          ],
+        ),
+      );
+
+      await store.probeSource(
+        store.sources.firstWhere((s) => s.id == id),
+        url,
+      );
+
+      final updated = store.sources.firstWhere((s) => s.id == id);
+      final fixture = updated.sites.firstWhere((s) => s.key == 'nodejs_fixture');
+      expect(fixture.enabled, isFalse, reason: '重新解析不该冲掉用户的禁用');
+    });
   }, skip: ready ? false : '缺少 assets/runtime/node 时跳过（先跑 tool/sync_runtime.sh）');
 }

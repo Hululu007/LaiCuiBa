@@ -1953,16 +1953,24 @@ class AppStore extends ChangeNotifier {
     if (session == null) {
       return const ProbeReport.failure('没有可用的源运行时，先加载源文件');
     }
-    // 只按地址添加的源还没有站点，而检测要挑一个首页站点才能跑。先联网把
-    // 订阅里的站点解析出来写回，再照常检测——这正是「待联网拉取」许诺的那一步。
+    // 订阅源的站点清单以 bundle 为准：新加的源还没有站点，而已有的源可能
+    // 存着过时/串到别的订阅上的站点名（拿它们去请求只会全部失败）。检测前
+    // 总是从订阅重新解析并校正，用户手动禁用的站点按 key 保留 enabled 状态。
+    // 解析失败时：原本有站点就退回旧清单继续检测，原本没站点才明确报错。
     var effective = source;
-    if (effective.sites.isEmpty && md5Url.isNotEmpty) {
+    if (md5Url.isNotEmpty) {
       final resolved = await session.resolveSites(md5Url);
       if (resolved.ok) {
-        await replaceSites(effective.id, resolved.sites);
-        // homeSite 留空时 SourceProbe 会退回第一个站点，这里只补站点列表。
-        effective = effective.copyWith(sites: resolved.sites);
-      } else {
+        final previous = {for (final s in effective.sites) s.key: s};
+        final corrected = resolved.sites
+            .map((s) => previous.containsKey(s.key)
+                ? s.copyWith(enabled: previous[s.key]!.enabled)
+                : s)
+            .toList(growable: false);
+        await replaceSites(effective.id, corrected);
+        // homeSite 指向的站点若已不在新清单里，SourceProbe 会退回第一个站点。
+        effective = effective.copyWith(sites: corrected);
+      } else if (effective.sites.isEmpty) {
         final failed = ProbeReport.failure(
           resolved.error ?? '拉取站点失败',
         );
