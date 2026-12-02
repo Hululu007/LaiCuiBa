@@ -147,6 +147,16 @@ SiteParseResult _fromDecoded(Object? decoded) {
       }
     }
 
+    // MoonTV-style configs publish CMS interfaces as an `api_site` map keyed
+    // by a stable id rather than a `sites` array. They are real, playable
+    // sites: the URLs answer the standard `api.php/provide/vod` JSON protocol,
+    // so hand them to the CMS runtime instead of rejecting the document.
+    final apiSite = map['api_site'];
+    if (apiSite is Map && apiSite.isNotEmpty) {
+      final result = _collectApiSites(apiSite);
+      if (result.sites.isNotEmpty) return result;
+    }
+
     // Some forks wrap the real document one level down (`{"config": {...}}`),
     // and a multi-repo config points at further documents we cannot fetch here.
     for (final nested in ['config', 'data', 'result']) {
@@ -172,6 +182,56 @@ SiteParseResult _fromDecoded(Object? decoded) {
     return const SiteParseResult.failure('配置里没有找到站点列表');
   }
   return const SiteParseResult.failure('不是合法的 JSON 或站点定义');
+}
+
+/// Parses an `api_site` map (`{api_1: {name, api}, …}`) into CMS sites.
+///
+/// Keys stay as-is: they are the source's own stable ids, so history and the
+/// home-site choice survive a re-import. The `detail` field is a site homepage
+/// rather than a spider extension, so it is not copied into `ext`.
+SiteParseResult _collectApiSites(Map raw) {
+  final sites = <SiteInfo>[];
+  final seen = <String>{};
+  var invalid = 0;
+  for (final entry in raw.entries) {
+    final id = '${entry.key}'.trim();
+    final value = entry.value;
+    String? name;
+    String? api;
+    if (value is Map) {
+      final map = Map<String, dynamic>.from(value);
+      name = _firstString(map, _nameKeys) ?? (id.isEmpty ? null : id);
+      api = _firstString(map, const ['api', 'url', 'api_url']);
+    } else if (value is String) {
+      name = id.isEmpty ? null : id;
+      api = value.trim();
+    }
+    if (name == null || name.isEmpty || api == null || !_isHttp(api)) {
+      invalid++;
+      continue;
+    }
+    final key = id.isEmpty ? _slug(name) : id;
+    if (!seen.add(key)) {
+      invalid++;
+      continue;
+    }
+    sites.add(SiteInfo(key: key, name: name, api: api, type: 'cms'));
+  }
+  if (sites.isEmpty) {
+    return SiteParseResult(
+      sites: const [],
+      invalid: invalid,
+      error: 'api_site 里没有可用的 CMS 接口',
+    );
+  }
+  return SiteParseResult(sites: sites, invalid: invalid);
+}
+
+bool _isHttp(String value) {
+  final uri = Uri.tryParse(value.trim());
+  return uri != null &&
+      (uri.scheme == 'http' || uri.scheme == 'https') &&
+      uri.host.isNotEmpty;
 }
 
 SiteParseResult _collect(List raw) {

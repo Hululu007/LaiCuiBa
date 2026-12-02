@@ -60,47 +60,72 @@ Future<FetchResult> fetchConfig(
 }) async {
   final target = url.trim();
   if (target.isEmpty) return const FetchResult.failure('地址为空');
-  final first = await _get(target, timeout: timeout);
-  if (first.error != null) {
-    return FetchResult.failure(first.error!, latencyMs: first.latencyMs);
+
+  var latency = 0;
+  String? lastError;
+  String? text;
+  // Config documents are served from raw.githubusercontent.com more often than
+  // not, and that host is unreliable here even when the bytes are fine through
+  // a mirror. Try the registered candidates in order and stop at the first
+  // answer; a local or ordinary HTTP address has exactly one candidate.
+  for (final candidate in GitHubMirrors.documentUrls(target)) {
+    final response = await _get(candidate, timeout: timeout);
+    latency += response.latencyMs;
+    if (response.error == null && response.body != null) {
+      text = response.body;
+      break;
+    }
+    lastError = response.error ?? '没有读到内容';
+  }
+  if (text == null) {
+    return FetchResult.failure(lastError ?? '没有读到内容', latencyMs: latency);
   }
 
-  var text = first.body!;
-  final trimmed = text.trim();
+  var body = text;
+  final trimmed = body.trim();
 
   // `.md5` endpoints return the hash of the real config. Try the URL once more
   // without the suffix, which is where the document lives.
   if (_checksum.hasMatch(trimmed) && target.toLowerCase().endsWith('.md5')) {
     final real = target.substring(0, target.length - 4);
-    final second = await _get(real, timeout: timeout);
-    if (second.error != null) {
+    String? secondText;
+    for (final candidate in GitHubMirrors.documentUrls(real)) {
+      final response = await _get(candidate, timeout: timeout);
+      latency += response.latencyMs;
+      if (response.error == null && response.body != null) {
+        secondText = response.body;
+        break;
+      }
+      lastError = response.error ?? '没有读到内容';
+    }
+    if (secondText == null) {
       return FetchResult.failure(
-        '${second.error}（地址是 .md5 校验文件，去后缀再试也失败）',
-        latencyMs: first.latencyMs + second.latencyMs,
+        '$lastError（地址是 .md5 校验文件，去后缀再试也失败）',
+        latencyMs: latency,
       );
     }
-    text = second.body!;
+    body = secondText;
   }
 
-  final parsed = parseConfig(text);
+  final parsed = parseConfig(body);
   if (parsed.ok && parsed.count > 0) {
     return FetchResult(
       sites: parsed.sites,
-      latencyMs: first.latencyMs,
+      latencyMs: latency,
       note: parsed.silenced > 0 ? '其中 ${parsed.silenced} 个默认不参与搜索' : null,
     );
   }
 
-  if (_looksLikeJs(text)) {
+  if (_looksLikeJs(body)) {
     return FetchResult(
-      latencyMs: first.latencyMs,
+      latencyMs: latency,
       note: '这是 js 源（站点写在脚本里），需要 spider 宿主才能列出站点',
     );
   }
 
   return FetchResult.failure(
     parsed.error ?? '没有解析到站点',
-    latencyMs: first.latencyMs,
+    latencyMs: latency,
   );
 }
 

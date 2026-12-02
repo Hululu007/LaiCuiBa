@@ -66,6 +66,33 @@ void main() {
     expect(result.sites, hasLength(2));
   });
 
+  test('an api_site config becomes CMS sites over HTTP', () async {
+    await serve((request) async {
+      respond(
+        request,
+        jsonEncode({
+          'cache_time': 3600,
+          'api_site': {
+            'api_1': {
+              'name': '甲资源',
+              'api': 'https://a.example/api.php/provide/vod',
+            },
+            'api_2': {
+              'name': '乙资源',
+              'api': 'https://b.example/api.php/provide/vod',
+            },
+          },
+        }),
+      );
+    });
+
+    final result = await fetchConfig('$base/config.json');
+
+    expect(result.ok, isTrue, reason: result.error);
+    expect(result.sites.map((site) => site.type), ['cms', 'cms']);
+    expect(result.sites.map((site) => site.key), ['api_1', 'api_2']);
+  });
+
   test('a silenced site is reported in the note', () async {
     await serve((request) async {
       respond(

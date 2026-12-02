@@ -87,6 +87,7 @@ class _HomePageState extends State<HomePage> {
   ({String? id, String? site}) _feedTarget(AppStore store) {
     final answers = store.hasMount ||
         store.hasLiveHome ||
+        store.hasCmsHome ||
         store.hasSpiderHome ||
         store.hasScriptHome;
     return (
@@ -162,6 +163,8 @@ class _HomePageState extends State<HomePage> {
     // answer with VOD rails. All three return null when the source is not theirs.
     final feed = store.hasLiveHome
         ? await store.liveCatalogue()
+        : store.hasCmsHome
+        ? await store.cmsCatalogue()
         : store.hasScriptHome
         ? await store.scriptCatalogue()
         : await store.spiderCatalogue();

@@ -106,6 +106,39 @@ void main() {
       );
     });
 
+    test('reads a MoonTV api_site config as CMS sites', () {
+      const config = '''
+{
+  "cache_time": 3600,
+  "api_site": {
+    "api_1": {"name":"TV-1080资源","api":"https://api.1080zyku.com/inc/api_mac10.php","detail":"https://api.1080zyku.com"},
+    "api_2": {"name":"AV-155资源","api":"https://155api.com/api.php/provide/vod"}
+  }
+}
+''';
+      final result = parseConfig(config);
+      expect(result.ok, isTrue, reason: result.error);
+      expect(result.count, 2);
+      expect(result.sites.map((s) => s.key), ['api_1', 'api_2']);
+      expect(result.sites.first.name, 'TV-1080资源');
+      expect(result.sites.first.type, 'cms');
+      expect(result.sites.first.api, contains('api_mac10.php'));
+    });
+
+    test('api_site keeps stable ids and skips entries without an http api', () {
+      const config = '''
+{"api_site":{
+  "good":{"name":"好站","api":"https://a.example/api.php/provide/vod"},
+  "bad":{"name":"坏站","api":"not a url"},
+  "api_1":{"name":"另一个","api":"https://b.example/api.php/provide/vod"}
+}}
+''';
+      final result = parseConfig(config);
+      expect(result.count, 2);
+      expect(result.invalid, 1);
+      expect(result.sites.map((s) => s.key), ['good', 'api_1']);
+    });
+
     test('entry with neither name nor key is skipped, not fatal', () {
       const config = '[{"key":"a","name":"甲"},{"type":3,"api":"x"}]';
       final result = parseConfig(config);

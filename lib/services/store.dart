@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
 import 'catalog_sites.dart';
+import 'cms_source.dart';
 import 'config_fetcher.dart';
 import 'danmaku/danmaku_api.dart';
 import 'danmaku/source_danmaku.dart';
@@ -32,6 +33,11 @@ import 'spider_session.dart';
 import 'track_choice.dart';
 import 'widgets/widget_models.dart';
 import 'widgets/widget_runtime.dart';
+
+/// Test seam for building a CMS client. The real one opens HTTP sockets, which
+/// widget tests cannot do, so a fake client can be substituted for store-level
+/// routing tests without changing the source record.
+typedef CmsClientBuilder = CmsSource Function(SiteInfo site);
 
 /// Application-wide persistent state: watch history, favourites (in their own
 /// store, matching the original's `flutter.favorites` + `flutter.favoriteFolders`),
@@ -89,6 +95,20 @@ class AppStore extends ChangeNotifier {
   /// answer is the only way to cover the live source's home rails.
   @visibleForTesting
   LiveTextFetcher? liveTextStub;
+
+  /// Test seam: when set, [cmsCatalogue] gets its rails from here instead of
+  /// opening HTTP sockets. A CMS source can be exercised end-to-end in a
+  /// widget test without a live interface.
+  @visibleForTesting
+  Future<CatalogueFeed?> Function(SiteInfo site)? cmsCatalogueStub;
+
+  /// Test seam: substitutes a fake [CmsSource] for the HTTP-backed one, so the
+  /// store's detail / play / search routing can be exercised without sockets.
+  @visibleForTesting
+  CmsClientBuilder? cmsClientBuilder;
+
+  CmsSource _cmsClient(SiteInfo site) =>
+      cmsClientBuilder?.call(site) ?? CmsSource(site);
 
   /// 首页片单的上一次答案，按「源 + 站点」分开存。切回首页时先用它铺满，
   /// 再在后台重取一次（原版 `services/home_cache.dart` 的那条）。
@@ -931,6 +951,70 @@ class AppStore extends ChangeNotifier {
   }
 
   // -------------------------------------------------------------------------
+  // CMS (JSON API) sources
+  //
+  // A MoonTV-style config carries plain JSON CMS interfaces rather than a
+  // spider bundle or a script. They need no node / python runtime: a handful of
+  // HTTP calls answer home, browse, search and detail, and `vod_play_url`
+  // already holds the final stream address. Every path below goes through the
+  // same [SiteInfo] shape as the other runtimes so pages stay runtime-agnostic.
+  // -------------------------------------------------------------------------
+
+  /// The sites of [source] that speak the CMS JSON protocol.
+  List<SiteInfo> cmsSitesOf(SourceInfo? source) {
+    if (source == null) return const [];
+    return [
+      for (final site in source.sites) if (CmsSource.isCmsSite(site)) site,
+    ];
+  }
+
+  /// The site a CMS source's home page draws from: the configured one when it
+  /// is still present and enabled, else the first enabled CMS site.
+  SiteInfo? cmsHomeSiteOf(SourceInfo? source) {
+    final sites = cmsSitesOf(source);
+    if (sites.isEmpty) return null;
+    final wanted = source?.homeSite ?? '';
+    for (final site in sites) {
+      if (site.key == wanted && site.enabled) return site;
+    }
+    for (final site in sites) {
+      if (site.enabled) return site;
+    }
+    return sites.first;
+  }
+
+  /// True when the active source has a CMS site that can answer the home page.
+  bool get hasCmsHome => cmsHomeSiteOf(currentSource) != null;
+
+  /// The active CMS site's rails, or null for any other source type.
+  Future<CatalogueFeed?> cmsCatalogue() async {
+    final source = currentSource;
+    if (source == null) return null;
+    final site = cmsHomeSiteOf(source);
+    if (site == null) return null;
+    final stub = cmsCatalogueStub;
+    if (stub != null) return stub(site);
+    final client = _cmsClient(site);
+    try {
+      return await CmsCatalogue(client).load();
+    } finally {
+      client.close();
+    }
+  }
+
+  /// The CMS site an item came from. Cards carry only a site key; a missing or
+  /// stale key falls back to the site the home page uses.
+  SiteInfo? _cmsSiteOf(SourceInfo source, MediaItem item) {
+    final key = item.siteKey;
+    if (key != null && key.isNotEmpty) {
+      for (final site in cmsSitesOf(source)) {
+        if (site.key == key) return site;
+      }
+    }
+    return cmsHomeSiteOf(source);
+  }
+
+  // -------------------------------------------------------------------------
   // Script (TVBox) sources
   //
   // Three shapes reach a script runtime: an imported `main.py` / `main.js`
@@ -1099,6 +1183,7 @@ class AppStore extends ChangeNotifier {
       searchStub != null ||
       (spider != null && _jsSource() != null) ||
       mountClientOf(currentSource) != null ||
+      cmsSitesOf(currentSource).isNotEmpty ||
       (scripts != null && scriptSitesOf(currentSource).isNotEmpty);
 
   /// The active mount's library, newest first, for the home rails.
@@ -1223,6 +1308,11 @@ class AppStore extends ChangeNotifier {
     final mount = mountClientOf(currentSource);
     if (mount != null) return _mountSearchStream(mount, keyword, strict);
 
+    final cmsSites = cmsSitesOf(currentSource);
+    if (cmsSites.isNotEmpty) {
+      return _cmsSearchStream(cmsSites, keyword, strict);
+    }
+
     final pySites = scriptSitesOf(currentSource);
     if (scripts != null && pySites.isNotEmpty) {
       return _scriptSearchStream(currentSource!, pySites, keyword, strict);
@@ -1259,6 +1349,49 @@ class AppStore extends ChangeNotifier {
         site: currentSource?.name ?? '影片库',
         items: hits,
       );
+    } finally {
+      client.close();
+    }
+  }
+
+  /// One group per CMS site, emitted as each answers. Same contract as the
+  /// spider and script streams so the search page needs no runtime branch.
+  Stream<SpiderSearchSite> _cmsSearchStream(
+    List<SiteInfo> sites,
+    String keyword,
+    bool strict,
+  ) {
+    final controller = StreamController<SpiderSearchSite>();
+    controller.onCancel = () {
+      if (!controller.isClosed) controller.close();
+    };
+    Future<void>(() async {
+      await Future.wait([
+        for (final site in sites) _searchOneCmsSite(site, keyword, strict, controller),
+      ]);
+      if (!controller.isClosed) await controller.close();
+    });
+    return controller.stream;
+  }
+
+  Future<void> _searchOneCmsSite(
+    SiteInfo site,
+    String keyword,
+    bool strict,
+    StreamController<SpiderSearchSite> sink,
+  ) async {
+    final client = _cmsClient(site);
+    try {
+      final page = await client.search(keyword);
+      if (sink.isClosed) return;
+      sink.add(
+        SpiderSearchSite(
+          site: site.name,
+          items: _applyStrict(page.items, strict, keyword),
+        ),
+      );
+    } on Object {
+      // One dead CMS interface must not silence the other sites' hits.
     } finally {
       client.close();
     }
@@ -1404,6 +1537,22 @@ class AppStore extends ChangeNotifier {
       }
     }
 
+    final cmsSource = currentSource;
+    if (cmsSource != null && cmsSitesOf(cmsSource).isNotEmpty) {
+      final site = _cmsSiteOf(cmsSource, item);
+      if (site == null) return null;
+      final client = _cmsClient(site);
+      try {
+        return await client.detail(item.id);
+      } on Object {
+        // A CMS interface that cannot answer leaves the row on screen; the
+        // player then says the URL is missing rather than the page dying.
+        return null;
+      } finally {
+        client.close();
+      }
+    }
+
     final pySites = scriptSitesOf(currentSource);
     if (scripts != null && pySites.isNotEmpty) {
       final source = currentSource!;
@@ -1478,6 +1627,20 @@ class AppStore extends ChangeNotifier {
         return PlayTarget(url: url, headers: mount.playbackHeaders);
       } finally {
         mount.close();
+      }
+    }
+
+    final cmsSource = currentSource;
+    if (cmsSource != null && cmsSitesOf(cmsSource).isNotEmpty) {
+      final site = _cmsSiteOf(cmsSource, item);
+      if (site == null) return null;
+      final client = _cmsClient(site);
+      try {
+        return await client.playTarget(item, flag: flag, nid: nid);
+      } on Object {
+        return null;
+      } finally {
+        client.close();
       }
     }
 
@@ -1643,10 +1806,19 @@ class AppStore extends ChangeNotifier {
 
   /// Home categories for the active home site, e.g. 电影 / 电视剧.
   Future<List<SpiderClass>> homeCategoriesReal() async {
+    final site = homeSite;
+    if (site == null) return const [];
+    if (hasCmsHome) {
+      final client = _cmsClient(site);
+      try {
+        return await client.home();
+      } finally {
+        client.close();
+      }
+    }
     final session = spider;
     final js = _jsSource();
-    final site = homeSite;
-    if (session == null || js == null || site == null) return const [];
+    if (session == null || js == null) return const [];
     return await session.home(
           sourceId: js.$1,
           md5Url: js.$2,
@@ -1665,6 +1837,14 @@ class AppStore extends ChangeNotifier {
     final source = currentSource;
     final site = homeSite;
     if (source == null || site == null) return null;
+    if (hasCmsHome) {
+      final client = _cmsClient(site);
+      try {
+        return await client.homeFull();
+      } finally {
+        client.close();
+      }
+    }
     if (hasScriptHome) {
       final client = await _scriptClientFor(source, site);
       return client?.homeFull();
@@ -1692,6 +1872,17 @@ class AppStore extends ChangeNotifier {
     final site = homeSite;
     if (source == null || site == null) {
       return const CategoryPage.failure('没有可用的站点');
+    }
+    if (hasCmsHome) {
+      final client = _cmsClient(site);
+      try {
+        return _pageOf(
+          await client.category(tid, page: '$page', filters: filters),
+          site.key,
+        );
+      } finally {
+        client.close();
+      }
     }
     if (hasScriptHome) {
       final client = await _scriptClientFor(source, site);
@@ -1738,10 +1929,20 @@ class AppStore extends ChangeNotifier {
   /// Category feed for one `tid`. Empty when the upstream site has no fresh
   /// feed for that category.
   Future<List<MediaItem>> categoryReal(String tid) async {
+    final site = homeSite;
+    if (site == null) return const [];
+    if (hasCmsHome) {
+      final client = _cmsClient(site);
+      try {
+        final page = await client.category(tid);
+        return [for (final item in page.items) item.withSiteKey(site.key)];
+      } finally {
+        client.close();
+      }
+    }
     final session = spider;
     final js = _jsSource();
-    final site = homeSite;
-    if (session == null || js == null || site == null) return const [];
+    if (session == null || js == null) return const [];
     final list = await session.category(
       sourceId: js.$1,
       md5Url: js.$2,
@@ -1970,6 +2171,19 @@ class AppStore extends ChangeNotifier {
       final report = await client.probe(siteCount: sites.length);
       await applyProbe(source.id, report);
       return report;
+    }
+
+    final cmsSites = cmsSitesOf(source);
+    if (cmsSites.isNotEmpty) {
+      final site = cmsHomeSiteOf(source) ?? cmsSites.first;
+      final client = _cmsClient(site);
+      try {
+        final report = await client.probe(siteCount: cmsSites.length);
+        await applyProbe(source.id, report);
+        return report;
+      } finally {
+        client.close();
+      }
     }
 
     final session = spider;
