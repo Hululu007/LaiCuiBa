@@ -153,25 +153,43 @@ void main() {
     expect(find.text('默认倍速'), findsOneWidget);
   });
 
-  testWidgets('关于页的统计与通知不再伪装成可切换', (tester) async {
+  testWidgets('关于页没有假子页：说明直接摊在标题下面', (tester) async {
     await _pumpApp(tester, height: 2000);
     await tester.tap(find.text('设置').first);
     await tester.pumpAndSettle();
 
     expect(find.text('匿名启动统计'), findsOneWidget);
     expect(find.text('启动时弹出通知'), findsOneWidget);
-    expect(find.text('本版未接入'), findsNWidgets(2));
+    expect(find.text('历史通知'), findsOneWidget);
+    expect(find.text('联系我们'), findsOneWidget);
+    expect(find.text('本版未接入'), findsNothing);
     expect(_switchCount(tester), 0);
+
+    // 用户协议不再开子页，原来那句说明直接做标题下的副标题。
+    expect(find.text('用户协议'), findsOneWidget);
+    expect(
+      find.text('没有用户协议文本，本版不会显示占位内容。'),
+      findsOneWidget,
+    );
+
+    // 这几项都没有 onTap：点下去仍留在设置根页，不会开一个假子页。
+    for (final title in ['用户协议', '历史通知', '联系我们']) {
+      await tester.ensureVisible(find.text(title));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+      expect(find.text('外观'), findsOneWidget, reason: '$title 不应打开子页');
+    }
   });
 
-  testWidgets('外观页只保留真实开关，假入口统一显示未接入', (tester) async {
+  testWidgets('外观页只保留真实开关，假入口不再显示状态文字', (tester) async {
     await _pumpApp(tester);
     await tester.tap(find.text('设置').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('外观'));
     await tester.pumpAndSettle();
 
-    expect(find.text('本版未接入'), findsNWidgets(6));
+    expect(find.text('本版未接入'), findsNothing);
     // 真实开关只剩「液态玻璃」和「隐藏状态栏」。
     expect(_switchCount(tester), 2);
   });
@@ -220,7 +238,7 @@ void main() {
     await _pumpApp(tester);
     await _openPlayback(tester);
 
-    expect(find.text('本版未接入'), findsNWidgets(4));
+    expect(find.text('本版未接入'), findsNothing);
     expect(find.text('播放失败自动切换内核'), findsOneWidget);
     expect(find.text('直播切换样式'), findsOneWidget);
     expect(find.text('韩国版视频布局'), findsOneWidget);

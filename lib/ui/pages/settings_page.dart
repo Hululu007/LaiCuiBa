@@ -503,18 +503,11 @@ class _SettingsPageState extends State<SettingsPage> {
         const _GroupLabel('关于'),
         _Group(
           rows: [
-            _Row(
+            const _Row(
               icon: CupertinoIcons.doc_text_fill,
               color: LcbColors.sysIndigo,
               title: '用户协议',
-              onTap: () => _open('用户协议'),
-            ),
-            _Row(
-              icon: CupertinoIcons.arrow_down_circle,
-              color: LcbColors.sysSky,
-              title: '版本更新',
-              subtitle: '检查新版本与更新说明',
-              onTap: () => _open('版本更新'),
+              subtitle: '没有用户协议文本，本版不会显示占位内容。',
             ),
             _unavailableRow(
               icon: CupertinoIcons.chart_bar_alt_fill,
@@ -528,22 +521,21 @@ class _SettingsPageState extends State<SettingsPage> {
               title: '启动时弹出通知',
               subtitle: '没有通知服务，本版不会在启动时弹窗',
             ),
-            _Row(
+            _unavailableRow(
               icon: CupertinoIcons.bell_solid,
               color: LcbColors.sysRed,
               title: '历史通知',
-              onTap: () => _open('历史通知'),
+              subtitle: '没有通知服务，本版不会收到更新或追更提醒',
             ),
-            _Row(
+            _unavailableRow(
               icon: CupertinoIcons.chat_bubble_2_fill,
               color: LcbColors.sysSky,
               title: '联系我们',
-              subtitle: 'QQ 群 1081010521 · 点击加群，长按复制群号',
-              onTap: () => _open('联系我们'),
+              subtitle: '没有客服入口，本版不会拉起 QQ 或复制群号',
             ),
           ],
         ),
-        const _VersionFooter(),
+        _VersionFooter(onTap: () => _open('版本更新')),
       ];
 
   /// Dispatches the active sub-page to its row builder. New sub-pages add a
@@ -624,15 +616,6 @@ class _SettingsPageState extends State<SettingsPage> {
         );
       case lcbCatSettingsSub:
         return _catConfigRows();
-      case '用户协议':
-        return _infoRows('用户协议', '当前构建没有捆绑用户协议文本，不显示占位内容。');
-      case '历史通知':
-        return _infoRows('历史通知', '还没有收到过通知；原版会在这里列出更新与追更提醒。');
-      case '联系我们':
-        return _infoRows(
-          '联系我们',
-          'QQ 群 1081010521 · 点击加群，长按复制号码。当前构建不自动拉起 QQ。',
-        );
       default:
         return const [];
     }
@@ -758,8 +741,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  static const _notAvailable = '本版未接入';
-
   _Row _unavailableRow({
     required IconData icon,
     required Color color,
@@ -771,7 +752,6 @@ class _SettingsPageState extends State<SettingsPage> {
         color: color,
         title: title,
         subtitle: subtitle,
-        value: _notAvailable,
       );
 
   _Row _tmdbKeyRow(AppStore store) => _Row(
@@ -2420,22 +2400,30 @@ class _IconDisc extends StatelessWidget {
 /// The version line that closes the settings list, centred under the last card
 /// in the original's muted secondary colour.
 class _VersionFooter extends StatelessWidget {
-  const _VersionFooter();
+  const _VersionFooter({required this.onTap});
+
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    // The interpolated version string cannot be const.
-    // ignore: prefer_const_constructors
     return Padding(
       padding: const EdgeInsets.only(top: 26, bottom: 8),
-      // ignore: prefer_const_constructors
       child: Center(
-        // ignore: prefer_const_constructors
-        child: Text(
-          '${LcbAppInfo.name} ${LcbAppInfo.version}（${LcbAppInfo.build}）',
-          style: const TextStyle(
-            fontSize: 12,
-            color: LcbColors.settingsVersion,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: onTap,
+            behavior: HitTestBehavior.opaque,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Text(
+                '${LcbAppInfo.name} ${LcbAppInfo.version}（${LcbAppInfo.build}）',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: LcbColors.primary,
+                ),
+              ),
+            ),
           ),
         ),
       ),

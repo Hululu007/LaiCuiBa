@@ -43,7 +43,7 @@ class ResourcesPage extends StatelessWidget {
           return const Center(
             child: _EmptyHint(
               icon: CupertinoIcons.tray_2,
-              title: '还没有资源',
+              title: '还没有站点资源',
               subtitle: '点右上角的 + 添加一个源',
             ),
           );
@@ -863,8 +863,8 @@ class FavoritesPage extends StatelessWidget {
                 offset: const Offset(0, -13),
                 child: const _EmptyHint(
                   icon: CupertinoIcons.heart,
-                  title: '这里还没有收藏',
-                  subtitle: '在详情页点收藏，或在直播首页长按频道，就会出现在这里。',
+                  title: '还没有收藏影片',
+                  subtitle: '在影片详情页点收藏后会放到这里',
                 ),
               ),
             )

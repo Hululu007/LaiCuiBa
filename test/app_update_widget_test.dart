@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:lai_cui_ba/core/app_info.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
 
@@ -23,17 +24,14 @@ void main() {
 
     await tester.tap(find.text('设置').first);
     await tester.pumpAndSettle();
-    // 设置根页是 ListView，关于分组在首屏下方，必须滚动才会构建。
+    // 版本更新入口已经挪到底部版本号上，滚到版本号再点。
     await tester.scrollUntilVisible(
-      find.text('版本更新'),
+      find.textContaining(LcbAppInfo.version),
       300,
-      scrollable: find.ancestor(
-        of: find.text('通用'),
-        matching: find.byType(Scrollable),
-      ),
+      scrollable: find.byType(Scrollable).last,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('版本更新'));
+    await tester.tap(find.textContaining(LcbAppInfo.version));
     await tester.pumpAndSettle();
 
     expect(find.text('启动时自动检查'), findsOneWidget,
