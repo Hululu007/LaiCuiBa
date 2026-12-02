@@ -26,13 +26,17 @@ PlayerBar _bar({
   VoidCallback? onPicture,
   VoidCallback? onTracks,
   VoidCallback? onSkipPanel,
+  VoidCallback? onBack10,
+  VoidCallback? onForward10,
   int episodeCount = 3,
   bool iconMode = false,
+  bool live = false,
 }) => PlayerBar(
   playing: true,
   buffering: false,
   position: const Duration(minutes: 2, seconds: 25),
   duration: const Duration(minutes: 49),
+  live: live,
   rate: 1.0,
   visible: true,
   onTogglePlay: () {},
@@ -57,6 +61,8 @@ PlayerBar _bar({
   episodesOpen: false,
   episodeCount: episodeCount,
   onSkipPanel: onSkipPanel ?? () {},
+  onBack10: onBack10,
+  onForward10: onForward10,
   iconMode: iconMode,
   volume: 80,
   onFullScreen: () {},
@@ -166,5 +172,25 @@ void main() {
     await _wide(tester);
     await tester.pumpWidget(_wrap(_bar(episodeCount: 1)));
     expect(find.text('选集'), findsNothing);
+  });
+
+  testWidgets('直播不摆可拖进度条和 ±10 秒，时间位写「直播中」', (tester) async {
+    await _wide(tester);
+    await tester.pumpWidget(
+      _wrap(
+        _bar(
+          live: true,
+          onBack10: () {},
+          onForward10: () {},
+        ),
+      ),
+    );
+
+    // 只剩音量滑杆；进度条（max=1）不能再出现。
+    expect(find.byWidgetPredicate((w) => w is Slider && w.max == 1.0), findsNothing);
+    expect(find.text('02:25 / 49:00'), findsNothing);
+    expect(find.text('直播中'), findsOneWidget);
+    expect(find.byIcon(Icons.replay_10), findsNothing);
+    expect(find.byIcon(Icons.forward_10), findsNothing);
   });
 }

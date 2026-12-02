@@ -30,6 +30,61 @@ void main() {
       );
       expect(find.text('帧率 --'), findsOneWidget);
     });
+
+    testWidgets('直播时只给播放进度加绿点', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          const PlayerInfoOverlay(
+            live: true,
+            facts: [
+              PlayerInfoFact('分辨率', '1920×1080'),
+              PlayerInfoFact('播放进度', '直播中'),
+            ],
+          ),
+        ),
+      );
+      expect(find.text('分辨率 1920×1080'), findsOneWidget);
+      expect(find.text('播放进度 直播中'), findsOneWidget);
+      final dots = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byType(PlayerInfoOverlay),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .where(
+            (box) =>
+                (box.decoration as BoxDecoration).color ==
+                const Color(0xFF4CAF50),
+          )
+          .toList();
+      expect(dots, hasLength(1));
+    });
+
+    testWidgets('非直播或没有直播项时不加绿点', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          const PlayerInfoOverlay(
+            live: false,
+            facts: [PlayerInfoFact('播放进度', '直播中')],
+          ),
+        ),
+      );
+      final dots = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byType(PlayerInfoOverlay),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .where(
+            (box) =>
+                (box.decoration as BoxDecoration).color ==
+                const Color(0xFF4CAF50),
+          )
+          .toList();
+      expect(dots, isEmpty);
+    });
   });
 
   group('MiniProgressBar', () {

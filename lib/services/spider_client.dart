@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models/models.dart';
+import 'play_target.dart';
 
 /// Client for the catvod spider HTTP interface of a loaded 猫源.
 ///
@@ -185,23 +186,44 @@ class SpiderClient {
     String? flag,
     int? nid,
   }) async {
+    final target = await playTarget(
+      storeKey,
+      type,
+      vodId,
+      flag: flag,
+      nid: nid,
+    );
+    return target?.url;
+  }
+
+  /// Same answer as [play], with the headers a live CDN may require.
+  ///
+  /// 直播源的 `url` 还可能是「清晰度 + 地址」交错的数组（B 站直播给出原画、
+  /// 超清多行）；源端分派不到平台时会把频道 id 原样塞回 `url`，那种值不是
+  /// 地址，必须挡在播放器之外。
+  Future<PlayTarget?> playTarget(
+    String storeKey,
+    String type,
+    String vodId, {
+    String? flag,
+    int? nid,
+  }) async {
     final json = await _call(storeKey, type, 'play', {
-      'id': vodId,
+      'id': PlayTarget.normalizeLiveId(vodId),
       if (flag != null && flag.isNotEmpty) 'flag': flag,
       if (nid != null) 'nid': nid,
     });
     if (json == null) return null;
-    // list form: {list:[{url}]}
-    final list = json['list'] as List?;
-    if (list != null && list.isNotEmpty && list.first is Map) {
-      final first = list.first as Map;
-      final url = first['url'];
-      if (url is String && url.trim().isNotEmpty) return url.trim();
+    var url = PlayTarget.playUrl(json['url']);
+    if (url.isEmpty) {
+      // list form: {list:[{url}]}
+      final list = json['list'] as List?;
+      if (list != null && list.isNotEmpty && list.first is Map) {
+        url = PlayTarget.playUrl((list.first as Map)['url']);
+      }
     }
-    // single form: {url}
-    final url = json['url'];
-    if (url is String && url.trim().isNotEmpty) return url.trim();
-    return null;
+    if (url.isEmpty) return null;
+    return PlayTarget(url: url, headers: PlayTarget.headersOf(json['header']));
   }
 
   /// Posts one spider action and returns its JSON body, or null when the source

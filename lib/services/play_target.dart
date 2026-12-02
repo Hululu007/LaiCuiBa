@@ -10,4 +10,50 @@ class PlayTarget {
 
   final String url;
   final Map<String, String> headers;
+
+  static final RegExp _liveId = RegExp(
+    r'^[A-Za-z]+[ _]rid:\d+$',
+    caseSensitive: false,
+  );
+
+  /// 直播源把频道写成 `<平台>_rid:<房间号>`。它不是地址，只是 `play` 动作的
+  /// 入参；直接交给播放器会被当成不存在的本地文件。
+  static bool isLiveId(String raw) => _liveId.hasMatch(raw.trim());
+
+  /// 有些路径（历史记录、旧版本收藏）写成 `<平台> rid:…`，源端只认下划线，
+  /// 否则会把 id 原样塞回 `url`。
+  static String normalizeLiveId(String id) {
+    final match = RegExp(
+      r'^([A-Za-z]+) rid:(\d+)$',
+      caseSensitive: false,
+    ).firstMatch(id.trim());
+    if (match == null) return id;
+    return '${match.group(1)}_rid:${match.group(2)}';
+  }
+
+  /// Picks the one address a player can actually open out of a source answer.
+  /// Live ids (single string or inside a line list) are never addresses.
+  static String playUrl(Object? raw) {
+    if (raw is String) {
+      final text = raw.trim();
+      return isLiveId(text) ? '' : text;
+    }
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is! String) continue;
+        final text = item.trim();
+        if (text.startsWith('http://') || text.startsWith('https://')) {
+          return text;
+        }
+      }
+    }
+    return '';
+  }
+
+  static Map<String, String> headersOf(Object? raw) {
+    if (raw is! Map) return const {};
+    return {
+      for (final entry in raw.entries) '${entry.key}': '${entry.value}',
+    };
+  }
 }

@@ -8,6 +8,7 @@ import 'cat_bundle.dart';
 import 'cat_control.dart';
 import 'cat_host.dart';
 import 'node_channel.dart' show nodeSetupReason;
+import 'play_target.dart';
 import 'spider_client.dart';
 
 /// One loaded 猫源: the Node host plus the bundle it runs.
@@ -245,8 +246,34 @@ class SpiderSession {
     String? flag,
     int? nid,
   }) async {
+    final target = await playTarget(
+      sourceId: sourceId,
+      md5Url: md5Url,
+      site: site,
+      vodId: vodId,
+      flag: flag,
+      nid: nid,
+    );
+    return target?.url;
+  }
+
+  /// [play] with the headers the source attached to the stream.
+  Future<PlayTarget?> playTarget({
+    required String sourceId,
+    required String md5Url,
+    required SiteInfo site,
+    required String vodId,
+    String? flag,
+    int? nid,
+  }) async {
     if (!await ensureLoaded(id: sourceId, md5Url: md5Url)) return null;
-    return _client!.play(site.key, site.type, vodId, flag: flag, nid: nid);
+    return _client!.playTarget(
+      site.key,
+      site.type,
+      vodId,
+      flag: flag,
+      nid: nid,
+    );
   }
 
   /// Home categories for the home site, e.g. 电影 / 电视剧 / 动漫 / 综艺.

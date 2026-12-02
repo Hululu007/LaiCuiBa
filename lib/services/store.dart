@@ -1471,7 +1471,7 @@ class AppStore extends ChangeNotifier {
     if (site == null) return null;
     final vodId = item.id;
     if (vodId.isEmpty) return null;
-    final url = await session.play(
+    final target = await session.playTarget(
       sourceId: js.$1,
       md5Url: js.$2,
       site: site,
@@ -1479,8 +1479,8 @@ class AppStore extends ChangeNotifier {
       flag: flag,
       nid: nid,
     );
-    if (url == null || url.isEmpty) return null;
-    return PlayTarget(url: url);
+    if (target == null || target.url.isEmpty) return null;
+    return PlayTarget(url: target.url, headers: target.headers);
   }
 
   /// Asks a TVBox source's `playerContent` about one episode.

@@ -243,6 +243,63 @@ void main() {
     expect(await client.play('nodejs_jianpian', '3', '575857'), isNull);
   });
 
+  test('play normalizes a spaced live id before asking the source', () async {
+    await serve((request) async {
+      bodyCache = await utf8.decodeStream(request);
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(
+        jsonEncode({'parse': 0, 'url': 'https://cdn.example/huya.flv'}),
+      );
+      await request.response.close();
+    });
+
+    final client = SpiderClient(port);
+    expect(
+      await client.play('nodejs_live', '3', 'huya rid:52647'),
+      'https://cdn.example/huya.flv',
+    );
+    expect(bodyCache, contains('"id":"huya_rid:52647"'));
+  });
+
+  test('play refuses a rid echoed by the source', () async {
+    await serve((request) async {
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(
+        jsonEncode({'parse': 0, 'url': 'huya rid:52647'}),
+      );
+      await request.response.close();
+    });
+
+    final client = SpiderClient(port);
+    expect(await client.play('nodejs_live', '3', 'huya_rid:52647'), isNull);
+  });
+
+  test('playTarget picks the first stream and keeps source headers', () async {
+    await serve((request) async {
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(
+        jsonEncode({
+          'parse': 0,
+          'url': [
+            '原画',
+            'https://cdn.example/bili.m3u8',
+            '超清',
+            'https://cdn.example/bili-hd.m3u8',
+          ],
+          'header': {'User-Agent': 'ua', 'Referer': 'https://live.example/'},
+        }),
+      );
+      await request.response.close();
+    });
+
+    final client = SpiderClient(port);
+    final target = await client.playTarget('nodejs_live', '3', 'bili_rid:1');
+    expect(target, isNotNull);
+    expect(target!.url, 'https://cdn.example/bili.m3u8');
+    expect(target.headers['Referer'], 'https://live.example/');
+    expect(target.headers['User-Agent'], 'ua');
+  });
+
   test('parsePlayLines splits lines and episodes on the catvod separators', () {
     final lines = SpiderClient.parsePlayLines(
       r'LZ线路$$$盘夸克',

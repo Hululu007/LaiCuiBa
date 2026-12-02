@@ -17,6 +17,7 @@ import '../services/player/boss_key.dart';
 import '../services/player/keyboard_shortcuts.dart' as shortcuts;
 import '../services/player/line_auto_switch.dart';
 import '../services/demo_data.dart';
+import '../services/play_target.dart';
 import '../services/short_drama_preload.dart';
 import '../services/ai/subtitle_translate.dart';
 import '../services/store.dart';
@@ -365,11 +366,22 @@ class _ShellState extends State<Shell> {
         : (lines.isNotEmpty ? lines.first : null);
     final eps = line?.episodes ?? const <PlayEpisode>[];
 
+    String? url;
+    if (eps.isNotEmpty) {
+      final i = (episodeIndex ?? 0).clamp(0, eps.length - 1);
+      url = eps[i].url;
+    }
+    // 直播频道的 id 就是 `<平台>_rid:<房间号>`，detail 会把它写进 play_url。
+    // 它既不是地址，也没有可续播的时间轴，播放页要按直播显示。
+    final live =
+        PlayTarget.isLiveId(item.id) || (url != null && PlayTarget.isLiveId(url));
+
     // A TVBox source's play_url entries are inputs to its playerContent, not
-    // final addresses: only playerContent knows the real stream, and some CDNs
-    // only serve it to the referer the source scraped with. Resolve through the
-    // source even though the row already carries a URL.
-    if (_store.resolvesPlayUrl) {
+    // final addresses. A live row goes further: its "URL" is a channel id such
+    // as `huya_rid:52647`, which the source's play action turns into a stream.
+    // Handing that id straight to the player only produces a "file not found".
+    if (_store.resolvesPlayUrl ||
+        (url != null && PlayTarget.isLiveId(url))) {
       _store.playTargetReal(item, flag: line?.name, nid: episodeIndex).then((
         target,
       ) {
@@ -382,19 +394,21 @@ class _ShellState extends State<Shell> {
           target.url,
           extraHeaders: target.headers,
           carry: carry,
+          live: live,
         );
       });
       return;
     }
 
-    String? url;
-    if (eps.isNotEmpty) {
-      final i = (episodeIndex ?? 0).clamp(0, eps.length - 1);
-      url = eps[i].url;
-    }
-
     if (url != null && url.isNotEmpty) {
-      _showPlayer(item, episodeIndex, lineIndex, url, carry: carry);
+      _showPlayer(
+        item,
+        episodeIndex,
+        lineIndex,
+        url,
+        carry: carry,
+        live: live,
+      );
       return;
     }
 
@@ -404,7 +418,14 @@ class _ShellState extends State<Shell> {
     _store.playReal(item, flag: line?.name, nid: episodeIndex).then((resolved) {
       if (!mounted || resolved == null || resolved.isEmpty) return;
       if (_navigatedAway(item)) return;
-      _showPlayer(item, episodeIndex, lineIndex, resolved, carry: carry);
+      _showPlayer(
+        item,
+        episodeIndex,
+        lineIndex,
+        resolved,
+        carry: carry,
+        live: live,
+      );
     });
   }
 
@@ -415,6 +436,7 @@ class _ShellState extends State<Shell> {
     String url, {
     Map<String, String> extraHeaders = const {},
     ResumePoint? carry,
+    required bool live,
   }) {
     // Resume from the saved position, but only when the requested episode is
     // the one the history row recorded (a fresh episode starts from zero). The
@@ -424,11 +446,14 @@ class _ShellState extends State<Shell> {
     // [carry] wins over that: it is where the viewer was a moment ago, when the
     // page is being reopened on another line, and it already carries its own
     // total so the same check still applies.
-    final resume =
-        carry ??
-        (episodeIndex == null
-            ? null
-            : _store.resumePointFor(item, episodeIndex: episodeIndex));
+    // 直播没有可续播的时间轴：源重解析后频道地址也会变，记住旧位置只会把
+    // 下次点进来的画面拖到一个早已过去的时间点。
+    final resume = live
+        ? null
+        : carry ??
+            (episodeIndex == null
+                ? null
+                : _store.resumePointFor(item, episodeIndex: episodeIndex));
     final lines = item.playLines.map((l) => l.name).toList(growable: false);
     final lineName = (lineIndex >= 0 && lineIndex < lines.length)
         ? lines[lineIndex]
@@ -453,6 +478,7 @@ class _ShellState extends State<Shell> {
         trackKey: '${item.id}|$lineName',
         subtitleKey: '${item.id}|ep${episodeIndex ?? 0}',
         resume: resume,
+        live: live,
       );
     });
   }
@@ -464,6 +490,13 @@ class _ShellState extends State<Shell> {
   void _onDurationChanged(Duration duration) {
     final session = _player;
     if (session == null || duration <= Duration.zero) return;
+    if (playerSessionIsLive(
+      session.live,
+      id: session.item.id,
+      url: session.url,
+    )) {
+      return;
+    }
     if (!_store.settings.shortDramaPreload || _store.resolvesPlayUrl) return;
     final index = session.episodeIndex;
     if (index == null) return;
@@ -649,6 +682,11 @@ class _ShellState extends State<Shell> {
             quality: player.item.tag,
             badgeItem: player.item,
             url: player.url,
+            isLive: playerSessionIsLive(
+              player.live,
+              id: player.item.id,
+              url: player.url,
+            ),
             headers: player.headers,
             customUserAgent: _store.settings.browserUA,
             preloadFile: player.preloadFile,
@@ -867,6 +905,7 @@ class _PlayerSession {
     this.episodeIndex,
     this.lineIndex = 0,
     this.resume,
+    this.live = false,
   });
 
   /// The record being played. Kept on the session because 播放 can start from
@@ -905,7 +944,18 @@ class _PlayerSession {
 
   /// Where to seek on open, for 续播, and the total it was recorded against.
   final ResumePoint? resume;
+
+  /// 直播频道：没有可拖拽的时间轴，也不写观看历史。
+  ///
+  /// 故意留成可空：热重载不会重新执行构造函数，早于这个字段创建的会话读回
+  /// 来就是 null。用 [playerSessionIsLive] 收口，别让一次 `r` 把播放页搞崩。
+  final bool? live;
 }
+
+/// 热重载遗留的会话里 [flag] 可能是 null；此时按频道 id 兜底，老直播会话
+/// 仍按直播显示，普通剧集按点播处理。
+bool playerSessionIsLive(bool? flag, {required String id, required String url}) =>
+    flag ?? (PlayTarget.isLiveId(id) || PlayTarget.isLiveId(url));
 
 class _Sidebar extends StatelessWidget {
   const _Sidebar({

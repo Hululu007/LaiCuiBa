@@ -24,6 +24,7 @@ class PlayerBar extends StatelessWidget {
     required this.buffering,
     required this.position,
     required this.duration,
+    this.live = false,
     required this.rate,
     required this.visible,
     required this.onTogglePlay,
@@ -68,6 +69,9 @@ class PlayerBar extends StatelessWidget {
   final bool buffering;
   final Duration position;
   final Duration duration;
+
+  /// 直播没有时间轴：进度条不可拖，时间位显示「直播中」，±10 秒按钮收起。
+  final bool live;
   final double rate;
   final bool visible;
   final VoidCallback onTogglePlay;
@@ -167,33 +171,48 @@ class PlayerBar extends StatelessWidget {
               children: [
                 SizedBox(
                   height: 22,
-                  child: Tooltip(
-                    message: '右键设置本剧片头片尾',
-                    waitDuration: const Duration(milliseconds: 800),
-                    child: GestureDetector(
-                      onSecondaryTap: onSkipPanel,
-                      child: SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          trackHeight: 3,
-                          thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: 5,
+                  // 直播的"进度"只是实时流滑动窗口，mpv 报的 duration 会随
+                  // 分片滚动、position 会回到零；让它显示成可拖的时间条只会
+                  // 让人以为播到头又重播。这里留一根静态细线，不接 seek。
+                  child: live
+                      ? Center(
+                          child: Container(
+                            height: 3,
+                            decoration: BoxDecoration(
+                              color: const Color(0x66FFFFFF),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
                           ),
-                          overlayShape: SliderComponentShape.noOverlay,
-                          activeTrackColor: LcbColors.primary,
-                          inactiveTrackColor: const Color(0x66FFFFFF),
-                          thumbColor: Colors.white,
+                        )
+                      : Tooltip(
+                          message: '右键设置本剧片头片尾',
+                          waitDuration: const Duration(milliseconds: 800),
+                          child: GestureDetector(
+                            onSecondaryTap: onSkipPanel,
+                            child: SliderTheme(
+                              data: SliderTheme.of(context).copyWith(
+                                trackHeight: 3,
+                                thumbShape: const RoundSliderThumbShape(
+                                  enabledThumbRadius: 5,
+                                ),
+                                overlayShape: SliderComponentShape.noOverlay,
+                                activeTrackColor: LcbColors.primary,
+                                inactiveTrackColor: const Color(0x66FFFFFF),
+                                thumbColor: Colors.white,
+                              ),
+                              child: Slider(
+                                value: value,
+                                onChangeStart: totalMs <= 0
+                                    ? null
+                                    : (_) => onSeekStart(),
+                                onChanged: totalMs <= 0 ? null : onSeekChanged,
+                                onChangeEnd: totalMs <= 0
+                                    ? null
+                                    : (_) => onSeekEnd(),
+                              ),
+                            ),
+                          ),
                         ),
-                        child: Slider(
-                          value: value,
-                          onChangeStart: totalMs <= 0
-                              ? null
-                              : (_) => onSeekStart(),
-                          onChanged: totalMs <= 0 ? null : onSeekChanged,
-                          onChangeEnd: totalMs <= 0 ? null : (_) => onSeekEnd(),
-                        ),
-                      ),
-                    ),
-                  ),
                 ),
                 const SizedBox(height: 3),
                 Row(
@@ -202,8 +221,20 @@ class PlayerBar extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (live)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: Container(
+                              width: 6,
+                              height: 6,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFF4CAF50),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
                         Text(
-                          '${_fmt(position)} / ${_fmt(duration)}',
+                          live ? '直播中' : '${_fmt(position)} / ${_fmt(duration)}',
                           style: TextStyle(
                             fontSize: phone ? 10.5 : 11.5,
                             color: const Color(0xFFDDDDDD),
@@ -220,26 +251,30 @@ class PlayerBar extends StatelessWidget {
                           ),
                           const SizedBox(width: 2),
                         ],
-                        _RoundButton(
-                          key: const ValueKey('player-back-10'),
-                          icon: Icons.replay_10,
-                          onTap: onBack10,
-                          compact: phone,
-                        ),
-                        const SizedBox(width: 2),
+                        if (!live) ...[
+                          _RoundButton(
+                            key: const ValueKey('player-back-10'),
+                            icon: Icons.replay_10,
+                            onTap: onBack10,
+                            compact: phone,
+                          ),
+                          const SizedBox(width: 2),
+                        ],
                         _RoundButton(
                           key: const ValueKey('player-play-pause'),
                           icon: playing ? Icons.pause : Icons.play_arrow,
                           onTap: onTogglePlay,
                           compact: phone,
                         ),
-                        const SizedBox(width: 2),
-                        _RoundButton(
-                          key: const ValueKey('player-forward-10'),
-                          icon: Icons.forward_10,
-                          onTap: onForward10,
-                          compact: phone,
-                        ),
+                        if (!live) ...[
+                          const SizedBox(width: 2),
+                          _RoundButton(
+                            key: const ValueKey('player-forward-10'),
+                            icon: Icons.forward_10,
+                            onTap: onForward10,
+                            compact: phone,
+                          ),
+                        ],
                         if (onNext != null) ...[
                           const SizedBox(width: 2),
                           _RoundButton(

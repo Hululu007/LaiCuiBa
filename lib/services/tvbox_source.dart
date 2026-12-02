@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../models/models.dart';
+import 'play_target.dart';
 import 'source_host.dart';
 import 'source_probe.dart';
 import 'spider_client.dart';
@@ -116,14 +117,25 @@ class TvBoxSource {
     required String id,
     List<String> vipFlags = const [],
   }) async {
-    final json = await _map('player', [flag, id, vipFlags]);
+    final json = await _map('player', [flag, normalizeLiveId(id), vipFlags]);
     if (json == null) return null;
     final parse = json['parse'];
     final parseFlag = parse is num ? parse.toInt() : int.tryParse('$parse') ?? 0;
-    final url = '${json['url'] ?? ''}'.trim();
+    final url = playUrlOf(json['url']);
     if (url.isEmpty || parseFlag != 0) return null;
     return TvBoxPlay(url: url, headers: _headersOf(json['header']));
   }
+
+  /// 直播站点用 `<平台>_rid:<房间号>` 当频道 id（猫源的 `TJt()` 只认这个
+  /// 格式）。有些路径把它写成 `<平台> rid:…`（空格），源端分派不到平台时
+  /// 会把 id 原样塞回 `url`，mpv 便把它当本地文件打开，报「No such file
+  /// or directory」。这里在发请求前把空格规范回下划线。
+  static String normalizeLiveId(String id) => PlayTarget.normalizeLiveId(id);
+
+  /// `playerContent` 的 `url` 在直播源里可能是字符串，也可能是「清晰度 +
+  /// 地址」交错的数组（B 站直播给出原画/超清/高清多行）。播放器只接受
+  /// 一个地址，取第一条 http(s) 的即可；rid 标识不是地址，一律丢弃。
+  static String playUrlOf(Object? raw) => PlayTarget.playUrl(raw);
 
   /// The URL alone, for callers that do not need the headers.
   Future<String?> play({
@@ -145,12 +157,8 @@ class TvBoxSource {
     return target?.headers ?? const {};
   }
 
-  static Map<String, String> _headersOf(Object? raw) {
-    if (raw is! Map) return const {};
-    return {
-      for (final entry in raw.entries) '${entry.key}': '${entry.value}',
-    };
-  }
+  static Map<String, String> _headersOf(Object? raw) =>
+      PlayTarget.headersOf(raw);
 
   /// Boots the source and reads enough of it to answer 检测: how many
   /// categories it declares and how many titles its first one holds.

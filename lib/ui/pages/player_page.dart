@@ -136,6 +136,7 @@ class PlayerPage extends StatefulWidget {
     super.key,
     required this.title,
     required this.url,
+    this.isLive = false,
     this.subtitle,
     this.quality,
     this.badgeItem,
@@ -205,6 +206,10 @@ class PlayerPage extends StatefulWidget {
 
   /// The playable URL (m3u8 / mp4 / …) handed to the player.
   final String url;
+
+  /// 直播频道：源给的是频道 id，播放器拿到的是实时流，没有可拖动的时间轴。
+  /// 进度条、续播、片头片尾和观看历史都按这个标志关掉。
+  final bool isLive;
 
   /// Secondary line under the title, e.g. the site or line name.
   final String? subtitle;
@@ -426,7 +431,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   /// Decides every seek this session makes. Fed from the two streams below.
   late final PlaybackClock _clock = PlaybackClock(
-    resume: widget.resume,
+    resume: widget.isLive ? null : widget.resume,
     skip: _mergedSkip,
   );
 
@@ -435,9 +440,9 @@ class _PlayerPageState extends State<PlayerPage> {
   /// The master switch gates the merge as well, so a work's own override can
   /// never outlive "跳过片头片尾: 关" — otherwise turning the feature off in
   /// settings would leave some shows still jumping.
-  SkipRule get _mergedSkip => widget.skipEnabled
-      ? widget.skipGlobal.mergeOverride(widget.skipOverride)
-      : SkipRule.none;
+  SkipRule get _mergedSkip => widget.isLive || !widget.skipEnabled
+      ? SkipRule.none
+      : widget.skipGlobal.mergeOverride(widget.skipOverride);
   late SkipRule _appliedSkip = _mergedSkip;
 
   late final Awake _awake = widget.awake ?? SystemAwake();
@@ -1327,7 +1332,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   /// ±10 秒。时长还没报上来时不给落点，所以按钮本身就是灰的（调用方传 null）。
   void _nudge(Duration delta) {
-    if (_duration <= Duration.zero) return;
+    if (widget.isLive || _duration <= Duration.zero) return;
     final target = _position + delta;
     final landed = target < Duration.zero
         ? Duration.zero
@@ -1624,7 +1629,7 @@ class _PlayerPageState extends State<PlayerPage> {
             '${now.minute.toString().padLeft(2, '0')}',
         'frameRate' => formatFrameRate(_fps),
         'resolution' => formatResolution(_dw, _dh),
-        'progress' => '${_mmss(_position)} / ${_mmss(_duration)}',
+        'progress' => widget.isLive ? '直播中' : '${_mmss(_position)} / ${_mmss(_duration)}',
         _ => null, // 桌面没有电量/网速读数，显示 -- 而不是编造。
       };
       facts.add(PlayerInfoFact(label, value));
@@ -1642,7 +1647,9 @@ class _PlayerPageState extends State<PlayerPage> {
       bottom: top ? null : 110,
       left: left ? 24 : null,
       right: left ? null : 24,
-      child: IgnorePointer(child: PlayerInfoOverlay(facts: facts)),
+      child: IgnorePointer(
+        child: PlayerInfoOverlay(facts: facts, live: widget.isLive),
+      ),
     );
   }
 
@@ -1699,16 +1706,20 @@ class _PlayerPageState extends State<PlayerPage> {
     // single reliable moment to capture where the user left off. Skip it when
     // the timeline moved under us — that position belongs to an ad segment or
     // another cut, and writing it would resume the viewer in the wrong place.
-    if (_clock.recordable) {
-      // A tail cut-off means the viewer is done with this episode: record the
-      // full duration so the store treats it as watched instead of offering a
-      // resume point ninety seconds before the credits.
-      widget.onProgress?.call(_completed ? _duration : _position, _duration);
-    } else {
-      debugPrint(
-        'LcbPlayer: dropped position $_position/$_duration '
-        '(timeline changed during playback)',
-      );
+    // 直播没有「看到哪儿」这回事；频道地址下次还会变，写进历史只会留下
+    // 一条点进去播不了的记录。
+    if (!widget.isLive) {
+      if (_clock.recordable) {
+        // A tail cut-off means the viewer is done with this episode: record the
+        // full duration so the store treats it as watched instead of offering a
+        // resume point ninety seconds before the credits.
+        widget.onProgress?.call(_completed ? _duration : _position, _duration);
+      } else {
+        debugPrint(
+          'LcbPlayer: dropped position $_position/$_duration '
+          '(timeline changed during playback)',
+        );
+      }
     }
     widget.onPrefs?.call(_volume.round(), _rate);
     // A landscape lock is scoped to this route; leaving in landscape must not
@@ -1894,7 +1905,7 @@ class _PlayerPageState extends State<PlayerPage> {
             _infoCorner('bottomRight'),
           ],
           // 迷你进度条：画面最底下一根细线，蓝色=已播、浅蓝=已缓冲，常驻。
-          if (widget.miniProgress)
+          if (widget.miniProgress && !widget.isLive)
             Positioned(
               left: 0,
               right: 0,
@@ -2047,6 +2058,7 @@ class _PlayerPageState extends State<PlayerPage> {
             buffering: _buffering,
             position: _position,
             duration: _duration,
+            live: widget.isLive,
             rate: _rate,
             visible: chromeVisible,
             onTogglePlay: _togglePlay,
