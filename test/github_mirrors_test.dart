@@ -26,6 +26,15 @@ void main() {
     }
   });
 
+  test('plain documents use mirrors only for GitHub hosts', () {
+    const raw = 'https://raw.githubusercontent.com/YueChan/Live/main/list.m3u';
+    expect(GitHubMirrors.documentUrls(raw), GitHubMirrors.downloadUrls(raw));
+    expect(
+      GitHubMirrors.documentUrls('http://127.0.0.1:8080/list.m3u'),
+      ['http://127.0.0.1:8080/list.m3u'],
+    );
+  });
+
   test('accelerated rewrites only GitHub hosts and is idempotent', () {
     expect(GitHubMirrors.accelerated(upstream),
         '${GitHubMirrors.primary}$upstream');

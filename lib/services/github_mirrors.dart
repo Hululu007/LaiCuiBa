@@ -38,6 +38,24 @@ class GitHubMirrors {
     Uri.parse(upstream),
   ];
 
+  /// True for hosts whose raw files are commonly blocked here.
+  ///
+  /// Kept here rather than in the callers so no business code has to spell out
+  /// a mirror or a GitHub hostname.
+  static bool isGithubFile(String url) {
+    final text = url.trimLeft().toLowerCase();
+    return text.startsWith('https://raw.githubusercontent.com/') ||
+        text.startsWith('https://github.com/');
+  }
+
+  /// Candidate URLs for a plain-text document (M3U / TXT / config).
+  ///
+  /// GitHub files go through the same mirror list as downloads; every other
+  /// address is tried exactly once so a local HTTP server is not sent through
+  /// a public proxy.
+  static List<String> documentUrls(String upstream) =>
+      isGithubFile(upstream) ? downloadUrls(upstream) : [upstream];
+
   /// One accelerated URL for surfaces that open a link instead of downloading
   /// bytes themselves (e.g. 下载更新 in the update dialog).
   ///

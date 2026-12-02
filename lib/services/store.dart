@@ -13,6 +13,7 @@ import 'danmaku/source_danmaku.dart';
 import 'demo_data.dart' as demo;
 import 'emby_client.dart';
 import 'github_mirrors.dart';
+import 'live_catalogue.dart';
 import 'source_catalogue.dart';
 import 'source_import.dart' show countLiveChannels;
 import 'source_probe.dart';
@@ -82,6 +83,12 @@ class AppStore extends ChangeNotifier {
   /// record is worth covering without node.exe on the test machine.
   @visibleForTesting
   Future<MediaItem?> Function(MediaItem item)? detailStub;
+
+  /// Test seam: when set, [liveCatalogue] reads the list from here instead of
+  /// opening a socket. The widget test binding mocks HttpClient, so a fake
+  /// answer is the only way to cover the live source's home rails.
+  @visibleForTesting
+  LiveTextFetcher? liveTextStub;
 
   /// 首页片单的上一次答案，按「源 + 站点」分开存。切回首页时先用它铺满，
   /// 再在后台重取一次（原版 `services/home_cache.dart` 的那条）。
@@ -1117,6 +1124,22 @@ class AppStore extends ChangeNotifier {
   /// True when the active source is a logged-in mount, i.e. the home page
   /// should draw the server's library rather than the bundled catalogue.
   bool get hasMount => mountClientOf(currentSource) != null;
+
+  /// True when the active source is an M3U / TXT live list. Its channels are
+  /// the home rails: there is no site chip and no detail action to run.
+  bool get hasLiveHome {
+    final source = currentSource;
+    return source != null &&
+        source.type == 'live' &&
+        source.url.trim().isNotEmpty;
+  }
+
+  /// The active live list's channel rails, or null for any other source type.
+  Future<CatalogueFeed?> liveCatalogue() async {
+    final source = currentSource;
+    if (source == null || !hasLiveHome) return null;
+    return LiveCatalogue(fetch: liveTextStub).load(source);
+  }
 
   /// True when the active source can run in the cat host, i.e. the home page
   /// should draw the source's own rails rather than the bundled catalogue.

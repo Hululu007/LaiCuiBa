@@ -18,6 +18,7 @@ class MediaItem {
     this.playLines = const [],
     this.siteKey,
     this.sourceName,
+    this.live = false,
   });
 
   final String id;
@@ -71,6 +72,11 @@ class MediaItem {
   /// saying 全部站点. Null for 猫源 records, whose [siteKey] resolves to a name.
   final String? sourceName;
 
+  /// 直播频道：底栏按无时间轴渲染，关闭时不写观看历史。
+  ///
+  /// 可空是为了热重载：新增字段时旧对象读回来是 null，读取处一律按 false 兜底。
+  final bool? live;
+
   /// Same record, re-tagged with [siteKey]. Used when the store attributes
   /// fixture cards to the sites the config declared.
   MediaItem withSiteKey(String? siteKey) => MediaItem(
@@ -91,6 +97,7 @@ class MediaItem {
     playLines: playLines,
     siteKey: siteKey ?? this.siteKey,
     sourceName: sourceName,
+    live: live,
   );
 
   /// Keeps a usable poster from [other] when a fresh detail response has none.
@@ -112,6 +119,7 @@ class MediaItem {
     playLines: playLines,
     siteKey: siteKey,
     sourceName: sourceName,
+    live: live,
   );
 
   /// Same record with the fields only a detail fetch can supply. Every
@@ -144,6 +152,7 @@ class MediaItem {
     playLines: playLines ?? this.playLines,
     siteKey: siteKey,
     sourceName: sourceName,
+    live: live,
   );
 }
 

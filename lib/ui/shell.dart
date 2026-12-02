@@ -374,7 +374,9 @@ class _ShellState extends State<Shell> {
     // 直播频道的 id 就是 `<平台>_rid:<房间号>`，detail 会把它写进 play_url。
     // 它既不是地址，也没有可续播的时间轴，播放页要按直播显示。
     final live =
-        PlayTarget.isLiveId(item.id) || (url != null && PlayTarget.isLiveId(url));
+        item.live == true ||
+        PlayTarget.isLiveId(item.id) ||
+        (url != null && PlayTarget.isLiveId(url));
 
     // A TVBox source's play_url entries are inputs to its playerContent, not
     // final addresses. A live row goes further: its "URL" is a channel id such

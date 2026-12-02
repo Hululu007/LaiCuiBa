@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models/models.dart';
+import 'github_mirrors.dart';
 import 'network_settings.dart';
 import 'site_parser.dart';
 
@@ -116,12 +117,21 @@ Future<({String? text, int latencyMs, String? error})> fetchPlainText(
   if (target.isEmpty) {
     return (text: null, latencyMs: 0, error: '地址为空');
   }
-  final response = await _get(target, timeout: timeout);
-  return (
-    text: response.body,
-    latencyMs: response.latencyMs,
-    error: response.error,
-  );
+  var latency = 0;
+  String? lastError;
+  // A raw.githubusercontent.com live list is unreliable from here even though
+  // the same bytes are fine through a mirror; try the registered candidates in
+  // order and stop at the first answer. Non-GitHub URLs have exactly one
+  // candidate, so the common case stays a single request.
+  for (final candidate in GitHubMirrors.documentUrls(target)) {
+    final response = await _get(candidate, timeout: timeout);
+    latency += response.latencyMs;
+    if (response.error == null && response.body != null) {
+      return (text: response.body, latencyMs: latency, error: null);
+    }
+    lastError = response.error ?? '没有读到内容';
+  }
+  return (text: null, latencyMs: latency, error: lastError);
 }
 
 class _Response {

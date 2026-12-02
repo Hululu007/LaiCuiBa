@@ -64,6 +64,12 @@ class _HomePageState extends State<HomePage> {
 
   bool _failed = false;
 
+  /// A build noticed the rails belong to a different source than the one the
+  /// store now points at. Hot reload rebuilds widgets but keeps their state,
+  /// so `didChangeDependencies` is not guaranteed to run for a source that was
+  /// added while this page was already mounted.
+  bool _syncPending = false;
+
   /// Set when a background refresh of already-cached rails failed. The rails
   /// stay up (they are a real answer, just an older one) and this line says so,
   /// instead of either hiding the failure or wiping the page for it.
@@ -78,12 +84,38 @@ class _HomePageState extends State<HomePage> {
   /// Swaps the rails over when the active source starts (or stops) answering
   /// the home screen itself. The store notifies on selection and source edits,
   /// so this runs on every change that could matter.
+  ({String? id, String? site}) _feedTarget(AppStore store) {
+    final answers = store.hasMount ||
+        store.hasLiveHome ||
+        store.hasSpiderHome ||
+        store.hasScriptHome;
+    return (
+      // Home is drawn from one site, so the site is half of the identity of
+      // what is on screen. Two keys, not one.
+      id: answers ? store.currentSource?.id : null,
+      site: answers ? store.homeSite?.key : null,
+    );
+  }
+
+  /// Catches a source change that arrived without a dependency notification --
+  /// most often a hot reload that added live-source support while this page
+  /// was already open. The store is the truth; the cached keys are only a
+  /// description of what the rails were last asked for.
+  void _ensureFeedTarget(AppStore store) {
+    final target = _feedTarget(store);
+    if (target.id == _askedId && target.site == _askedSite) return;
+    if (_syncPending) return;
+    _syncPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncPending = false;
+      if (mounted) _syncFeed(store);
+    });
+  }
+
   void _syncFeed(AppStore store) {
-    final answers = store.hasMount || store.hasSpiderHome || store.hasScriptHome;
-    final id = answers ? store.currentSource?.id : null;
-    // Home is drawn from one site, so the site is half of the identity of what
-    // is on screen. Two keys, not one.
-    final site = answers ? store.homeSite?.key : null;
+    final target = _feedTarget(store);
+    final id = target.id;
+    final site = target.site;
     if (id == _askedId && site == _askedSite) return;
     // A source answers slowly enough (a node round trip, a Python boot) that
     // leaving and coming back used to mean a white page every time. Whatever
@@ -126,9 +158,11 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
-    // Either real runtime can answer the front page; which one is the source's
-    // business, not the page's. Both return null when the source is not theirs.
-    final feed = store.hasScriptHome
+    // A live list has channels instead of sites; the other two real runtimes
+    // answer with VOD rails. All three return null when the source is not theirs.
+    final feed = store.hasLiveHome
+        ? await store.liveCatalogue()
+        : store.hasScriptHome
         ? await store.scriptCatalogue()
         : await store.spiderCatalogue();
     if (!_current(id, site)) return;
@@ -198,6 +232,7 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
+    _ensureFeedTarget(store);
     final continueWatching = store.continueWatching;
     final answered = _sections;
     // Every row here is an answer from the active source. While it is being
@@ -226,7 +261,7 @@ class _HomePageState extends State<HomePage> {
               const HomeNotice(
                 icon: CupertinoIcons.tray,
                 title: '还没有可用的来源',
-                subtitle: '在「资源」里添加一个猫源，它的首页片单会显示在这里。',
+                subtitle: '在「资源」里添加一个来源，它的首页内容会显示在这里。',
               )
             else if (_failed)
               HomeNotice(
