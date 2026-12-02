@@ -184,3 +184,10 @@ async function start(config) {
 }
 
 module.exports = { start };
+
+// catvod 的站点声明：宿主按这些 meta 块列出站点（key 加 nodejs_ 前缀）。
+// 真实 bundle 里它们出现在 spider 模块内；夹具放在注释里，解析器读的是纯文本，
+// node 执行时不受影响。两个内容站点 + 一个网页入口（type 7，应被过滤）。
+// meta:{key:"fixture",name:"夹具",type:3};
+// meta:{key:"fixture2",name:"\u5939\u5177\u4E8C",type:3};
+// meta:{key:"webpage",name:"网页入口",type:7};

@@ -124,6 +124,14 @@ class SpiderSession {
     }
   }
 
+  /// Resolves the sites a subscription declares without booting the spider.
+  ///
+  /// Used by 检测 on a source added by address alone: it has no sites yet, and
+  /// the probe cannot pick a home site until they are parsed. Cheap once the
+  /// bundle is cached -- no node.exe is started here.
+  Future<CatSitesResult> resolveSites(String md5Url) =>
+      CatBundle(rootDir: bundleRoot).resolveSites(md5Url);
+
   /// Marks the session as already loaded against [port], skipping the host and
   /// the bundle entirely. Exposed for tests that drive the client directly.
   @visibleForTesting

@@ -963,7 +963,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(store.sources, isEmpty);
-    expect(find.text('还没有资源'), findsOneWidget);
+    expect(find.text('还没有站点资源'), findsOneWidget);
   });
 
   testWidgets('资源页平铺视图能拖动改顺序，分组视图里不提供拖动', (tester) async {

@@ -148,14 +148,18 @@ Future<({String line, bool ok})> probeSourceQuietly(
   );
 }
 
-/// What to say while [source] is being checked -- the wait differs enough by
-/// kind (a server handshake, a worker boot, an HTTP round trip) that one
-/// 「正在检测…」 would hide what is actually happening.
+/// What to say while [source] is being checked. Live lists and media mounts
+/// wait on something visibly different, so they keep their own wording. Site
+/// sources (猫源 / py / js) all do the same thing from the user's point of view
+/// -- check the site list -- so they share one user-facing line instead of
+/// exposing the runtime being booted or the home page being read.
 String _stageLine(AppStore store, SourceInfo source) {
   if (source.type == 'live') return '正在读取直播列表…';
   if (AppStore.isMountSource(source)) return '正在连接服务器并读取影片库…';
-  if (store.spiderAddressOf(source) != null) return '正在启动源并读取首页…';
-  if (store.scriptSitesOf(source).isNotEmpty) return '正在启动 Python 源并读取首页…';
+  if (store.spiderAddressOf(source) != null ||
+      store.scriptSitesOf(source).isNotEmpty) {
+    return '正在检测站点，请稍候…';
+  }
   return '正在拉取配置…';
 }
 

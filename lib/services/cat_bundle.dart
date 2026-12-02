@@ -5,7 +5,54 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
 
+import '../models/models.dart';
 import 'network_settings.dart';
+
+/// The `meta:{key,name,type}` block each spider module in a catvod bundle opens
+/// with. Mirrors `tool/extract_config_sites.py` so the runtime resolves exactly
+/// the list the generator writes into `catalog_sites.dart` -- including the
+/// `\uXXXX` / `\xNN` escapes the names carry.
+final RegExp _catMetaRe = RegExp(
+  r'meta:\{key:"([^"]+)",name:"((?:[^"]|\\.)*)",type:([0-9]+)',
+);
+final RegExp _catEscapeRe = RegExp(r'\\(u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2}|.)');
+
+/// The 「设」config panel and the type-7 网页入口 are not content sites.
+const Set<String> _catNonSites = {'baseset', 'webpage'};
+
+String _decodeCatName(String raw) => raw.replaceAllMapped(
+  _catEscapeRe,
+  (m) {
+    final token = m.group(1)!;
+    if (token.startsWith('u') || token.startsWith('x')) {
+      return String.fromCharCode(int.parse(token.substring(1), radix: 16));
+    }
+    return token;
+  },
+);
+
+/// Reads the sites declared by a catvod `index.js`, in bundle order.
+///
+/// Used when a source is added by subscription address only: it has no sites
+/// yet, and 检测 must fetch them before it can run anything. Keys get the host's
+/// `nodejs_` prefix, matching [catalogSites] and the original's stored keys.
+List<SiteInfo> parseCatSites(String indexJs) {
+  final sites = <SiteInfo>[];
+  final seen = <String>{};
+  for (final match in _catMetaRe.allMatches(indexJs)) {
+    final key = match.group(1)!;
+    if (_catNonSites.contains(key) || !seen.add(key)) continue;
+    sites.add(
+      SiteInfo(
+        key: 'nodejs_$key',
+        name: _decodeCatName(match.group(2)!),
+        type: match.group(3)!,
+        api: 'nodejs_$key',
+      ),
+    );
+  }
+  return sites;
+}
 
 /// Downloads and stages a catvod (猫源) bundle, mirroring the original's
 /// subscription model.
@@ -91,6 +138,29 @@ class CatBundle {
     return BundleResult(dir.path);
   }
 
+  /// Resolves the site list a subscription declares, fetching the bundle only
+  /// if it is not cached yet. This is what breaks the "no sites -> cannot probe
+  /// -> no sites" deadlock when a cat source is added by address alone.
+  ///
+  /// Inert like [ensure]: a dead subscription returns an empty list, never an
+  /// exception. [note] says why when the bundle came from cache or the parse
+  /// found nothing.
+  Future<CatSitesResult> resolveSites(String md5Url) async {
+    final resolved = await ensure(md5Url);
+    if (!resolved.ok) {
+      return CatSitesResult(const [], error: resolved.error);
+    }
+    final indexJs = File(p.join(resolved.dir, 'index.js'));
+    if (!indexJs.existsSync()) {
+      return const CatSitesResult([], error: 'bundle 里没有 index.js');
+    }
+    final sites = parseCatSites(indexJs.readAsStringSync());
+    if (sites.isEmpty) {
+      return const CatSitesResult([], error: '没有解析到站点');
+    }
+    return CatSitesResult(sites, note: resolved.note);
+  }
+
   /// A stable directory name for a bundle URL, hashing the host+path.
   String _bundleId(String base) {
     final bytes = utf8.encode(base);
@@ -161,6 +231,16 @@ class CatBundle {
   /// `.md5` checksum file.
   static String _md5Of(File file) =>
       crypto.md5.convert(file.readAsBytesSync()).toString();
+}
+
+class CatSitesResult {
+  const CatSitesResult(this.sites, {this.note, this.error});
+
+  final List<SiteInfo> sites;
+  final String? note;
+  final String? error;
+
+  bool get ok => error == null && sites.isNotEmpty;
 }
 
 class BundleResult {

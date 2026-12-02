@@ -1953,8 +1953,25 @@ class AppStore extends ChangeNotifier {
     if (session == null) {
       return const ProbeReport.failure('没有可用的源运行时，先加载源文件');
     }
+    // 只按地址添加的源还没有站点，而检测要挑一个首页站点才能跑。先联网把
+    // 订阅里的站点解析出来写回，再照常检测——这正是「待联网拉取」许诺的那一步。
+    var effective = source;
+    if (effective.sites.isEmpty && md5Url.isNotEmpty) {
+      final resolved = await session.resolveSites(md5Url);
+      if (resolved.ok) {
+        await replaceSites(effective.id, resolved.sites);
+        // homeSite 留空时 SourceProbe 会退回第一个站点，这里只补站点列表。
+        effective = effective.copyWith(sites: resolved.sites);
+      } else {
+        final failed = ProbeReport.failure(
+          resolved.error ?? '拉取站点失败',
+        );
+        await applyProbe(source.id, failed);
+        return failed;
+      }
+    }
     final report = await SourceProbe(session).run(
-      source: source,
+      source: effective,
       md5Url: md5Url,
     );
     await applyProbe(source.id, report);
