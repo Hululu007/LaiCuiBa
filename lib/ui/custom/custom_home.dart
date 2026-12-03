@@ -5,6 +5,7 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/widgets/widget_center.dart';
 import '../../services/widgets/widget_models.dart';
+import '../widgets/hero_banner.dart';
 import 'section_data.dart';
 import 'section_views.dart';
 
@@ -38,6 +39,14 @@ class _CustomHomePageState extends State<CustomHomePage> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(0, 18, 0, 40),
         children: [
+          if (page.carousel.enabled && page.carousel.section != null) ...[
+            _CustomCarousel(
+              key: ValueKey('carousel-${page.carousel.section!.id}-$_reload'),
+              section: page.carousel.section!,
+              onRetry: () => setState(() => _reload++),
+            ),
+            const SizedBox(height: 22),
+          ],
           if (page.sections.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 60),
@@ -58,6 +67,75 @@ class _CustomHomePageState extends State<CustomHomePage> {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// 自定义页面顶部的轮播图。数据源和组件区域完全共用 [SectionDataLoader]，
+/// 拿不到数据就把原因说清楚；绝不拿假片单填充一个看起来能用的 Banner。
+class _CustomCarousel extends StatefulWidget {
+  const _CustomCarousel({super.key, required this.section, required this.onRetry});
+
+  final PageSection section;
+  final VoidCallback onRetry;
+
+  @override
+  State<_CustomCarousel> createState() => _CustomCarouselState();
+}
+
+class _CustomCarouselState extends State<_CustomCarousel> {
+  late Future<SectionData> _future = _load();
+
+  Future<SectionData> _load() =>
+      SectionDataLoader.load(StoreScope.of(context), widget.section);
+
+  void _retry() {
+    setState(() => _future = _load());
+    widget.onRetry();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<SectionData>(
+      future: _future,
+      builder: (context, snapshot) {
+        final data = snapshot.data;
+        if (data == null) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(horizontal: LcbMetrics.pagePadding, vertical: 24),
+            child: Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2, color: LcbColors.primary),
+              ),
+            ),
+          );
+        }
+        if (data.failed) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: LcbMetrics.pagePadding,
+              vertical: 16,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('轮播图：${data.error}',
+                    style: const TextStyle(fontSize: 13, color: LcbColors.textSecondary)),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _retry,
+                  icon: const Icon(CupertinoIcons.refresh, size: 14),
+                  label: const Text('重试'),
+                ),
+              ],
+            ),
+          );
+        }
+        if (data.items.isEmpty) return const SizedBox.shrink();
+        return HeroBanner(items: data.items.take(8).toList());
+      },
     );
   }
 }

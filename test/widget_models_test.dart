@@ -10,6 +10,16 @@ void main() {
       name: '我的首页',
       iconId: 'cat',
       translucent: true,
+      carousel: CarouselConfig(
+        enabled: true,
+        section: PageSection(
+          id: 'c1',
+          title: '轮播图',
+          view: SectionView.hero,
+          source: SectionSource.tmdb,
+          categoryId: 'tv-top',
+        ),
+      ),
       sections: [
         PageSection(
           id: 's1',
@@ -34,12 +44,27 @@ void main() {
     expect(restored.id, 'page-1');
     expect(restored.name, '我的首页');
     expect(restored.translucent, isTrue);
+    expect(restored.carousel.enabled, isTrue);
+    expect(restored.carousel.section?.view, SectionView.hero);
+    expect(restored.carousel.section?.categoryId, 'tv-top');
     expect(restored.sections.length, 2);
     expect(restored.sections.first.view, SectionView.grid);
     expect(restored.sections.first.categoryId, '1');
     expect(restored.sections.first.widgetId, 'w1');
     expect(restored.sections.first.moduleId, 'popular');
     expect(restored.sections.last.source, SectionSource.tmdb);
+  });
+
+  test('老配置没有轮播字段时默认关闭，enabled 但没数据源也不画 Banner', () {
+    final page = CustomPage.fromJson({'id': 'old', 'name': '旧页面'});
+    expect(page.carousel.enabled, isFalse);
+    expect(page.carousel.section, isNull);
+    final half = CustomPage.fromJson({
+      'id': 'half',
+      'carousel': {'enabled': true},
+    });
+    expect(half.carousel.enabled, isTrue);
+    expect(half.carousel.section, isNull);
   });
 
   test('空名字给未命名页面，坏 slug 退回可绘制的默认值', () {

@@ -113,9 +113,16 @@ Future<SectionData> _tmdb(AppStore store, PageSection section) async {
   if (key.isEmpty) {
     return const SectionData(error: '请先到设置配置 TMDB API Key');
   }
-  final kind = section.categoryId == 'tv' ? 'tv' : 'movie';
   try {
-    return SectionData(items: await TmdbService.trending(key, kind: kind));
+    // 老配置只存了 movie/tv，按趋势继续工作；新配置存片单 slug。
+    final items = switch (section.categoryId) {
+      'movie' || 'tv' => await TmdbService.trending(
+        key,
+        kind: section.categoryId,
+      ),
+      final slug => await TmdbService.collection(key, slug),
+    };
+    return SectionData(items: items);
   } on Object catch (error) {
     return SectionData(error: '$error');
   }

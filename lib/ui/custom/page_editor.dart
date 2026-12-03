@@ -5,6 +5,7 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/app_icons.dart';
 import '../../services/spider_client.dart';
+import '../../services/tmdb.dart';
 import '../../services/widgets/widget_center.dart';
 import '../../services/widgets/widget_models.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
@@ -37,6 +38,7 @@ class _PageEditorState extends State<_PageEditor> {
   );
   late String _iconId = widget.page?.iconId ?? '';
   late bool _translucent = widget.page?.translucent ?? false;
+  late CarouselConfig _carousel = widget.page?.carousel ?? const CarouselConfig();
   late List<PageSection> _sections = [
     ...widget.page?.sections ?? const <PageSection>[],
   ];
@@ -57,6 +59,7 @@ class _PageEditorState extends State<_PageEditor> {
       name: _name.text.trim(),
       iconId: _iconId,
       translucent: _translucent,
+      carousel: _carousel,
       sections: _sections,
     );
     await WidgetCenter.savePage(StoreScope.of(context), page);
@@ -105,6 +108,34 @@ class _PageEditorState extends State<_PageEditor> {
       for (var i = 0; i < _sections.length; i++)
         if (i == index) edited else _sections[i],
     ]);
+  }
+
+  /// 轮播图的数据源和组件区域共用一套取数出口；这里只是把展示方式固定为
+  /// 轮播，避免用户选了网格却发现页面顶部仍然画 Banner。
+  Future<void> _editCarousel() async {
+    final categories = await _categories;
+    if (!mounted) return;
+    final section = _carousel.section ??
+        PageSection(
+          id: newSectionId(),
+          title: '轮播图',
+          view: SectionView.hero,
+          categoryId: categories.isNotEmpty ? categories.first.typeId : '',
+          categoryName: categories.isNotEmpty ? categories.first.name : '',
+        );
+    final edited = await showRemoteDialog<PageSection>(
+      context: context,
+      builder: (_) => _SectionEditor(
+        categories: categories,
+        section: section,
+        heroOnly: true,
+      ),
+    );
+    if (edited == null || !mounted) return;
+    setState(() => _carousel = CarouselConfig(
+      enabled: true,
+      section: edited.copyWith(view: SectionView.hero),
+    ));
   }
 
   void _move(int index, int delta) {
@@ -203,6 +234,31 @@ class _PageEditorState extends State<_PageEditor> {
                 onChanged: (value) => setState(() => _translucent = value),
               ),
               const SizedBox(height: 8),
+              const _SectionLabel('轮播图'),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _carousel.enabled,
+                title: const Text('启用轮播图', style: TextStyle(fontSize: 14)),
+                subtitle: const Text(
+                  '关闭后首页直接展示内容分区',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+                onChanged: (value) => setState(
+                  () => _carousel = _carousel.copyWith(enabled: value),
+                ),
+              ),
+              if (_carousel.enabled)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('数据源', style: TextStyle(fontSize: 14)),
+                  subtitle: Text(
+                    _carouselLabel(_carousel.section),
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                  trailing: const Icon(CupertinoIcons.chevron_right, size: 14),
+                  onTap: _editCarousel,
+                ),
+              const SizedBox(height: 8),
               const _SectionLabel('组件区域'),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 260),
@@ -268,6 +324,19 @@ class _PageEditorState extends State<_PageEditor> {
       ),
     );
   }
+}
+
+/// 页面编辑器「数据源」那一行显示的真实来源名，未选时明说未选择。
+String _carouselLabel(PageSection? section) {
+  if (section == null) return '未选择';
+  return switch (section.source) {
+    SectionSource.category => '资源 · ${section.categoryName.isEmpty ? '未选择分类' : section.categoryName}',
+    SectionSource.tmdb =>
+      'TMDB · ${TmdbPreset.of(section.categoryId).label}',
+    SectionSource.widget => section.widgetId.isEmpty
+        ? '组件仓库 · 未选择'
+        : '组件仓库 · ${section.widgetId}',
+  };
 }
 
 class _SectionLabel extends StatelessWidget {
@@ -358,10 +427,17 @@ class _SectionRow extends StatelessWidget {
 }
 
 class _SectionEditor extends StatefulWidget {
-  const _SectionEditor({required this.categories, required this.section});
+  const _SectionEditor({
+    required this.categories,
+    required this.section,
+    this.heroOnly = false,
+  });
 
   final List<SpiderClass> categories;
   final PageSection section;
+
+  /// 页面顶部的轮播图只选数据源，展示方式固定为原版的轮播。
+  final bool heroOnly;
 
   @override
   State<_SectionEditor> createState() => _SectionEditorState();
@@ -399,34 +475,36 @@ class _SectionEditorState extends State<_SectionEditor> {
         ? _categoryId
         : (categories.isNotEmpty ? categories.first.typeId : null);
     return AlertDialog(
-      title: const Text('组件区域'),
+      title: Text(widget.heroOnly ? '选择轮播数据源' : '组件区域'),
       content: SizedBox(
         width: 380,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
-              controller: _title,
-              decoration: const InputDecoration(
-                labelText: '组件标题（可留空）',
-                isDense: true,
-                border: OutlineInputBorder(),
+            if (!widget.heroOnly) ...[
+              TextField(
+                controller: _title,
+                decoration: const InputDecoration(
+                  labelText: '组件标题（可留空）',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<SectionView>(
-              initialValue: _view,
-              decoration: const InputDecoration(
-                labelText: '展示方式',
-                border: OutlineInputBorder(),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<SectionView>(
+                initialValue: _view,
+                decoration: const InputDecoration(
+                  labelText: '展示方式',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  for (final view in SectionView.values)
+                    DropdownMenuItem(value: view, child: Text(view.label)),
+                ],
+                onChanged: (value) => setState(() => _view = value ?? _view),
               ),
-              items: [
-                for (final view in SectionView.values)
-                  DropdownMenuItem(value: view, child: Text(view.label)),
-              ],
-              onChanged: (value) => setState(() => _view = value ?? _view),
-            ),
-            const SizedBox(height: 12),
+              const SizedBox(height: 12),
+            ],
             DropdownButtonFormField<SectionSource>(
               initialValue: _source,
               decoration: const InputDecoration(
@@ -463,16 +541,25 @@ class _SectionEditorState extends State<_SectionEditor> {
             if (_source == SectionSource.tmdb) ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                initialValue: _categoryId == 'tv' ? 'tv' : 'movie',
+                initialValue: TmdbPreset.presets.any(
+                  (preset) => preset.slug == _categoryId,
+                )
+                    ? _categoryId
+                    : TmdbPreset.presets.first.slug,
                 decoration: const InputDecoration(
                   labelText: 'TMDB 片单',
                   border: OutlineInputBorder(),
                 ),
-                items: const [
-                  DropdownMenuItem(value: 'movie', child: Text('热门电影')),
-                  DropdownMenuItem(value: 'tv', child: Text('热门剧集')),
+                items: [
+                  for (final preset in TmdbPreset.presets)
+                    DropdownMenuItem(
+                      value: preset.slug,
+                      child: Text(preset.label),
+                    ),
                 ],
-                onChanged: (value) => setState(() => _categoryId = value ?? 'movie'),
+                onChanged: (value) => setState(
+                  () => _categoryId = value ?? TmdbPreset.presets.first.slug,
+                ),
               ),
             ],
             if (_source == SectionSource.widget) ...[
@@ -550,12 +637,15 @@ class _SectionEditorState extends State<_SectionEditor> {
             );
             Navigator.of(context).pop(
               widget.section.copyWith(
-                title: _title.text.trim(),
-                view: _view,
+                title: widget.heroOnly ? '轮播图' : _title.text.trim(),
+                view: widget.heroOnly ? SectionView.hero : _view,
                 source: _source,
-                categoryId: _source == SectionSource.category
-                    ? category.typeId
-                    : '',
+                // TMDB 的 movie/tv 片单选择也放在 categoryId，区域列表靠它取真数据。
+                categoryId: switch (_source) {
+                  SectionSource.category => category.typeId,
+                  SectionSource.tmdb => _categoryId,
+                  SectionSource.widget => '',
+                },
                 categoryName: _source == SectionSource.category
                     ? category.name
                     : '',

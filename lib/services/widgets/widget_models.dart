@@ -121,12 +121,45 @@ class PageSection {
   );
 }
 
+/// 自定义页面顶部的轮播图配置。1.1.9 的页面编辑器在「轮播图」分组里给
+/// 「启用轮播图」开关和「数据源」两行；数据来自组件仓库 / TMDB / 资源分类，
+/// 与组件区域共用同一套取数出口，而不是另造一条假数据源。
+class CarouselConfig {
+  const CarouselConfig({this.enabled = false, this.section});
+
+  final bool enabled;
+  final PageSection? section;
+
+  CarouselConfig copyWith({bool? enabled, PageSection? section}) =>
+      CarouselConfig(
+        enabled: enabled ?? this.enabled,
+        section: section ?? this.section,
+      );
+
+  Map<String, dynamic> toJson() => {
+    'enabled': enabled,
+    if (section != null) 'section': section!.toJson(),
+  };
+
+  factory CarouselConfig.fromJson(Object? json) {
+    if (json is! Map) return const CarouselConfig();
+    final raw = json['section'];
+    return CarouselConfig(
+      enabled: json['enabled'] as bool? ?? false,
+      section: raw is Map
+          ? PageSection.fromJson(Map<String, dynamic>.from(raw))
+          : null,
+    );
+  }
+}
+
 class CustomPage {
   const CustomPage({
     required this.id,
     this.name = '',
     this.iconId = '',
     this.translucent = false,
+    this.carousel = const CarouselConfig(),
     this.sections = const [],
   });
 
@@ -136,18 +169,23 @@ class CustomPage {
 
   /// 原版「页面底色会变成半透明，背景图从下面透出来；…只保存在本机」。
   final bool translucent;
+
+  /// 页面顶部的轮播图。默认关闭，关闭后首页直接展示内容分区。
+  final CarouselConfig carousel;
   final List<PageSection> sections;
 
   CustomPage copyWith({
     String? name,
     String? iconId,
     bool? translucent,
+    CarouselConfig? carousel,
     List<PageSection>? sections,
   }) => CustomPage(
     id: id,
     name: name ?? this.name,
     iconId: iconId ?? this.iconId,
     translucent: translucent ?? this.translucent,
+    carousel: carousel ?? this.carousel,
     sections: sections ?? this.sections,
   );
 
@@ -158,6 +196,7 @@ class CustomPage {
     'name': name,
     'iconId': iconId,
     'translucent': translucent,
+    'carousel': carousel.toJson(),
     'sections': [for (final section in sections) section.toJson()],
   };
 
@@ -166,6 +205,7 @@ class CustomPage {
     name: json['name'] as String? ?? '',
     iconId: json['iconId'] as String? ?? '',
     translucent: json['translucent'] as bool? ?? false,
+    carousel: CarouselConfig.fromJson(json['carousel']),
     sections: [
       for (final raw in (json['sections'] as List?) ?? const [])
         if (raw is Map) PageSection.fromJson(Map<String, dynamic>.from(raw)),

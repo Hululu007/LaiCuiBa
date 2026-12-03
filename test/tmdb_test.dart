@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/services/tmdb.dart';
+import 'package:lai_cui_ba/services/tmdb_cache.dart';
 import 'package:lai_cui_ba/services/widgets/widget_models.dart';
 import 'package:lai_cui_ba/ui/custom/section_data.dart';
 
@@ -52,6 +55,49 @@ void main() {
       store.exportBundle()['settings'].containsKey('tmdbApiKey'),
       isFalse,
     );
+  });
+
+  test('分集剧照只取 TMDB 的 still_path，空值不造图', () {
+    final stills = TmdbService.parseEpisodeStills({
+      'episodes': [
+        {'episode_number': 1, 'still_path': '/a.jpg'},
+        {'episode_number': 2, 'still_path': null},
+        {'episode_number': 3, 'still_path': '/b.jpg'},
+        {'episode_number': '4', 'still_path': '/c.jpg'},
+      ],
+    });
+    expect(stills, hasLength(2));
+    expect(stills[1], '${TmdbService.stillImageBase}/a.jpg');
+    expect(stills[2], isNull);
+    expect(stills[3], '${TmdbService.stillImageBase}/b.jpg');
+    expect(TmdbService.parseEpisodeStills({'episodes': 'oops'}), isEmpty);
+  });
+
+  test('片单预设走各自真实 TMDB 路径，缓存按 slug 隔开', () async {
+    final dir = await Directory.systemTemp.createTemp('lcb-tmdb-preset-');
+    addTearDown(() => dir.delete(recursive: true));
+    final originalCache = TmdbService.cache;
+    final originalFetch = TmdbService.fetchBody;
+    TmdbService.cache = TmdbCache(directoryOverride: dir);
+    final paths = <String>[];
+    TmdbService.fetchBody = (uri) async {
+      paths.add(uri.path);
+      return '{"results":[{"id":7,"name":"高分剧","first_air_date":"2025-01-01"}]}';
+    };
+    addTearDown(() {
+      TmdbService.cache = originalCache;
+      TmdbService.fetchBody = originalFetch;
+    });
+
+    final first = await TmdbService.collection('KEY', 'tv-top');
+    final second = await TmdbService.collection('KEY', 'tv-top');
+    expect(first.single.id, 'tmdb-7');
+    expect(second.single.id, 'tmdb-7');
+    // 第二次命中磁盘缓存，不再发请求。
+    expect(paths, ['/3/tv/top_rated']);
+
+    await TmdbService.collection('KEY', 'movie-popular');
+    expect(paths, ['/3/tv/top_rated', '/3/movie/popular']);
   });
 
   test('追更匹配按片名搜索 TMDB，缺 Key 不请求', () async {

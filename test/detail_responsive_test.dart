@@ -184,4 +184,13 @@ void main() {
       expect(size.width, 92, reason: '短集名按最小宽度 92px，不能被拉伸到半屏');
     }
   });
+
+  testWidgets('没有 TMDB Key 时剧照按钮说明原因，不摆一排空图', (tester) async {
+    await pumpDetail(tester, 1100, makeItem());
+    expect(find.text('切换为剧照卡片'), findsOneWidget);
+    await tester.tap(find.text('切换为剧照卡片'));
+    await tester.pumpAndSettle();
+    expect(find.text('请先到设置配置 TMDB API Key'), findsOneWidget);
+    expect(find.text('切换为文字卡片'), findsNothing);
+  });
 }
