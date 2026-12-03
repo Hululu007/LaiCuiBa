@@ -24,6 +24,7 @@ import '../../services/player_info.dart';
 import '../../services/player/boss_key.dart';
 import '../../services/player/keyboard_shortcuts.dart';
 import '../../services/player/mpv_config.dart';
+import '../../services/player/playback_log_store.dart';
 import '../../services/player/subtitle_file.dart';
 import '../../services/player/volume_step.dart';
 import '../../services/skip_rule.dart';
@@ -562,9 +563,32 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _retrying = false;
 
   /// AI 播放诊断用的滚动日志：每 5 秒一条真实 tick，加播放器错误。
-  /// 只留内存，不落盘，发请求前统一脱敏。
+  /// 同时按需落盘（1.1.9「每次播放单独存一个日志文件」），落盘内容当场脱敏。
   final PlaybackLogBuffer _diagnoseLog = PlaybackLogBuffer();
+  PlaybackLogFile? _logFile;
+  bool _logStarted = false;
   DateTime _lastDiagnoseTick = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<void> _beginLog() async {
+    try {
+      _logFile = await PlaybackLogStore.start(title: widget.title, url: widget.url);
+    } on Object {
+      // 建日志失败绝不影响播放。
+    }
+  }
+
+  /// 写一条日志：内存给 AI 诊断，磁盘留档（脱敏）。失败绝不影响播放。
+  void _log(String line) {
+    _diagnoseLog.add(line);
+    if (!_logStarted) {
+      _logStarted = true;
+      _beginLog();
+    }
+    final file = _logFile;
+    if (file != null) {
+      PlaybackLogStore.append(file, line).catchError((Object _) {});
+    }
+  }
 
   /// 常驻信息浮层的数据来源。分辨率从 `video-params` 来（首次解码出帧才有），
   /// 帧率/码率走 mpv 属性（`estimated-vf-fps` / `video-bitrate`），都是异步、
@@ -654,7 +678,7 @@ class _PlayerPageState extends State<PlayerPage> {
       final tickAt = DateTime.now();
       if (tickAt.difference(_lastDiagnoseTick).inSeconds >= 5) {
         _lastDiagnoseTick = tickAt;
-        _diagnoseLog.add(_diagnoseTickLine());
+        _log(_diagnoseTickLine());
       }
       _clock.onPosition(d);
       _pumpClock();
@@ -1015,7 +1039,7 @@ class _PlayerPageState extends State<PlayerPage> {
   void _onPlaybackError(String raw) {
     final text = raw.trim();
     if (text.isEmpty) return;
-    _diagnoseLog.add('error: $text');
+    _log('error: $text');
     if (_duration > Duration.zero) {
       debugPrint('LcbPlayer: non-fatal player error: $text');
       return;

@@ -21,6 +21,7 @@ import '../../services/icon_packs.dart';
 import '../../services/image_cache_stats.dart';
 import '../../services/node_channel.dart';
 import '../../services/node_release.dart';
+import '../../services/player/playback_log_store.dart';
 import '../../services/short_drama_preload.dart';
 import '../../services/store.dart';
 import '../../services/tmdb_cache.dart';
@@ -34,6 +35,7 @@ import '../custom/widgets_settings_page.dart';
 import '../widgets/backup_dialog.dart';
 import '../widgets/follow_account_dialogs.dart';
 import '../widgets/kernel_dialog.dart';
+import '../widgets/playback_logs_dialog.dart' show showPlaybackLogsDialog;
 import '../widgets/subtitle_sites_settings.dart';
 import '../widgets/update_dialog.dart' show showUpdateDialog;
 import '../widgets/subtitle_style.dart';
@@ -1156,6 +1158,14 @@ class _SettingsPageState extends State<SettingsPage> {
               title: '源图标包',
               subtitle: '导入、合并或删除 ZIP 图标包',
               onTap: () => _open('源图标包'),
+            ),
+            _Row(
+              icon: CupertinoIcons.doc_text_fill,
+              color: LcbColors.sysIndigo,
+              title: '播放日志',
+              subtitle: '每次播放单独存一份，AI 诊断要用；可导出',
+              value: '${PlaybackLogStore.list().length} 份',
+              onTap: () => showPlaybackLogsDialog(context),
             ),
             _Row(
               icon: CupertinoIcons.photo,
