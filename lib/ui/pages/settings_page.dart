@@ -559,6 +559,8 @@ class _SettingsPageState extends State<SettingsPage> {
         return _homeLayoutRows(store);
       case '搜索与输入':
         return _searchInputRows(store);
+      case '集名与标题净化':
+        return _titleCleanRows(store);
       case '播放':
         return _playbackRows(store);
       case '硬解兼容模式':
@@ -1559,6 +1561,75 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ];
 
+  /// 集名与标题净化（对齐 1.1.9「集名与标题净化」子页）。
+  /// 只改显示，不影响播放和续播；没配置大模型时用本地规则，AI 出错也退回本地规则。
+  List<Widget> _titleCleanRows(AppStore store) {
+    final s = store.settings;
+    return [
+      const _Note(
+        '网盘资源常把剧名写乱来躲审核（生活%大 炸1季12）。'
+        '配置了大模型用 AI 整理；没配置时按本地规则整理（去掉插进去的符号、'
+        '清晰度编码标签，认出季集号），AI 出错时也退回本地规则。'
+        '只改显示，不影响播放和续播。',
+      ),
+      const _GroupLabel('开关'),
+      _Group(
+        rows: [
+          _Row(
+            icon: CupertinoIcons.wand_stars,
+            color: LcbColors.sysIndigo,
+            title: '集名乱时自动整理',
+            subtitle: '开启后按下面的作用面净化显示',
+            toggle: true,
+            toggleValue: s.titleCleanEnabled,
+            onToggle: (v) => store.updateSettings(s.copyWith(titleCleanEnabled: v)),
+          ),
+          _Row(
+            icon: CupertinoIcons.list_bullet,
+            color: LcbColors.sysBlue,
+            title: '详情页集名净化',
+            subtitle: '选集列表显示整理后的集名',
+            toggle: true,
+            toggleValue: s.titleCleanDetail,
+            onToggle: (v) => store.updateSettings(s.copyWith(titleCleanDetail: v)),
+          ),
+          _Row(
+            icon: CupertinoIcons.search,
+            color: LcbColors.sysGreen,
+            title: '搜索结果标题净化',
+            subtitle: '搜索列表显示整理后的标题',
+            toggle: true,
+            toggleValue: s.titleCleanSearch,
+            onToggle: (v) => store.updateSettings(s.copyWith(titleCleanSearch: v)),
+          ),
+          _Row(
+            icon: CupertinoIcons.number,
+            color: LcbColors.sysTeal,
+            title: '只要集数（第12集）',
+            subtitle: '不显示片名与季号，只留集数',
+            toggle: true,
+            toggleValue: s.titleCleanOnlyNumber,
+            onToggle: (v) => store.updateSettings(s.copyWith(titleCleanOnlyNumber: v)),
+          ),
+          _Row(
+            icon: CupertinoIcons.sparkles,
+            color: LcbColors.sysPurple,
+            title: '使用 AI 整理',
+            subtitle: s.aiApiKey.trim().isEmpty
+                ? '没有配置大模型，当前按本地规则整理'
+                : '把集名与标题发给已配置的大模型整理，费用按服务商计价',
+            toggle: true,
+            toggleValue: s.titleCleanUseAi,
+            onToggle: (v) => store.updateSettings(s.copyWith(titleCleanUseAi: v)),
+          ),
+        ],
+      ),
+      const _Note(
+        '集名里没有集号时按列表顺序对应；整理过的集名、搜索结果标题会在下次打开时重新整理。',
+      ),
+    ];
+  }
+
   /// 搜索与输入 — platform layout, aggregate search and the remote keyboard.
   List<Widget> _searchInputRows(AppStore store) => [
         const _GroupLabel('搜索'),
@@ -1687,6 +1758,14 @@ class _SettingsPageState extends State<SettingsPage> {
         const _GroupLabel('播放设置'),
         _Group(
           rows: [
+            _Row(
+              icon: CupertinoIcons.textformat,
+              color: LcbColors.sysTeal,
+              title: '集名与标题净化',
+              subtitle: '详情页集名、搜索结果标题，本机规则或 AI 整理',
+              value: store.settings.titleCleanEnabled ? '已开启' : '未开启',
+              onTap: () => _open('集名与标题净化'),
+            ),
             _unavailableRow(
               icon: CupertinoIcons.rectangle_grid_1x2,
               color: LcbColors.sysPurple,

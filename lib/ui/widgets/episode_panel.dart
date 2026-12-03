@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
+import '../../models/models.dart';
+import '../../services/ai/title_clean_display.dart';
 
 /// 播放页右下角的选集抽屉。原版是逐行列表，顶栏带排序与搜索；
-/// 这里保留同样的出口，集名仍是源给的原样（只截断过长文本）。
+/// 开启了「集名净化」时显示整理后的文案，点选仍用原始 index（不影响播放）。
 class EpisodePanel extends StatefulWidget {
   const EpisodePanel({
     super.key,
@@ -11,12 +13,14 @@ class EpisodePanel extends StatefulWidget {
     required this.currentIndex,
     required this.onPick,
     this.title = '选集',
+    this.settings,
   });
 
   final List<String> episodes;
   final int currentIndex;
   final ValueChanged<int> onPick;
   final String title;
+  final AppSettings? settings;
 
   @override
   State<EpisodePanel> createState() => _EpisodePanelState();
@@ -29,8 +33,12 @@ class _EpisodePanelState extends State<EpisodePanel> {
 
   String _labelOf(int index) {
     final raw = widget.episodes[index].trim();
-    if (raw.isEmpty) return '${index + 1}';
-    return raw.length > 12 ? raw.substring(0, 12) : raw;
+    final settings = widget.settings;
+    final shown = settings == null
+        ? raw
+        : TitleCleanDisplay.episode(settings, raw, index: index);
+    if (shown.isEmpty) return '${index + 1}';
+    return shown.length > 12 ? shown.substring(0, 12) : shown;
   }
 
   List<int> _visible() {

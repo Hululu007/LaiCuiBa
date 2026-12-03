@@ -8,6 +8,7 @@ import '../widgets/comments_dialog.dart';
 import '../widgets/detail_action_dialogs.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
+import '../../services/ai/title_clean_display.dart';
 import '../../services/tmdb.dart';
 import '../widgets/media_badges.dart';
 import '../widgets/poster_art.dart';
@@ -72,6 +73,36 @@ class _DetailPageState extends State<DetailPage> {
   String? _stillsMessage;
 
   static const _rangeSize = 20;
+
+  /// AI 整理后的集名（仅显示用），没开 AI 或没配置时为 null。
+  List<String>? _aiEpisodes;
+  bool _aiPrimed = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_aiPrimed) return;
+    _aiPrimed = true;
+    _primeAiTitles();
+  }
+
+  Future<void> _primeAiTitles() async {
+    if (!mounted) return;
+    final s = StoreScope.of(context).settings;
+    final seed = '${item.siteKey}|${item.title}';
+    final cached = TitleCleanDisplay.cachedEpisodes(seed);
+    if (cached != null) {
+      if (mounted) setState(() => _aiEpisodes = cached);
+      return;
+    }
+    final changed = await TitleCleanDisplay.primeEpisodes(
+      seed: seed,
+      raw: episodes,
+      s: s,
+    );
+    if (!mounted || !changed) return;
+    setState(() => _aiEpisodes = TitleCleanDisplay.cachedEpisodes(seed));
+  }
 
   int _rangeOf(int? index) =>
       index == null ? 0 : (index ~/ _rangeSize).clamp(0, 1 << 20);
@@ -223,9 +254,17 @@ class _DetailPageState extends State<DetailPage> {
     ];
     if (_descending) ordered.sort((a, b) => b.compareTo(a));
     final pageIndices = ordered.skip(start).take(_rangeSize).toList();
+    final cleanSettings = StoreScope.of(context).settings;
     final pageItems = [
       for (final i in pageIndices)
-        _originalNames ? '${item.title} S01E${i + 1}' : episodes[i],
+        _originalNames
+            ? '${item.title} S01E${i + 1}'
+            : TitleCleanDisplay.episode(
+                cleanSettings,
+                episodes[i],
+                index: i,
+                aiItems: _aiEpisodes,
+              ),
     ];
 
     return ScrollConfiguration(

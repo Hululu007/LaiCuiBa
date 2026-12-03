@@ -879,6 +879,12 @@ class AppSettings {
     this.aiModel = 'gpt-4o-mini',
     this.aiApiKey = '',
     this.aiTargetLang = '简体中文',
+    // 集名与标题净化（1.1.9「集名与标题净化」）：只改显示，不影响播放续播。
+    this.titleCleanEnabled = false,
+    this.titleCleanDetail = true,
+    this.titleCleanSearch = true,
+    this.titleCleanOnlyNumber = false,
+    this.titleCleanUseAi = false,
     this.extra = const {},
   });
 
@@ -1060,6 +1066,13 @@ class AppSettings {
   final String aiApiKey;
   final String aiTargetLang;
 
+  /// 集名与标题净化：总开关 + 两个作用面 + 只要集数 + 是否用 AI 整理。
+  final bool titleCleanEnabled;
+  final bool titleCleanDetail;
+  final bool titleCleanSearch;
+  final bool titleCleanOnlyNumber;
+  final bool titleCleanUseAi;
+
   /// Unmodelled keys carried through unchanged.
   final Map<String, dynamic> extra;
 
@@ -1142,6 +1155,11 @@ class AppSettings {
     String? aiModel,
     String? aiApiKey,
     String? aiTargetLang,
+    bool? titleCleanEnabled,
+    bool? titleCleanDetail,
+    bool? titleCleanSearch,
+    bool? titleCleanOnlyNumber,
+    bool? titleCleanUseAi,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -1222,6 +1240,11 @@ class AppSettings {
       aiModel: aiModel ?? this.aiModel,
       aiApiKey: aiApiKey ?? this.aiApiKey,
       aiTargetLang: aiTargetLang ?? this.aiTargetLang,
+      titleCleanEnabled: titleCleanEnabled ?? this.titleCleanEnabled,
+      titleCleanDetail: titleCleanDetail ?? this.titleCleanDetail,
+      titleCleanSearch: titleCleanSearch ?? this.titleCleanSearch,
+      titleCleanOnlyNumber: titleCleanOnlyNumber ?? this.titleCleanOnlyNumber,
+      titleCleanUseAi: titleCleanUseAi ?? this.titleCleanUseAi,
       extra: extra,
     );
   }
@@ -1314,6 +1337,11 @@ class AppSettings {
     'aiModel': aiModel,
     'aiApiKey': aiApiKey,
     'aiTargetLang': aiTargetLang,
+    'titleCleanEnabled': titleCleanEnabled,
+    'titleCleanDetail': titleCleanDetail,
+    'titleCleanSearch': titleCleanSearch,
+    'titleCleanOnlyNumber': titleCleanOnlyNumber,
+    'titleCleanUseAi': titleCleanUseAi,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -1422,6 +1450,11 @@ class AppSettings {
       aiModel: pop('aiModel', 'gpt-4o-mini'),
       aiApiKey: pop('aiApiKey', ''),
       aiTargetLang: pop('aiTargetLang', '简体中文'),
+      titleCleanEnabled: pop('titleCleanEnabled', false),
+      titleCleanDetail: pop('titleCleanDetail', true),
+      titleCleanSearch: pop('titleCleanSearch', true),
+      titleCleanOnlyNumber: pop('titleCleanOnlyNumber', false),
+      titleCleanUseAi: pop('titleCleanUseAi', false),
       extra: extra,
     );
   }

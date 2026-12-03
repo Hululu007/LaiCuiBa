@@ -2198,6 +2198,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 episodes: widget.episodes,
                 currentIndex: widget.episodeIndex ?? -1,
                 onPick: _pickEpisode,
+                settings: StoreScope.of(context).settings,
               ),
             ),
           PlayerBar(

@@ -6,6 +6,7 @@ import '../../core/search_state.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
+import '../../services/ai/title_clean_display.dart';
 import '../../services/search.dart';
 import '../widgets/search_sources_dialog.dart';
 
@@ -595,6 +596,10 @@ class _ResultCardState extends State<_ResultCard> {
   Widget build(BuildContext context) {
     final hit = widget.hit;
     final MediaItem item = hit.item;
+    final title = TitleCleanDisplay.searchTitle(
+      StoreScope.of(context).settings,
+      item.title,
+    );
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -630,7 +635,7 @@ class _ResultCardState extends State<_ResultCard> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        item.title,
+                        title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
