@@ -60,13 +60,22 @@ class AppStore extends ChangeNotifier {
     this._sources,
     this._current,
     this._settings,
-  );
+    this._followAccounts,
+    this._follows,
+    FollowPlatform selectedFollowPlatform,
+  ) : _selectedFollowPlatform = selectedFollowPlatform;
 
   final SharedPreferences _prefs;
 
   final List<HistoryEntry> _history;
   final List<FavoriteEntry> _favorites;
   final List<FavoriteFolder> _favoriteFolders;
+  final List<FollowAccount> _followAccounts;
+  final List<FollowEntry> _follows;
+
+  /// 用户选中的追更平台（从 prefs 读，不进 AppSettings/备份）。
+  FollowPlatform _selectedFollowPlatform = FollowPlatform.none;
+
   final List<SourceInfo> _sources;
   String? _current;
   AppSettings _settings;
@@ -144,6 +153,10 @@ class AppStore extends ChangeNotifier {
   static const _kHistory = 'history';
   static const _kFavorites = 'favorites';
   static const _kFavoriteFolders = 'favoriteFolders';
+  // 追更账号 token 与列表独立存放，不进备份（和 tmdbApiKey 一样的敏感数据）。
+  static const _kFollowAccounts = 'followAccounts';
+  static const _kFollows = 'follows';
+  static const _kFollowPlatform = 'followPlatform';
   static const _kSources = 'sources';
   static const _kCurrent = 'current';
   static const _kSettings = 'settings';
@@ -186,6 +199,16 @@ class AppStore extends ChangeNotifier {
       prefs.getString(_kFavoriteFolders),
       FavoriteFolder.fromJson,
     );
+    final followAccounts = _decodeList(
+      prefs.getString(_kFollowAccounts),
+      FollowAccount.fromJson,
+    );
+    final follows = _decodeList(
+      prefs.getString(_kFollows),
+      FollowEntry.fromJson,
+    );
+    final selectedFollowPlatform =
+        FollowPlatformX.fromStorage(prefs.getString(_kFollowPlatform));
     final sources = _decodeList(
       prefs.getString(_kSources),
       SourceInfo.fromJson,
@@ -321,6 +344,9 @@ class AppStore extends ChangeNotifier {
       sources,
       current,
       settings,
+      followAccounts,
+      follows,
+      selectedFollowPlatform,
     );
   }
 
@@ -1965,6 +1991,110 @@ class AppStore extends ChangeNotifier {
       tid: tid,
     );
     return [for (final item in list.items) item.withSiteKey(site.key)];
+  }
+
+  // -------------------------------------------------------------------------
+  // 追更（Trakt / Bangumi）
+  // -------------------------------------------------------------------------
+
+  /// 已登录的平台账号。token 只保存在本机，不进备份。
+  List<FollowAccount> get followAccounts => List.unmodifiable(_followAccounts);
+
+  FollowAccount? followAccount(FollowPlatform platform) {
+    for (final account in _followAccounts) {
+      if (account.platform == platform) return account;
+    }
+    return null;
+  }
+
+  /// 当前选中的追更平台。没登录任何账号时为 none，UI 如实显示空态。
+  FollowPlatform get followPlatform {
+    if (_selectedFollowPlatform != FollowPlatform.none &&
+        followAccount(_selectedFollowPlatform)?.isLoggedIn == true) {
+      return _selectedFollowPlatform;
+    }
+    // 存储的平台没登录时，退回到唯一已登录的那个。
+    for (final platform in FollowPlatform.values) {
+      if (platform != FollowPlatform.none && followAccount(platform)?.isLoggedIn == true) {
+        return platform;
+      }
+    }
+    return FollowPlatform.none;
+  }
+
+  List<FollowEntry> get follows => List.unmodifiable(_follows);
+
+  bool isFollowed(String key) => _follows.any((entry) => entry.key == key);
+
+  Future<void> setFollowPlatform(FollowPlatform platform) async {
+    if (_selectedFollowPlatform == platform) return;
+    _selectedFollowPlatform = platform;
+    notifyListeners();
+    await _prefs.setString(_kFollowPlatform, platform.storageKey);
+  }
+
+  /// 保存或更新一个平台的登录凭据。
+  Future<void> saveFollowAccount(FollowAccount account) async {
+    final i = _followAccounts.indexWhere((a) => a.platform == account.platform);
+    if (i >= 0) {
+      _followAccounts[i] = account;
+    } else {
+      _followAccounts.add(account);
+    }
+    notifyListeners();
+    await _persistFollowAccounts();
+    // 登录第一个账号时自动选为当前平台。
+    if (followPlatform == FollowPlatform.none && account.isLoggedIn) {
+      await setFollowPlatform(account.platform);
+    }
+  }
+
+  Future<void> removeFollowAccount(FollowPlatform platform) async {
+    _followAccounts.removeWhere((a) => a.platform == platform);
+    _follows.removeWhere((e) => e.platform == platform);
+    if (followPlatform == platform) await setFollowPlatform(FollowPlatform.none);
+    notifyListeners();
+    await _persistFollowAccounts();
+    await _persistFollows();
+  }
+
+  /// 加入追更：本地去重，真实平台写入由 FollowClient 完成后再调这里。
+  Future<void> addFollow(FollowEntry entry) async {
+    if (_follows.any((e) => e.key == entry.key)) return;
+    _follows.insert(0, entry);
+    notifyListeners();
+    await _persistFollows();
+  }
+
+  Future<void> removeFollow(String key) async {
+    final before = _follows.length;
+    _follows.removeWhere((e) => e.key == key);
+    if (_follows.length == before) return;
+    notifyListeners();
+    await _persistFollows();
+  }
+
+  /// 用服务端返回的真实列表覆盖本地追更缓存。
+  Future<void> replaceFollows(List<FollowEntry> entries) async {
+    _follows
+      ..clear()
+      ..addAll(entries);
+    notifyListeners();
+    await _persistFollows();
+  }
+
+  Future<void> _persistFollowAccounts() async {
+    await _prefs.setString(
+      _kFollowAccounts,
+      jsonEncode(_followAccounts.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  Future<void> _persistFollows() async {
+    await _prefs.setString(
+      _kFollows,
+      jsonEncode(_follows.map((e) => e.toJson()).toList()),
+    );
   }
 
   // -------------------------------------------------------------------------

@@ -1552,3 +1552,185 @@ Map<String, bool> _readBadgeSpecs(Object? raw) {
   });
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// 追更（Trakt / Bangumi）
+// ---------------------------------------------------------------------------
+
+/// 追更平台。原版「追更平台」在 Trakt 与 Bangumi 之间选一个，作品加入时
+/// 决定记到哪一边；没有账号时 [none]。
+enum FollowPlatform { none, trakt, bangumi }
+
+extension FollowPlatformX on FollowPlatform {
+  String get label => switch (this) {
+    FollowPlatform.trakt => 'Trakt',
+    FollowPlatform.bangumi => 'Bangumi',
+    FollowPlatform.none => '',
+  };
+
+  String get storageKey => switch (this) {
+    FollowPlatform.trakt => 'trakt',
+    FollowPlatform.bangumi => 'bangumi',
+    FollowPlatform.none => '',
+  };
+
+  static FollowPlatform fromStorage(String? raw) => switch (raw) {
+    'trakt' => FollowPlatform.trakt,
+    'bangumi' => FollowPlatform.bangumi,
+    _ => FollowPlatform.none,
+  };
+}
+
+/// 一个平台的登录凭据。token 只保存在本机，不进备份（和 tmdbApiKey 一样）。
+/// [expiresAt] 为 0 表示不过期（Bangumi 个人令牌）。
+class FollowAccount {
+  const FollowAccount({
+    required this.platform,
+    required this.accessToken,
+    this.refreshToken = '',
+    this.expiresAt = 0,
+    this.username = '',
+    this.clientId = '',
+  });
+
+  final FollowPlatform platform;
+  final String accessToken;
+  final String refreshToken;
+  final int expiresAt;
+  final String username;
+
+  /// Trakt 设备码流程用的 Client ID（内置常量，两端共用同一 OAuth 应用）。
+  /// 老账号里可能存着历史值，缺省时由 FollowClient 回落到内置常量。
+  final String clientId;
+
+  bool get isLoggedIn => accessToken.isNotEmpty;
+
+  FollowAccount copyWith({
+    String? accessToken,
+    String? refreshToken,
+    int? expiresAt,
+    String? username,
+    String? clientId,
+  }) => FollowAccount(
+    platform: platform,
+    accessToken: accessToken ?? this.accessToken,
+    refreshToken: refreshToken ?? this.refreshToken,
+    expiresAt: expiresAt ?? this.expiresAt,
+    username: username ?? this.username,
+    clientId: clientId ?? this.clientId,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'platform': platform.storageKey,
+    'accessToken': accessToken,
+    'refreshToken': refreshToken,
+    'expiresAt': expiresAt,
+    'username': username,
+    'clientId': clientId,
+  };
+
+  factory FollowAccount.fromJson(Map<String, dynamic> json) => FollowAccount(
+    platform: FollowPlatformX.fromStorage(json['platform'] as String?),
+    accessToken: json['accessToken'] as String? ?? '',
+    refreshToken: json['refreshToken'] as String? ?? '',
+    expiresAt: json['expiresAt'] as int? ?? 0,
+    username: json['username'] as String? ?? '',
+    clientId: json['clientId'] as String? ?? '',
+  );
+}
+
+/// 一个已追更的作品。[key] 是本地稳定 id，[externalId] 是平台侧 id：
+/// Trakt 用 trakt id，Bangumi 用 subject id。[tmdbId] 只用于匹配剧照与搜索。
+class FollowEntry {
+  const FollowEntry({
+    required this.key,
+    required this.title,
+    required this.platform,
+    required this.externalId,
+    this.tmdbId = '',
+    this.poster = '',
+    this.addedAt = 0,
+  });
+
+  final String key;
+  final String title;
+  final FollowPlatform platform;
+  final String externalId;
+  final String tmdbId;
+  final String poster;
+  final int addedAt;
+
+  FollowEntry copyWith({String? poster, String? title}) => FollowEntry(
+    key: key,
+    title: title ?? this.title,
+    platform: platform,
+    externalId: externalId,
+    tmdbId: tmdbId,
+    poster: poster ?? this.poster,
+    addedAt: addedAt,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'title': title,
+    'platform': platform.storageKey,
+    'externalId': externalId,
+    'tmdbId': tmdbId,
+    'poster': poster,
+    'addedAt': addedAt,
+  };
+
+  factory FollowEntry.fromJson(Map<String, dynamic> json) => FollowEntry(
+    key: json['key'] as String? ?? '',
+    title: json['title'] as String? ?? '',
+    platform: FollowPlatformX.fromStorage(json['platform'] as String?),
+    externalId: json['externalId'] as String? ?? '',
+    tmdbId: json['tmdbId'] as String? ?? '',
+    poster: json['poster'] as String? ?? '',
+    addedAt: json['addedAt'] as int? ?? 0,
+  );
+}
+
+/// 追剧日历里的一集更新。平台侧的剧集 id 只用来去重，不参与本地存储。
+class FollowCalendarEntry {
+  const FollowCalendarEntry({
+    required this.followKey,
+    required this.showTitle,
+    required this.episodeTitle,
+    required this.season,
+    required this.episode,
+    required this.airDate,
+    this.poster = '',
+  });
+
+  final String followKey;
+  final String showTitle;
+  final String episodeTitle;
+  final int season;
+  final int episode;
+  final String airDate;
+  final String poster;
+
+  String get episodeLabel => 'S${season}E$episode';
+
+  Map<String, dynamic> toJson() => {
+    'followKey': followKey,
+    'showTitle': showTitle,
+    'episodeTitle': episodeTitle,
+    'season': season,
+    'episode': episode,
+    'airDate': airDate,
+    'poster': poster,
+  };
+
+  factory FollowCalendarEntry.fromJson(Map<String, dynamic> json) =>
+    FollowCalendarEntry(
+      followKey: json['followKey'] as String? ?? '',
+      showTitle: json['showTitle'] as String? ?? '',
+      episodeTitle: json['episodeTitle'] as String? ?? '',
+      season: json['season'] as int? ?? 0,
+      episode: json['episode'] as int? ?? 0,
+      airDate: json['airDate'] as String? ?? '',
+      poster: json['poster'] as String? ?? '',
+    );
+}

@@ -184,7 +184,7 @@ void main() {
     await tester.tap(find.byTooltip('复制本集').first);
     await tester.pumpAndSettle();
     expect(clipboard.copied, 'https://cdn.example/1.m3u8');
-    expect(find.text('地址已复制'), findsOneWidget);
+    expect(find.text('已复制地址'), findsOneWidget);
   });
 
   testWidgets('一键复制写入全部地址并按真实数量提示', (tester) async {

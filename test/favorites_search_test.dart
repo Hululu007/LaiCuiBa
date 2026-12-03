@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/services/store.dart';
-import 'package:lai_cui_ba/ui/widgets/manage_folders_sheet.dart';
+import 'package:lai_cui_ba/ui/pages/follow_calendar_page.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -20,23 +21,20 @@ void main() {
     expect(store.favoritesQuery, '');
   });
 
-  testWidgets('追剧空态的登录弹窗如实说明授权流程', (tester) async {
+  testWidgets('追剧页未登录时如实空态并指向账号管理', (tester) async {
+    final store = await AppStore.load();
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: Center(
-            child: ElevatedButton(
-              onPressed: () => showTraktLoginDialog(tester.element(find.byType(Scaffold))),
-              child: const Text('open'),
-            ),
-          ),
+        home: StoreScope(
+          store: store,
+          child: const Scaffold(body: FollowCalendarPage()),
         ),
       ),
     );
-    await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Trakt 追更'), findsOneWidget);
-    expect(find.textContaining('已授权的应用可在 Trakt 网站设置'), findsOneWidget);
+    expect(find.text('还没有登录 Trakt 或 Bangumi'), findsOneWidget);
+    expect(find.textContaining('设置 → 账号管理'), findsOneWidget);
+    expect(find.text('去登录'), findsOneWidget);
   });
 }

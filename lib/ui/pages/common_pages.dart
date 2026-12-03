@@ -9,7 +9,7 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/store.dart';
-import '../widgets/manage_folders_sheet.dart';
+import 'follow_calendar_page.dart';
 import '../widgets/media_card.dart';
 import '../widgets/poster_art.dart';
 import '../widgets/remote_focusable.dart';
@@ -792,36 +792,9 @@ class FavoritesPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
 
-    // 追剧 tab: 原版在没登录 Trakt / Bangumi 时给出明确的空态和登录入口。
+    // 追剧 tab: 真实追更列表与剧集更新日历；未登录时日历页自己给空态与登录入口。
     if (store.favoritesTab != 0) {
-      return Center(
-        child: _EmptyHint(
-          icon: CupertinoIcons.calendar,
-          title: '还没有登录 Trakt 或 Bangumi',
-          subtitle:
-              '登录任意一个后，在影视详情页点「追更」把作品加入追更，更新会显示在这里的日历上。Bangumi 在 设置 → 账号管理 里登录。',
-          action: Padding(
-            padding: const EdgeInsets.only(top: 22),
-            child: SizedBox(
-              width: 168,
-              height: 42,
-              child: ElevatedButton(
-                onPressed: () => showTraktLoginDialog(context),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: LcbColors.primaryDim,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: const Text(
-                  '登录 Trakt',
-                  style: TextStyle(fontSize: 15, color: Colors.white),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
+      return const FollowCalendarPage();
     }
 
     final folders = store.favoriteFolders;
@@ -1137,13 +1110,11 @@ class _EmptyHint extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.subtitle,
-    this.action,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
-  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -1171,7 +1142,6 @@ class _EmptyHint extends StatelessWidget {
             color: LcbColors.settingsQuiet,
           ),
         ),
-        if (action != null) action!,
       ],
     );
   }

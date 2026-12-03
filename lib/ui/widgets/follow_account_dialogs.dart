@@ -1,0 +1,414 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/theme.dart';
+import '../../models/models.dart';
+import '../../services/follow_client.dart';
+import '../../services/system_browser.dart';
+import 'remote_dialog_scope.dart';
+
+/// 浏览器打开的可替换 seam：测试与无浏览器环境下不会真的唤起外部应用。
+void Function(String url)? followOpenBrowserOverride;
+
+/// Trakt 设备码登录弹窗。
+///
+/// 按原版 1.1.9 的交互：点登录直接走设备码授权——申请验证码 → 展示并允许
+/// 复制 → 按 interval 轮询 → 成功保存 account。Client ID 用 [FollowClient]
+/// 内置的常量（两端共用同一 OAuth 应用），用户不需要填写任何参数。
+///
+/// [client] 由调用方注入（可换假实现做测试），真正的持久化由调用方写进 store，
+/// 弹窗只负责交互与流程。
+Future<FollowAccount?> showTraktLoginDialog(
+  BuildContext context, {
+  required FollowClient Function() buildClient,
+  Future<String> Function(String token)? usernameLookup,
+}) => showRemoteDialog<FollowAccount>(
+  context: context,
+  builder: (_) => _TraktLoginDialog(
+    buildClient: buildClient,
+    usernameLookup: usernameLookup,
+  ),
+);
+
+class _TraktLoginDialog extends StatefulWidget {
+  const _TraktLoginDialog({
+    required this.buildClient,
+    this.usernameLookup,
+  });
+
+  final FollowClient Function() buildClient;
+  final Future<String> Function(String token)? usernameLookup;
+
+  @override
+  State<_TraktLoginDialog> createState() => _TraktLoginDialogState();
+}
+
+class _TraktLoginDialogState extends State<_TraktLoginDialog> {
+  TraktDeviceCode? _device;
+  String? _error;
+  bool _requesting = false;
+  int _remaining = 0;
+  Timer? _pollTimer;
+  Timer? _tickTimer;
+  bool _polling = false;
+
+  FollowClient get _client => widget.buildClient();
+
+  @override
+  void initState() {
+    super.initState();
+    _requesting = true;
+    _start();
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _tickTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _start() async {
+    setState(() {
+      _requesting = true;
+      _error = null;
+    });
+    try {
+      final device = await _client.requestDeviceCode();
+      if (!mounted) return;
+      setState(() {
+        _device = device;
+        _requesting = false;
+        _remaining = device.expiresIn;
+      });
+      _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        setState(() {
+          if (_remaining > 0) _remaining--;
+        });
+        if (_remaining <= 0) {
+          _tickTimer?.cancel();
+          _pollTimer?.cancel();
+          setState(() => _error = '验证码已过期，请重新登录');
+        }
+      });
+      _pollTimer = Timer.periodic(
+        Duration(seconds: device.interval < 1 ? 1 : device.interval),
+        (_) => _poll(),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _requesting = false;
+        _error = 'Trakt 登录失败：$error';
+      });
+    }
+  }
+
+  Future<void> _poll() async {
+    final device = _device;
+    if (device == null || _polling || _remaining <= 0) return;
+    setState(() => _polling = true);
+    try {
+      final result = await _client.pollDeviceToken(device.deviceCode);
+      if (!mounted) return;
+      if (result.isSuccess) {
+        _pollTimer?.cancel();
+        _tickTimer?.cancel();
+        String username = '';
+        if (widget.usernameLookup != null) {
+          try {
+            username = await widget.usernameLookup!(result.token);
+          } on Object {
+            // 用户名只是回显，拿不到不阻断登录。
+          }
+        }
+        if (!mounted) return;
+        Navigator.of(context).pop(FollowAccount(
+          platform: FollowPlatform.trakt,
+          accessToken: result.token,
+          refreshToken: result.refreshToken,
+          expiresAt: DateTime.now().millisecondsSinceEpoch +
+              result.expiresIn * 1000,
+          username: username,
+          clientId: FollowClient.traktClientId,
+        ));
+        return;
+      }
+      if (result.isExpired) {
+        _pollTimer?.cancel();
+        _tickTimer?.cancel();
+        setState(() => _error = '验证码已过期，请重新登录');
+        return;
+      }
+      if (result.isDenied) {
+        _pollTimer?.cancel();
+        _tickTimer?.cancel();
+        setState(() => _error = '你在 Trakt 上拒绝了授权');
+        return;
+      }
+      if (result.isFailure) {
+        _pollTimer?.cancel();
+        _tickTimer?.cancel();
+        setState(() => _error = result.message);
+        return;
+      }
+      // slowDown：本轮跳过即可，下一轮 interval 后再试。
+    } on Object catch (error) {
+      if (!mounted) return;
+      // 单次轮询的网络错误不终止流程，继续等。
+      debugPrint('Trakt device poll: $error');
+    } finally {
+      if (mounted) setState(() => _polling = false);
+    }
+  }
+
+  Future<void> _copyCode() async {
+    final device = _device;
+    if (device == null) return;
+    await Clipboard.setData(ClipboardData(text: device.userCode));
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('已复制验证码')),
+    );
+  }
+
+  /// 原版倒计时用「分:秒」（如 6:29），不是裸秒数。
+  String get _countdownLabel {
+    final m = _remaining ~/ 60;
+    final s = _remaining % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Trakt 追更'),
+    content: SizedBox(
+      width: 400,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_requesting)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_device != null) ...[
+            // 原版授权卡片：顶部小标题 + 大号验证码 + 倒计时 + 两个并排按钮。
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+              decoration: BoxDecoration(
+                color: LcbColors.card,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                children: [
+                  const Text(
+                    '在浏览器中授权',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: LcbColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  // 原版点验证码即复制（明文「已复制验证码」），不额外占按钮。
+                  InkWell(
+                    onTap: _copyCode,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Text(
+                      _device!.userCode,
+                      style: const TextStyle(
+                        fontSize: 34,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 2,
+                        color: LcbColors.text,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '等待授权 剩余 $_countdownLabel',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: LcbColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: LcbColors.primaryContainer,
+                            foregroundColor: LcbColors.onPrimaryContainer,
+                          ),
+                          child: const Text('取消'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () => _openBrowser(_device!.authorizationUrl),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: LcbColors.primary,
+                            foregroundColor: Colors.white,
+                          ),
+                          child: const Text('打开授权页'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              '请在浏览器里登录（没有账号可以先注册），在倒计时结束前点授权。'
+              '应用放在后台即可，授权后会自动完成登录。',
+              style: TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
+            ),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _error!,
+              style: const TextStyle(fontSize: 12.5, color: Colors.redAccent),
+            ),
+          ],
+        ],
+      ),
+    ),
+    actions: [
+      if (_error != null)
+        TextButton(onPressed: _start, child: const Text('重试')),
+    ],
+  );
+
+  void _openBrowser(String url) {
+    final opener = followOpenBrowserOverride;
+    if (opener != null) {
+      opener(url);
+      return;
+    }
+    openInSystemBrowser(Uri.parse(url));
+  }
+}
+
+/// Bangumi Access Token 登录弹窗。原版明文「在 Bangumi 网页登录后创建一个
+/// 个人令牌（Access Token）」「请先在设置里登录 Bangumi」。token 只存本机。
+Future<FollowAccount?> showBangumiLoginDialog(
+  BuildContext context, {
+  required FollowClient Function(String token) buildClient,
+}) => showRemoteDialog<FollowAccount>(
+  context: context,
+  builder: (_) => _BangumiLoginDialog(buildClient: buildClient),
+);
+
+class _BangumiLoginDialog extends StatefulWidget {
+  const _BangumiLoginDialog({required this.buildClient});
+
+  final FollowClient Function(String token) buildClient;
+
+  @override
+  State<_BangumiLoginDialog> createState() => _BangumiLoginDialogState();
+}
+
+class _BangumiLoginDialogState extends State<_BangumiLoginDialog> {
+  final _controller = TextEditingController();
+  bool _verifying = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _verify() async {
+    final token = _controller.text.trim();
+    if (token.isEmpty) {
+      setState(() => _error = '请填写 Access Token');
+      return;
+    }
+    setState(() {
+      _verifying = true;
+      _error = null;
+    });
+    try {
+      final username = await widget.buildClient(token).bangumiUsername();
+      if (!mounted) return;
+      Navigator.of(context).pop(FollowAccount(
+        platform: FollowPlatform.bangumi,
+        accessToken: token,
+        username: username,
+      ));
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _verifying = false;
+        _error = 'Bangumi 登录失败：$error';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('登录 Bangumi'),
+    content: SizedBox(
+      width: 400,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            '在 bangumi.tv 网页登录后，到设置页创建一个个人令牌（Access Token），'
+            '粘贴到下面。令牌只保存在本机，不进备份。',
+            style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _controller,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: 'Access Token',
+              isDense: true,
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              style: const TextStyle(fontSize: 12.5, color: Colors.redAccent),
+            ),
+          ],
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        onPressed: _verifying ? null : _verify,
+        child: Text(_verifying ? '验证中…' : '登录'),
+      ),
+    ],
+  );
+}

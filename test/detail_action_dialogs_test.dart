@@ -32,7 +32,7 @@ void main() {
       ),
     );
     expect(find.text('下载'), findsOneWidget);
-    expect(find.textContaining('复制播放地址后交给下载工具'), findsOneWidget);
+    expect(find.textContaining('复制播放地址，交给下载工具'), findsOneWidget);
     expect(find.text('1. 第1集'), findsOneWidget);
     expect(find.text('复制全部'), findsOneWidget);
     expect(find.byTooltip('复制本集'), findsNWidgets(2));
@@ -40,7 +40,7 @@ void main() {
 
   testWidgets('追更没有账号时如实说明', (tester) async {
     await _open(tester, () => showFollowDialog(tester.element(find.byType(Scaffold)), '尚公主'));
-    expect(find.textContaining('没有配置 Trakt / Bangumi'), findsOneWidget);
+    expect(find.textContaining('还没有登录 Trakt 或 Bangumi 账号'), findsOneWidget);
   });
 
   testWidgets('收藏到可以选择已有收藏夹', (tester) async {

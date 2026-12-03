@@ -53,4 +53,24 @@ void main() {
       isFalse,
     );
   });
+
+  test('追更匹配按片名搜索 TMDB，缺 Key 不请求', () async {
+    final original = TmdbService.fetchBody;
+    Uri? requested;
+    TmdbService.fetchBody = (uri) async {
+      requested = uri;
+      return '{"results":[{"id":42,"name":"某剧","first_air_date":"2025-01-01"}]}';
+    };
+    addTearDown(() => TmdbService.fetchBody = original);
+
+    final items = await TmdbService.search('KEY', '某剧');
+    expect(items, hasLength(1));
+    expect(items.single.id, 'tmdb-42');
+    expect(requested!.path, '/3/search/tv');
+    expect(requested!.queryParameters['query'], '某剧');
+
+    requested = null;
+    expect(await TmdbService.search('', '某剧'), isEmpty);
+    expect(requested, isNull);
+  });
 }

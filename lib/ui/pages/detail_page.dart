@@ -206,7 +206,15 @@ class _DetailPageState extends State<DetailPage> {
                       : null,
                 );
               },
-              onFollow: () => showFollowDialog(context, item.title),
+              onFollow: () {
+                final store = StoreScope.of(context);
+                showFollowDialog(
+                  context,
+                  item.title,
+                  store: store,
+                  tmdbApiKey: store.settings.tmdbApiKey,
+                );
+              },
               onComments: () => showCommentsDialog(context),
             ),
             Padding(

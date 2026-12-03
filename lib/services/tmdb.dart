@@ -48,6 +48,32 @@ class TmdbService {
     }
   }
 
+  /// 按片名搜索 TMDB，供追更把作品匹配到 tmdb id。
+  ///
+  /// 没有 Key 时不发请求、直接空列表；上层据此如实说「请先配置 TMDB API Key」，
+  /// 不拿空结果冒充「匹配不到」。
+  static Future<List<MediaItem>> search(
+    String apiKey,
+    String query, {
+    String kind = 'tv',
+  }) async {
+    final key = apiKey.trim();
+    final term = query.trim();
+    if (key.isEmpty || term.isEmpty) return const [];
+    final uri = Uri.parse(
+      '$baseUrl/search/$kind?api_key=${Uri.encodeComponent(key)}'
+      '&query=${Uri.encodeComponent(term)}&language=zh-CN&page=1',
+    );
+    try {
+      final body = await fetchBody(uri);
+      return parseTrending(jsonDecode(body), kind: kind);
+    } on FormatException {
+      rethrow;
+    } on Object catch (error) {
+      throw FormatException('TMDB 搜索失败：$error');
+    }
+  }
+
   /// 默认取网实现：[fetchBody] 的替换点。
   static Future<String> _fetchBody(Uri uri) async {
     final client = HttpClient();

@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 
 import '../../core/theme.dart';
 import '../../models/models.dart';
+import '../../services/follow_client.dart';
+import '../../services/store.dart';
+import '../../services/tmdb.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 class FavoritePick {
@@ -150,7 +153,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
       return;
     }
     await Clipboard.setData(ClipboardData(text: url));
-    messenger?.showSnackBar(const SnackBar(content: Text('地址已复制')));
+    messenger?.showSnackBar(const SnackBar(content: Text('已复制地址')));
   }
 
   Future<void> _copyAll() async {
@@ -229,7 +232,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                 children: [
                   const Expanded(
                     child: Text(
-                      '复制播放地址后交给下载工具',
+                      '复制播放地址，交给下载工具',
                       style: TextStyle(
                         fontSize: 12.5,
                         color: LcbColors.textSecondary,
@@ -333,16 +336,29 @@ class _DownloadDialogState extends State<_DownloadDialog> {
   }
 }
 
-/// 追更：原版会去 Trakt / Bangumi 匹配。没有账号与接口时不假装匹配成功。
-Future<void> showFollowDialog(BuildContext context, String title) =>
-    showRemoteDialog<void>(
+/// 追更：原版会去 Trakt / Bangumi 匹配。
+///
+/// 生产由详情页传 [store] 与 TMDB Key，走真实流程：有账号 → 按片名在 TMDB
+/// 搜索并让用户确认匹配 → 通过 [FollowClient] 加入/取消追更。没有账号或没有
+/// TMDB Key 时如实说明，不假装匹配成功。
+///
+/// [store] 为空时（例如没有 StoreScope 的 widget 测试）保持旧的如实空态。
+Future<void> showFollowDialog(
+  BuildContext context,
+  String title, {
+  AppStore? store,
+  String tmdbApiKey = '',
+}) {
+  if (store == null || store.followPlatform == FollowPlatform.none) {
+    return showRemoteDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('追更'),
         content: SizedBox(
           width: 400,
           child: Text(
-            '正在匹配「$title」…\n\n没有配置 Trakt / Bangumi 账号，也没有匹配结果。请先到设置里登录对应账号。',
+            '还没有登录 Trakt 或 Bangumi 账号。\n\n'
+            '请先到 设置 → 账号管理 登录后，再把「$title」加入追更。',
             style: const TextStyle(
               fontSize: 13,
               color: LcbColors.textSecondary,
@@ -357,6 +373,206 @@ Future<void> showFollowDialog(BuildContext context, String title) =>
         ],
       ),
     );
+  }
+  return showRemoteDialog<void>(
+    context: context,
+    builder: (_) => _FollowDialog(
+      title: title,
+      store: store,
+      tmdbApiKey: tmdbApiKey,
+    ),
+  );
+}
+
+class _FollowDialog extends StatefulWidget {
+  const _FollowDialog({
+    required this.title,
+    required this.store,
+    required this.tmdbApiKey,
+  });
+
+  final String title;
+  final AppStore store;
+  final String tmdbApiKey;
+
+  @override
+  State<_FollowDialog> createState() => _FollowDialogState();
+}
+
+class _FollowDialogState extends State<_FollowDialog> {
+  List<MediaItem> _matches = const [];
+  bool _searching = false;
+  bool _acting = false;
+  String? _message;
+  FollowClient? _client;
+
+  @override
+  void initState() {
+    super.initState();
+    final platform = widget.store.followPlatform;
+    final account = widget.store.followAccount(platform);
+    if (account != null) {
+      _client = FollowClient(
+        platform: platform,
+        token: account.accessToken,
+      );
+    }
+    _search();
+  }
+
+  Future<void> _search() async {
+    if (widget.tmdbApiKey.trim().isEmpty) {
+      setState(() => _message = '请先到 设置 → 账号管理 配置 TMDB API Key，才能匹配作品');
+      return;
+    }
+    setState(() {
+      _searching = true;
+      _message = null;
+    });
+    try {
+      final matches = await TmdbService.search(
+        widget.tmdbApiKey,
+        widget.title,
+        kind: 'tv',
+      );
+      if (!mounted) return;
+      setState(() {
+        _matches = matches.take(5).toList();
+        _searching = false;
+      });
+      if (_matches.isEmpty) {
+        setState(() => _message = 'TMDB 没有找到匹配的作品，换个片名或稍后再试');
+      }
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _searching = false;
+        _message = 'TMDB 匹配失败：$error';
+      });
+    }
+  }
+
+  Future<void> _toggle(MediaItem match, bool followed) async {
+    final client = _client;
+    if (client == null || _acting) return;
+    final tmdbId = match.id.replaceFirst('tmdb-', '');
+    final key = 'follow-${client.platform.storageKey}-$tmdbId';
+    setState(() => _acting = true);
+    try {
+      FollowEntry? existing;
+      for (final entry in widget.store.follows) {
+        if (entry.key == key) {
+          existing = entry;
+          break;
+        }
+      }
+      if (followed && existing != null) {
+        await client.removeFollow(
+          externalId: existing.externalId,
+          tmdbId: tmdbId,
+        );
+        await widget.store.removeFollow(key);
+      } else {
+        await client.addFollow(
+          externalId: tmdbId,
+          tmdbId: tmdbId,
+          title: match.title,
+        );
+        await widget.store.addFollow(FollowEntry(
+          key: key,
+          title: match.title,
+          platform: client.platform,
+          externalId: tmdbId,
+          tmdbId: tmdbId,
+          poster: match.image ?? '',
+          addedAt: DateTime.now().millisecondsSinceEpoch,
+        ));
+      }
+      if (!mounted) return;
+      setState(() {
+        _acting = false;
+        _message = followed ? '已取消追更' : '已加入追更';
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _acting = false;
+        _message = '追更操作失败：$error';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Row(
+      children: [
+        const Expanded(child: Text('追更')),
+        Text(
+          widget.store.followPlatform.label,
+          style: const TextStyle(fontSize: 12, color: LcbColors.textSecondary),
+        ),
+      ],
+    ),
+    content: SizedBox(
+      width: 420,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '正在 ${widget.store.followPlatform.label} 里匹配「${widget.title}」',
+            style: const TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          if (_searching)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 260),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: _matches.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (_, i) {
+                  final match = _matches[i];
+                  final key = 'follow-${widget.store.followPlatform.storageKey}-'
+                      '${match.id.replaceFirst('tmdb-', '')}';
+                  final followed = widget.store.isFollowed(key);
+                  return ListTile(
+                    dense: true,
+                    title: Text(match.title),
+                    subtitle: match.year == null
+                        ? null
+                        : Text('${match.year}', style: const TextStyle(fontSize: 12)),
+                    trailing: FilledButton.tonal(
+                      onPressed: _acting ? null : () => _toggle(match, followed),
+                      child: Text(followed ? '取消追更' : '加入追更'),
+                    ),
+                  );
+                },
+              ),
+            ),
+          if (_message != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _message!,
+              style: const TextStyle(fontSize: 12.5, color: LcbColors.primary),
+            ),
+          ],
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('关闭'),
+      ),
+    ],
+  );
+}
 
 /// 收藏到：原版是收藏夹选择而非直接翻转一个布尔值。
 Future<FavoritePick?> showFavoriteFolderDialog(

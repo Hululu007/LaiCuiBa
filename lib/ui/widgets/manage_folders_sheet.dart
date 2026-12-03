@@ -80,32 +80,6 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
   }
 }
 
-/// 追剧页没有登录时的空态按钮：只说明去哪里登录，不假装已经授权。
-Future<void> showTraktLoginDialog(BuildContext context) => showRemoteDialog<void>(
-  context: context,
-  builder: (_) => AlertDialog(
-    backgroundColor: Colors.white,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    title: const Text(
-      'Trakt 追更',
-      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-    ),
-    content: const SizedBox(
-      width: 360,
-      child: Text(
-        '会打开浏览器的 Trakt 授权页，登录或注册后点授权即可。已授权的应用可在 Trakt 网站设置 → 已连接应用 里查看和撤销。',
-        style: TextStyle(fontSize: 13, color: LcbColors.settingsQuiet),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('知道了'),
-      ),
-    ],
-  ),
-);
-
 class _ManageFoldersDialog extends StatefulWidget {
   const _ManageFoldersDialog();
 
