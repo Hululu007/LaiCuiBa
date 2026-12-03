@@ -415,7 +415,7 @@ Future<void> _chooseFollowKind(
             ),
             const SizedBox(height: 10),
             const Text(
-              '短剧：记住这个资源的季数和集数，以后检查更新，不需要账号。\n'
+              '短剧：从原资源跟踪季数和集数，支持整季上新与逐集更新，不需要账号。\n'
               '平台：登录 Trakt 或 Bangumi 后按账号追更。',
               style: TextStyle(
                 fontSize: 12,

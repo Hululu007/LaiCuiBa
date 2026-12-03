@@ -14,6 +14,7 @@ import 'services/network_settings.dart';
 import 'services/node_channel.dart';
 import 'services/script_runtime.dart';
 import 'services/runtime_paths.dart';
+import 'services/short_drama_startup.dart';
 import 'services/spider_session.dart';
 import 'services/store.dart';
 import 'services/widgets/widget_models.dart';
@@ -150,6 +151,10 @@ Future<void> main() async {
       await windowManager.focus();
     });
   }
+
+  // 1.1.9「每次启动后台检查，发现更新后显示红点」。一次性静默检查，不是
+  // 常驻后台服务；运行时已就绪，fire-and-forget 不阻塞首帧。
+  unawaited(checkShortDramaOnStartup(store));
 
   runApp(LcbApp(store: store));
 }

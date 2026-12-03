@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/short_drama_follow.dart';
+import 'package:lai_cui_ba/services/short_drama_startup.dart';
 import 'package:lai_cui_ba/services/store.dart';
 
 MediaItem _item({
@@ -87,7 +88,34 @@ void main() {
       expect(result.failedKeys, isEmpty);
       expect(result.entries[0].episode, 20);
       expect(result.entries[0].hasUpdate, isTrue);
+      expect(result.entries[0].updateKind, 'episode');
+      expect(result.entries[0].lastFoundAt, 2);
+      expect(result.entries[0].updateLabel, '已更新，共 20 集');
       expect(result.entries[1].season, 2);
+      expect(result.entries[1].updateKind, 'season');
+      expect(result.entries[1].updateLabel, '新季上线 · 第 2 季');
+    });
+
+    test('整季与逐集同时变化按整季记，没变化时保留上次文案', () async {
+      final checker = ShortDramaChecker(
+        detailFetcher: (item) async => _item(episodes: 20, title: '短剧 第2季'),
+      );
+      final base = ShortDramaFollow.fromMedia(
+        _item(episodes: 12),
+        nowMs: 1,
+      ).copyWith(updateKind: 'episode', lastFoundAt: 1);
+      final first = await checker.checkAll([base], nowMs: 2);
+      expect(first.entries.single.updateKind, 'season');
+      expect(first.entries.single.lastFoundAt, 2);
+
+      final noChange = ShortDramaChecker(
+        detailFetcher: (item) async => _item(episodes: 20, title: '短剧 第2季'),
+      );
+      final second = await noChange.checkAll(first.entries, nowMs: 3);
+      expect(second.updatedCount, 0);
+      expect(second.entries.single.updateKind, 'season');
+      expect(second.entries.single.lastFoundAt, 2);
+      expect(second.entries.single.checkedAt, 3);
     });
 
     test('没更新不误报；网络失败保留原快照，不虚报更新', () async {
@@ -168,6 +196,86 @@ void main() {
       );
       expect(store.hasUnreadShortDramaUpdate, isFalse);
       expect(store.shortDramaFollows.single.hasUpdate, isFalse);
+    });
+
+    test('进入后已读只清红点，保留更新文案与检查时刻', () async {
+      var store = await freshStore();
+      await store.addShortDramaFollow(
+        ShortDramaFollow.fromMedia(_item(), nowMs: 1).copyWith(
+          hasUpdate: true,
+          updateKind: 'episode',
+          lastFoundAt: 5,
+          checkedAt: 9,
+        ),
+      );
+      await store.markShortDramaRead();
+      store = await AppStore.load();
+      final saved = store.shortDramaFollows.single;
+      expect(saved.hasUpdate, isFalse);
+      expect(store.hasUnreadShortDramaUpdate, isFalse);
+      expect(saved.updateKind, 'episode');
+      expect(saved.updateLabel, '已更新，共 12 集');
+      expect(saved.lastFoundAt, 5);
+      expect(saved.checkedAt, 9);
+    });
+
+    test('更新文案与发现时刻随 JSON 往返', () async {
+      var store = await freshStore();
+      await store.addShortDramaFollow(
+        ShortDramaFollow.fromMedia(_item(), nowMs: 1).copyWith(
+          updateKind: 'season',
+          lastFoundAt: 42,
+        ),
+      );
+      store = await AppStore.load();
+      final saved = store.shortDramaFollows.single;
+      expect(saved.updateKind, 'season');
+      expect(saved.lastFoundAt, 42);
+      expect(saved.updateLabel, '新季上线 · 第 1 季');
+    });
+  });
+
+  group('启动静默检查', () {
+    test('无追更记录直接返回，不拉取', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await AppStore.load();
+      expect(await checkShortDramaOnStartup(store, nowMs: 3), isFalse);
+    });
+
+    test('有更新时写回快照并留红点，失败保留原记录', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await AppStore.load();
+      await store.addShortDramaFollow(
+        ShortDramaFollow.fromMedia(_item(), nowMs: 1),
+      );
+      await store.addShortDramaFollow(
+        ShortDramaFollow.fromMedia(_item(id: 'fail'), nowMs: 1),
+      );
+      store.detailStub = (item) async {
+        if (item.id == 'fail') throw StateError('timeout');
+        return _item(id: item.id, episodes: 15);
+      };
+
+      final found = await checkShortDramaOnStartup(store, nowMs: 7);
+      expect(found, isTrue);
+      final byId = {for (final e in store.shortDramaFollows) e.vodId: e};
+      expect(byId['vod-1']!.episode, 15);
+      expect(byId['vod-1']!.hasUpdate, isTrue);
+      expect(byId['vod-1']!.updateKind, 'episode');
+      expect(store.hasUnreadShortDramaUpdate, isTrue);
+      expect(byId['fail']!.episode, 12);
+      expect(byId['fail']!.hasUpdate, isFalse);
+    });
+
+    test('源整体抛错不阻断启动，返回 false', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await AppStore.load();
+      await store.addShortDramaFollow(
+        ShortDramaFollow.fromMedia(_item(), nowMs: 1),
+      );
+      store.detailStub = (item) async => throw StateError('offline');
+      expect(await checkShortDramaOnStartup(store, nowMs: 3), isFalse);
+      expect(store.shortDramaFollows.single.episode, 12);
     });
   });
 }

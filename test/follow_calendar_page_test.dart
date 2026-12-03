@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:lai_cui_ba/core/detail_nav.dart';
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/follow_client.dart';
@@ -105,15 +106,84 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.pumpAndSettle(); // 进入后的已读是异步落盘
+
     expect(find.text('短剧追更  1 部'), findsOneWidget);
     expect(find.textContaining('已记录 3 集'), findsOneWidget);
-    expect(store.hasUnreadShortDramaUpdate, isTrue);
+    // 1.1.9「进入后自动已读」：进追剧页就清红点，不等检查。
+    expect(store.hasUnreadShortDramaUpdate, isFalse);
 
     await tester.tap(find.text('立即检查短剧更新'));
     await tester.pumpAndSettle();
 
     expect(store.shortDramaFollows.single.episode, 5);
-    expect(store.hasUnreadShortDramaUpdate, isFalse);
+    expect(find.textContaining('已更新，共 5 集'), findsOneWidget);
     expect(find.textContaining('发现 1 部短剧有更新'), findsOneWidget);
+  });
+
+  testWidgets('点短剧条目把加入时的站点与资源 id 交回原详情页', (tester) async {
+    final store = await AppStore.load();
+    await store.addShortDramaFollow(const ShortDramaFollow(
+      key: 'short-drama|site-b|vod-42',
+      title: '回源短剧',
+      siteKey: 'site-b',
+      vodId: 'vod-42',
+      sourceName: '某资源',
+      episode: 8,
+    ));
+    MediaItem? opened;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StoreScope(
+            store: store,
+            child: LcbDetailScope(
+              open: (item, {episodeIndex}) => opened = item,
+              child: const FollowCalendarPage(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('回源短剧'));
+    await tester.pumpAndSettle();
+
+    expect(opened, isNotNull);
+    expect(opened!.id, 'vod-42');
+    expect(opened!.siteKey, 'site-b');
+    expect(opened!.sourceName, '某资源');
+  });
+
+  testWidgets('进入后已读保留更新文案与最后更新时间', (tester) async {
+    final store = await AppStore.load();
+    await store.addShortDramaFollow(ShortDramaFollow(
+      key: 'short-drama|site-a|vod-1',
+      title: '短剧一',
+      siteKey: 'site-a',
+      vodId: 'vod-1',
+      episode: 20,
+      hasUpdate: true,
+      updateKind: 'episode',
+      lastFoundAt: DateTime(2026, 12, 3, 9, 7).millisecondsSinceEpoch,
+    ));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StoreScope(
+            store: store,
+            child: const FollowCalendarPage(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(store.hasUnreadShortDramaUpdate, isFalse);
+    expect(find.textContaining('已更新，共 20 集'), findsOneWidget);
+    expect(find.textContaining('最后更新：12-03 09:07'), findsOneWidget);
   });
 }

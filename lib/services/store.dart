@@ -2244,6 +2244,21 @@ class AppStore extends ChangeNotifier {
     await _persistShortDramaFollows();
   }
 
+  /// 进入追剧页后的红点已读：只清未读标记，不改快照/检查时刻/更新文案。
+  /// 与 [replaceShortDramaFollows] 的 markRead 区分：后者是检查完成后写回，
+  /// 这里只是看过，不能把「最后更新」「已更新」这些信息抹掉。
+  Future<void> markShortDramaRead() async {
+    if (!_shortDramaFollows.any((entry) => entry.hasUpdate)) return;
+    for (var i = 0; i < _shortDramaFollows.length; i++) {
+      final entry = _shortDramaFollows[i];
+      if (entry.hasUpdate) {
+        _shortDramaFollows[i] = entry.copyWith(hasUpdate: false);
+      }
+    }
+    notifyListeners();
+    await _persistShortDramaFollows();
+  }
+
   Future<void> _persistShortDramaFollows() async {
     await _prefs.setString(
       _kShortDramaFollows,

@@ -25,6 +25,8 @@ class ShortDramaFollow {
     this.addedAt = 0,
     this.checkedAt = 0,
     this.hasUpdate = false,
+    this.updateKind = '',
+    this.lastFoundAt = 0,
   });
 
   final String key;
@@ -49,6 +51,20 @@ class ShortDramaFollow {
 
   /// 发现过更新且用户还没进追更页看过。进入后清掉，等价于原版红点已读。
   final bool hasUpdate;
+
+  /// 最近一次发现的更新类型：'season' 整季上新 / 'episode' 逐集更新 / '' 无。
+  /// 1.1.9 明文「新季上线 ·」「已更新，共 N 集」靠它区分展示。
+  final String updateKind;
+
+  /// 最近一次发现更新的时刻（毫秒），用于「最后更新：」文案。
+  final int lastFoundAt;
+
+  /// 更新提示文案。没发现过更新时不显示，避免把「已记录 N 集」误说成更新。
+  String get updateLabel {
+    if (updateKind == 'season') return '新季上线 · 第 $season 季';
+    if (updateKind == 'episode') return '已更新，共 $episode 集';
+    return '';
+  }
 
   static String keyOf(MediaItem item) =>
       'short-drama|${item.siteKey ?? ''}|${item.id}';
@@ -79,6 +95,8 @@ class ShortDramaFollow {
     String? latest,
     int? checkedAt,
     bool? hasUpdate,
+    String? updateKind,
+    int? lastFoundAt,
   }) =>
       ShortDramaFollow(
         key: key,
@@ -93,6 +111,8 @@ class ShortDramaFollow {
         addedAt: addedAt,
         checkedAt: checkedAt ?? this.checkedAt,
         hasUpdate: hasUpdate ?? this.hasUpdate,
+        updateKind: updateKind ?? this.updateKind,
+        lastFoundAt: lastFoundAt ?? this.lastFoundAt,
       );
 
   Map<String, dynamic> toJson() => {
@@ -108,6 +128,8 @@ class ShortDramaFollow {
     'addedAt': addedAt,
     'checkedAt': checkedAt,
     'hasUpdate': hasUpdate,
+    'updateKind': updateKind,
+    'lastFoundAt': lastFoundAt,
   };
 
   factory ShortDramaFollow.fromJson(Map<String, dynamic> json) =>
@@ -124,6 +146,8 @@ class ShortDramaFollow {
         addedAt: json['addedAt'] as int? ?? 0,
         checkedAt: json['checkedAt'] as int? ?? 0,
         hasUpdate: json['hasUpdate'] as bool? ?? false,
+        updateKind: json['updateKind'] as String? ?? '',
+        lastFoundAt: json['lastFoundAt'] as int? ?? 0,
       );
 
   /// 「第2季」「S02」「Season 2」都算季；取不到按 1 季，不当成更新。
@@ -206,14 +230,22 @@ class ShortDramaChecker {
         }
         final season = ShortDramaFollow.parseSeason(fresh);
         final episode = ShortDramaFollow.parseEpisode(fresh);
-        final changed = season > follow.season || episode > follow.episode;
+        final seasonUp = season > follow.season;
+        final episodeUp = episode > follow.episode;
+        final changed = seasonUp || episodeUp;
         if (changed) updated.add(follow.key);
+        // 整季与逐集同时发生时按整季记，提示更准确；没变化就保留上一次的
+        // 更新类型与发现时刻，让「已更新，共 N 集 / 最后更新」稳定展示。
         entries.add(follow.copyWith(
-          season: season > follow.season ? season : follow.season,
-          episode: episode > follow.episode ? episode : follow.episode,
+          season: seasonUp ? season : follow.season,
+          episode: episodeUp ? episode : follow.episode,
           latest: fresh.latest ?? follow.latest,
           checkedAt: nowMs,
           hasUpdate: changed || follow.hasUpdate,
+          updateKind: changed
+              ? (seasonUp ? 'season' : 'episode')
+              : follow.updateKind,
+          lastFoundAt: changed ? nowMs : follow.lastFoundAt,
         ));
       } on Object {
         // 网络或源解析失败时保留原记录与原快照，下一次还能重新检查。

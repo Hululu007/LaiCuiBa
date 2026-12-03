@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/detail_nav.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
@@ -32,10 +35,22 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
   FollowPlatform? _loadedFor;
   bool _shortChecking = false;
   String? _shortMessage;
+  bool _readMarked = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // 1.1.9「发现更新后『我的』显示红点，进入后自动已读」。进入追剧页即清
+    // 导航红点，只清标记、保留「已更新 / 最后更新」文案。
+    if (!_readMarked) {
+      _readMarked = true;
+      final store = StoreScope.of(context);
+      // 必须等这一帧 build 完再 notifyListeners，否则 InheritedNotifier 在
+      // build 中途变脏会触发 framework 的 !_dirty 断言。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(store.markShortDramaRead());
+      });
+    }
     _loadIfNeeded();
   }
 
@@ -125,6 +140,38 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
               : '发现 ${result.updatedCount} 部短剧有更新'
           : '检查完成，${result.failedKeys.length} 部暂时查不到（保留原记录）';
     });
+  }
+
+  /// 「最后更新」用发现更新的时刻，没查过就退化到检查时刻，都没有就不显示。
+  String _shortDramaSubtitle(ShortDramaFollow follow) {
+    final buffer = StringBuffer('已记录 ${follow.episode} 集');
+    if (follow.latest.isNotEmpty) buffer.write(' · ${follow.latest}');
+    final label = follow.updateLabel;
+    if (label.isNotEmpty) buffer.write(' · $label');
+    final at = follow.lastFoundAt > 0 ? follow.lastFoundAt : follow.checkedAt;
+    if (at > 0) {
+      final dt = DateTime.fromMillisecondsSinceEpoch(at);
+      final mm = dt.month.toString().padLeft(2, '0');
+      final dd = dt.day.toString().padLeft(2, '0');
+      final hh = dt.hour.toString().padLeft(2, '0');
+      final mi = dt.minute.toString().padLeft(2, '0');
+      buffer.write(' · 最后更新：$mm-$dd $hh:$mi');
+    }
+    buffer.write(' · 点击打开原资源 · 长按取消追更');
+    return buffer.toString();
+  }
+
+  Future<void> _openShortDramaSource(ShortDramaFollow follow) async {
+    if (follow.siteKey.isEmpty || follow.vodId.isEmpty) return;
+    LcbDetailScope.openOf(
+      context,
+      MediaItem(
+        id: follow.vodId,
+        title: follow.title,
+        siteKey: follow.siteKey,
+        sourceName: follow.sourceName,
+      ),
+    );
   }
 
   Future<void> _removeShortDrama(String key) async {
@@ -305,14 +352,15 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                   ],
                 ),
                 subtitle: Text(
-                  '已记录 ${follow.episode} 集'
-                  '${follow.latest.isEmpty ? '' : ' · ${follow.latest}'}'
-                  ' · 长按取消追更',
+                  _shortDramaSubtitle(follow),
                   style: const TextStyle(
                     fontSize: 12,
                     color: LcbColors.textSecondary,
                   ),
                 ),
+                // 1.1.9「打开追更时的资源」：把加入时的站点 + 资源 id 交回
+                // 真源层重拉详情，回到用户追更的那部作品。
+                onTap: () => _openShortDramaSource(follow),
                 onLongPress: () => _removeShortDrama(follow.key),
               ),
             const Divider(height: 24),
