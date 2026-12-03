@@ -139,6 +139,29 @@ void main() {
         'https://cdn.example/172436-a.m3u8');
   });
 
+  test('category retries with tid when the interface only reads tid', () async {
+    final queries = <Map<String, String>>[];
+    serve((request) {
+      final query = request.uri.queryParameters;
+      queries.add(query);
+      // 电影天堂 answers with an empty list when `t` is present; only `tid`
+      // returns rows. Sending both still fails because it prefers `t`.
+      final rows = query.containsKey('t')
+          ? <Map<String, dynamic>>[]
+          : [vod(id: 172436)];
+      respond(request, {'list': rows});
+    });
+    client = CmsSource(site());
+    final page = await client!.category('1');
+
+    expect(page.items, hasLength(1));
+    expect(queries, hasLength(2));
+    expect(queries.first['t'], '1');
+    expect(queries.first.containsKey('tid'), isFalse);
+    expect(queries.last['tid'], '1');
+    expect(queries.last.containsKey('t'), isFalse);
+  });
+
   test('detail resolves a final stream URL without a second call', () async {
     var calls = 0;
     serve((request) {

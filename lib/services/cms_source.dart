@@ -63,7 +63,12 @@ class CmsSource {
   Future<List<SpiderClass>> home() async =>
       (await homeFull())?.classes ?? const [];
 
-  /// One page of a category. `t` is the CMS type id and `pg` the page number.
+  /// One page of a category. `pg` is the page number.
+  ///
+  /// Most interfaces read the category id from `t`, but some (e.g. 电影天堂)
+  /// only honour `tid` and return an empty list when `t` is present. Sending
+  /// both does not work -- those interfaces pick `t` first and stay empty --
+  /// so retry with `tid` alone only when the standard call came back empty.
   Future<SpiderList> category(
     String tid, {
     String page = '1',
@@ -71,7 +76,12 @@ class CmsSource {
   }) async {
     final json = await _call({'ac': 'detail', 't': tid, 'pg': page});
     if (json == null) return _emptyList;
-    return _listFrom(json);
+    final list = _listFrom(json);
+    if (list.items.isNotEmpty) return list;
+
+    final byTid = await _call({'ac': 'detail', 'tid': tid, 'pg': page});
+    if (byTid == null) return list;
+    return _listFrom(byTid);
   }
 
   /// Keyword search. CMS uses `wd`; `strict` has no equivalent on this
