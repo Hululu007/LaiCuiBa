@@ -21,16 +21,23 @@ class GridPage extends StatefulWidget {
     required this.title,
     required this.typeId,
     this.filters = const {},
+    this.items,
   });
 
   /// The rail's title, which is also the category's display name.
   final String title;
 
-  /// The site's category id behind that rail.
+  /// The site's category id behind that rail. Empty for a local rail (an IPTV
+  /// group) whose items came with the home feed.
   final String typeId;
 
   /// The browse panel's narrowing picks (`class` / `area` / `year` / `by`).
   final Map<String, String> filters;
+
+  /// A local rail's whole list, already fetched with the home page. When set,
+  /// the grid shows these instead of asking the source for paged categories --
+  /// an IPTV group has no site or category id to ask for.
+  final List<MediaItem>? items;
 
   @override
   State<GridPage> createState() => _GridPageState();
@@ -79,6 +86,21 @@ class _GridPageState extends State<GridPage> {
   Future<void> _loadNext() async {
     if (_loading) return;
     if (_page > 0 && _page >= _pageCount) return;
+    final local = widget.items;
+    if (local != null) {
+      // The home feed already carries every channel of this group. Paste them
+      // once and stop: there is no site to page through for an IPTV group.
+      setState(() {
+        _items.addAll(local);
+        for (final item in local) {
+          final key = item.id.isNotEmpty ? item.id : item.title;
+          _seen.add(key);
+        }
+        _page = 1;
+        _pageCount = 1;
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _failed = false;
@@ -241,15 +263,19 @@ class _GridPageState extends State<GridPage> {
                               color: LcbColors.primary,
                             ),
                           )
-                        : (!_failed && _page >= _pageCount && _pageCount > 1
-                              ? Text(
-                                  '共 ${_items.length} 部',
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    color: LcbColors.textTertiary,
-                                  ),
-                                )
-                              : null),
+                        : (!_failed &&
+                              _page >= _pageCount &&
+                              (widget.items != null || _pageCount > 1)
+                          ? Text(
+                              widget.items != null
+                                  ? '共 ${_items.length} 个频道'
+                                  : '共 ${_items.length} 部',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: LcbColors.textTertiary,
+                              ),
+                            )
+                          : null),
                   ),
                 ),
               ),

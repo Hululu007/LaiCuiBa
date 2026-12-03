@@ -3,8 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/core/store_scope.dart';
+import 'package:lai_cui_ba/main.dart' show LcbApp;
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/ui/pages/detail_page.dart';
+import 'package:lai_cui_ba/ui/pages/grid_page.dart';
 import 'package:lai_cui_ba/ui/pages/home_page.dart';
 
 /// The live list's channels are the front page. A source can be detected as
@@ -45,6 +48,54 @@ void main() {
     expect(find.text('还没有可用的来源'), findsNothing);
     expect(find.text('测试频道'), findsWidgets);
     expect(find.text('测试分组'), findsWidgets);
+  });
+
+  testWidgets('直播分组的查看全部打开整组频道网格', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final store = await AppStore.load();
+    final list = StringBuffer('#EXTM3U\n');
+    for (var i = 1; i <= 230; i++) {
+      list.writeln('#EXTINF:-1 group-title="卫视",频道$i');
+      list.writeln('https://cdn.example/ch$i.m3u8');
+    }
+    store.liveTextStub = (url) async => (
+      text: list.toString(),
+      latencyMs: 8,
+      error: null,
+    );
+    final id = await store.addSource(
+      const SourceInfo(
+        id: 'live-more',
+        type: 'live',
+        name: '整组直播',
+        url: 'https://example.com/full.m3u',
+      ),
+    );
+    await store.selectSource(id);
+
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pumpAndSettle();
+
+    // 直播没有站点分类 id，以前这里没有「查看全部」，只能一直横滑。
+    expect(find.text('查看全部'), findsOneWidget);
+    expect(find.text('只显示前'), findsNothing);
+
+    await tester.tap(find.text('查看全部'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(GridPage), findsOneWidget);
+    expect(
+      tester.widget<GridPage>(find.byType(GridPage)).items,
+      hasLength(230),
+    );
+    // 点击网格里的频道仍走原有的详情/播放路径。
+    await tester.tap(find.text('频道1'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DetailPage), findsOneWidget);
   });
 
   testWidgets('直播源拉不到列表时说明原因，不回落空态', (tester) async {

@@ -70,6 +70,28 @@ void main() {
       expect(item.withDetail(title: '新标题').live, isTrue);
     });
 
+    test('一组的频道全部留下，不再截到 200 个', () async {
+      final buffer = StringBuffer('#EXTM3U\n');
+      for (var i = 1; i <= 230; i++) {
+        buffer.writeln('#EXTINF:-1 group-title="卫视",频道$i');
+        buffer.writeln('https://cdn.example/ch$i.m3u8');
+      }
+      final catalogue = LiveCatalogue(
+        fetch: (url) async => (
+          text: buffer.toString(),
+          latencyMs: 4,
+          error: null,
+        ),
+      );
+
+      final feed = await catalogue.load(_source());
+
+      expect(feed.sections, hasLength(1));
+      expect(feed.sections.single.items, hasLength(230));
+      expect(feed.sections.single.items.last.title, '频道230');
+      expect(feed.note, isNull);
+    });
+
     test('拉取失败和空列表都明确报错', () async {
       final failed = LiveCatalogue(
         fetch: (url) async => (text: null, latencyMs: 3, error: '请求超时（20 秒）'),

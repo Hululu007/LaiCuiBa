@@ -371,14 +371,21 @@ class _HomePageState extends State<HomePage> {
                           child: SectionHeader(
                             title: section.title,
                             // 影院库（挂载）这类不是站点分类，没有 id 就不该
-                            // 假装点得进去。
-                            onMore: section.typeId == null
-                                ? null
-                                : () => LcbGridScope.openOf(
+                            // 假装点得进去；直播分组虽然没有站点分类，频道
+                            // 却已经随首页拿到了，可以把整组铺成网格。
+                            onMore: section.typeId != null
+                                ? () => LcbGridScope.openOf(
                                     context,
                                     section.title,
                                     section.typeId,
-                                  ),
+                                  )
+                                : store.hasLiveHome
+                                ? () => LcbGridScope.openLocalOf(
+                                    context,
+                                    section.title,
+                                    section.items,
+                                  )
+                                : null,
                           ),
                         ),
                         const SizedBox(height: 17),

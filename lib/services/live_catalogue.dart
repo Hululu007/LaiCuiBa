@@ -34,7 +34,6 @@ class LiveCatalogue {
   final LiveTextFetcher _fetch;
 
   static const maxSections = 20;
-  static const maxItemsPerSection = 200;
   static const defaultGroup = '直播频道';
 
   Future<CatalogueFeed> load(SourceInfo source) async {
@@ -57,13 +56,13 @@ class LiveCatalogue {
     final sections = <HomeSection>[];
     for (final entry in groups.entries.take(maxSections)) {
       if (sections.length >= maxSections) break;
+      // Keep the whole group: its rail shows a sample, and 「查看全部」opens
+      // this same list as a grid. Truncating here used to hide channels from
+      // both, with no way to reach the rest.
       sections.add(
         HomeSection(
           title: entry.key,
-          items: [
-            for (final channel in entry.value.take(maxItemsPerSection))
-              _itemOf(channel, source.name),
-          ],
+          items: [for (final channel in entry.value) _itemOf(channel, source.name)],
         ),
       );
     }
@@ -72,7 +71,7 @@ class LiveCatalogue {
       sections: sections,
       siteName: source.name,
       note: shown < channels.length
-          ? '只显示前 $shown 个频道（一共 ${channels.length} 个）'
+          ? '只显示前 ${sections.length} 个分组（一共 ${channels.length} 个频道）'
           : null,
     );
   }

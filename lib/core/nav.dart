@@ -65,7 +65,12 @@ class LcbNavScope extends InheritedWidget {
 /// site category, and inventing an id for it would ask the source for
 /// something that does not exist.
 class LcbGridScope extends InheritedWidget {
-  const LcbGridScope({super.key, required this.open, required super.child});
+  const LcbGridScope({
+    super.key,
+    required this.open,
+    this.openLocal,
+    required super.child,
+  });
 
   final void Function(
     String title,
@@ -73,6 +78,12 @@ class LcbGridScope extends InheritedWidget {
     Map<String, String> filters,
   )
   open;
+
+  /// A rail that is not a site category (an IPTV group) still owns a real set
+  /// of channels. They are already in memory, so this opens the same grid with
+  /// those items instead of inventing a category id and asking the source for
+  /// pages it cannot answer.
+  final void Function(String title, List<MediaItem> items)? openLocal;
 
   static LcbGridScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<LcbGridScope>();
@@ -87,6 +98,18 @@ class LcbGridScope extends InheritedWidget {
     maybeOf(context)?.open(title, typeId, filters);
   }
 
+  /// Opens the full list of a local rail. No-op when no shell is above (widget
+  /// tests that render a page alone).
+  static void openLocalOf(
+    BuildContext context,
+    String? title,
+    List<MediaItem> items,
+  ) {
+    if (title == null || items.isEmpty) return;
+    maybeOf(context)?.openLocal?.call(title, items);
+  }
+
   @override
-  bool updateShouldNotify(LcbGridScope oldWidget) => open != oldWidget.open;
+  bool updateShouldNotify(LcbGridScope oldWidget) =>
+      open != oldWidget.open || openLocal != oldWidget.openLocal;
 }

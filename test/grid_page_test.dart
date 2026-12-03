@@ -74,6 +74,30 @@ void main() {
     expect(fake.pages, ['1', '2']);
   });
 
+  testWidgets('本地列表整组铺开，不向源要分类页', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final fake = _PagedHost();
+    final store = await storeWith(fake);
+    final channels = [
+      for (var i = 1; i <= 5; i++)
+        MediaItem(id: 'ch$i', title: '频道$i', live: true),
+    ];
+
+    await tester.pumpWidget(
+      host(store, GridPage(title: '卫视', typeId: '', items: channels)),
+    );
+    await tester.pump();
+
+    expect(find.text('频道5'), findsOneWidget);
+    expect(find.text('共 5 个频道'), findsOneWidget);
+    // IPTV 分组没有站点分类， grid 不该把它的标题当 id 去问源。
+    expect(fake.pages, isEmpty);
+  });
+
   testWidgets('面板挑的条件原样交给源', (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1.0;

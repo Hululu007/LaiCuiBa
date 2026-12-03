@@ -101,7 +101,12 @@ class _ShellState extends State<Shell> {
   /// Non-null while a home rail's 「查看全部」 grid is open. The detail page
   /// can be pushed on top of it, so going back from a poster returns to the
   /// grid rather than to 首页.
-  ({String title, String typeId, Map<String, String> filters})? _grid;
+  ///
+  /// [items] is set for a local rail with no site category behind it (an IPTV
+  /// group): its channels came with the home feed, so the grid reads them
+  /// instead of asking the source for pages.
+  ({String title, String typeId, Map<String, String> filters, List<MediaItem>? items})?
+  _grid;
 
   /// Non-null while the full-screen player is open on top of the shell.
   _PlayerSession? _player;
@@ -277,7 +282,23 @@ class _ShellState extends State<Shell> {
     setState(() {
       _detail = null;
       _detailEpisode = null;
-      _grid = (title: title, typeId: typeId, filters: filters);
+      _grid = (title: title, typeId: typeId, filters: filters, items: null);
+    });
+    _header.push(title, _closeGrid, showSearch: false);
+  }
+
+  /// 「查看全部」for an IPTV group: the channels are already in the home feed,
+  /// so the grid shows all of them without a category request.
+  void _openLocalGrid(String title, List<MediaItem> items) {
+    setState(() {
+      _detail = null;
+      _detailEpisode = null;
+      _grid = (
+        title: title,
+        typeId: '',
+        filters: const {},
+        items: List.unmodifiable(items),
+      );
     });
     _header.push(title, _closeGrid, showSearch: false);
   }
@@ -618,10 +639,13 @@ class _ShellState extends State<Shell> {
     final grid = _grid;
     if (grid != null) {
       return GridPage(
-        key: ValueKey('grid-${grid.typeId}-${grid.filters.hashCode}'),
+        key: ValueKey(
+          'grid-${grid.typeId}-${grid.filters.hashCode}-${grid.items?.length ?? 0}',
+        ),
         title: grid.title,
         typeId: grid.typeId,
         filters: grid.filters,
+        items: grid.items,
       );
     }
     switch (_page) {
@@ -800,6 +824,7 @@ class _ShellState extends State<Shell> {
                 play: _playItem,
                 child: LcbGridScope(
                   open: _openGrid,
+                  openLocal: _openLocalGrid,
                   child: LcbPageHeaderScope(
                     controller: _header,
                     child: CallbackShortcuts(
