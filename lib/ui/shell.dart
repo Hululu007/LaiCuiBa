@@ -19,6 +19,7 @@ import '../services/player/line_auto_switch.dart';
 import '../services/demo_data.dart';
 import '../services/play_target.dart';
 import '../services/short_drama_preload.dart';
+import '../services/short_drama_preload_coordinator.dart';
 import '../services/ai/subtitle_translate.dart';
 import '../services/store.dart';
 import '../services/track_choice.dart';
@@ -119,6 +120,15 @@ class _ShellState extends State<Shell> {
   /// shell 结合设置判断。
   final ShortDramaPreloader _preloader = ShortDramaPreloader();
 
+  /// 预载状态机（触发窗口、失败重试、提示文案）与延迟/重试计时器。
+  final ShortDramaPreloadCoordinator _preloadCoord =
+      ShortDramaPreloadCoordinator();
+  Timer? _preloadTimer;
+
+  /// 播放页顶部临时提示：预载开始/失败/完成时由 shell 写入，播放页监听后
+  /// 走自己的 `_showNotice`，避免把 notice 控件搬进 shell。
+  final ValueNotifier<String> preloadNotice = ValueNotifier<String>('');
+
   static String _lineAttemptKey(MediaItem item, int? episode) =>
       '${item.id}|${episode ?? -1}';
 
@@ -182,6 +192,8 @@ class _ShellState extends State<Shell> {
     _resources.dispose();
     _bossKey.dispose();
     _navFocus.dispose();
+    _preloadTimer?.cancel();
+    preloadNotice.dispose();
     super.dispose();
   }
 
@@ -482,6 +494,8 @@ class _ShellState extends State<Shell> {
         ? lines[lineIndex]
         : '';
     if (lineName.isNotEmpty) _store.savePlayLine(item, lineName);
+    // 换集/切线路是新的播放会话，预载计时与状态全部重置。
+    _resetPreload();
     // 上一集预载好的文件直接拿来播；url 仍是源地址，投屏和历史不受影响。
     final cached = _preloader.cachedPathFor(url);
     setState(() {
@@ -506,10 +520,12 @@ class _ShellState extends State<Shell> {
     });
   }
 
-  /// mpv 报出这一集的真实时长后，才判断要不要缓存下一集。
+  /// mpv 报出这一集的真实时长后，安排「临近结尾」再检测并缓存下一集。
   ///
-  /// 只对直链视频生效：猫源/TVBox 的 `play` 动作返回的是输入地址，真正的流要
-  /// 再问一次源，盲目下载只会得到错误内容。m3u8 是清单文件，也不是视频本身。
+  /// 1.1.9「（剩余）N 分钟时，检测并缓存下一集」：不是一开局就下载。用
+  /// [Timer] 延迟到剩余时长进入触发窗口，避免占用开播时的带宽，也避免每帧
+  /// 进度回调。只对直链视频生效：猫源/TVBox 的 `play` 返回输入地址，m3u8 是
+  /// 清单文件，都不是能缓存的视频本身。
   void _onDurationChanged(Duration duration) {
     final session = _player;
     if (session == null || duration <= Duration.zero) return;
@@ -520,7 +536,8 @@ class _ShellState extends State<Shell> {
     )) {
       return;
     }
-    if (!_store.settings.shortDramaPreload || _store.resolvesPlayUrl) return;
+    final settings = _store.settings;
+    if (!settings.shortDramaPreload || _store.resolvesPlayUrl) return;
     final index = session.episodeIndex;
     if (index == null) return;
     final lines = session.item.playLines;
@@ -528,15 +545,61 @@ class _ShellState extends State<Shell> {
     final eps = lines[session.lineIndex].episodes;
     if (index + 1 >= eps.length) return;
     final next = eps[index + 1].url;
-    if (!ShortDramaPreloader.isDirectVideo(next)) return;
-    unawaited(
-      _preloader.preload(
-        next,
-        headers: session.headers,
-        currentDuration: duration,
-        maxDuration: Duration(minutes: _store.settings.preloadMaxMinutes),
-      ),
+    final aheadMinutes = settings.preloadMaxMinutes;
+    // 用协调器判断这一集是否够短、下一集是不是短剧、是否已有缓存。
+    if (!_preloadCoord.shouldTrigger(
+      enabled: settings.shortDramaPreload,
+      nextIsDirectVideo: ShortDramaPreloader.isDirectVideo(next),
+      alreadyCached: _preloader.cachedPathFor(next) != null,
+      currentDuration: duration,
+      aheadMinutes: aheadMinutes,
+    )) {
+      return;
+    }
+    // 提前量 = 本集时长 - 触发窗口；短剧可能整集都短于窗口，那就立刻检查。
+    final delay = duration - Duration(minutes: aheadMinutes);
+    _preloadTimer?.cancel();
+    _preloadTimer = Timer(
+      delay > Duration.zero ? delay : Duration.zero,
+      () => _runPreload(session, next, duration, aheadMinutes),
     );
+  }
+
+  /// 真正执行一次预载，处理结果（成功/不是短剧/超上限/失败重试）。
+  Future<void> _runPreload(
+    _PlayerSession session,
+    String next,
+    Duration currentDuration,
+    int aheadMinutes,
+  ) async {
+    if (!mounted || !identical(_player, session)) return;
+    if (!_preloadCoord.markStarted()) return;
+    preloadNotice.value = _preloadCoord.notice;
+    final outcome = await _preloader.preloadDetailed(
+      next,
+      headers: session.headers,
+      currentDuration: currentDuration,
+      maxDuration: Duration(minutes: aheadMinutes),
+    );
+    if (!mounted || !identical(_player, session)) return;
+    final retry = _preloadCoord.markOutcome(outcome);
+    preloadNotice.value = _preloadCoord.notice;
+    if (retry) {
+      // 「稍后自动重试」：退避一点再试，失败次数由协调器计数封顶。
+      _preloadTimer?.cancel();
+      _preloadTimer = Timer(
+        Duration(seconds: 5 * _preloadCoord.attempts),
+        () => _runPreload(session, next, currentDuration, aheadMinutes),
+      );
+    }
+  }
+
+  /// 换集/关闭/切线路时取消挂起的预载，避免给上一集下载下一集。
+  void _resetPreload() {
+    _preloadTimer?.cancel();
+    _preloadTimer = null;
+    _preloadCoord.reset();
+    preloadNotice.value = '';
   }
 
   /// The tail the viewer configured was reached. A series moves on to the next
@@ -564,7 +627,21 @@ class _ShellState extends State<Shell> {
         _lineAttemptKey(session.item, session.episodeIndex),
       );
     }
+    // 1.1.9「下一集预载未完成」：退出时若还在下载/重试，如实提示一次。
+    final unfinished = _preloadCoord.noticeOnClose();
+    _resetPreload();
+    if (unfinished.isNotEmpty) {
+      // ignore: unawaited_futures
+      _showShellNotice(unfinished);
+    }
     setState(() => _player = null);
+  }
+
+  /// 退出播放后的提示走外层 Scaffold 的临时消息，不依赖已关闭的播放页。
+  Future<void> _showShellNotice(String text) async {
+    preloadNotice.value = text;
+    await Future<void>.delayed(const Duration(seconds: 3));
+    if (preloadNotice.value == text) preloadNotice.value = '';
   }
 
   /// The viewer picked another line in the player's track panel. The URL has
@@ -809,6 +886,7 @@ class _ShellState extends State<Shell> {
             onEpisode: (i) => _openPlayer(player.item, i, player.lineIndex),
             onOutro: () => _onOutro(player),
             onDurationChanged: _onDurationChanged,
+            preloadNotice: preloadNotice,
             onClose: _closePlayer,
             onProgress: (pos, dur) =>
                 _recordProgress(player, position: pos, duration: dur),

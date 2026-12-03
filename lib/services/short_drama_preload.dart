@@ -7,6 +7,16 @@ import 'package:path/path.dart' as p;
 import 'network_settings.dart';
 import 'source_import.dart' show appDataDirectory;
 
+/// 一次预载的结果。区分「不是短剧」「超过单集上限」「网络失败」,
+/// 让上层按 1.1.9 明文给用户不同的说明，而不是一律静默。
+enum PreloadOutcome {
+  success,
+  alreadyCached,
+  notDirectVideo,
+  tooLarge,
+  failed,
+}
+
 /// Disk cache for the next episode of a short drama.
 ///
 /// The setting only makes sense for a work whose episodes are direct video
@@ -68,20 +78,39 @@ class ShortDramaPreloader {
 
   /// Downloads [url] once. Never throws: a failed preload simply means the
   /// viewer streams the next episode as they would have without this feature.
+  /// 兼容旧调用：只想成功/失败时用这个；要区分原因用 [preloadDetailed]。
   Future<bool> preload(
     String url, {
     Map<String, String> headers = const {},
     required Duration currentDuration,
     required Duration maxDuration,
+  }) async =>
+      (await preloadDetailed(
+        url,
+        headers: headers,
+        currentDuration: currentDuration,
+        maxDuration: maxDuration,
+      )) == PreloadOutcome.success;
+
+  /// 同 [preload]，但把「不是短剧 / 超过单集上限 / 网络失败」分开返回，供
+  /// 状态机按原版文案提示。从不抛异常。
+  Future<PreloadOutcome> preloadDetailed(
+    String url, {
+    Map<String, String> headers = const {},
+    required Duration currentDuration,
+    required Duration maxDuration,
+    int? maxBytesOverride,
   }) async {
+    final byteLimit = maxBytesOverride ?? maxBytes;
     if (!shouldPreload(
       enabled: true,
       current: currentDuration,
       max: maxDuration,
     )) {
-      return false;
+      return PreloadOutcome.notDirectVideo;
     }
-    if (!isDirectVideo(url) || cachedPathFor(url) != null) return false;
+    if (!isDirectVideo(url)) return PreloadOutcome.notDirectVideo;
+    if (cachedPathFor(url) != null) return PreloadOutcome.alreadyCached;
 
     final client =
         _client ??
@@ -110,7 +139,7 @@ class ShortDramaPreloader {
       );
       if (response.statusCode != HttpStatus.ok) {
         await response.drain<void>();
-        return false;
+        return PreloadOutcome.failed;
       }
 
       partial = File(p.join(directory.path, '${keyFor(url)}.cache.part'));
@@ -119,7 +148,7 @@ class ShortDramaPreloader {
       var tooBig = false;
       await for (final chunk in response) {
         bytes += chunk.length;
-        if (bytes > maxBytes) {
+        if (bytes > byteLimit) {
           tooBig = true;
           break;
         }
@@ -127,22 +156,27 @@ class ShortDramaPreloader {
       }
       await sink.close();
       sink = null;
-      if (tooBig || bytes == 0) {
+      if (tooBig) {
         await partial.delete();
         partial = null;
-        return false;
+        return PreloadOutcome.tooLarge;
+      }
+      if (bytes == 0) {
+        await partial.delete();
+        partial = null;
+        return PreloadOutcome.failed;
       }
       final target = File(p.join(directory.path, '${keyFor(url)}.cache'));
       if (target.existsSync()) {
         await partial.delete();
         partial = null;
-        return false;
+        return PreloadOutcome.alreadyCached;
       }
       await partial.rename(target.path);
       partial = null;
-      return true;
+      return PreloadOutcome.success;
     } on Object {
-      return false;
+      return PreloadOutcome.failed;
     } finally {
       await sink?.close().catchError((Object _) {});
       if (partial != null && partial.existsSync()) {

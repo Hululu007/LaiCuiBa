@@ -947,7 +947,8 @@ class _SettingsPageState extends State<SettingsPage> {
     final removed = await _preloadCache.clear();
     if (!mounted) return;
     _refreshPreloadCache();
-    _toast('已清除 $removed 个预载缓存文件');
+    // 1.1.9 明文「短剧预载缓存已清理」，数量附在后面让用户知道清了多少。
+    _toast(removed > 0 ? '短剧预载缓存已清理（$removed 个文件）' : '短剧预载缓存已清理');
   }
 
   /// 浏览器 UA：留空回到平台默认值。改完立刻影响新的抓取/播放请求。

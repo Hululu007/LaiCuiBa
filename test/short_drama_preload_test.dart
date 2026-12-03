@@ -8,19 +8,23 @@ void main() {
   HttpServer? server;
   late String base;
   var hits = 0;
+  late List<int> bodyBytes;
+  var failWithStatus = false;
 
   setUp(() async {
     scratch = await Directory.systemTemp.createTemp('lcb-preload-');
     ShortDramaPreloader.testDirectory = scratch;
     hits = 0;
+    bodyBytes = <int>[1, 2, 3, 4, 5];
+    failWithStatus = false;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     base = 'http://127.0.0.1:${server!.port}';
     server!.listen((request) {
       hits++;
       request.response
-        ..statusCode = HttpStatus.ok
+        ..statusCode = failWithStatus ? HttpStatus.internalServerError : HttpStatus.ok
         ..headers.contentType = ContentType.parse('video/mp4')
-        ..add(<int>[1, 2, 3, 4, 5]);
+        ..add(bodyBytes);
       request.response.close();
     });
   });
@@ -128,5 +132,67 @@ void main() {
       isFalse,
     );
     expect(hits, 0);
+  });
+
+  test('preloadDetailed 区分成功、已缓存、不是短剧、超上限与失败', () async {
+    final preloader = ShortDramaPreloader();
+    const current = Duration(minutes: 3);
+    const max = Duration(minutes: 5);
+    final url = '$base/ep02.mp4';
+
+    expect(
+      await preloader.preloadDetailed(
+        url,
+        currentDuration: current,
+        maxDuration: max,
+      ),
+      PreloadOutcome.success,
+    );
+    expect(
+      await preloader.preloadDetailed(
+        url,
+        currentDuration: current,
+        maxDuration: max,
+      ),
+      PreloadOutcome.alreadyCached,
+    );
+    expect(
+      await preloader.preloadDetailed(
+        '$base/index.m3u8',
+        currentDuration: current,
+        maxDuration: max,
+      ),
+      PreloadOutcome.notDirectVideo,
+    );
+    expect(
+      await preloader.preloadDetailed(
+        '$base/ep03.mp4',
+        currentDuration: const Duration(minutes: 8),
+        maxDuration: max,
+      ),
+      PreloadOutcome.notDirectVideo,
+    );
+
+    // 超过单集字节上限：把上限压到 2 字节，5 字节的响应体必然超限。
+    expect(
+      await preloader.preloadDetailed(
+        '$base/ep05.mp4',
+        currentDuration: current,
+        maxDuration: max,
+        maxBytesOverride: 2,
+      ),
+      PreloadOutcome.tooLarge,
+    );
+
+    // HTTP 失败算网络失败，可重试。
+    failWithStatus = true;
+    expect(
+      await preloader.preloadDetailed(
+        '$base/ep04.mp4',
+        currentDuration: current,
+        maxDuration: max,
+      ),
+      PreloadOutcome.failed,
+    );
   });
 }

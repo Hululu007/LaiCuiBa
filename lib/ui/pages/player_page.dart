@@ -207,6 +207,7 @@ class PlayerPage extends StatefulWidget {
     this.onOutro,
     this.onDurationChanged,
     this.onSubtitleFile,
+    this.preloadNotice,
     this.awake,
     this.bossKey,
     this.onBossKey,
@@ -412,6 +413,10 @@ class PlayerPage extends StatefulWidget {
   /// 「下载的字幕记在这一集上，下次播这一集会自动挂上」）。
   final ValueChanged<String?>? onSubtitleFile;
 
+  /// 短剧预载状态提示（正在预载 / 失败重试 / 未完成等），由 shell 写入，
+  /// 本页监听后走统一的顶部临时提示。null 表示不显示。
+  final ValueNotifier<String>? preloadNotice;
+
   /// Screen-sleep guard. The shell passes one shared instance so switching
   /// episodes — which mounts the next player before disposing this one — cannot
   /// end with the lock released. Null falls back to a private one.
@@ -537,6 +542,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
+  VoidCallback? _preloadNoticeListener;
   Duration _buffer = Duration.zero;
   bool _playing = true;
   bool _buffering = false;
@@ -629,6 +635,14 @@ class _PlayerPageState extends State<PlayerPage> {
       );
     }
     _danmakuOn = initialDanmakuOn(widget.danmakuEnabled);
+    final notice = widget.preloadNotice;
+    if (notice != null) {
+      _preloadNoticeListener = () {
+        final text = notice.value;
+        if (text.isNotEmpty) _showNotice(text);
+      };
+      notice.addListener(_preloadNoticeListener!);
+    }
     if (playerDesktopWindowing()) {
       windowManager.isMaximized().then((value) {
         if (mounted) setState(() => _maximized = value);
@@ -1807,6 +1821,10 @@ class _PlayerPageState extends State<PlayerPage> {
 
   @override
   void dispose() {
+    final notice = widget.preloadNotice;
+    if (notice != null && _preloadNoticeListener != null) {
+      notice.removeListener(_preloadNoticeListener!);
+    }
     // 正常退出先清 active 标记；先发请求再拆播放器，让写标记 / 清标记的
     // 顺序在 Store 那边也能保证。
     final codecKey = widget.codecKey;
