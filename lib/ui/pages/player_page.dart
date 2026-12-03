@@ -10,6 +10,8 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../core/store_scope.dart';
 import '../../models/models.dart';
+import '../../services/ai/ai_repair.dart';
+import '../../services/ai/playback_diagnose.dart';
 import '../../services/ai/subtitle_translate.dart';
 import '../../services/cast/dlna.dart';
 import '../../services/awake.dart';
@@ -47,6 +49,7 @@ import '../widgets/player_bar.dart';
 import '../widgets/rate_panel.dart';
 import '../widgets/shell_bottom_nav.dart';
 import '../widgets/episode_panel.dart';
+import '../widgets/playback_diagnose_sheet.dart';
 import '../widgets/playback_error_overlay.dart';
 import '../widgets/subtitle_panel.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
@@ -534,6 +537,11 @@ class _PlayerPageState extends State<PlayerPage> {
   String? _openError;
   bool _retrying = false;
 
+  /// AI 播放诊断用的滚动日志：每 5 秒一条真实 tick，加播放器错误。
+  /// 只留内存，不落盘，发请求前统一脱敏。
+  final PlaybackLogBuffer _diagnoseLog = PlaybackLogBuffer();
+  DateTime _lastDiagnoseTick = DateTime.fromMillisecondsSinceEpoch(0);
+
   /// 常驻信息浮层的数据来源。分辨率从 `video-params` 来（首次解码出帧才有），
   /// 帧率/码率走 mpv 属性（`estimated-vf-fps` / `video-bitrate`），都是异步、
   /// 拿不到就空——浮层用 `--` 表示「还没有」。
@@ -595,6 +603,11 @@ class _PlayerPageState extends State<PlayerPage> {
     _prefs = widget.trackPrefs;
     _positionSub = _player.stream.position.listen((d) {
       if (!_seeking) _position = d;
+      final tickAt = DateTime.now();
+      if (tickAt.difference(_lastDiagnoseTick).inSeconds >= 5) {
+        _lastDiagnoseTick = tickAt;
+        _diagnoseLog.add(_diagnoseTickLine());
+      }
       _clock.onPosition(d);
       _pumpClock();
       if (_clock.takeOutro()) _fireOutro();
@@ -741,6 +754,50 @@ class _PlayerPageState extends State<PlayerPage> {
 
   void _showComments() => showCommentsDialog(context);
 
+  /// AI 播放诊断：把这一场的真实状态和滚动日志交给用户自己配的大模型。
+  /// 没配置 Key 时明确说清楚，不发请求，也不摆一个点了没反应的按钮。
+  void _showDiagnose() {
+    final ai = widget.aiConfig;
+    if (ai == null || !ai.ready) {
+      _showNotice('请先到设置配置 AI 大模型和 API Key');
+      return;
+    }
+    showPlaybackDiagnoseSheet(
+      context,
+      config: AiRepairConfig(
+        baseUrl: ai.baseUrl,
+        model: ai.model,
+        apiKey: ai.apiKey,
+      ),
+      collect: _diagnoseContext,
+    );
+  }
+
+  String _diagnoseTickLine() {
+    final ahead = _buffer - _position;
+    return 'tick pos=${_position.inSeconds}s buf=${_buffer.inSeconds}s '
+        'ahead=${ahead.inSeconds}s buffering=$_buffering '
+        'size=${_dw ?? '-'}x${_dh ?? '-'} fps=${_fps ?? '-'}';
+  }
+
+  PlaybackDiagnoseContext _diagnoseContext() => PlaybackDiagnoseContext(
+        title: widget.title,
+        url: widget.url,
+        platform: playbackDiagnosePlatform(),
+        kernel: 'MPV (libmpv)',
+        decoderMode: _decoderMode,
+        positionSeconds: _position.inSeconds,
+        durationSeconds: _duration.inSeconds,
+        bufferSeconds: _buffer.inSeconds,
+        buffering: _buffering,
+        quality: widget.quality,
+        videoSize: (_dw != null && _dh != null) ? '${_dw}x$_dh' : null,
+        fps: _fps,
+        error: _openError,
+        headerNames: widget.headers.keys.toList(),
+        log: _diagnoseLog.text,
+      );
+
   // ---------------------------------------------------------------------------
   // Danmaku (弹幕)
   // ---------------------------------------------------------------------------
@@ -880,6 +937,7 @@ class _PlayerPageState extends State<PlayerPage> {
   void _onPlaybackError(String raw) {
     final text = raw.trim();
     if (text.isEmpty) return;
+    _diagnoseLog.add('error: $text');
     if (_duration > Duration.zero) {
       debugPrint('LcbPlayer: non-fatal player error: $text');
       return;
@@ -1891,6 +1949,7 @@ class _PlayerPageState extends State<PlayerPage> {
               onSkipSettings: _toggleSkipPanel,
               onOutro: _setOutroLength,
               onComments: _showComments,
+              onDiagnose: _showDiagnose,
               maximized: _maximized,
               windowing: playerDesktopWindowing(),
             ),
@@ -2151,6 +2210,7 @@ class _TopBar extends StatelessWidget {
     required this.onSkipSettings,
     required this.onOutro,
     required this.onComments,
+    required this.onDiagnose,
     required this.maximized,
     required this.windowing,
     this.subtitle,
@@ -2167,6 +2227,7 @@ class _TopBar extends StatelessWidget {
   final VoidCallback onSkipSettings;
   final VoidCallback onOutro;
   final VoidCallback onComments;
+  final VoidCallback onDiagnose;
   final bool maximized;
   final bool windowing;
 
@@ -2294,6 +2355,12 @@ class _TopBar extends StatelessWidget {
                         icon: Icons.chat_bubble,
                         tooltip: '评论',
                         onTap: onComments,
+                      ),
+                      SizedBox(width: iconGap),
+                      _TopIcon(
+                        icon: Icons.medical_information,
+                        tooltip: 'AI 播放诊断',
+                        onTap: onDiagnose,
                       ),
                     ],
                     if (windowing) ...[
