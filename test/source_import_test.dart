@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/source_import.dart';
+import 'package:lai_cui_ba/services/source_package.dart';
 
 void main() {
   late Directory root;
@@ -32,6 +34,57 @@ void main() {
     file.writeAsStringSync(content);
     return file;
   }
+
+  test('a .lcb resource package imports its source', () async {
+    final file = write(
+      '豆儿猫源.lcb',
+      SourcePackage.encode(
+        const SourceInfo(
+          id: 'from-original',
+          type: 'tvbox',
+          name: '豆儿猫源',
+          url: 'https://example.com/config.js',
+          homeSite: 'home',
+        ),
+      ),
+    );
+
+    final outcome = await importPaths([file.path]);
+
+    expect(outcome.count, 1);
+    expect(outcome.skipped, isEmpty);
+    expect(outcome.sources.single.name, '豆儿猫源');
+    expect(outcome.sources.single.url, 'https://example.com/config.js');
+  });
+
+  test('a .bcl package from BieCuiLe imports too', () async {
+    final file = write(
+      '豆儿猫源.bcl',
+      SourcePackage.encode(
+        const SourceInfo(
+          id: 'from-biecuile',
+          type: 'tvbox',
+          name: '别催了的包',
+          url: 'https://example.com/original.js',
+        ),
+      ),
+    );
+
+    final outcome = await importPaths([file.path]);
+
+    expect(outcome.count, 1);
+    expect(outcome.skipped, isEmpty);
+    expect(outcome.sources.single.name, '别催了的包');
+  });
+
+  test('a broken .lcb reports why instead of adding nothing silently', () async {
+    final file = write('broken.lcb', '{"app":"other","version":1}');
+
+    final outcome = await importPaths([file.path]);
+
+    expect(outcome.isEmpty, isTrue);
+    expect(outcome.skipped.single, contains('不是这个版本可识别的资源包'));
+  });
 
   test('a JSON config becomes a source carrying its sites', () async {
     final file = write(

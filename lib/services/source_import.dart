@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 
 import '../models/models.dart';
 import 'site_parser.dart';
+import 'source_package.dart';
 import 'uz_video_split.dart';
 
 /// What one local import run produced.
@@ -38,6 +39,8 @@ const _jsonExt = {'json'};
 const _liveExt = {'m3u', 'm3u8'};
 const _textExt = {'txt'};
 const _spiderExt = {'py', 'php', 'js'};
+/// Both our `.lcb` name and the BieCuiLe `.bcl` name for the same envelope.
+const _packageExt = SourcePackage.extensions;
 
 /// Extensions the file picker offers for 导入文件.
 const importableExtensions = [
@@ -48,6 +51,8 @@ const importableExtensions = [
   'py',
   'php',
   'js',
+  'lcb',
+  'bcl',
 ];
 
 /// Imports each path independently and collects what worked.
@@ -180,6 +185,19 @@ Future<void> _importOne(String path, ImportOutcome outcome) async {
     return;
   }
 
+  // .lcb / .bcl is a resource package: several sources in one JSON envelope.
+  // Read it with the same decoder we export with, so a package from BieCuiLe
+  // imports here and one from here imports there.
+  if (_packageExt.contains(ext)) {
+    try {
+      final sources = SourcePackage.decode(await _readText(file));
+      outcome.sources.addAll(sources);
+    } on Object catch (error) {
+      outcome.skipped.add('$base：$error');
+    }
+    return;
+  }
+
   // A TVBox config can be a .json, or a .txt that is one site per line.
   if (_jsonExt.contains(ext) || _textExt.contains(ext)) {
     final raw = await _readText(file);
@@ -256,7 +274,8 @@ bool _known(String path) {
   return _jsonExt.contains(ext) ||
       _liveExt.contains(ext) ||
       _textExt.contains(ext) ||
-      _spiderExt.contains(ext);
+      _spiderExt.contains(ext) ||
+      _packageExt.contains(ext);
 }
 
 String _extOf(String path) {

@@ -291,4 +291,21 @@ void main() {
     final saved = store.sources.firstWhere((s) => s.id == 'edit-sites');
     expect(saved.sites.firstWhere((s) => s.key == 'emby').enabled, isFalse);
   });
+
+  testWidgets('导出 / 分享这个源 opens the 1.1.9 two-action sheet',
+      (tester) async {
+    final store = await storeWithSource();
+    await openEdit(tester, store);
+
+    expect(find.text('导出 / 分享这个源'), findsOneWidget);
+    await tester.tap(find.text('导出 / 分享这个源'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('导出「豆儿猫源」'), findsOneWidget);
+    expect(
+      find.text('保存资源包（.lcb，对方用来催吧导入即可添加，兼容别催了 .bcl）'),
+      findsOneWidget,
+    );
+    expect(find.text('复制地址'), findsOneWidget);
+  });
 }

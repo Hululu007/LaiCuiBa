@@ -1,5 +1,7 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
@@ -8,6 +10,7 @@ import '../../services/config_fetcher.dart';
 import '../../services/script_runtime.dart';
 import '../../services/site_parser.dart';
 import '../../services/site_probe.dart';
+import '../../services/source_package.dart';
 import '../../services/source_probe.dart';
 import '../../services/store.dart';
 import '../../services/uz_video_split.dart';
@@ -390,6 +393,18 @@ Future<void> showDeleteSourceDialog(BuildContext context, SourceInfo source) {
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _DeleteSourceDialog(source: source),
+  );
+}
+
+/// The 1.1.9 edit sheet has one row that shares the source: 导出 / 分享这个源.
+/// Its own sheet offers 保存资源包 and 复制地址, nothing else. Our package is
+/// named `.lcb`; the original's `.bcl` names the same envelope and is accepted
+/// on import and in the save dialog.
+Future<void> showSourceExportDialog(BuildContext context, SourceInfo source) {
+  return showRemoteDialog<void>(
+    context: context,
+    barrierColor: const Color(0x78000000),
+    builder: (_) => _SourceExportDialog(source: source),
   );
 }
 
@@ -990,6 +1005,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
     return Stack(
       children: [
         _sheet(
+          child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1165,9 +1181,61 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
             const SizedBox(height: 8),
             const Text('关掉的站点不会参与搜索，也不会出现在结果的站点标签里。', style: _hintStyle),
           ],
+          const SizedBox(height: 10),
+          RemoteGestureDetector(
+            behavior: HitTestBehavior.opaque,
+            debugLabel: '导出 / 分享这个源',
+            onTap: () => showSourceExportDialog(context, source),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: const BoxDecoration(
+                color: LcbColors.card,
+                borderRadius: BorderRadius.all(Radius.circular(10)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    CupertinoIcons.share,
+                    size: 16,
+                    color: LcbColors.sysBlue,
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '导出 / 分享这个源',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: LcbColors.text,
+                          ),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          '打包成资源包发给别人或留作备份；从文件导入的源也能导出源文件',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: LcbColors.textTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    CupertinoIcons.chevron_forward,
+                    size: 14,
+                    color: LcbColors.textTertiary,
+                  ),
+                ],
+              ),
+            ),
+          ),
           const SizedBox(height: 14),
               _PrimaryButton(label: '保存', onTap: _save),
             ],
+          ),
           ),
         ),
         if (_probingAll)
@@ -1231,6 +1299,98 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
       ],
     );
   }
+}
+
+/// 导出 / 分享这个源: the two actions the 1.1.9 sheet actually offers.
+/// `.lcb` is our name for the envelope the original calls `.bcl`; a save
+/// dialog can pick either and import accepts both.
+class _SourceExportDialog extends StatelessWidget {
+  const _SourceExportDialog({required this.source});
+
+  final SourceInfo source;
+
+  Future<void> _savePackage(BuildContext context) async {
+    final location = await getSaveLocation(
+      suggestedName: '${_safeFileName(source.name)}.${SourcePackage.defaultExtension}',
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          label: '资源包（.lcb，兼容 .bcl）',
+          extensions: SourcePackage.extensions,
+        ),
+      ],
+    );
+    if (location == null) return;
+    try {
+      final file = await SourcePackage.write(source, location.path);
+      if (!context.mounted) return;
+      _toast(context, '已保存资源包 ${_baseName(file.path)}');
+    } on Object catch (error) {
+      if (!context.mounted) return;
+      _toast(context, '导出失败：$error');
+    }
+  }
+
+  Future<void> _copyAddress(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: source.url));
+    if (!context.mounted) return;
+    _toast(context, '已复制地址');
+  }
+
+  void _toast(BuildContext context, String text) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _sheet(
+      padding: const EdgeInsets.fromLTRB(22, 18, 16, 18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _TitleRow(
+            title: '导出「${source.name}」',
+            circularClose: true,
+            fontSize: 15.5,
+            fontWeight: FontWeight.w600,
+          ),
+          const SizedBox(height: 14),
+          Container(
+            decoration: BoxDecoration(
+              color: LcbColors.card,
+              borderRadius:
+                  BorderRadius.circular(LcbMetrics.settingsCardRadius),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _MenuRow(
+                  label: '保存资源包（.lcb，对方用来催吧导入即可添加，兼容别催了 .bcl）',
+                  onTap: () => _savePackage(context),
+                ),
+                _MenuRow(
+                  label: '复制地址',
+                  showDivider: false,
+                  onTap: () => _copyAddress(context),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _safeFileName(String name) {
+  final cleaned = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
+  return cleaned.isEmpty ? 'resource' : cleaned;
+}
+
+String _baseName(String path) {
+  final parts = path.split(RegExp(r'[\\/]'));
+  return parts.isEmpty ? path : parts.last;
 }
 
 // ---------------------------------------------------------------------------
