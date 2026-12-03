@@ -14,6 +14,7 @@ import '../../services/source_package.dart';
 import '../../services/source_probe.dart';
 import '../../services/store.dart';
 import '../../services/uz_video_split.dart';
+import '../pages/ai_repair_page.dart';
 import 'progress_snackbar.dart';
 import 'source_icon_picker.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
@@ -55,6 +56,13 @@ Future<void> showSourceMenu(BuildContext context, SourceInfo source) async {
     case _SourceAction.recheck:
       if (!context.mounted) return;
       await _recheckSource(context, store, source);
+    case _SourceAction.aiRepair:
+      if (!context.mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => AiRepairPage(source: source),
+        ),
+      );
     case _SourceAction.edit:
       if (!context.mounted) return;
       await showEditSourceDialog(context, source);
@@ -430,7 +438,7 @@ Future<bool?> showDeleteSourcesConfirm(
   );
 }
 
-enum _SourceAction { select, recheck, edit, group, icon, delete }
+enum _SourceAction { select, recheck, aiRepair, edit, group, icon, delete }
 
 // ---------------------------------------------------------------------------
 // Shared chrome
@@ -1439,6 +1447,13 @@ class _SourceMenuDialog extends StatelessWidget {
                   label: '重新检测',
                   onTap: () => Navigator.of(context).pop(_SourceAction.recheck),
                 ),
+                // 1.1.9 的 AI 修复完善只服务本地 Py 源：源码要能读到才能改副本。
+                if (source.url.toLowerCase().endsWith('.py'))
+                  _MenuRow(
+                    label: 'AI 修复完善',
+                    onTap: () =>
+                        Navigator.of(context).pop(_SourceAction.aiRepair),
+                  ),
                 _MenuRow(
                   label: '编辑',
                   onTap: () => Navigator.of(context).pop(_SourceAction.edit),
