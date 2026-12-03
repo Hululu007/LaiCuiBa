@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:path/path.dart' as p;
 
+import '../../core/assets.dart';
 import '../network_settings.dart';
 import '../source_import.dart' show appDataDirectory;
 import '../store.dart';
@@ -218,6 +220,53 @@ class WidgetCenter {
     }
     if (first == null) throw const FormatException('仓库索引里没有组件');
     return first;
+  }
+
+  /// 内置组件库的脚本 id（原版 1.0.6 起随应用分发，1.1.9 仍在）。
+  ///
+  /// 与 `assets/widgets/` 一一对应；恢复时按这些名字读资产。顺序跟原版一致。
+  static const builtinIds = <String>[
+    'builtin.bangumi',
+    'builtin.douban',
+    'builtin.mikan',
+    'builtin.tmdb',
+  ];
+
+  /// 恢复随应用分发的内置组件库，返回新导入的组件数。
+  ///
+  /// 已存在的组件（按 id 判定）原样跳过，所以用户删掉某个内置组件后只需
+  /// 恢复它，不会覆盖本地已有的新版。脚本从应用资产读出来写到本机 widgets
+  /// 目录，再走普通导入流程，元数据与仓库结构和手动导入的完全一致。
+  static Future<int> restoreBuiltins(AppStore store) async {
+    if (store.widgets == null) {
+      throw const FormatException('组件运行环境没有启动起来');
+    }
+    final existing = {for (final widget in widgets(store)) widget.id};
+    var restored = 0;
+    for (final id in builtinIds) {
+      if (existing.contains(id)) continue;
+      final asset = LcbAssets.widgetScript(id.split('.').last);
+      final bytes = await rootBundle.load(asset).then(
+        (data) => data.buffer.asUint8List(
+          data.offsetInBytes,
+          data.lengthInBytes,
+        ),
+      );
+      // 经临时文件中转：importAddress 会按内容 md5 落到 widgets 目录，直接
+      // 写那里会留一份删不掉的副本。这里不传 name，让仓库显示脚本自己的标题。
+      final temp = File(p.join(
+        directory().path,
+        'restore-${id.split('.').last}-${DateTime.now().microsecondsSinceEpoch}.js',
+      ));
+      await temp.writeAsBytes(bytes, flush: true);
+      try {
+        await importAddress(store, temp.path);
+      } finally {
+        if (temp.existsSync()) await temp.delete();
+      }
+      restored++;
+    }
+    return restored;
   }
 
   static Future<void> deleteRepo(AppStore store, String id) async {

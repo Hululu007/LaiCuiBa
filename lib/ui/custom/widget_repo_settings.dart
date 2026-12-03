@@ -68,6 +68,22 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
     _reload();
   }
 
+  Future<void> _restoreBuiltins() async {
+    final store = StoreScope.of(context);
+    String message;
+    try {
+      final count = await WidgetCenter.restoreBuiltins(store);
+      message = count == 0 ? '内置组件都已存在' : '已恢复 $count 个内置组件';
+    } on FormatException catch (error) {
+      message = error.message;
+    } on Object catch (error) {
+      message = '恢复内置组件失败：$error';
+    }
+    if (!mounted) return;
+    setState(() => _notice = message);
+    _reload();
+  }
+
   Future<void> _deleteRepo(WidgetRepo repo) async {
     final store = StoreScope.of(context);
     final confirmed = await showRemoteDialog<bool>(
@@ -182,7 +198,7 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
             icon: CupertinoIcons.arrow_counterclockwise,
             title: '恢复内置组件库',
             subtitle: '随应用更新；删除后可在组件页恢复',
-            onTap: () => setState(() => _notice = '没有能恢复的组件库'),
+            onTap: _restoreBuiltins,
           ),
         ]),
         if (_notice != null)

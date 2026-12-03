@@ -28,6 +28,9 @@ abstract final class LcbAssets {
   // Widget showcase samples, used by the desktop-widget picker.
   static const widgetSamples = 'assets/widget_samples/samples.json';
 
+  // Built-in component scripts shipped with the app (original 1.0.6+).
+  static String widgetScript(String id) => 'assets/widgets/$id.js';
+
   /// Locales the original translated into. Chinese is the source language and
   /// therefore has no file of its own.
   static const translatedLocales = ['en', 'es', 'it', 'ja', 'ru'];

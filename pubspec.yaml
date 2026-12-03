@@ -51,6 +51,7 @@ flutter:
     - assets/loading/
     - assets/tv/
     - assets/shaders/
+    - assets/widgets/
     - assets/widget_samples/
     - assets/pinyin.txt
     - assets/torrent_trackers.txt

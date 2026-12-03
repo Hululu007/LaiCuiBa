@@ -163,12 +163,23 @@ class WidgetRuntime implements WidgetRuntimeApi {
   WidgetRuntime({
     required String nodePath,
     required String hostScript,
+    String tmdbApiKey = '',
+    String tmdbBaseUrl = '',
     this.callTimeout = const Duration(seconds: 35),
   }) : _host = SourceHost(
           executable: nodePath,
           script: hostScript,
           label: '组件',
           callTimeout: const Duration(seconds: 35),
+          // TMDB Key 只进宿主进程的环境变量。组件脚本跑在 vm 上下文里，
+          // 没有 process/require，拿不到它，只能调用受限的 Widget.tmdb.get。
+          // baseUrl 只是给离线测试用的缝，默认走官方地址。
+          environment: {
+            if (tmdbApiKey.trim().isNotEmpty)
+              'LCB_WIDGET_TMDB_KEY': tmdbApiKey.trim(),
+            if (tmdbBaseUrl.trim().isNotEmpty)
+              'LCB_WIDGET_TMDB_BASE': tmdbBaseUrl.trim(),
+          },
         );
 
   final SourceHost _host;

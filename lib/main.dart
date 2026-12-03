@@ -128,6 +128,7 @@ Future<void> main() async {
     store.widgets = WidgetRuntime(
       nodePath: runtime.node,
       hostScript: runtime.widgetHost,
+      tmdbApiKey: store.settings.tmdbApiKey,
     );
     await store.widgets!.applyProxy(
       WidgetProxy.fromJson(store.settings.widgetProxy),

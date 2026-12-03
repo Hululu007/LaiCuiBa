@@ -222,6 +222,31 @@ const Widget = {
       this.values.delete(String(key));
     },
   },
+  // TMDB 是应用代办的 API Key：Key 只在这个宿主进程的环境变量里，脚本 vm
+  // 上下文里没有 process，所以组件拿不到 Key，只能用下面这个受限入口。
+  tmdb: {
+    async get(endpoint, options) {
+      const key = process.env.LCB_WIDGET_TMDB_KEY || '';
+      if (!key) throw new Error('没有配置 TMDB API Key');
+      const opts = options || {};
+      const params = Object.assign({}, opts.params || {}, { api_key: key });
+      const query = new URLSearchParams();
+      for (const name of Object.keys(params)) {
+        if (params[name] !== undefined && params[name] !== null) {
+          query.set(name, String(params[name]));
+        }
+      }
+      const pathname = String(endpoint || '').replace(/^\/+/, '');
+      const base = process.env.LCB_WIDGET_TMDB_BASE || 'https://api.themoviedb.org/3/';
+      const url = base.replace(/\/?$/, '/') + pathname + '?' + query.toString();
+      const raw = await request('GET', url, { timeout: opts.timeout || 20000 });
+      const data = typeof raw.data === 'string' ? JSON.parse(raw.data) : raw.data;
+      if (data && data.success === false) {
+        throw new Error('TMDB API Key 无效或没有权限');
+      }
+      return data;
+    },
+  },
   dom: {
     parse(html) {
       if (!domLib) throw new Error('组件 DOM 解析库不存在');
