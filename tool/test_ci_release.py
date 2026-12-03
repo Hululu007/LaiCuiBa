@@ -43,6 +43,14 @@ class ReleaseNotesTest(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertRejected(body)
 
+    def test_allows_proper_noun_that_looks_like_camel_case(self) -> None:
+        ci_release.validate_release_notes(
+            "- 添加 uzVideo 插件清单时会自动挑出能用的影视接口和直播列表。"
+        )
+
+    def test_still_rejects_actual_code_identifiers(self) -> None:
+        self.assertRejected("- 修复 autoCheckUpdate 开关无效的问题。")
+
     def test_translates_category_headings_for_the_dialog(self) -> None:
         body = "### Added\n- 新增功能。\n### Fixed\n- 修复问题。"
         self.assertEqual(

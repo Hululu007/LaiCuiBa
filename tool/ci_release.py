@@ -49,6 +49,9 @@ CODE_IDENTIFIER = re.compile(
     r"|\b[a-z]+_[a-z_]+\b"
     r"|\b\w+\.(?:dart|py|yaml|yml|kts|js|json|txt|so|apk|zip)\b",
 )
+# Names users see in their source list. They look like camelCase identifiers to
+# the check above, but are proper nouns in release notes and stay verbatim.
+ALLOWED_PROPER_NOUNS = re.compile(r"\buzVideo\b", re.IGNORECASE)
 INTERNAL_TERM = re.compile(
     r"\b(?:flutter|dart|chaquopy|jni|pigeon|url_launcher|gh[- ]?proxy|ghfast"
     r"|sha256|keystore|pubspec|node_modules|api|sdk|apk|x86_64|arm64|armv7|ci)\b",
@@ -124,7 +127,7 @@ def validate_release_notes(body: str) -> None:
             reason = "raw URL"
         elif SOURCE_PATH.search(text):
             reason = "source path"
-        elif CODE_IDENTIFIER.search(text):
+        elif CODE_IDENTIFIER.search(ALLOWED_PROPER_NOUNS.sub("", text)):
             reason = "code identifier or backticks"
         elif INTERNAL_TERM.search(text):
             reason = "internal implementation name"
