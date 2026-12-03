@@ -143,6 +143,57 @@ void main() {
     matching: find.text('检测'),
   );
 
+  testWidgets('changing the address drops sites parsed from the old line',
+      (tester) async {
+    final store = await storeWithSource();
+    await store.updateSource(
+      store.sources.first.copyWith(
+        checkedAt: 123456,
+        latencyMs: 99,
+        movieCount: 5,
+        showCount: 3,
+      ),
+    );
+    await openEdit(tester, store);
+
+    final urlField = find.byWidgetPredicate(
+      (w) => w is TextField &&
+          w.controller?.text == 'https://example.com/config.js',
+    );
+    expect(urlField, findsOneWidget);
+    await tester.enterText(urlField, 'https://example.com/new.json');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    final saved = store.sources.firstWhere((s) => s.id == 'edit-sites');
+    expect(saved.url, 'https://example.com/new.json');
+    expect(saved.sites, isEmpty, reason: '换线后不能留着旧地址解析出的站点');
+    expect(saved.homeSite, isEmpty);
+    expect(saved.checkedAt, 0);
+    expect(saved.latencyMs, 0);
+    expect(saved.movieCount, 0);
+    expect(saved.showCount, 0);
+  });
+
+  testWidgets('editing the name alone keeps the parsed sites', (tester) async {
+    final store = await storeWithSource();
+    await openEdit(tester, store);
+
+    final nameField = find.byWidgetPredicate(
+      (w) => w is TextField && w.controller?.text == '豆儿猫源',
+    );
+    await tester.enterText(nameField, '只是改名');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    final saved = store.sources.firstWhere((s) => s.id == 'edit-sites');
+    expect(saved.name, '只是改名');
+    expect(saved.sites, hasLength(2));
+    expect(saved.homeSite, 'emby');
+  });
+
   testWidgets('edit dialog offers 一键检测 and one 检测 per site', (tester) async {
     final store = await storeWithSource();
     await openEdit(tester, store);

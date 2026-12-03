@@ -97,6 +97,39 @@ Future<({String line, bool ok})?> _splitUzVideoIfNeeded(
   return (line: line, ok: true);
 }
 
+/// Writes the document's current site list back over the one stored from the
+/// last check. The stored list is a result, not the subscription: it can still
+/// name scripts that the line stopped carrying long ago.
+///
+/// A site the user disabled keeps that choice (matched by key); a homeSite
+/// that is gone from the new list falls back to its first site.
+Future<SourceInfo> _adoptFetchedSites(
+  AppStore store,
+  SourceInfo source,
+  FetchResult fetched,
+) async {
+  final previous = {for (final s in source.sites) s.key: s};
+  final sites = fetched.sites
+      .map(
+        (s) => previous.containsKey(s.key)
+            ? s.copyWith(enabled: previous[s.key]!.enabled)
+            : s,
+      )
+      .toList(growable: false);
+  final home = sites.any((s) => s.key == source.homeSite)
+      ? source.homeSite
+      : (sites.isEmpty ? '' : sites.first.key);
+  final updated = source.copyWith(
+    type: fetched.isPureCms ? 'cms' : source.type,
+    sites: sites,
+    homeSite: home,
+    latencyMs: fetched.latencyMs,
+    checkedAt: DateTime.now().millisecondsSinceEpoch,
+  );
+  await store.updateSource(updated);
+  return updated;
+}
+
 /// Checks [source] and writes the outcome back, with no UI of its own.
 ///
 /// The four branches are the same ones a single-source 检测 walks: a mount asks
@@ -131,10 +164,34 @@ Future<({String line, bool ok})> probeSourceQuietly(
     return (line: '${source.name}：${probeSummary(report, mount: true)}', ok: report.ok);
   }
 
+  // 「重新检测」问的是这条线路现在给什么。此前本地可能留着上一次解析出的
+  // 站点清单：uzVideo 订阅就曾把一批指向已失效代理的脚本站点存下来，之后
+  // 每次检测都卡在下载那些脚本上，哪怕线路本身早已换成普通 CMS 接口。
+  // 只对「看起来是配置文档、且本地已有脚本站点」的情况先重读一次；脚本
+  // 文件、猫源 bundle、直播列表和本地文件各有自己的运行时，不能被当作配置
+  // 重拉。
+  FetchResult? fetched;
+  final url = source.url.trim();
+  if (url.toLowerCase().startsWith('http') &&
+      !isScriptApi(url) &&
+      !isCatBundleAddress(url) &&
+      store.spiderAddressOf(source) == null &&
+      store.scriptSitesOf(source).isNotEmpty) {
+    fetched = await fetchConfig(url);
+    if (!fetched.ok) {
+      await store.updateSource(source.copyWith(latencyMs: fetched.latencyMs));
+      return (
+        line: '${source.name}：${fetched.error ?? fetched.note ?? '没有拉到站点'}',
+        ok: false,
+      );
+    }
+    source = await _adoptFetchedSites(store, source, fetched);
+  }
+
   // A previously added uzVideo catalogue may already hold 70+ private-script
   // sites. Check it before the script branch, which would otherwise fail on
   // the first ES-module import and never get to read the document.
-  final splitEarly = await _splitUzVideoIfNeeded(store, source);
+  final splitEarly = await _splitUzVideoIfNeeded(store, source, fetched: fetched);
   if (splitEarly != null) return splitEarly;
 
   final address = store.spiderAddressOf(source);
@@ -154,6 +211,15 @@ Future<({String line, bool ok})> probeSourceQuietly(
     return (line: '${source.name}：${probeSummary(report)}', ok: report.ok);
   }
 
+  // 刚按线路校正过站点，而且新清单里没有脚本站点：结果已经写回 store，
+  // 不必再拉一遍同一个地址。
+  if (fetched != null && fetched.ok) {
+    return (
+      line: '${source.name}：${fetched.sites.length} 个站点，${fetched.latencyMs} ms',
+      ok: true,
+    );
+  }
+
   if (source.url.trim().isEmpty) {
     return (line: '${source.name}：没有配置地址', ok: false);
   }
@@ -161,7 +227,7 @@ Future<({String line, bool ok})> probeSourceQuietly(
     return (line: '${source.name}：本地 spider 文件不能直接跑', ok: false);
   }
 
-  final result = await fetchConfig(source.url);
+  final result = fetched ?? await fetchConfig(source.url);
   // Newly added catalogues have no sites yet and reach this branch directly;
   // reuse the bytes just fetched rather than pulling them a second time.
   final split = await _splitUzVideoIfNeeded(store, source, fetched: result);
@@ -756,10 +822,22 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
       (item) => item.id == widget.source.id,
       orElse: () => widget.source,
     );
+    final url = _url.text.trim();
+    final name = _name.text.trim().isEmpty ? current.name : _name.text.trim();
+    // 地址换了，上次按旧地址解析出的站点清单就不属于这条线路。留着它，
+    // 编辑弹窗的「一键检测」和重新检测都可能拿旧脚本去下载（uzVideo 换线后
+    // 一直报失效代理的下载失败就是这么来的）。清掉后任何检测都重新读线路。
+    final addressChanged = url != current.url.trim();
     await store.updateSource(
       current.copyWith(
-        name: _name.text.trim().isEmpty ? current.name : _name.text.trim(),
-        url: _url.text.trim(),
+        name: name,
+        url: url,
+        sites: addressChanged ? const <SiteInfo>[] : null,
+        homeSite: addressChanged ? '' : null,
+        checkedAt: addressChanged ? 0 : null,
+        latencyMs: addressChanged ? 0 : null,
+        movieCount: addressChanged ? 0 : null,
+        showCount: addressChanged ? 0 : null,
       ),
     );
     if (!mounted) return;
