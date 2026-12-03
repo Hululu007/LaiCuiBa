@@ -258,9 +258,14 @@ class _HomePageState extends State<HomePage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (loading)
-              const _HeroPlaceholder()
+              _HeroPlaceholder(
+                wheelchair: store.settings.wheelchairLoading,
+              )
             else if (hero.isNotEmpty && store.settings.homeBannerEnabled)
-              HeroBanner(items: hero),
+              HeroBanner(
+                items: hero,
+                adaptiveColor: store.settings.adaptiveColor,
+              ),
             if (!asked)
               const HomeNotice(
                 icon: CupertinoIcons.tray,
@@ -574,8 +579,55 @@ class HomeNotice extends StatelessWidget {
 
 /// The hero's footprint while a source's first page is in flight, so the rails
 /// below do not jump up and then get pushed back down.
-class _HeroPlaceholder extends StatelessWidget {
-  const _HeroPlaceholder();
+class _HeroPlaceholder extends StatefulWidget {
+  const _HeroPlaceholder({required this.wheelchair});
+
+  /// 1.1.9「轮椅加载动画」：开时首页取片单显示旋转轮椅，关时用普通转圈。
+  final bool wheelchair;
+
+  @override
+  State<_HeroPlaceholder> createState() => _HeroPlaceholderState();
+}
+
+class _HeroPlaceholderState extends State<_HeroPlaceholder>
+    with SingleTickerProviderStateMixin {
+  // 只在需要轮椅动画时创建。late 懒初始化会在 build 前就被 dispose 时
+  // 于 dispose() 里首次创建 ticker，此时 element 已失效，hot restart 会抛
+  // “Looking up a deactivated widget's ancestor is unsafe”。
+  AnimationController? _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.wheelchair) {
+      _controller = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 1100),
+      )..repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(_HeroPlaceholder old) {
+    super.didUpdateWidget(old);
+    if (widget.wheelchair == old.wheelchair) return;
+    // 设置里中途切换轮椅动画：按需创建/回收，保持与当前开关一致。
+    if (widget.wheelchair && _controller == null) {
+      _controller = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 1100),
+      )..repeat();
+    } else if (!widget.wheelchair) {
+      _controller?.dispose();
+      _controller = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -588,13 +640,22 @@ class _HeroPlaceholder extends StatelessWidget {
         return Container(
           height: height,
           alignment: Alignment.center,
-          child: const SizedBox(
+          child: SizedBox(
             width: 26,
             height: 26,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.2,
-              color: LcbColors.primary,
-            ),
+            child: widget.wheelchair && _controller != null
+                ? RotationTransition(
+                    turns: _controller!,
+                    child: const Icon(
+                      Icons.accessible,
+                      size: 26,
+                      color: LcbColors.primary,
+                    ),
+                  )
+                : const CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: LcbColors.primary,
+                  ),
           ),
         );
       },

@@ -330,17 +330,28 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     _parents.add(_sub);
     setState(() => _sub = sub);
-    LcbPageHeaderScope.of(context).push(sub, _back, showSearch: false);
+    final header = LcbPageHeaderScope.of(context);
+    header.push(sub, _back, showSearch: false);
+    if (sub == '字体与字号') {
+      header.setExtraAction(
+        icon: Icons.add,
+        action: () => _importFont(StoreScope.of(context)),
+      );
+    } else {
+      header.clearExtraAction();
+    }
   }
 
   void _back() {
     if (!mounted) return;
     final parent = _parents.isEmpty ? null : _parents.removeLast();
     setState(() => _sub = parent);
+    final header = LcbPageHeaderScope.of(context);
+    header.clearExtraAction();
     if (parent == null) {
-      LcbPageHeaderScope.of(context).reset(_title, showSearch: false);
+      header.reset(_title, showSearch: false);
     } else {
-      LcbPageHeaderScope.of(context).push(parent, _back, showSearch: false);
+      header.push(parent, _back, showSearch: false);
     }
   }
 
@@ -561,6 +572,10 @@ class _SettingsPageState extends State<SettingsPage> {
     switch (sub) {
       case '外观':
         return _appearanceRows(store);
+      case '自定义背景':
+        return _customBackgroundRows();
+      case '我的界面':
+        return _myInterfaceRows();
       case '资料语言 / 地区':
         return _languageRows(store);
       case '字体与字号':
@@ -672,6 +687,66 @@ class _SettingsPageState extends State<SettingsPage> {
       ],
     ),
   ];
+
+  /// 1.1.9「自定义背景」子页：主区域与侧边栏各一个选图入口。文案逐字取自
+  /// app.so 明文。图片选择与背景渲染本版未接入，所以两行给出诚实说明。
+  List<Widget> _customBackgroundRows() => [
+        const _GroupLabel('主区域'),
+        _Group(
+          rows: [
+            _Row(
+              icon: Icons.image_outlined,
+              color: LcbColors.sysGreen,
+              title: '选择背景图片',
+              subtitle: '选一张图片垫在右边的主区域下面。只保存在本机，不随备份带走。',
+              onTap: () => _toast('当前构建没有背景图片设置，入口只做占位'),
+            ),
+          ],
+        ),
+        const _GroupLabel('侧边栏'),
+        _Group(
+          rows: [
+            _Row(
+              icon: Icons.image_outlined,
+              color: LcbColors.sysGreen,
+              title: '选择侧边栏背景',
+              subtitle: '左边侧边栏可以单独选一张背景图，和主区域互不影响。只保存在本机。',
+              onTap: () => _toast('当前构建没有背景图片设置，入口只做占位'),
+            ),
+          ],
+        ),
+      ];
+
+  /// 1.1.9「我的界面」子页：历史 / 收藏 / 追剧三行带拖拽手柄，原版用于调整
+  /// 显示顺序。排序依赖侧栏「我的」结构，已排期；这里保留形态与文案占位，
+  /// 不做假拖拽。
+  List<Widget> _myInterfaceRows() => [
+        _Group(
+          rows: [
+            _Row(
+              icon: Icons.history,
+              color: LcbColors.sysGray,
+              title: '历史',
+              trailingIcon: Icons.menu,
+              onTap: () => _toast('当前构建使用固定顺序，显示顺序调整尚未接入'),
+            ),
+            _Row(
+              icon: Icons.favorite_border,
+              color: LcbColors.sysGray,
+              title: '收藏',
+              trailingIcon: Icons.menu,
+              onTap: () => _toast('当前构建使用固定顺序，显示顺序调整尚未接入'),
+            ),
+            _Row(
+              icon: Icons.video_collection_outlined,
+              color: LcbColors.sysGray,
+              title: '追剧',
+              trailingIcon: Icons.menu,
+              onTap: () => _toast('当前构建使用固定顺序，显示顺序调整尚未接入'),
+            ),
+          ],
+        ),
+      ];
 
   /// 猫源配置：Android 上额外提供 Node 运行时状态与安装入口（原版同款
   /// nodejs-mobile 18.20.4 libnode.so），桌面端只保留说明行。
@@ -1327,35 +1402,45 @@ class _SettingsPageState extends State<SettingsPage> {
     _toast('已切换，新打开的页面按新语言取资料');
   }
 
-  /// 字体与字号子页：全局字号 + 本机导入的自定义字体。
+  /// 字体与字号子页：照 1.1.9 单页排布——字号滑块、字形占位、字体列表。
   List<Widget> _fontRows(AppStore store) {
     final fonts = store.customFonts;
     return [
-      _Group(
+      const _GroupLabel('字号'),
+      _Card(child: _FontScaleSlider(store: store)),
+      const _Note('在系统字号的基础上整体放大或缩小，播放器等所有页面都会生效。'),
+      const _GroupLabel('字形'),
+      const _Group(
         rows: [
           _Row(
             icon: Icons.text_fields,
             color: LcbColors.sysGray,
-            title: '字号',
-            value: '${(store.settings.fontScale * 100).round()}%',
-            onTap: () => _pickFontScale(store),
+            title: '普通',
           ),
           _Row(
-            icon: Icons.font_download_outlined,
-            color: LcbColors.sysPurple,
-            title: '导入字体文件',
-            subtitle: 'ttf / otf / ttc，不超过 60 MB',
-            onTap: () => _importFont(store),
+            icon: Icons.format_bold,
+            color: LcbColors.sysGray,
+            title: '粗体',
+            subtitle: '默认',
+          ),
+          _Row(
+            icon: Icons.format_italic,
+            color: LcbColors.sysGray,
+            title: '斜体',
           ),
         ],
       ),
-      const _GroupLabel('自定义字体'),
+      const _Note(
+        '应用默认是粗体风格；选“普通”后标题、按钮等整体变细。斜体可与两种字重叠加。',
+      ),
+      const _Note('字形切换在本版未接入，上面是原版选项占位，当前按内置样式显示。'),
+      const _GroupLabel('字体'),
       _Group(
         rows: [
           _Row(
             icon: Icons.check_circle_outline,
             color: LcbColors.sysGreen,
-            title: '系统字体',
+            title: '系统默认',
             value: store.settings.customFontFamily.isEmpty ? '当前' : null,
             onTap: () => _useFont(store, ''),
           ),
@@ -1369,19 +1454,16 @@ class _SettingsPageState extends State<SettingsPage> {
               onTap: () => _useFont(store, font.family),
               onLongPress: () => _deleteFont(store, font),
             ),
-          if (fonts.isEmpty)
-            const _Row(
-              icon: Icons.info_outline,
-              color: LcbColors.sysGray,
-              title: '还没导入字体',
-              subtitle: '先在 设置 › 外观 › 字体与字号 里导入字体',
-            ),
+          _Row(
+            icon: Icons.add_circle,
+            color: LcbColors.sysGreen,
+            title: '导入字体文件',
+            onTap: () => _importFont(store),
+          ),
         ],
       ),
       const _Note(
-        '在系统字号的基础上整体放大或缩小，播放器等所有页面都会生效。',
-      ),
-      const _Note(
+        '点右上角 + 导入 .ttf / .otf / .ttc 字体文件，长按可删除。'
         '字体里没有的字（如部分中文）会用系统字体补上。字体只保存在本机，不进备份。',
       ),
     ];
@@ -1444,26 +1526,31 @@ class _SettingsPageState extends State<SettingsPage> {
     _toast('删除字体“${font.family}”');
   }
 
+  /// 外观页按 1.1.9 的 11 项同序落地。占位项的真实边界写在各自子页说明与
+  /// parity.md 里，不在页面底部加用户可见的“未接入”说明——原版没有这句话。
   List<Widget> _appearanceRows(AppStore store) => [
         _Group(
           rows: [
-            _unavailableRow(
+            _Row(
               icon: Icons.contrast,
               color: LcbColors.sysIndigo,
               title: '外观模式',
-              subtitle: '当前构建固定浅色主题，深浅色切换尚未接入',
+              value: '自动',
+              onTap: _pickAppearanceMode,
             ),
-            _unavailableRow(
+            _Row(
               icon: Icons.water_drop_outlined,
               color: LcbColors.sysBlue,
               title: '强调色',
-              subtitle: '当前构建使用固定强调色，颜色选择器尚未接入',
+              valueDot: LcbColors.primary,
+              onTap: _pickAccentColor,
             ),
-            _unavailableRow(
+            _Row(
               icon: Icons.image_outlined,
               color: LcbColors.sysGreen,
               title: '自定义背景',
-              subtitle: '当前构建没有背景图片设置入口',
+              value: '未设置',
+              onTap: () => _open('自定义背景'),
             ),
             _Row(
               icon: Icons.translate,
@@ -1476,38 +1563,60 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: Icons.text_fields,
               color: LcbColors.sysGray,
               title: '字体与字号',
-              subtitle: store.settings.customFontFamily.isEmpty
-                  ? '${(store.settings.fontScale * 100).round()}%'
-                  : '${(store.settings.fontScale * 100).round()}% · ${store.settings.customFontFamily}',
               onTap: () => _open('字体与字号'),
             ),
-            _unavailableRow(
+            _Row(
+              icon: Icons.accessible,
+              color: LcbColors.sysOrange,
+              title: '轮椅加载动画',
+              subtitle: '首页加载时显示轮椅动图，关掉改用普通转圈',
+              toggle: true,
+              toggleValue: store.settings.wheelchairLoading,
+              onToggle: (v) => store.updateSettings(
+                store.settings.copyWith(wheelchairLoading: v),
+              ),
+            ),
+            _Row(
               icon: Icons.palette_outlined,
               color: LcbColors.sysPurple,
               title: '自适应颜色',
-              subtitle: '当前构建使用固定配色，没有从封面取色的实现',
+              subtitle: '首页配色跟随顶部推荐封面的主色',
+              toggle: true,
+              toggleValue: store.settings.adaptiveColor,
+              onToggle: (v) => store.updateSettings(
+                store.settings.copyWith(adaptiveColor: v),
+              ),
             ),
             _Row(
               icon: Icons.blur_on,
               color: LcbColors.sysTeal,
               title: '液态玻璃',
-              subtitle: '开启后播放底栏与悬浮面板用毛玻璃，关闭后用纯色',
+              subtitle: '关闭后底栏与悬浮按钮使用纯色',
               toggle: true,
               toggleValue: store.settings.liquidGlass,
               onToggle: (v) =>
                   store.updateSettings(store.settings.copyWith(liquidGlass: v)),
             ),
-            _unavailableRow(
+            _Row(
+              icon: Icons.account_circle_outlined,
+              color: LcbColors.sysGreen,
+              title: '我的界面',
+              subtitle: '调整收藏、追剧、历史的显示顺序',
+              onTap: () => _open('我的界面'),
+            ),
+            _Row(
               icon: Icons.tv,
               color: LcbColors.sysBlue,
               title: '电视模式',
-              subtitle: '当前构建只有桌面布局，电视界面尚未接入',
+              subtitle: '顶部导航、遥控器方向键操作；盒子没被识别成电视时手动开启',
+              value: '自动（非电视）',
+              onTap: _pickTvMode,
             ),
             _Row(
               icon: Icons.auto_fix_high_outlined,
               color: LcbColors.sysPurple,
               title: '隐藏状态栏',
-              subtitle: 'Android 上隐藏系统状态栏，让首页封面铺到屏幕顶端；Windows 无系统状态栏',
+              subtitle: '让首页封面延伸到屏幕顶端',
               toggle: true,
               toggleValue: store.settings.hideStatusBar,
               onToggle: (v) => store.updateSettings(
@@ -2327,26 +2436,6 @@ class _SettingsPageState extends State<SettingsPage> {
     _toast('字幕字号：${LcbSubtitleStyle.labelOf(picked)}（$picked）');
   }
 
-  /// 全局字号：乘到 textTheme 的每一个字号上，和字幕字号互不影响。
-  Future<void> _pickFontScale(AppStore store) async {
-    final picked = await _choose<double>(
-      '字体与字号',
-      [
-        for (final s in const [0.9, 1.0, 1.1, 1.2, 1.3])
-          (
-            value: s,
-            label: '${(s * 100).round()}%',
-            hint: s == 1.0 ? '标准' : null,
-          ),
-      ],
-      isCurrent: (v) => v == store.settings.fontScale,
-    );
-    if (picked == null) return;
-    await store.updateSettings(store.settings.copyWith(fontScale: picked));
-    if (!mounted) return;
-    _toast('字体与字号：${(picked * 100).round()}%');
-  }
-
   /// 清掉「这一集挂过哪个字幕文件」的记忆。文件本身不删——那是用户的文件。
   Future<void> _clearExternalSubtitles(AppStore store) async {
     final has = store.settings.externalSubtitles;
@@ -2441,9 +2530,27 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          title,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+            GestureDetector(
+              onTap: () => Navigator.of(ctx).pop(),
+              child: Container(
+                width: 28,
+                height: 28,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF2F2F7),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.close, size: 16, color: Colors.grey),
+              ),
+            ),
+          ],
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2475,6 +2582,131 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
     );
+  }
+
+  /// 1.1.9 电视模式弹框：标题「电视模式」，自动 / 开启 / 关闭三选一，当前自动。
+  /// 电视界面本版未接入（侧栏「我的」与 TV 布局已排期），点选给诚实说明。
+  Future<void> _pickTvMode() async {
+    final picked = await _choose<String>(
+      '电视模式',
+      [
+        (value: 'auto', label: '自动', hint: null),
+        (value: 'on', label: '开启', hint: null),
+        (value: 'off', label: '关闭', hint: null),
+      ],
+      isCurrent: (v) => v == 'auto',
+    );
+    if (picked == null) return;
+    _toast('当前构建只有桌面与手机布局，电视模式尚未接入');
+  }
+
+  /// 1.1.9 外观模式弹框：标题「外观模式」，浅色 / 深色 / 自动三选一，当前自动。
+  /// 主题切换本版未接入，所以选项只做形态占位，点选后给出诚实说明。
+  Future<void> _pickAppearanceMode() async {
+    final picked = await _choose<String>(
+      '外观模式',
+      [
+        (value: 'light', label: '浅色', hint: null),
+        (value: 'dark', label: '深色', hint: null),
+        (value: 'auto', label: '自动', hint: null),
+      ],
+      isCurrent: (v) => v == 'auto',
+    );
+    if (picked == null) return;
+    _toast('当前构建固定浅色主题，深浅色切换尚未接入');
+  }
+
+  /// 1.1.9 强调色弹框：16 色圆点 + 一个带勾的默认项。色值取自原版截图取样，
+  /// 当前勾选默认（内置紫色）。配色切换本版未接入，点选后给出诚实说明。
+  static const _accentPalette = <Color>[
+    Color(0xFFFF2D55),
+    Color(0xFF007AFF),
+    Color(0xFFAF52DE),
+    Color(0xFFFF9500),
+    Color(0xFF34C759),
+    Color(0xFF30B0C7),
+    Color(0xFFFF3B30),
+    Color(0xFF5856D6),
+    Color(0xFF5AC8FA),
+    Color(0xFF00C7BE),
+    Color(0xFFFF6FAE),
+    Color(0xFFD4A017),
+    Color(0xFFFF7A00),
+    Color(0xFF8DA23B),
+    Color(0xFFA2845E),
+    Color(0xFF636366),
+  ];
+
+  Future<void> _pickAccentColor() async {
+    final picked = await showRemoteDialog<bool>(
+      context: context,
+      barrierColor: const Color(0x78000000),
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                '强调色',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+            GestureDetector(
+              onTap: () => Navigator.of(ctx).pop(false),
+              child: Container(
+                width: 28,
+                height: 28,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF2F2F7),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.close, size: 16, color: Colors.grey),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 320,
+          child: Wrap(
+            spacing: 14,
+            runSpacing: 14,
+            children: [
+              for (final color in _accentPalette)
+                Semantics(
+                  label: '强调色选项',
+                  child: GestureDetector(
+                    onTap: () => Navigator.of(ctx).pop(true),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                ),
+              GestureDetector(
+                onTap: () => Navigator.of(ctx).pop(false),
+                child: Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: LcbColors.primary,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.black, width: 2),
+                  ),
+                  child: const Icon(Icons.check, size: 18, color: Colors.white),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != true) return;
+    _toast('当前构建使用内置紫色强调色，配色切换尚未接入');
   }
 
   /// 媒体徽章 — 4K / 杜比 / HDR specification badges, their position and
@@ -2676,6 +2908,84 @@ class _Note extends StatelessWidget {
   }
 }
 
+/// 1.1.9 的字号页把滑块直接摊在页面里：上方实时预览，下方「当前 N%」。
+/// 本组件用本地值驱动预览，设置写入走 store（异步持久化）避免滑块回弹。
+class _FontScaleSlider extends StatefulWidget {
+  const _FontScaleSlider({required this.store});
+
+  final AppStore store;
+
+  @override
+  State<_FontScaleSlider> createState() => _FontScaleSliderState();
+}
+
+class _FontScaleSliderState extends State<_FontScaleSlider> {
+  late double _scale = widget.store.settings.fontScale;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = widget.store.settings.fontScale;
+    if (current != _scale) setState(() => _scale = current);
+  }
+
+  void _changed(double value) {
+    setState(() => _scale = value);
+    widget.store.updateSettings(
+      widget.store.settings.copyWith(fontScale: value),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Text(
+              '永和九年，岁在癸丑。The quick brown fox 0123456789',
+              style: TextStyle(fontSize: 15 * _scale, color: LcbColors.text),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Text(
+                'A',
+                style: TextStyle(fontSize: 11, color: LcbColors.settingsQuiet),
+              ),
+              Expanded(
+                child: Slider(
+                  value: _scale,
+                  min: 0.8,
+                  max: 1.5,
+                  divisions: 7,
+                  onChanged: _changed,
+                ),
+              ),
+              const Text(
+                'A',
+                style: TextStyle(fontSize: 19, color: LcbColors.settingsQuiet),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '当前 ${(_scale * 100).round()}%',
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: LcbColors.text,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _GroupLabel extends StatelessWidget {
   const _GroupLabel(this.text);
 
@@ -2693,6 +3003,25 @@ class _GroupLabel extends StatelessWidget {
           color: LcbColors.settingsQuiet,
         ),
       ),
+    );
+  }
+}
+
+/// 不规则内容（如 1.1.9 的字号滑块）复用设置卡片外观，但不走 [_Group] 的
+/// 分隔线/索引逻辑。
+class _Card extends StatelessWidget {
+  const _Card({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: LcbColors.card,
+        borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+      ),
+      child: child,
     );
   }
 }
@@ -2739,6 +3068,8 @@ class _Row extends StatefulWidget {
     required this.title,
     this.subtitle,
     this.value,
+    this.valueDot,
+    this.trailingIcon,
     this.toggle,
     this.toggleValue,
     this.onToggle,
@@ -2751,6 +3082,12 @@ class _Row extends StatefulWidget {
   final String title;
   final String? subtitle;
   final String? value;
+
+  /// 1.1.9 强调色行右侧显示的是当前色点，不是文字值。
+  final Color? valueDot;
+
+  /// 1.1.9「我的界面」三行右侧是拖拽手柄而不是箭头。
+  final IconData? trailingIcon;
 
   /// Non-null renders a switch instead of the chevron.
   final bool? toggle;
@@ -2854,10 +3191,32 @@ class _RowState extends State<_Row> {
                   ),
                 ),
               ],
+              if (widget.valueDot != null) ...[
+                const SizedBox(width: 12),
+                Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: widget.valueDot,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
               if (widget.toggle != null)
                 Padding(
                   padding: const EdgeInsets.only(left: 12),
                   child: _Switch(value: _isOn),
+                )
+              // 「我的界面」三行用拖拽手柄，和原版一致；手柄只是形态，排序本身
+              // 依赖侧栏「我的」结构，已排期，本版不做假拖拽。
+              else if (widget.trailingIcon != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: Icon(
+                    widget.trailingIcon,
+                    size: 17,
+                    color: LcbColors.settingsQuiet,
+                  ),
                 )
               // 什么都不做的行就不画箭头：箭头是在说「点我还有下一页」。
               else if (widget.onTap != null)

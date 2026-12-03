@@ -198,8 +198,145 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('本版未接入'), findsNothing);
-    // 真实开关只剩「液态玻璃」和「隐藏状态栏」。
-    expect(_switchCount(tester), 2);
+    // 四个真实开关：「轮椅加载动画」「自适应颜色」「液态玻璃」「隐藏状态栏」。
+    expect(_switchCount(tester), 4);
+  });
+
+  testWidgets('外观页 11 项与 1.1.9 同序：模式/强调色弹框，背景/我的界面子页', (tester) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('外观'));
+    await tester.pumpAndSettle();
+
+    for (final title in [
+      '外观模式',
+      '强调色',
+      '自定义背景',
+      '语言',
+      '字体与字号',
+      '轮椅加载动画',
+      '自适应颜色',
+      '液态玻璃',
+      '我的界面',
+      '电视模式',
+      '隐藏状态栏',
+    ]) {
+      expect(find.text(title), findsOneWidget, reason: '外观页缺少 $title');
+    }
+    expect(find.text('自动'), findsOneWidget);
+    expect(find.text('未设置'), findsOneWidget);
+    expect(find.text('自动（非电视）'), findsOneWidget);
+    expect(
+      find.text('首页加载时显示轮椅动图，关掉改用普通转圈'),
+      findsOneWidget,
+    );
+    expect(find.text('首页配色跟随顶部推荐封面的主色'), findsOneWidget);
+    expect(find.text('关闭后底栏与悬浮按钮使用纯色'), findsOneWidget);
+    expect(find.text('让首页封面延伸到屏幕顶端'), findsOneWidget);
+    expect(_switchCount(tester), 4);
+
+    // 外观模式 / 强调色在 1.1.9 是弹框，不是子页：点开验证弹框选项。
+    await tester.tap(find.text('外观模式'));
+    await tester.pumpAndSettle();
+    for (final label in ['浅色', '深色', '自动']) {
+      expect(find.text(label), findsWidgets, reason: '外观模式弹框缺少 $label');
+    }
+    expect(find.text('外观模式'), findsWidgets);
+    await tester.tap(find.byIcon(Icons.close).last);
+    await tester.pumpAndSettle();
+    expect(find.text('浅色'), findsNothing, reason: '外观模式弹框已关闭');
+
+    await tester.tap(find.text('强调色'));
+    await tester.pumpAndSettle();
+    expect(find.text('强调色'), findsWidgets);
+    // 16 色 + 1 个带勾默认项，色点是 30×30 的圆点。
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Container &&
+            w.constraints == const BoxConstraints.tightFor(width: 30, height: 30) &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).shape == BoxShape.circle,
+      ),
+      findsNWidgets(17),
+    );
+    await tester.tap(find.byIcon(Icons.close).last);
+    await tester.pumpAndSettle();
+
+    // 电视模式在 1.1.9 也是弹框：自动 / 开启 / 关闭，自动打勾。
+    await tester.tap(find.text('电视模式'));
+    await tester.pumpAndSettle();
+    for (final label in ['自动', '开启', '关闭']) {
+      expect(find.text(label), findsWidgets, reason: '电视模式弹框缺少 $label');
+    }
+    await tester.tap(find.byIcon(Icons.close).last);
+    await tester.pumpAndSettle();
+    expect(find.text('开启'), findsNothing, reason: '电视模式弹框已关闭');
+
+    // 自定义背景 / 我的界面是真正的子页，内容按 1.1.9 形态落地。
+    for (final (title, note) in [
+      ('自定义背景', '选一张图片垫在右边的主区域下面'),
+      ('我的界面', '追剧'),
+    ]) {
+      await tester.ensureVisible(find.text(title));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(note), findsOneWidget, reason: '$title 子页内容');
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('自适应颜色是真开关，默认关闭，写入设置并持久化', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    expect(store.settings.adaptiveColor, isFalse, reason: '原版默认关闭');
+    tester.view.physicalSize = const Size(1920, 1040);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('外观'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('自适应颜色'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自适应颜色'));
+    await tester.pumpAndSettle();
+
+    expect(store.settings.adaptiveColor, isTrue);
+    final reloaded = await AppStore.load();
+    expect(reloaded.settings.adaptiveColor, isTrue, reason: '开关持久化');
+  });
+
+  testWidgets('轮椅加载动画是真开关，写入设置并持久化', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    expect(store.settings.wheelchairLoading, isTrue, reason: '原版默认开');
+    tester.view.physicalSize = const Size(1920, 1040);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('外观'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('轮椅加载动画'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('轮椅加载动画'));
+    await tester.pumpAndSettle();
+
+    expect(store.settings.wheelchairLoading, isFalse);
+    final reloaded = await AppStore.load();
+    expect(reloaded.settings.wheelchairLoading, isFalse, reason: '开关持久化');
   });
 
   testWidgets('隐藏状态栏切换写入设置并通知系统 UI 模式', (tester) async {
@@ -339,7 +476,7 @@ void main() {
     expect(find.textContaining('新打开的页面按新语言取资料'), findsWidgets);
   });
 
-  testWidgets('外观 → 字体与字号子页：字号与系统字体出口可达', (tester) async {
+  testWidgets('外观 → 字体与字号：单页滑块、字形占位与 + 导入对齐 1.1.9', (tester) async {
     await _pumpApp(tester);
     await tester.tap(find.text('设置').first);
     await tester.pumpAndSettle();
@@ -352,10 +489,34 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('字号'), findsOneWidget);
+    expect(
+      find.text('永和九年，岁在癸丑。The quick brown fox 0123456789'),
+      findsOneWidget,
+    );
+    expect(find.text('当前 100%'), findsOneWidget);
+    expect(find.byType(Slider), findsOneWidget);
+    expect(find.byIcon(Icons.add), findsOneWidget, reason: '页头 + 是原版导入入口');
+
+    expect(find.text('字形'), findsOneWidget);
+    for (final label in ['普通', '粗体', '斜体']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.text('默认'), findsOneWidget);
+    expect(find.textContaining('字形切换在本版未接入'), findsOneWidget);
+
+    expect(find.text('系统默认'), findsOneWidget);
     expect(find.text('导入字体文件'), findsOneWidget);
-    expect(find.text('系统字体'), findsOneWidget);
+    expect(find.textContaining('点右上角 + 导入'), findsOneWidget);
     expect(find.textContaining('没有的字'), findsOneWidget);
     expect(find.textContaining('不进备份'), findsOneWidget);
+
+    // 滑块回调真实写入设置，预览数字同步变化。
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    slider.onChanged!(1.2);
+    await tester.pumpAndSettle();
+    expect(find.text('当前 120%'), findsOneWidget);
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+    expect(store.settings.fontScale, 1.2);
   });
 
   testWidgets('1.1.9 设置文案：TV友好功能与第三方环境插件配置可达', (tester) async {

@@ -1660,6 +1660,14 @@ class _HeaderContent extends StatelessWidget {
                     '当前只有内置徽章包；没有可导入的第三方徽章包。',
                   ),
                 ),
+              ] else if (header.extraActionIcon != null &&
+                  header.onExtraAction != null) ...[
+                const SizedBox(width: 16),
+                _HeaderGlyph(
+                  icon: header.extraActionIcon!,
+                  semanticLabel: '导入字体文件',
+                  onTap: header.onExtraAction!,
+                ),
               ],
             ] else ...[
               const SizedBox(width: 16),

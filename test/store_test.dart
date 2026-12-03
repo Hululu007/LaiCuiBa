@@ -182,7 +182,7 @@ void main() {
 
       expect(s.themeMode, 'dark');
       expect(s.liquidGlass, isFalse);
-      expect(s.adaptiveColor, isTrue);
+      expect(s.adaptiveColor, isTrue); // 显式读入的值保持
       expect(s.skipIntroOutro, isFalse);
       expect(s.extra['playerKernel'], 'mpv');
       expect(s.extra['danmaku'], {'enabled': true});
@@ -198,7 +198,7 @@ void main() {
       expect(s.themeMode, 'system');
       expect(s.language, 'zh');
       expect(s.liquidGlass, isFalse);
-      expect(s.adaptiveColor, isTrue);
+      expect(s.adaptiveColor, isFalse); // 原版默认关闭
       expect(s.extra, isEmpty);
     });
 

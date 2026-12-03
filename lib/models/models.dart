@@ -813,7 +813,8 @@ class AppSettings {
     this.skippedUpdateVersion = '',
     this.liquidGlass = false,
     this.hideStatusBar = false,
-    this.adaptiveColor = true,
+    this.wheelchairLoading = true,
+    this.adaptiveColor = false,
     this.homeBannerEnabled = true,
     this.skipIntroOutro = true,
     this.introSkipMs = 0,
@@ -925,6 +926,9 @@ class AppSettings {
   final String skippedUpdateVersion;
   final bool liquidGlass;
   final bool hideStatusBar;
+
+  /// 1.1.9「轮椅加载动画」开关：首页取片单时用旋转轮椅代替普通转圈。
+  final bool wheelchairLoading;
   final bool adaptiveColor;
   final bool homeBannerEnabled;
   final bool skipIntroOutro;
@@ -1110,6 +1114,7 @@ class AppSettings {
     String? skippedUpdateVersion,
     bool? liquidGlass,
     bool? hideStatusBar,
+    bool? wheelchairLoading,
     bool? adaptiveColor,
     bool? homeBannerEnabled,
     bool? skipIntroOutro,
@@ -1196,6 +1201,7 @@ class AppSettings {
       skippedUpdateVersion: skippedUpdateVersion ?? this.skippedUpdateVersion,
       liquidGlass: liquidGlass ?? this.liquidGlass,
       hideStatusBar: hideStatusBar ?? this.hideStatusBar,
+      wheelchairLoading: wheelchairLoading ?? this.wheelchairLoading,
       adaptiveColor: adaptiveColor ?? this.adaptiveColor,
       homeBannerEnabled: homeBannerEnabled ?? this.homeBannerEnabled,
       skipIntroOutro: skipIntroOutro ?? this.skipIntroOutro,
@@ -1286,6 +1292,7 @@ class AppSettings {
     'skippedUpdateVersion': skippedUpdateVersion,
     'liquidGlass': liquidGlass,
     'hideStatusBar': hideStatusBar,
+    'wheelchairLoading': wheelchairLoading,
     'adaptiveColor': adaptiveColor,
     'homeBannerEnabled': homeBannerEnabled,
     'skipIntroOutro': skipIntroOutro,
@@ -1394,7 +1401,8 @@ class AppSettings {
       skippedUpdateVersion: pop('skippedUpdateVersion', ''),
       liquidGlass: pop('liquidGlass', false),
       hideStatusBar: pop('hideStatusBar', false),
-      adaptiveColor: pop('adaptiveColor', true),
+      wheelchairLoading: pop('wheelchairLoading', true),
+      adaptiveColor: pop('adaptiveColor', false),
       homeBannerEnabled: pop('homeBannerEnabled', true),
       skipIntroOutro: pop('skipIntroOutro', true),
       introSkipMs: pop('introSkipMs', 0),

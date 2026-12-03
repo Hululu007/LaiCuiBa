@@ -16,6 +16,11 @@ class LcbPageHeader extends ChangeNotifier {
   /// settings page uses it to open 搜索设置 instead of the global movie search.
   VoidCallback? _onTitleAction;
 
+  /// Optional trailing action for sub-pages; the 1.1.9 字体与字号 page uses it
+  /// for the "+" font import button.
+  IconData? _extraActionIcon;
+  VoidCallback? _onExtraAction;
+
   String get title => _title;
 
   /// Non-null when the page is a sub-page and the bar should show a back arrow.
@@ -27,6 +32,26 @@ class LcbPageHeader extends ChangeNotifier {
   /// Page-specific action bound to the title-adjacent search glyph, or null
   /// when the glyph should fall back to the global movie search.
   VoidCallback? get onTitleAction => _onTitleAction;
+
+  IconData? get extraActionIcon => _extraActionIcon;
+  VoidCallback? get onExtraAction => _onExtraAction;
+
+  void setExtraAction({
+    required IconData icon,
+    required VoidCallback action,
+  }) {
+    if (_extraActionIcon == icon && _onExtraAction == action) return;
+    _extraActionIcon = icon;
+    _onExtraAction = action;
+    notifyListeners();
+  }
+
+  void clearExtraAction() {
+    if (_extraActionIcon == null && _onExtraAction == null) return;
+    _extraActionIcon = null;
+    _onExtraAction = null;
+    notifyListeners();
+  }
 
   /// Bind without notifying. The magnifier's onTap reads [onTitleAction] at
   /// tap time, so no rebuild is needed; avoiding notify lets the settings page

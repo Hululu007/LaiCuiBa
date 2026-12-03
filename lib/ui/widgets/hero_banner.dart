@@ -18,9 +18,17 @@ import 'shell_bottom_nav.dart';
 /// 1920x1040 and 430px at 1400x900. A fixed height makes the whole page read
 /// wrong once the window is maximised.
 class HeroBanner extends StatefulWidget {
-  const HeroBanner({super.key, required this.items});
+  const HeroBanner({
+    super.key,
+    required this.items,
+    this.adaptiveColor = false,
+  });
 
   final List<MediaItem> items;
+
+  /// 1.1.9「自适应颜色」开关：开启时轮播指示点跟随当前封面主色，关闭时用
+  /// 固定强调色。默认关闭，与原版截图里的开关状态一致。
+  final bool adaptiveColor;
 
   @override
   State<HeroBanner> createState() => _HeroBannerState();
@@ -176,7 +184,13 @@ class _HeroBannerState extends State<HeroBanner> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         for (var i = 0; i < widget.items.length; i++)
-                          _Dot(active: i == _index, onTap: () => _goTo(i)),
+                          _Dot(
+                            active: i == _index,
+                            onTap: () => _goTo(i),
+                            activeColor: widget.adaptiveColor
+                                ? PosterPalette.of(item.posterSeed).accent
+                                : null,
+                          ),
                       ],
                     ),
                   ),
@@ -321,7 +335,13 @@ class _HeroBannerState extends State<HeroBanner> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       for (var i = 0; i < widget.items.length; i++)
-                        _Dot(active: i == _index, onTap: () => _goTo(i)),
+                        _Dot(
+                          active: i == _index,
+                          onTap: () => _goTo(i),
+                          activeColor: widget.adaptiveColor
+                              ? PosterPalette.of(item.posterSeed).accent
+                              : null,
+                        ),
                     ],
                   ),
                 ),
@@ -591,10 +611,17 @@ class _PillButtonState extends State<_PillButton> {
 }
 
 class _Dot extends StatelessWidget {
-  const _Dot({required this.active, required this.onTap});
+  const _Dot({
+    required this.active,
+    required this.onTap,
+    this.activeColor,
+  });
 
   final bool active;
   final VoidCallback onTap;
+
+  /// 自适应颜色开启时由封面主色覆盖，关闭时用固定强调色。
+  final Color? activeColor;
 
   @override
   Widget build(BuildContext context) {
@@ -608,7 +635,9 @@ class _Dot extends StatelessWidget {
           width: active ? 18 : 6,
           height: 6,
           decoration: BoxDecoration(
-            color: active ? LcbColors.primary : const Color(0xFFA2A2AC),
+            color: active
+                ? (activeColor ?? LcbColors.primary)
+                : const Color(0xFFA2A2AC),
             borderRadius: BorderRadius.circular(3),
           ),
         ),
