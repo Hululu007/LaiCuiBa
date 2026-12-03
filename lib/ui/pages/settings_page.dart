@@ -965,6 +965,30 @@ class _SettingsPageState extends State<SettingsPage> {
     _toast(value.isEmpty ? '浏览器 UA 已恢复默认' : '浏览器 UA 已保存');
   }
 
+  /// 1.1.9「自定义 mpv.conf」：原样存本机，播放时在内置设置之后逐行应用。
+  Future<void> _setMpvConfig(AppStore store) async {
+    final text = await showRemoteDialog<String>(
+      context: context,
+      builder: (_) => _TextValueDialog(
+        title: '自定义 mpv.conf',
+        label: '一行一个 key=value',
+        current: store.settings.mpvConfig,
+        maxLines: 9,
+        helper: '一行一个，写法同 mpv.conf，例如：\n'
+            'hwdec=mediacodec-copy\n'
+            'video-sync=display-resample\n'
+            '在其它设置之后应用，可以覆盖它们。# 开头的行是注释。\n'
+            '留空即恢复默认；改动对下一集生效，正在播放的需要重新打开。',
+      ),
+    );
+    if (text == null) return;
+    await store.updateSettings(
+      store.settings.copyWith(mpvConfig: text.trim()),
+    );
+    if (!mounted) return;
+    _toast(text.trim().isEmpty ? '已清空自定义配置' : '自定义 mpv.conf 已保存');
+  }
+
   /// 默认倍速写进 store 而不是只改当前播放；下一次开播由 shell 作为
   /// initialRate 交给播放页。滑块范围与底栏 RatePanel 一致（0.25x–10x）。
   Future<void> _setDefaultRate(AppStore store) async {
@@ -1453,6 +1477,16 @@ class _SettingsPageState extends State<SettingsPage> {
               title: '内置设置',
               subtitle: '当前只有 mpv 的硬件解码开关；缓冲、缓存与日志尚未接入',
               onTap: _showKernelSettings,
+            ),
+            _Row(
+              icon: CupertinoIcons.doc_text_fill,
+              color: LcbColors.sysIndigo,
+              title: '自定义 mpv.conf',
+              subtitle: '一行一个 key=value，在其它设置之后应用，可覆盖它们',
+              value: store.settings.mpvConfig.trim().isEmpty
+                  ? '未设置'
+                  : '已设置',
+              onTap: () => _setMpvConfig(store),
             ),
             _unavailableRow(
               icon: CupertinoIcons.arrow_2_squarepath,
@@ -3180,11 +3214,15 @@ class _TextValueDialog extends StatefulWidget {
     required this.title,
     required this.label,
     required this.current,
+    this.maxLines = 1,
+    this.helper,
   });
 
   final String title;
   final String label;
   final String current;
+  final int maxLines;
+  final String? helper;
 
   @override
   State<_TextValueDialog> createState() => _TextValueDialogState();
@@ -3203,13 +3241,34 @@ class _TextValueDialogState extends State<_TextValueDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        decoration: InputDecoration(
-          labelText: widget.label,
-          isDense: true,
-          border: const OutlineInputBorder(),
+      content: SizedBox(
+        width: 480,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              maxLines: widget.maxLines,
+              decoration: InputDecoration(
+                labelText: widget.label,
+                isDense: true,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            if (widget.helper != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                widget.helper!,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: LcbColors.textSecondary,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ],
         ),
       ),
       actions: [

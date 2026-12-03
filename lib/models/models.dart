@@ -872,6 +872,7 @@ class AppSettings {
     this.tmdbApiKey = '',
     this.playerButtons = 'icon',
     this.decoderMode = 'hardware',
+    this.mpvConfig = '',
     this.subtitleSites = const [],
     this.aiBaseUrl = 'https://api.openai.com/v1',
     this.aiModel = 'gpt-4o-mini',
@@ -1043,6 +1044,10 @@ class AppSettings {
   /// mpv 的硬解 / 软解（hwdec），只作用于当前唯一可用的 mpv 内核。
   final String decoderMode;
 
+  /// 1.1.9「自定义 mpv.conf」：一行一个 key=value，在内置设置之后应用，
+  /// 可覆盖它们。只存本机原样文本，解析在应用时做，坏行不阻断播放。
+  final String mpvConfig;
+
   /// 用户自己配的字幕网站表，保持原始 JSON；语义在 services/subtitle/sites.dart。
   final List<Map<String, dynamic>> subtitleSites;
 
@@ -1127,6 +1132,7 @@ class AppSettings {
     String? tmdbApiKey,
     String? playerButtons,
     String? decoderMode,
+    String? mpvConfig,
     List<Map<String, dynamic>>? subtitleSites,
     String? aiBaseUrl,
     String? aiModel,
@@ -1205,6 +1211,7 @@ class AppSettings {
       tmdbApiKey: tmdbApiKey ?? this.tmdbApiKey,
       playerButtons: playerButtons ?? this.playerButtons,
       decoderMode: decoderMode ?? this.decoderMode,
+      mpvConfig: mpvConfig ?? this.mpvConfig,
       subtitleSites: subtitleSites ?? this.subtitleSites,
       aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
       aiModel: aiModel ?? this.aiModel,
@@ -1293,6 +1300,7 @@ class AppSettings {
     'tmdbApiKey': tmdbApiKey,
     'playerButtons': playerButtons,
     'decoderMode': decoderMode,
+    'mpvConfig': mpvConfig,
     'subtitleSites': [
       for (final site in subtitleSites) Map<String, dynamic>.from(site),
     ],
@@ -1398,6 +1406,7 @@ class AppSettings {
       tmdbApiKey: pop('tmdbApiKey', ''),
       playerButtons: pop('playerButtons', 'icon'),
       decoderMode: pop('decoderMode', 'hardware'),
+      mpvConfig: pop('mpvConfig', ''),
       subtitleSites: [
         for (final raw in (extra.remove('subtitleSites') as List?) ?? const [])
           if (raw is Map) Map<String, dynamic>.from(raw),

@@ -40,6 +40,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('1x'), findsOneWidget);
+    // 内核组新增「自定义 mpv.conf」后，这一行落到了视口下方；先滚进去再点。
+    await tester.scrollUntilVisible(
+      find.text('默认倍速'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('默认倍速'));
     await tester.pumpAndSettle();
 

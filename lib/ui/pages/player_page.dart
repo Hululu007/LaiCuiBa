@@ -23,6 +23,7 @@ import '../../services/picture.dart';
 import '../../services/player_info.dart';
 import '../../services/player/boss_key.dart';
 import '../../services/player/keyboard_shortcuts.dart';
+import '../../services/player/mpv_config.dart';
 import '../../services/player/subtitle_file.dart';
 import '../../services/player/volume_step.dart';
 import '../../services/skip_rule.dart';
@@ -179,6 +180,7 @@ class PlayerPage extends StatefulWidget {
     this.onDanmakuBlockBottom,
     this.buttonsIcon = false,
     this.decoderMode = 'hardware',
+    this.mpvConfig = '',
     this.onDecoderModeChanged,
     this.autoSwitchSource = false,
     this.onAutoSwitchLine,
@@ -333,6 +335,7 @@ class PlayerPage extends StatefulWidget {
 
   /// 设置页选的 mpv 解码方式：hardware / software。
   final String decoderMode;
+  final String mpvConfig;
   final ValueChanged<String>? onDecoderModeChanged;
   final ValueChanged<Duration>? onIntroEnd;
   final ValueChanged<Duration>? onOutroLength;
@@ -722,6 +725,22 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  /// 1.1.9「自定义 mpv.conf」：在硬解等内置设置之后逐行应用，可覆盖它们。
+  /// 每行解析成 mpv 属性；mpv 不认识的属性自己忽略，坏行已在解析时跳过。
+  Future<void> _applyMpvConfig() async {
+    if (widget.mpvConfig.trim().isEmpty) return;
+    final platform = _player.platform;
+    if (platform is! NativePlayer) return;
+    for (final entry in MpvConfig.parse(widget.mpvConfig).entries) {
+      try {
+        await platform.setProperty(entry.key, entry.value);
+      } on Object {
+        // 不支持的属性交给 mpv 忽略；一段自定义配置不该挡住播放。
+        debugPrint('LcbPlayer: ignored mpv.conf key ${entry.key}');
+      }
+    }
+  }
+
   /// 原版顶栏闪电：当场切硬解/软解，不弹面板。
   void _toggleDecoder() {
     final next = _decoderMode == 'software' ? 'hardware' : 'software';
@@ -888,6 +907,8 @@ class _PlayerPageState extends State<PlayerPage> {
       await _applyDecoder();
       await _player.setVolume(widget.initialVolume.toDouble());
       await _player.setRate(widget.initialRate);
+      // 原版明文：自定义配置在其它设置之后应用，可以覆盖它们（含音量/倍速）。
+      await _applyMpvConfig();
       final headers = <String, String>{
         'User-Agent': widget.customUserAgent.trim().isEmpty
             ? _ua

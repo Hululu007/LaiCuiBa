@@ -715,6 +715,7 @@ class _ShellState extends State<Shell> {
             ),
             headers: player.headers,
             customUserAgent: _store.settings.browserUA,
+            mpvConfig: _store.settings.mpvConfig,
             preloadFile: player.preloadFile,
             episodes: player.episodes,
             episodeIndex: player.episodeIndex,
