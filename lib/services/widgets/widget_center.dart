@@ -9,6 +9,7 @@ import '../../core/assets.dart';
 import '../network_settings.dart';
 import '../source_import.dart' show appDataDirectory;
 import '../store.dart';
+import 'rex_decrypt.dart';
 import 'widget_models.dart';
 import 'widget_runtime.dart';
 
@@ -141,9 +142,12 @@ class WidgetCenter {
       throw const FormatException('组件文件过大');
     }
 
-    final digest = md5.convert(bytes).toString();
+    // REXENC 组件要先经官方在线服务解密，拿到的是普通 JS 源码后再走下面的
+    // 元数据识别与落盘；服务不可用时如实报错，不把密文当成组件。
+    final sourceBytes = await _decryptIfNeeded(input, bytes);
+    final digest = md5.convert(sourceBytes).toString();
     final saved = File(p.join(directory().path, '$digest.js'));
-    await saved.writeAsBytes(bytes, flush: true);
+    await saved.writeAsBytes(sourceBytes, flush: true);
 
     WidgetMeta meta;
     try {
@@ -193,6 +197,23 @@ class WidgetCenter {
     allWidgets.add(widget);
     await _write(store, repos: allRepos, widgetItems: allWidgets);
     return repo;
+  }
+
+  static Future<List<int>> _decryptIfNeeded(String input, List<int> bytes) async {
+    final byAddress = _isRexAddress(input);
+    final byContent = RexDecrypt.isEncrypted(bytes);
+    if (!byAddress && !byContent) return bytes;
+
+    final result = byAddress && input.contains('://')
+        ? await RexDecrypt.decryptAddress(input)
+        : await RexDecrypt.decryptContent(bytes);
+    if (!result.ok) throw FormatException(result.displayMessage);
+    return utf8.encode(result.plaintext!);
+  }
+
+  static bool _isRexAddress(String input) {
+    final path = input.split('?').first.split('#').first;
+    return p.extension(path).toLowerCase() == '.rex';
   }
 
   static Future<WidgetRepo?> _importIndex(

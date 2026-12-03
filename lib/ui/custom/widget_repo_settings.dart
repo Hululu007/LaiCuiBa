@@ -44,7 +44,7 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
       acceptedTypeGroups: const [
         XTypeGroup(
           label: '组件脚本',
-          extensions: ['js', 'json'],
+          extensions: ['js', 'json', 'rex'],
         ),
       ],
     );
@@ -173,13 +173,13 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
           _row(
             icon: CupertinoIcons.link,
             title: '导入组件仓库',
-            subtitle: '填写组件脚本地址，或列出多个地址的 JSON 仓库索引',
+            subtitle: '填写组件脚本地址（.js / .rex），或列出多个地址的 JSON 仓库索引',
             onTap: _importAddress,
           ),
           _row(
             icon: CupertinoIcons.folder,
             title: '选择组件脚本',
-            subtitle: '从本地文件导入 .js / .json',
+            subtitle: '从本地文件导入 .js / .json / .rex',
             onTap: _importFile,
           ),
           _row(
@@ -397,14 +397,14 @@ class _AddressDialogState extends State<_AddressDialog> {
             autofocus: true,
             decoration: const InputDecoration(
               labelText: '组件地址',
-              hintText: 'https://…/widget.js 或仓库索引.json',
+              hintText: 'https://…/widget.js 或 widget.rex，也可填仓库索引.json',
               border: OutlineInputBorder(),
               isDense: true,
             ),
           ),
           const SizedBox(height: 10),
           const Text(
-            '只安装来源可信的组件：组件可以访问网络。',
+            'REXENC 模块会提交到 Rex 解密服务自动处理。只安装来源可信的组件：组件可以访问网络。',
             style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
           ),
         ],
@@ -526,7 +526,7 @@ class _ProxyDialogState extends State<_ProxyDialog> {
           ),
           const SizedBox(height: 10),
           const Text(
-            '只代理这个组件脚本发出的请求；支持 HTTP、HTTPS 和账号密码。配置只保存在本机，不随备份或同步传输。\n电脑版的组件代理暂不支持 SOCKS5，请改用 HTTP 代理。',
+            '只代理这个组件脚本发出的请求；支持 HTTP、HTTPS、SOCKS5 和账号密码。配置只保存在本机，不随备份或同步传输。\n电脑版的组件代理暂不支持 SOCKS5，请改用 HTTP 代理。',
             style: TextStyle(fontSize: 11.5, color: LcbColors.textSecondary),
           ),
         ],
