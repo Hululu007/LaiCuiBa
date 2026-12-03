@@ -54,6 +54,107 @@ class SiteParseResult {
   bool get isPureCms => sites.isNotEmpty && sites.every((s) => s.type == 'cms');
 }
 
+/// A site declared by an uzVideo extension list that this app can actually
+/// serve: either a plain CMS interface (`type: 0`) or a live M3U playlist
+/// (`type: 10`). The rest of that format is uzVideo-private JavaScript and is
+/// deliberately left out -- see [UzVideoBundle].
+class UzVideoSite {
+  const UzVideoSite({
+    required this.name,
+    required this.api,
+    required this.kind,
+  });
+
+  /// `cms` for a `api.php/provide/vod` interface, `live` for an M3U playlist.
+  final String kind;
+  final String name;
+  final String api;
+}
+
+/// uzVideo publishes extension catalogues as a bare array of plugin objects:
+/// `{name, api, type, codeID, env, …}`. Most entries are private uzVideo
+/// JavaScript (`import uzVideo.js`, `WebApiBase`, `getClassList`, …) that no
+/// TVBox runtime here can execute. Only two type codes use open protocols:
+/// `0` is a plain CMS interface and `10` is an M3U channel list. Split those
+/// out as real sources and report how many plugins were skipped, instead of
+/// mistaking the whole list for a TVBox site config and failing every check.
+class UzVideoBundle {
+  const UzVideoBundle({
+    required this.sites,
+    required this.skipped,
+  });
+
+  final List<UzVideoSite> sites;
+  final int skipped;
+
+  bool get isEmpty => sites.isEmpty;
+  int get cmsCount => sites.where((s) => s.kind == 'cms').length;
+  int get liveCount => sites.where((s) => s.kind == 'live').length;
+}
+
+/// Recognises an uzVideo extension catalogue in [decoded] text.
+///
+/// Returns null for ordinary TVBox/CMS configs. The marker is a bare array
+/// whose entries carry uzVideo's `codeID`/`env` metadata alongside `api` and a
+/// numeric `type` -- a shape no TVBox site list uses.
+UzVideoBundle? parseUzVideoBundle(String raw) {
+  Object? decoded;
+  try {
+    decoded = jsonDecode(raw.trim());
+  } on FormatException {
+    return null;
+  }
+  if (decoded is! List || decoded.isEmpty) return null;
+
+  var marked = 0;
+  for (final entry in decoded) {
+    if (entry is! Map) continue;
+    final api = '${entry['api'] ?? ''}'.toLowerCase();
+    // uzVideo plugins carry `codeID` (encrypted payload id) or `env` (user
+    // cookies/tokens), and their api points at a plugin script directory.
+    // Live entries drop the metadata. TVBox sites use `key` + `api` with a CMS
+    // or spider address and never have any of these, so the two shapes cannot
+    // be confused. Match on the format itself, not a particular host, so a
+    // self-hosted catalogue is recognised too.
+    final isPluginScript =
+        api.contains('/vod/js/') || api.contains('/pantools/js/') ||
+        api.contains('/danmu/js/') || api.contains('/recommend/js/');
+    if (isPluginScript ||
+        entry.containsKey('codeID') ||
+        entry.containsKey('env')) {
+      marked++;
+    }
+  }
+  // One stray plugin among real sites is not a catalogue; require the shape
+  // to dominate so a hand-written TVBox config is never split by mistake.
+  if (marked < decoded.length ~/ 2) return null;
+
+  final sites = <UzVideoSite>[];
+  var skipped = 0;
+  for (final entry in decoded) {
+    if (entry is! Map) {
+      skipped++;
+      continue;
+    }
+    final map = Map<String, dynamic>.from(entry);
+    final name = _firstString(map, _nameKeys);
+    final api = _firstString(map, const ['api', 'url']);
+    if (name == null || name.isEmpty || api == null || api.isEmpty) {
+      skipped++;
+      continue;
+    }
+    final type = '${map['type'] ?? ''}';
+    if (type == '0' && _isHttp(api)) {
+      sites.add(UzVideoSite(name: name, api: api, kind: 'cms'));
+    } else if (type == '10' && _isHttp(api)) {
+      sites.add(UzVideoSite(name: name, api: api, kind: 'live'));
+    } else {
+      skipped++;
+    }
+  }
+  return UzVideoBundle(sites: sites, skipped: skipped);
+}
+
 /// Keys the various TVBox forks use for the same concept, most specific first.
 const _nameKeys = ['name', 'title', 'siteName', 'show'];
 

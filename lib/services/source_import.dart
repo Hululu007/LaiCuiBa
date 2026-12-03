@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 
 import '../models/models.dart';
 import 'site_parser.dart';
+import 'uz_video_split.dart';
 
 /// What one local import run produced.
 ///
@@ -182,6 +183,16 @@ Future<void> _importOne(String path, ImportOutcome outcome) async {
   // A TVBox config can be a .json, or a .txt that is one site per line.
   if (_jsonExt.contains(ext) || _textExt.contains(ext)) {
     final raw = await _readText(file);
+    final split = UzVideoSplit.fromText(
+      raw,
+      idSeed: uzVideoIdSeed(path),
+      idFor: (_) => _newId(outcome),
+    );
+    if (split != null) {
+      outcome.sources.addAll(split.sources);
+      outcome.skipped.add('$base：拆出 ${split.sources.length} 个可用源，跳过 ${split.skipped} 个不兼容插件');
+      return;
+    }
     final parsed = parseConfig(raw);
     if (parsed.ok && parsed.count > 0) {
       outcome.sources.add(

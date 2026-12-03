@@ -10,6 +10,7 @@ import '../../services/site_parser.dart';
 import '../../services/site_probe.dart';
 import '../../services/source_probe.dart';
 import '../../services/store.dart';
+import '../../services/uz_video_split.dart';
 import 'progress_snackbar.dart';
 import 'source_icon_picker.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
@@ -66,6 +67,36 @@ Future<void> showSourceMenu(BuildContext context, SourceInfo source) async {
   }
 }
 
+/// An uzVideo extension catalogue masquerading as a TVBox source carries
+/// dozens of private-script sites, so a plain 检测 would fail on the first
+/// script instead of ever reading the document. Recognise that document up
+/// front and split it into real sources. Returns null for every other source
+/// so the caller carries on with its normal branch.
+Future<({String line, bool ok})?> _splitUzVideoIfNeeded(
+  AppStore store,
+  SourceInfo source, {
+  FetchResult? fetched,
+}) async {
+  // Only a top-level config source can be such a catalogue. A cat subscription,
+  // script file, live list or mount has its own runtime and must not be pulled
+  // through this path just to test for a foreign format.
+  if (source.type != 'tvbox' || source.url.trim().isEmpty) return null;
+  if (isCatBundleAddress(source.url)) return null;
+  // When no bytes are supplied, only pre-check a source that already carries
+  // script sites: that is the case where the script branch would fail before
+  // the document is ever read. Plain config sources reach the fetch branch
+  // below and are checked there without a second request.
+  if (fetched == null && store.scriptSitesOf(source).isEmpty) return null;
+  final split = await UzVideoSplit.fromUrl(
+    source.url,
+    idSeed: uzVideoIdSeed(source.url),
+    fetched: fetched,
+  );
+  if (split == null) return null;
+  final line = await UzVideoSplit.apply(store, source, split);
+  return (line: line, ok: true);
+}
+
 /// Checks [source] and writes the outcome back, with no UI of its own.
 ///
 /// The four branches are the same ones a single-source 检测 walks: a mount asks
@@ -100,6 +131,12 @@ Future<({String line, bool ok})> probeSourceQuietly(
     return (line: '${source.name}：${probeSummary(report, mount: true)}', ok: report.ok);
   }
 
+  // A previously added uzVideo catalogue may already hold 70+ private-script
+  // sites. Check it before the script branch, which would otherwise fail on
+  // the first ES-module import and never get to read the document.
+  final splitEarly = await _splitUzVideoIfNeeded(store, source);
+  if (splitEarly != null) return splitEarly;
+
   final address = store.spiderAddressOf(source);
   if (address != null) {
     if (store.spider == null) {
@@ -125,6 +162,11 @@ Future<({String line, bool ok})> probeSourceQuietly(
   }
 
   final result = await fetchConfig(source.url);
+  // Newly added catalogues have no sites yet and reach this branch directly;
+  // reuse the bytes just fetched rather than pulling them a second time.
+  final split = await _splitUzVideoIfNeeded(store, source, fetched: result);
+  if (split != null) return split;
+
   if (!result.ok) {
     await store.updateSource(source.copyWith(latencyMs: result.latencyMs));
     return (
@@ -499,6 +541,7 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
   final _name = TextEditingController();
   final _text = TextEditingController();
   SiteParseResult? _result;
+  UzVideoSplit? _split;
   bool _saving = false;
 
   @override
@@ -510,25 +553,43 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
 
   void _preview(String value) {
     setState(() {
-      _result = value.trim().isEmpty ? null : parseConfig(value);
+      final trimmed = value.trim();
+      _split = trimmed.isEmpty
+          ? null
+          : UzVideoSplit.fromText(trimmed, idSeed: uzVideoIdSeed(trimmed));
+      _result = trimmed.isEmpty ? null : parseConfig(trimmed);
     });
   }
 
   Future<void> _add() async {
     final result = _result;
-    if (result == null || !result.ok || _saving) return;
+    final split = _split;
+    if (_saving) return;
+    if (split == null &&
+        (result == null || !result.ok || result.sites.isEmpty)) {
+      return;
+    }
     setState(() => _saving = true);
     final store = StoreScope.of(context);
     final name = _name.text.trim();
-    await store.addSource(
-      SourceInfo(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        type: result.isPureCms ? 'cms' : 'tvbox',
-        name: name.isEmpty ? '粘贴的源' : name,
-        url: '',
-        sites: result.sites,
-      ),
-    );
+    // An uzVideo plugin list is not a site config: split the CMS interfaces and
+    // live playlists into real sources, and leave the private scripts out.
+    if (split != null) {
+      for (final source in split.sources) {
+        await store.addSource(source);
+      }
+    } else {
+      final parsed = result!;
+      await store.addSource(
+        SourceInfo(
+          id: DateTime.now().millisecondsSinceEpoch.toString(),
+          type: parsed.isPureCms ? 'cms' : 'tvbox',
+          name: name.isEmpty ? '粘贴的源' : name,
+          url: '',
+          sites: parsed.sites,
+        ),
+      );
+    }
     if (!mounted) return;
     Navigator.of(context).pop();
   }
@@ -536,7 +597,9 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
   @override
   Widget build(BuildContext context) {
     final result = _result;
-    final ready = result?.ok == true && result!.sites.isNotEmpty;
+    final split = _split;
+    final ready = split != null ||
+        (result?.ok == true && result!.sites.isNotEmpty);
     return _sheet(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -555,7 +618,7 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
             autofocus: true,
           ),
           const SizedBox(height: 10),
-          _ParsePreview(result: result),
+          _ParsePreview(result: result, split: _split),
           const SizedBox(height: 12),
           _PrimaryButton(label: '添加', onTap: ready ? _add : null),
           const SizedBox(height: 10),
@@ -571,13 +634,37 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
 }
 
 class _ParsePreview extends StatelessWidget {
-  const _ParsePreview({required this.result});
+  const _ParsePreview({required this.result, this.split});
 
   final SiteParseResult? result;
+  final UzVideoSplit? split;
 
   @override
   Widget build(BuildContext context) {
     final result = this.result;
+    final split = this.split;
+    if (split != null) {
+      return Row(
+        children: [
+          const Icon(
+            CupertinoIcons.check_mark_circled,
+            size: 14,
+            color: LcbColors.scoreGreen,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '识别出 uzVideo 清单：将添加 ${split.cmsCountText}、${split.liveCountText}，'
+              '跳过 ${split.skipped} 个不兼容插件',
+              style: const TextStyle(
+                fontSize: 12,
+                color: LcbColors.settingsQuiet,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     if (result == null) {
       return const Text('还没有内容', style: _hintStyle);
     }

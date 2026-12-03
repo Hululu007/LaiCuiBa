@@ -14,14 +14,21 @@ class FetchResult {
     this.latencyMs = 0,
     this.error,
     this.note,
+    this.raw,
   });
 
   const FetchResult.failure(String message, {this.latencyMs = 0})
     : sites = const [],
       error = message,
-      note = null;
+      note = null,
+      raw = null;
 
   final List<SiteInfo> sites;
+
+  /// The fetched document before parsing. Kept so a caller that recognises a
+  /// different kind of subscription (an uzVideo extension catalogue, say) can
+  /// split it without pulling the same bytes a second time.
+  final String? raw;
 
   /// Round-trip time of the request that produced [sites].
   final int latencyMs;
@@ -116,6 +123,7 @@ Future<FetchResult> fetchConfig(
       sites: parsed.sites,
       latencyMs: latency,
       note: parsed.silenced > 0 ? '其中 ${parsed.silenced} 个默认不参与搜索' : null,
+      raw: body,
     );
   }
 
@@ -123,6 +131,7 @@ Future<FetchResult> fetchConfig(
     return FetchResult(
       latencyMs: latency,
       note: '这是 js 源（站点写在脚本里），需要 spider 宿主才能列出站点',
+      raw: body,
     );
   }
 
