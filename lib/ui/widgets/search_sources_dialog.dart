@@ -209,13 +209,9 @@ class _ClearAllPill extends StatelessWidget {
   }
 }
 
-/// `TVBox 影视源 · 59 个站点`, or just the kind when no config was parsed.
+/// `TVBox · 59 个站点`, or just the English type label when nothing was parsed.
 String _subtitleFor(SourceInfo source) {
-  final kind = switch (source.type) {
-    'tvbox' => 'TVBox 影视源',
-    'cat' => '猫源',
-    _ => source.type,
-  };
+  final kind = sourceTypeLabelOf(source.type);
   final sites = source.searchableSites.length;
   return sites == 0 ? kind : '$kind · $sites 个站点';
 }

@@ -474,7 +474,50 @@ class SiteInfo {
   );
 }
 
-/// One content source (TVBox / 猫源 / Emby / WebDAV / AList), matching the
+/// Display label for a source type. Kept in one place so resource groups, card
+/// tags and the search dialog cannot drift into different spellings. The
+/// original mixed Chinese and English labels; these are all English.
+String sourceTypeLabelOf(String type) {
+  switch (type) {
+    case 'cat':
+      return 'CatVod';
+    case 'emby':
+      return 'Emby';
+    case 'webdav':
+      return 'WebDAV';
+    case 'alist':
+      return 'AList';
+    case 'mount':
+      return 'Mount';
+    case 'hiker':
+      return 'Hiker';
+    case 'kazumi':
+      return 'Kazumi';
+    case 'php':
+      return 'PHP';
+    case 'py':
+      return 'PY';
+    case 'js':
+      return 'JS';
+    case 'live':
+      return 'IPTV';
+    case 'jellyfin':
+      return 'Jellyfin';
+    case 'tvbox':
+    default:
+      return 'TVBox';
+  }
+}
+
+/// Chinese names stay searchable even though the displayed labels are English.
+const Map<String, String> sourceTypeSearchAliases = {
+  'cat': '猫源',
+  'live': '直播',
+  'mount': '挂载',
+  'hiker': '海阔',
+};
+
+/// One content source (TVBox / CatVod / Emby / WebDAV / AList), matching the
 /// original's `flutter.sources` entries and its availability metrics.
 class SourceInfo {
   const SourceInfo({

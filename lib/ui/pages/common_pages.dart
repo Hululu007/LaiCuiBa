@@ -18,7 +18,7 @@ import '../widgets/source_dialogs.dart';
 /// 资源页：源订阅与网络挂载的列表。
 ///
 /// The original shows each source as a white card with a light-grey icon that
-/// varies with the source type (TVBox / 猫源 / Emby / 网盘挂载), a bold name, a
+/// varies with the source type (TVBox / CatVod / Emby / Mount), a bold name, a
 /// blue "当前使用 · N 部" status line, a red latency value on the right and a
 /// "···" overflow button. The list is read from the store's persisted source
 /// list and tapping a card switches the active source.
@@ -226,6 +226,8 @@ class ResourcesPage extends StatelessWidget {
     if (source.name.toLowerCase().contains(query)) return true;
     if (source.url.toLowerCase().contains(query)) return true;
     if (source.type.sourceTypeLabel.toLowerCase().contains(query)) return true;
+    final alias = sourceTypeSearchAliases[source.type];
+    if (alias != null && alias.contains(query)) return true;
     for (final site in source.sites) {
       if (site.name.toLowerCase().contains(query)) return true;
     }
@@ -496,38 +498,9 @@ extension SourceTypeStyle on String {
     }
   }
 
-  /// Human label for the type, shown as the small type tag on the card's right.
-  String get sourceTypeLabel {
-    switch (this) {
-      case 'cat':
-        return '猫源';
-      case 'emby':
-        return 'Emby';
-      case 'webdav':
-        return 'WebDAV';
-      case 'alist':
-        return 'AList';
-      case 'mount':
-        return '挂载';
-      case 'hiker':
-        return '海阔';
-      case 'kazumi':
-        return 'Kazumi';
-      case 'php':
-        return 'PHP';
-      case 'py':
-        return 'PY';
-      case 'js':
-        return 'JS';
-      case 'live':
-        return '直播';
-      case 'jellyfin':
-        return 'Jellyfin';
-      case 'tvbox':
-      default:
-        return 'TVBox';
-    }
-  }
+  /// English label for the type, shared with the search dialog and the
+  /// resource groups. Chinese names remain valid search terms.
+  String get sourceTypeLabel => sourceTypeLabelOf(this);
 }
 
 /// One source card: icon + name + status line, latency and overflow on the

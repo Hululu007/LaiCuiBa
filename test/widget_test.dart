@@ -876,14 +876,14 @@ void main() {
     await tester.pumpAndSettle();
 
     // 种子豆儿猫源现在是 cat 身份：组标题叫「猫源」，第一组默认展开，卡片可见。
-    expect(find.text('猫源'), findsWidgets);
+    expect(find.text('CatVod'), findsWidgets);
     expect(find.text('当前使用 · 59 个站点'), findsOneWidget);
 
     // 点组标题折叠：卡片收起，组标题还在。
-    await tester.tap(find.byKey(const ValueKey('resource-group-猫源')));
+    await tester.tap(find.byKey(const ValueKey('resource-group-CatVod')));
     await tester.pumpAndSettle();
     expect(find.text('当前使用 · 59 个站点'), findsNothing);
-    expect(find.text('猫源'), findsWidgets);
+    expect(find.text('CatVod'), findsWidgets);
   });
 
   testWidgets('资源页：自定义组名覆盖按类型分组', (tester) async {
@@ -905,7 +905,7 @@ void main() {
       find.byKey(const ValueKey('resource-group-我的常用')),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('resource-group-猫源')), findsNothing);
+    expect(find.byKey(const ValueKey('resource-group-CatVod')), findsNothing);
   });
 
   testWidgets('资源页搜索按名字过滤，没命中时说明没找到', (tester) async {
@@ -1078,7 +1078,7 @@ void main() {
 
     expect(store.sources.length, 1);
     expect(store.sources.first.groupName, '');
-    expect(find.byKey(const ValueKey('resource-group-猫源')), findsOneWidget);
+    expect(find.byKey(const ValueKey('resource-group-CatVod')), findsOneWidget);
   });
 
   testWidgets('批量导入前问一次分组，留空就按类型收', (tester) async {
