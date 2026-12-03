@@ -1,6 +1,8 @@
+import 'dart:async' show Completer;
 import 'dart:ui' show Size;
 
-import 'package:flutter/cupertino.dart' show CupertinoSwitch;
+import 'package:flutter/cupertino.dart'
+    show CupertinoActivityIndicator, CupertinoSwitch;
 import 'package:flutter/material.dart'
     show
         Builder,
@@ -16,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/models/models.dart';
+import 'package:lai_cui_ba/services/site_probe.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/widgets/source_dialogs.dart';
 
@@ -107,5 +110,134 @@ void main() {
       saved.sites.firstWhere((s) => s.key == 'alist').enabled,
       isTrue,
     );
+  });
+
+  Future<void> openEdit(WidgetTester tester, AppStore store) async {
+    final source = store.sources.firstWhere((s) => s.id == 'edit-sites');
+    await tester.pumpWidget(
+      StoreScope(
+        store: store,
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => showEditSourceDialog(context, source),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+  }
+
+  Finder probeButtonOf(String siteName) => find.descendant(
+    of: find.ancestor(
+      of: find.text(siteName),
+      matching: find.byType(Row),
+    ),
+    matching: find.text('检测'),
+  );
+
+  testWidgets('edit dialog offers 一键检测 and one 检测 per site', (tester) async {
+    final store = await storeWithSource();
+    await openEdit(tester, store);
+
+    expect(find.text('一键检测'), findsOneWidget);
+    await tester.tap(find.textContaining('站点'));
+    await tester.pumpAndSettle();
+    expect(probeButtonOf('Emby'), findsOneWidget);
+    expect(probeButtonOf('Alist'), findsOneWidget);
+  });
+
+  testWidgets('a dead site is switched off by its own 检测', (tester) async {
+    final store = await storeWithSource();
+    store.siteProbeStub = (source, site) async => site.key == 'emby'
+        ? SiteProbeReport.failure('请求超时', latencyMs: 1200)
+        : SiteProbeReport.success(latencyMs: 80, count: 3);
+    await openEdit(tester, store);
+    await tester.tap(find.textContaining('站点'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(probeButtonOf('Emby'));
+    await tester.pumpAndSettle();
+
+    final saved = store.sources.firstWhere((s) => s.id == 'edit-sites');
+    expect(
+      saved.sites.firstWhere((s) => s.key == 'emby').enabled,
+      isFalse,
+      reason: '检测失败必须关掉这一行的开关',
+    );
+    expect(saved.sites.firstWhere((s) => s.key == 'alist').enabled, isTrue);
+    expect(find.text('失效'), findsOneWidget);
+  });
+
+  testWidgets('一键检测 walks every site and only closes the dead ones',
+      (tester) async {
+    final store = await storeWithSource();
+    store.siteProbeStub = (source, site) async => site.key == 'alist'
+        ? SiteProbeReport.failure('没有返回分类')
+        : SiteProbeReport.success(latencyMs: 60, count: 4);
+    await openEdit(tester, store);
+
+    await tester.tap(find.text('一键检测'));
+    await tester.pumpAndSettle();
+
+    final saved = store.sources.firstWhere((s) => s.id == 'edit-sites');
+    expect(saved.sites.firstWhere((s) => s.key == 'emby').enabled, isTrue);
+    expect(saved.sites.firstWhere((s) => s.key == 'alist').enabled, isFalse);
+  });
+
+  testWidgets('一键检测 shows a global overlay that blocks other edits',
+      (tester) async {
+    final store = await storeWithSource();
+    final gate = Completer<SiteProbeReport>();
+    store.siteProbeStub = (_, __) => gate.future;
+    await openEdit(tester, store);
+
+    await tester.tap(find.text('一键检测'));
+    await tester.pump();
+
+    expect(find.textContaining('正在检测'), findsOneWidget);
+    // The overlay absorbs taps: 保存 must not close the dialog mid-run.
+    // warnIfMissed: the overlay is supposed to eat this tap.
+    await tester.tap(find.text('保存'), warnIfMissed: false);
+    await tester.pump();
+    expect(find.text('编辑资源'), findsOneWidget);
+
+    gate.complete(SiteProbeReport.success(latencyMs: 12, count: 2));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('正在检测'), findsNothing);
+  });
+
+  testWidgets('single-site loading keeps the other rows tappable',
+      (tester) async {
+    final store = await storeWithSource();
+    final gate = Completer<SiteProbeReport>();
+    store.siteProbeStub = (_, site) async => site.key == 'emby'
+        ? gate.future
+        : SiteProbeReport.success(latencyMs: 20, count: 1);
+    await openEdit(tester, store);
+    await tester.tap(find.textContaining('站点'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(probeButtonOf('Emby'));
+    await tester.pump();
+    expect(find.byType(CupertinoActivityIndicator), findsOneWidget);
+
+    // Emby is still in flight, but Alist's own button must answer.
+    await tester.tap(probeButtonOf('Alist'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('20ms'), findsOneWidget);
+
+    gate.complete(SiteProbeReport.failure('请求超时'));
+    await tester.pumpAndSettle();
+    final saved = store.sources.firstWhere((s) => s.id == 'edit-sites');
+    expect(saved.sites.firstWhere((s) => s.key == 'emby').enabled, isFalse);
   });
 }

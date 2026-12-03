@@ -7,6 +7,7 @@ import '../../models/models.dart';
 import '../../services/config_fetcher.dart';
 import '../../services/script_runtime.dart';
 import '../../services/site_parser.dart';
+import '../../services/site_probe.dart';
 import '../../services/source_probe.dart';
 import '../../services/store.dart';
 import 'progress_snackbar.dart';
@@ -640,7 +641,12 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
   late final _name = TextEditingController(text: widget.source.name);
   late final _url = TextEditingController(text: widget.source.url);
   final _siteFilter = TextEditingController();
+  final _siteResults = <String, SiteProbeReport>{};
+  final _probing = <String>{};
   bool _showSites = false;
+  bool _probingAll = false;
+  int _probedCount = 0;
+  int _probeTotal = 0;
   String _siteQuery = '';
 
   @override
@@ -670,6 +676,126 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
     Navigator.of(context).pop();
   }
 
+  /// Checks one site and turns its switch off when the interface is dead.
+  /// The store owns the write so the change persists and survives 保存.
+  Future<void> _probeOne(
+    BuildContext context,
+    AppStore store,
+    SourceInfo source,
+    SiteInfo site,
+  ) async {
+    if (_probing.contains(site.key)) return;
+    setState(() => _probing.add(site.key));
+    final report = await store.probeSite(source, site);
+    if (!mounted) return;
+    setState(() {
+      _probing.remove(site.key);
+      _siteResults[site.key] = report;
+    });
+    if (!report.ok) {
+      final live = store.siteOf(source.id, site.key);
+      if (live != null && live.enabled) {
+        await store.toggleSite(source.id, site.key);
+      }
+    }
+    if (!context.mounted || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${site.name}：${report.detail}')),
+    );
+  }
+
+  /// Checks every site in list order. One bad interface is a result, not a
+  /// stop: the row just updates and the next site is tried. The counter on the
+  /// button is the only progress bar a 100-site source needs.
+  Future<void> _probeAll(
+    BuildContext context,
+    AppStore store,
+    SourceInfo source,
+  ) async {
+    if (_probingAll) return;
+    final sites = List<SiteInfo>.from(source.sites);
+    if (sites.isEmpty) return;
+    setState(() {
+      _probingAll = true;
+      _probedCount = 0;
+      _probeTotal = sites.length;
+    });
+
+    final failedNames = <String>[];
+    for (final site in sites) {
+      if (!mounted) return;
+      // 一键检测只走全局进度遮罩，不把 _probing 也点亮：那一层 spinner 是给
+      // 单站检测用的，遮罩底下再转一圈既重复又拖拽动画。
+      setState(() => _probedCount++);
+      final report = await store.probeSite(source, site);
+      if (!mounted) return;
+      setState(() => _siteResults[site.key] = report);
+      if (!report.ok) {
+        failedNames.add(site.name);
+        final live = store.siteOf(source.id, site.key);
+        if (live != null && live.enabled) {
+          await store.toggleSite(source.id, site.key);
+        }
+      }
+    }
+    if (!mounted) return;
+    setState(() => _probingAll = false);
+    if (!context.mounted) return;
+    final names = failedNames.take(3).join('、');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '检测完成：${sites.length - failedNames.length} 个正常，'
+          '${failedNames.length} 个已关闭'
+          '${names.isEmpty ? '' : '（$names${failedNames.length > 3 ? ' 等' : ''}）'}',
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSiteProbeButton(
+    AppStore store,
+    SourceInfo source,
+    SiteInfo site,
+  ) {
+    final result = _siteResults[site.key];
+    final busy = _probing.contains(site.key);
+    final label = busy
+        ? '检测中'
+        : result == null
+            ? '检测'
+            : result.ok
+                ? '${result.latencyMs}ms'
+                : '失效';
+    final color = busy
+        ? LcbColors.textTertiary
+        : result == null
+            ? LcbColors.primary
+            : result.ok
+                ? LcbColors.scoreGreen
+                : LcbColors.sysRed;
+    return SizedBox(
+      width: 52,
+      height: 40,
+      child: RemoteGestureDetector(
+        behavior: HitTestBehavior.opaque,
+        debugLabel: '检测 ${site.name}',
+        onTap: busy || _probingAll
+            ? null
+            : () => _probeOne(context, store, source, site),
+        child: Center(
+          child: busy
+              ? const CupertinoActivityIndicator(radius: 7)
+              : Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: color),
+                ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
@@ -693,12 +819,14 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
         ? '站点 ${sites.length} 个'
         : '站点 ${sites.length} 个 · $searching 个参与搜索';
 
-    return _sheet(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const _TitleRow(title: '编辑资源'),
+    return Stack(
+      children: [
+        _sheet(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _TitleRow(title: '编辑资源'),
           const SizedBox(height: 16),
           _Field(controller: _name, hint: '名称', icon: CupertinoIcons.at),
           const SizedBox(height: 12),
@@ -730,6 +858,29 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                   ),
                 ),
                 const Spacer(),
+                if (sites.isNotEmpty)
+                  RemoteGestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    debugLabel: '一键检测',
+                    onTap: _probingAll
+                        ? null
+                        : () => _probeAll(context, store, source),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 8,
+                      ),
+                      child: Text(
+                        _probingAll
+                            ? '检测中 $_probedCount/$_probeTotal'
+                            : '一键检测',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          color: LcbColors.primary,
+                        ),
+                      ),
+                    ),
+                  ),
                 if (sites.isNotEmpty)
                   Icon(
                     _showSites
@@ -826,6 +977,8 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                     ),
                                   ),
                                 ),
+                                _buildSiteProbeButton(store, source, site),
+                                const SizedBox(width: 4),
                                 Transform.scale(
                                   scale: 0.8,
                                   child: CupertinoSwitch(
@@ -845,9 +998,69 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
             const Text('关掉的站点不会参与搜索，也不会出现在结果的站点标签里。', style: _hintStyle),
           ],
           const SizedBox(height: 14),
-          _PrimaryButton(label: '保存', onTap: _save),
-        ],
-      ),
+              _PrimaryButton(label: '保存', onTap: _save),
+            ],
+          ),
+        ),
+        if (_probingAll)
+          Positioned.fill(
+            child: ColoredBox(
+              color: const Color(0x99FFFFFF),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 22,
+                    vertical: 18,
+                  ),
+                  decoration: BoxDecoration(
+                    color: LcbColors.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x22000000),
+                        blurRadius: 16,
+                        offset: Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 180,
+                        child: LinearProgressIndicator(
+                          value: _probeTotal == 0
+                              ? null
+                              : _probedCount / _probeTotal,
+                          color: LcbColors.primary,
+                          backgroundColor: LcbColors.divider,
+                          minHeight: 4,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        '正在检测 $_probedCount / $_probeTotal 个站点',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: LcbColors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        '检测完成后会自动关闭失效站点',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: LcbColors.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

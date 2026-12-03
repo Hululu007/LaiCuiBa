@@ -18,6 +18,7 @@ import 'live_catalogue.dart';
 import 'source_catalogue.dart';
 import 'source_import.dart' show countLiveChannels;
 import 'source_probe.dart';
+import 'site_probe.dart';
 import 'home_feed_cache.dart';
 import 'media_mount.dart';
 import 'picture.dart';
@@ -38,6 +39,13 @@ import 'widgets/widget_runtime.dart';
 /// widget tests cannot do, so a fake client can be substituted for store-level
 /// routing tests without changing the source record.
 typedef CmsClientBuilder = CmsSource Function(SiteInfo site);
+
+/// Test seam for a single site's availability check. The real one opens HTTP
+/// sockets or boots a spider, neither of which a widget test can do.
+typedef SiteProbeFn = Future<SiteProbeReport> Function(
+  SourceInfo source,
+  SiteInfo site,
+);
 
 /// Application-wide persistent state: watch history, favourites (in their own
 /// store, matching the original's `flutter.favorites` + `flutter.favoriteFolders`),
@@ -106,6 +114,11 @@ class AppStore extends ChangeNotifier {
   /// store's detail / play / search routing can be exercised without sockets.
   @visibleForTesting
   CmsClientBuilder? cmsClientBuilder;
+
+  /// Test seam for [probeSite]. No source record is changed by the check
+  /// itself; turning a failed site off is the caller's decision.
+  @visibleForTesting
+  SiteProbeFn? siteProbeStub;
 
   CmsSource _cmsClient(SiteInfo site) =>
       cmsClientBuilder?.call(site) ?? CmsSource(site);
@@ -2137,6 +2150,66 @@ class AppStore extends ChangeNotifier {
   /// the caller can say what happened. Inert: a dead source comes back as a
   /// failed report, never an exception.
   ///
+  /// Ask one site for real data, without touching the site list.
+  ///
+  /// A site that answers no categories is as unusable as one that times out:
+  /// neither can feed the home page or a search. The caller decides what a
+  /// failure means for the site's switch, so this check itself never writes
+  /// to the store and never throws -- one dead interface must not stop a
+  /// hundred-site bulk check run.
+  Future<SiteProbeReport> probeSite(SourceInfo source, SiteInfo site) async {
+    final stub = siteProbeStub;
+    if (stub != null) return stub(source, site);
+
+    final watch = Stopwatch()..start();
+    SpiderHome? home;
+    String? error;
+    try {
+      if (CmsSource.isCmsSite(site)) {
+        final client = _cmsClient(site);
+        try {
+          home = await client.homeFull();
+          error = client.lastError;
+        } finally {
+          client.close();
+        }
+      } else if (scripts != null && isScriptApi(site.api)) {
+        final client = await _scriptClientFor(source, site);
+        if (client == null) {
+          error = scripts!.lastError ?? '脚本宿主没有启动';
+        } else {
+          home = await client.homeFull();
+        }
+      } else {
+        final address = spiderAddressOf(source);
+        final session = spider;
+        if (session == null || address == null) {
+          error = '这个站点暂时无法检测';
+        } else {
+          home = await session.homeFull(
+            sourceId: source.id,
+            md5Url: address,
+            site: site,
+          );
+        }
+      }
+    } on Object catch (e) {
+      error = '$e';
+    }
+    watch.stop();
+    final latency = watch.elapsedMilliseconds;
+    if (home == null || home.classes.isEmpty) {
+      return SiteProbeReport.failure(
+        error ?? '没有返回分类',
+        latencyMs: latency,
+      );
+    }
+    return SiteProbeReport.success(
+      latencyMs: latency,
+      count: home.classes.length,
+    );
+  }
+
   /// A mount is checked by asking the server for its library counts, which is
   /// the same question ("does this source have anything to show?") answered the
   /// only way a mount can answer it. [md5Url] is ignored for those.
