@@ -266,9 +266,10 @@ class _DetailPageState extends State<DetailPage> {
                 final store = StoreScope.of(context);
                 showFollowDialog(
                   context,
-                  item.title,
+                  widget.item.title,
                   store: store,
                   tmdbApiKey: store.settings.tmdbApiKey,
+                  item: widget.item,
                 );
               },
               onComments: () => showCommentsDialog(context),

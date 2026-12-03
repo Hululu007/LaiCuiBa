@@ -5,6 +5,7 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/follow_client.dart';
+import '../../services/short_drama_follow.dart';
 import '../../services/store.dart';
 import '../widgets/follow_account_dialogs.dart';
 import '../widgets/remote_dialog_scope.dart';
@@ -29,6 +30,8 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
   bool _loading = false;
   String? _error;
   FollowPlatform? _loadedFor;
+  bool _shortChecking = false;
+  String? _shortMessage;
 
   @override
   void didChangeDependencies() {
@@ -88,6 +91,45 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
   Future<void> _refresh() async {
     _loadedFor = null;
     await _loadIfNeeded();
+  }
+
+  /// 「立即检查短剧更新」：用资源标识重新拉真实详情，比对季集快照。
+  /// 失败的那条保留原记录，并如实显示有多少条没查成。
+  Future<void> _checkShortDrama() async {
+    if (_shortChecking) return;
+    final store = StoreScope.of(context);
+    final follows = store.shortDramaFollows;
+    if (follows.isEmpty) return;
+    setState(() {
+      _shortChecking = true;
+      _shortMessage = null;
+    });
+    final checker = ShortDramaChecker(
+      detailFetcher: (item) => store.detailReal(item),
+    );
+    final result = await checker.checkAll(
+      follows,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    if (!mounted) return;
+    await store.replaceShortDramaFollows(
+      result.entries,
+      markRead: true,
+    );
+    if (!mounted) return;
+    setState(() {
+      _shortChecking = false;
+      _shortMessage = result.failedKeys.isEmpty
+          ? result.updatedCount == 0
+              ? '短剧暂无新集'
+              : '发现 ${result.updatedCount} 部短剧有更新'
+          : '检查完成，${result.failedKeys.length} 部暂时查不到（保留原记录）';
+    });
+  }
+
+  Future<void> _removeShortDrama(String key) async {
+    final store = StoreScope.of(context);
+    await store.removeShortDramaFollow(key);
   }
 
   /// 空态的登录按钮：让用户选平台，走真授权/真令牌校验，结果写进 store。
@@ -151,13 +193,18 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
     final account = platform == FollowPlatform.none
         ? null
         : store.followAccount(platform);
-    if (account == null || !account.isLoggedIn) {
+    final shortFollows = store.shortDramaFollows;
+    final loggedIn = account != null && account.isLoggedIn;
+
+    // 短剧追更不需要账号：没登录平台时也要能看到、能检查，而不是整页空态。
+    if (!loggedIn && shortFollows.isEmpty) {
       return Center(
         child: _EmptyHint(
           icon: CupertinoIcons.calendar,
           title: '还没有登录 Trakt 或 Bangumi',
           subtitle: '登录任意一个后，在影视详情页点「追更」把作品加入追更，'
-              '更新会显示在这里的日历上。到 设置 → 账号管理 登录。',
+              '更新会显示在这里的日历上。到 设置 → 账号管理 登录。'
+              '也可以直接把作品按「短剧」追更，不用账号。',
           action: Padding(
             padding: const EdgeInsets.only(top: 22),
             child: SizedBox(
@@ -184,85 +231,158 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
 
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-            child: Row(
+          if (shortFollows.isNotEmpty) ...[
+            Row(
               children: [
                 Expanded(
                   child: Text(
-                    '追更中  ${store.follows.length} 部 · ${platform.label}',
+                    '短剧追更  ${shortFollows.length} 部',
                     style: const TextStyle(
                       fontSize: 14,
                       color: LcbColors.textSecondary,
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: '刷新日历',
-                  icon: const Icon(Icons.refresh, size: 18),
-                  onPressed: _loading ? null : _refresh,
+                TextButton.icon(
+                  onPressed: _shortChecking ? null : _checkShortDrama,
+                  icon: _shortChecking
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh, size: 16),
+                  label: const Text('立即检查短剧更新'),
                 ),
               ],
             ),
-          ),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _error != null
-                    ? Center(
-                        child: _EmptyHint(
-                          icon: CupertinoIcons.wifi_slash,
-                          title: _error!,
-                          subtitle: '点右上角刷新重试',
+            if (_shortMessage != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  _shortMessage!,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: LcbColors.primary,
+                  ),
+                ),
+              ),
+            for (final follow in shortFollows)
+              ListTile(
+                dense: true,
+                leading: Container(
+                  width: 44,
+                  height: 26,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: LcbColors.primaryContainer,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'S${follow.season}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: LcbColors.primaryDim,
+                    ),
+                  ),
+                ),
+                title: Row(
+                  children: [
+                    Expanded(child: Text(follow.title)),
+                    if (follow.hasUpdate)
+                      Container(
+                        width: 7,
+                        height: 7,
+                        margin: const EdgeInsets.only(left: 6),
+                        decoration: const BoxDecoration(
+                          color: Colors.red,
+                          shape: BoxShape.circle,
                         ),
-                      )
-                    : _calendar.isEmpty
-                        ? const Center(
-                            child: _EmptyHint(
-                              icon: CupertinoIcons.calendar,
-                              title: '没有追更的剧集更新',
-                              subtitle: '追更的作品有新集播出时会出现在这里',
-                            ),
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-                            itemCount: _calendar.length,
-                            separatorBuilder: (_, __) => const Divider(height: 1),
-                            itemBuilder: (_, i) {
-                              final entry = _calendar[i];
-                              return ListTile(
-                                dense: true,
-                                leading: Container(
-                                  width: 44,
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    entry.airDate.length >= 10
-                                        ? entry.airDate.substring(5, 10)
-                                        : entry.airDate,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: LcbColors.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                                title: Text(
-                                  entry.showTitle,
-                                  style: const TextStyle(fontSize: 14),
-                                ),
-                                subtitle: Text(
-                                  '${entry.episodeLabel} ${entry.episodeTitle}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: LcbColors.textSecondary,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-          ),
+                      ),
+                  ],
+                ),
+                subtitle: Text(
+                  '已记录 ${follow.episode} 集'
+                  '${follow.latest.isEmpty ? '' : ' · ${follow.latest}'}'
+                  ' · 长按取消追更',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: LcbColors.textSecondary,
+                  ),
+                ),
+                onLongPress: () => _removeShortDrama(follow.key),
+              ),
+            const Divider(height: 24),
+          ],
+          if (loggedIn) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '追更中  ${store.follows.length} 部 · ${platform.label}',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: LcbColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '刷新日历',
+                    icon: const Icon(Icons.refresh, size: 18),
+                    onPressed: _loading ? null : _refresh,
+                  ),
+                ],
+              ),
+            ),
+            if (_loading)
+              const Center(child: CircularProgressIndicator())
+            else if (_error != null)
+              _EmptyHint(
+                icon: CupertinoIcons.wifi_slash,
+                title: _error!,
+                subtitle: '点右上角刷新重试',
+              )
+            else if (_calendar.isEmpty)
+              const _EmptyHint(
+                icon: CupertinoIcons.calendar,
+                title: '没有追更的剧集更新',
+                subtitle: '追更的作品有新集播出时会出现在这里',
+              )
+            else
+              for (final entry in _calendar)
+                ListTile(
+                  dense: true,
+                  leading: Container(
+                    width: 44,
+                    alignment: Alignment.center,
+                    child: Text(
+                      entry.airDate.length >= 10
+                          ? entry.airDate.substring(5, 10)
+                          : entry.airDate,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: LcbColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  title: Text(
+                    entry.showTitle,
+                    style: const TextStyle(fontSize: 14),
+                  ),
+                  subtitle: Text(
+                    '${entry.episodeLabel} ${entry.episodeTitle}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: LcbColors.textSecondary,
+                    ),
+                  ),
+                ),
+          ],
         ],
       ),
     );

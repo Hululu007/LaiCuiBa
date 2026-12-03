@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/follow_client.dart';
+import '../../services/short_drama_follow.dart';
 import '../../services/store.dart';
 import '../../services/tmdb.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
@@ -348,7 +349,13 @@ Future<void> showFollowDialog(
   String title, {
   AppStore? store,
   String tmdbApiKey = '',
+  MediaItem? item,
 }) {
+  // 1.1.9「在作品详情页点『追更』，选择『短剧』」。短剧追更走原资源，不需要
+  // Trakt/Bangumi 账号；先让用户选哪种，再分别走各自的真实链路。
+  if (store != null && item != null) {
+    return _chooseFollowKind(context, title, store, tmdbApiKey, item);
+  }
   if (store == null || store.followPlatform == FollowPlatform.none) {
     return showRemoteDialog<void>(
       context: context,
@@ -380,6 +387,145 @@ Future<void> showFollowDialog(
       title: title,
       store: store,
       tmdbApiKey: tmdbApiKey,
+    ),
+  );
+}
+
+/// 追更方式选择。短剧走资源快照，平台走 Trakt/Bangumi 真 API。
+Future<void> _chooseFollowKind(
+  BuildContext context,
+  String title,
+  AppStore store,
+  String tmdbApiKey,
+  MediaItem item,
+) async {
+  final choice = await showRemoteDialog<String>(
+    context: context,
+    builder: (_) => AlertDialog(
+      title: const Text('追更'),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '「$title」用哪种方式追更？',
+              style: const TextStyle(fontSize: 13.5),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              '短剧：记住这个资源的季数和集数，以后检查更新，不需要账号。\n'
+              '平台：登录 Trakt 或 Bangumi 后按账号追更。',
+              style: TextStyle(
+                fontSize: 12,
+                color: LcbColors.textSecondary,
+                height: 1.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop('short'),
+          child: const Text('短剧'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop('platform'),
+          child: const Text('平台'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+      ],
+    ),
+  );
+  if (!context.mounted) return;
+  if (choice == 'short') {
+    await _toggleShortDramaFollow(context, store, item);
+  } else if (choice == 'platform') {
+    if (store.followPlatform == FollowPlatform.none) {
+      if (context.mounted) {
+        await showRemoteDialog<void>(
+          context: context,
+          builder: (_) => AlertDialog(
+            title: const Text('追更'),
+            content: const SizedBox(
+              width: 380,
+              child: Text(
+                '还没有登录 Trakt 或 Bangumi 账号。\n\n'
+                '请先到 设置 → 账号管理 登录，再按平台追更。',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: LcbColors.textSecondary,
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('知道了'),
+
+              ),
+            ],
+          ),
+        );
+      }
+      return;
+    }
+    if (context.mounted) {
+      return showRemoteDialog<void>(
+        context: context,
+        builder: (_) => _FollowDialog(
+          title: title,
+          store: store,
+          tmdbApiKey: tmdbApiKey,
+        ),
+      );
+    }
+  }
+}
+
+/// 加入 / 取消短剧追更。没有站点或资源 id 时如实说明，不写一条永远查不了的快照。
+Future<void> _toggleShortDramaFollow(
+  BuildContext context,
+  AppStore store,
+  MediaItem item,
+) async {
+  final key = ShortDramaFollow.keyOf(item);
+  final followed = store.isShortDramaFollowed(key);
+  String message;
+  if (followed) {
+    await store.removeShortDramaFollow(key);
+    message = '已取消短剧追更';
+  } else {
+    if ((item.siteKey ?? '').isEmpty || item.id.isEmpty) {
+      message = '这个作品没有可用的播放资源，不能加入短剧追更';
+    } else {
+      await store.addShortDramaFollow(
+        ShortDramaFollow.fromMedia(
+          item,
+          nowMs: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+      message = '已加入短剧追更';
+    }
+  }
+  if (!context.mounted) return;
+  await showRemoteDialog<void>(
+    context: context,
+    builder: (_) => AlertDialog(
+      title: const Text('短剧追更'),
+      content: SizedBox(width: 320, child: Text(message)),
+
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('知道了'),
+        ),
+      ],
     ),
   );
 }

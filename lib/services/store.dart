@@ -23,6 +23,7 @@ import 'home_feed_cache.dart';
 import 'media_mount.dart';
 import 'picture.dart';
 import 'play_target.dart';
+import 'short_drama_follow.dart';
 import 'player_info.dart';
 import 'skip_rule.dart';
 import 'script_runtime.dart';
@@ -62,6 +63,7 @@ class AppStore extends ChangeNotifier {
     this._settings,
     this._followAccounts,
     this._follows,
+    this._shortDramaFollows,
     FollowPlatform selectedFollowPlatform,
   ) : _selectedFollowPlatform = selectedFollowPlatform;
 
@@ -72,6 +74,7 @@ class AppStore extends ChangeNotifier {
   final List<FavoriteFolder> _favoriteFolders;
   final List<FollowAccount> _followAccounts;
   final List<FollowEntry> _follows;
+  final List<ShortDramaFollow> _shortDramaFollows;
 
   /// 用户选中的追更平台（从 prefs 读，不进 AppSettings/备份）。
   FollowPlatform _selectedFollowPlatform = FollowPlatform.none;
@@ -157,6 +160,8 @@ class AppStore extends ChangeNotifier {
   static const _kFollowAccounts = 'followAccounts';
   static const _kFollows = 'follows';
   static const _kFollowPlatform = 'followPlatform';
+  /// 原资源短剧追更快照。与云预约凭据无关，记录只含公开的站点/资源 id。
+  static const _kShortDramaFollows = 'shortDramaFollows';
   static const _kSources = 'sources';
   static const _kCurrent = 'current';
   static const _kSettings = 'settings';
@@ -206,6 +211,10 @@ class AppStore extends ChangeNotifier {
     final follows = _decodeList(
       prefs.getString(_kFollows),
       FollowEntry.fromJson,
+    );
+    final shortDramaFollows = _decodeList(
+      prefs.getString(_kShortDramaFollows),
+      ShortDramaFollow.fromJson,
     );
     final selectedFollowPlatform =
         FollowPlatformX.fromStorage(prefs.getString(_kFollowPlatform));
@@ -346,6 +355,7 @@ class AppStore extends ChangeNotifier {
       settings,
       followAccounts,
       follows,
+      shortDramaFollows,
       selectedFollowPlatform,
     );
   }
@@ -2081,6 +2091,56 @@ class AppStore extends ChangeNotifier {
       ..addAll(entries);
     notifyListeners();
     await _persistFollows();
+  }
+
+  // -------------------------------------------------------------------------
+  // 短剧追更（从原资源跟踪季集，不依赖云预约）
+  // -------------------------------------------------------------------------
+
+  List<ShortDramaFollow> get shortDramaFollows =>
+      List.unmodifiable(_shortDramaFollows);
+
+  bool isShortDramaFollowed(String key) =>
+      _shortDramaFollows.any((entry) => entry.key == key);
+
+  /// 有更新但用户还没进追更页看过。导航红点读它。
+  bool get hasUnreadShortDramaUpdate =>
+      _shortDramaFollows.any((entry) => entry.hasUpdate);
+
+  Future<void> addShortDramaFollow(ShortDramaFollow entry) async {
+    if (_shortDramaFollows.any((e) => e.key == entry.key)) return;
+    _shortDramaFollows.insert(0, entry);
+    notifyListeners();
+    await _persistShortDramaFollows();
+  }
+
+  Future<void> removeShortDramaFollow(String key) async {
+    final before = _shortDramaFollows.length;
+    _shortDramaFollows.removeWhere((entry) => entry.key == key);
+    if (_shortDramaFollows.length == before) return;
+    notifyListeners();
+    await _persistShortDramaFollows();
+  }
+
+  /// 检查完成后写回新快照；[markRead] 为 true 时同时清掉红点。
+  Future<void> replaceShortDramaFollows(
+    List<ShortDramaFollow> entries, {
+    bool markRead = false,
+  }) async {
+    _shortDramaFollows
+      ..clear()
+      ..addAll(markRead
+          ? entries.map((e) => e.copyWith(hasUpdate: false))
+          : entries);
+    notifyListeners();
+    await _persistShortDramaFollows();
+  }
+
+  Future<void> _persistShortDramaFollows() async {
+    await _prefs.setString(
+      _kShortDramaFollows,
+      jsonEncode(_shortDramaFollows.map((e) => e.toJson()).toList()),
+    );
   }
 
   Future<void> _persistFollowAccounts() async {

@@ -1896,7 +1896,7 @@ class _FavoritesHeaderTabs extends StatelessWidget {
     final store = StoreScope.of(context);
     final activeTab = store.favoritesTab;
 
-    Widget tab(String label, int i) {
+    Widget tab(String label, int i, {bool showDot = false}) {
       final selected = i == activeTab;
       return MouseRegion(
         cursor: SystemMouseCursors.click,
@@ -1904,13 +1904,30 @@ class _FavoritesHeaderTabs extends StatelessWidget {
           onTap: () => store.setFavoritesTab(i),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? LcbColors.text : LcbColors.settingsQuiet,
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    color: selected ? LcbColors.text : LcbColors.settingsQuiet,
+                  ),
+                ),
+                // 1.1.9「发现更新后『我的』显示红点，进入后自动已读」。
+                // 短剧追更发现新集时挂点，进追剧页检查后清掉。
+                if (showDot && store.hasUnreadShortDramaUpdate)
+                  Container(
+                    width: 6,
+                    height: 6,
+                    margin: const EdgeInsets.only(left: 5),
+                    decoration: const BoxDecoration(
+                      color: Colors.red,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -1921,7 +1938,7 @@ class _FavoritesHeaderTabs extends StatelessWidget {
       children: [
         tab('收藏', 0),
         const SizedBox(width: 19),
-        tab('追剧', 1),
+        tab('追剧', 1, showDot: true),
         const SizedBox(width: 16),
         _HeaderIconButton(
           icon: CupertinoIcons.search,
