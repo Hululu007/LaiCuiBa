@@ -30,6 +30,7 @@ import '../../services/skip_rule.dart';
 import '../../services/subtitle/sites.dart';
 import '../../services/track_choice.dart';
 import '../../services/track_map.dart';
+import '../../services/video_codec_guard.dart';
 import '../cat_panel_launcher.dart' show openCatPanel;
 import '../widgets/skip_panel.dart';
 import '../widgets/cast_sheet.dart';
@@ -180,6 +181,11 @@ class PlayerPage extends StatefulWidget {
     this.onDanmakuBlockBottom,
     this.buttonsIcon = false,
     this.decoderMode = 'hardware',
+    this.codecKey,
+    this.codecLabel,
+    this.codecDegraded = false,
+    this.onPlaybackStart,
+    this.onPlaybackEnd,
     this.mpvConfig = '',
     this.onDecoderModeChanged,
     this.autoSwitchSource = false,
@@ -335,6 +341,15 @@ class PlayerPage extends StatefulWidget {
 
   /// 设置页选的 mpv 解码方式：hardware / software。
   final String decoderMode;
+
+  /// 「播放中异常退出」标记：key 跨线路稳定，label 给兼容模式列表展示。
+  /// codecDegraded 为 true 时本页用拷贝式硬解（用户已选软解则仍软解）。
+  final String? codecKey;
+  final String? codecLabel;
+  final bool codecDegraded;
+  final Future<void> Function(String key, String label)? onPlaybackStart;
+  final Future<void> Function(String key)? onPlaybackEnd;
+
   final String mpvConfig;
   final ValueChanged<String>? onDecoderModeChanged;
   final ValueChanged<Duration>? onIntroEnd;
@@ -594,9 +609,25 @@ class _PlayerPageState extends State<PlayerPage> {
     // autofocus 不够：shell 的 autofocus 先挂载、已经用掉了这个 Scope 唯一的
     // 名额。必须等这一帧挂完再显式抢焦点，方向键才能落到本页的绑定上。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _shortcutFocus.requestFocus();
+      if (!mounted) return;
+      _shortcutFocus.requestFocus();
+      if (widget.codecDegraded) {
+        _showNotice('上次播放时应用异常退出，这类视频已改用兼容的硬解方式');
+      }
     });
-    _decoderMode = widget.decoderMode;
+    _decoderMode = VideoCodecGuard.effectiveMode(
+      widget.decoderMode,
+      compat: widget.codecDegraded,
+    );
+    final codecKey = widget.codecKey;
+    if (codecKey != null && codecKey.isNotEmpty) {
+      unawaited(
+        widget.onPlaybackStart?.call(
+          codecKey,
+          widget.codecLabel ?? widget.title,
+        ),
+      );
+    }
     _danmakuOn = initialDanmakuOn(widget.danmakuEnabled);
     if (playerDesktopWindowing()) {
       windowManager.isMaximized().then((value) {
@@ -718,7 +749,7 @@ class _PlayerPageState extends State<PlayerPage> {
     try {
       await platform.setProperty(
         'hwdec',
-        _decoderMode == 'software' ? 'no' : 'auto-safe',
+        VideoCodecGuard.hwdecFor(_decoderMode),
       );
     } on Object {
       // 不支持的属性交给 mpv 自己忽略；不能因为一个解码偏好挡住播放。
@@ -743,11 +774,23 @@ class _PlayerPageState extends State<PlayerPage> {
 
   /// 原版顶栏闪电：当场切硬解/软解，不弹面板。
   void _toggleDecoder() {
-    final next = _decoderMode == 'software' ? 'hardware' : 'software';
+    // 命中兼容记录时「开硬解」只回到拷贝式，不能绕过降级再用直出硬解。
+    final next = _decoderMode == 'software'
+        ? (widget.codecDegraded ? VideoCodecGuard.copy : VideoCodecGuard.direct)
+        : VideoCodecGuard.software;
     setState(() => _decoderMode = next);
-    widget.onDecoderModeChanged?.call(next);
+    // copy 是本页内部的降级档位，不写进全局设置，免得清记录后仍卡在兼容模式。
+    widget.onDecoderModeChanged?.call(
+      next == VideoCodecGuard.copy ? VideoCodecGuard.direct : next,
+    );
     unawaited(_applyDecoder());
-    _showNotice(next == 'software' ? '硬解已关：软件解码' : '硬解已开：硬件解码');
+    _showNotice(
+      next == VideoCodecGuard.software
+          ? '硬解已关：软件解码'
+          : next == VideoCodecGuard.copy
+              ? '硬解已开：兼容模式（拷贝式）'
+              : '硬解已开：硬件解码',
+    );
   }
 
   /// 原版顶栏 |<：把当前播放点设为片头结束，全集共用。
@@ -1764,6 +1807,12 @@ class _PlayerPageState extends State<PlayerPage> {
 
   @override
   void dispose() {
+    // 正常退出先清 active 标记；先发请求再拆播放器，让写标记 / 清标记的
+    // 顺序在 Store 那边也能保证。
+    final codecKey = widget.codecKey;
+    if (codecKey != null && codecKey.isNotEmpty) {
+      unawaited(widget.onPlaybackEnd?.call(codecKey));
+    }
     if (_bossListener != null) {
       widget.bossKey?.removeListener(_bossListener!);
     }

@@ -687,9 +687,19 @@ class _ShellState extends State<Shell> {
     }
   }
 
+  /// 兼容模式列表里给人看的视频名：带上集号，同一部剧的不同集不会混成一条。
+  String _codecLabel(_PlayerSession player) {
+    final index = player.episodeIndex;
+    if (index != null && index >= 0 && index < player.episodes.length) {
+      return '${player.title} ${player.episodes[index]}';
+    }
+    return player.title;
+  }
+
   @override
   Widget build(BuildContext context) {
     final player = _player;
+    final codecLabel = player == null ? '' : _codecLabel(player);
     return PopScope(
       canPop: !_hasShellOverlay,
       onPopInvokedWithResult: (didPop, result) {
@@ -771,6 +781,11 @@ class _ShellState extends State<Shell> {
             ),
             buttonsIcon: _store.settings.playerButtons == 'icon',
             decoderMode: _store.settings.decoderMode,
+            codecKey: player.subtitleKey,
+            codecLabel: codecLabel,
+            codecDegraded: _store.isCodecCompat(player.subtitleKey),
+            onPlaybackStart: _store.beginPlayback,
+            onPlaybackEnd: _store.endPlayback,
             onDecoderModeChanged: (mode) => _store.updateSettings(
               _store.settings.copyWith(decoderMode: mode),
             ),

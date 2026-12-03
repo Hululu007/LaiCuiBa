@@ -33,6 +33,7 @@ import 'tvbox_source.dart';
 import 'webdav_client.dart';
 import 'spider_session.dart';
 import 'track_choice.dart';
+import 'video_codec_guard.dart';
 import 'widgets/widget_models.dart';
 import 'widgets/widget_runtime.dart';
 
@@ -65,7 +66,9 @@ class AppStore extends ChangeNotifier {
     this._follows,
     this._shortDramaFollows,
     FollowPlatform selectedFollowPlatform,
-  ) : _selectedFollowPlatform = selectedFollowPlatform;
+    List<CodecCompatEntry> codecCompat,
+  ) : _selectedFollowPlatform = selectedFollowPlatform,
+      _codecCompat = codecCompat;
 
   final SharedPreferences _prefs;
 
@@ -75,6 +78,14 @@ class AppStore extends ChangeNotifier {
   final List<FollowAccount> _followAccounts;
   final List<FollowEntry> _follows;
   final List<ShortDramaFollow> _shortDramaFollows;
+
+  /// 直出硬解曾让应用异常退出的视频。只存本机，不进备份：它是设备解码器
+  /// 的结论，换设备不该继承。
+  List<CodecCompatEntry> _codecCompat;
+
+  /// 进播放时写 active 标记的 future。正常退出必须排在它后面清，否则快速
+  /// 进出时清除先落盘、写入后落盘，会留下一个假的异常退出记录。
+  Future<void>? _playbackActiveWrite;
 
   /// 用户选中的追更平台（从 prefs 读，不进 AppSettings/备份）。
   FollowPlatform _selectedFollowPlatform = FollowPlatform.none;
@@ -162,6 +173,9 @@ class AppStore extends ChangeNotifier {
   static const _kFollowPlatform = 'followPlatform';
   /// 原资源短剧追更快照。与云预约凭据无关，记录只含公开的站点/资源 id。
   static const _kShortDramaFollows = 'shortDramaFollows';
+  /// 播放中 active 标记：正常退出清掉，下次启动还在就是异常退出。
+  static const _kPlaybackActive = 'playbackActive';
+  static const _kCodecCompat = 'codecCompatVideos';
   static const _kSources = 'sources';
   static const _kCurrent = 'current';
   static const _kSettings = 'settings';
@@ -216,6 +230,38 @@ class AppStore extends ChangeNotifier {
       prefs.getString(_kShortDramaFollows),
       ShortDramaFollow.fromJson,
     );
+
+    // 进播放写的 active 标记如果活到了下次启动，说明上次是异常退出：把这条
+    // 视频记进兼容名单，然后无论如何都清掉标记，不能让它反复生效。
+    var codecCompat = _decodeList(
+      prefs.getString(_kCodecCompat),
+      CodecCompatEntry.fromJson,
+    );
+    final activeRaw = prefs.getString(_kPlaybackActive);
+    if (activeRaw != null && activeRaw.isNotEmpty) {
+      try {
+        final active = CodecCompatEntry.fromJson(_decodeMap(activeRaw));
+        if (active.key.isNotEmpty) {
+          codecCompat = VideoCodecGuard.markAbnormal(
+            codecCompat,
+            key: active.key,
+            label: active.label.isEmpty ? active.key : active.label,
+            at: active.at == 0
+                ? DateTime.now().millisecondsSinceEpoch
+                : active.at,
+          );
+          await prefs.setString(
+            _kCodecCompat,
+            jsonEncode(codecCompat.map((e) => e.toJson()).toList()),
+          );
+        }
+      } on Object {
+        // 坏掉的历史标记直接丢弃，不能挡住启动。
+        debugPrint('LcbCodecGuard: dropped malformed active marker');
+      }
+      await prefs.remove(_kPlaybackActive);
+    }
+
     final selectedFollowPlatform =
         FollowPlatformX.fromStorage(prefs.getString(_kFollowPlatform));
     final sources = _decodeList(
@@ -357,6 +403,7 @@ class AppStore extends ChangeNotifier {
       follows,
       shortDramaFollows,
       selectedFollowPlatform,
+      codecCompat,
     );
   }
 
@@ -638,6 +685,67 @@ class AppStore extends ChangeNotifier {
 
   Future<void> _persistSettings() async {
     await _prefs.setString(_kSettings, jsonEncode(_settings.toJson()));
+  }
+
+  // -------------------------------------------------------------------------
+  // 播放中异常退出标记（video_codec_sniff）
+  // -------------------------------------------------------------------------
+
+  List<CodecCompatEntry> get codecCompatEntries =>
+      List<CodecCompatEntry>.unmodifiable(_codecCompat);
+
+  bool isCodecCompat(String key) => _codecCompat.any((e) => e.key == key);
+
+  /// 进播放写 active 标记。返回 future 让调用方可以在 dispose 里接上，
+  /// 但正常路径不必等待——写标记不能挡住开播。
+  Future<void> beginPlayback(String key, String label) {
+    if (key.isEmpty) return Future<void>.value();
+    final write = _prefs.setString(
+      _kPlaybackActive,
+      jsonEncode(
+        CodecCompatEntry(
+          key: key,
+          label: label,
+          at: DateTime.now().millisecondsSinceEpoch,
+        ).toJson(),
+      ),
+    );
+    _playbackActiveWrite = write;
+    return write;
+  }
+
+  /// 正常退出只清自己那一条 active 标记；换集时旧页先 dispose，不能把新页
+  /// 刚写下的标记误清掉。
+  Future<void> endPlayback(String key) async {
+    final write = _playbackActiveWrite;
+    if (write != null) {
+      try {
+        await write;
+      } on Object {
+        // 写失败时标记本来就不存在，继续按「没留下标记」处理。
+      }
+      if (identical(_playbackActiveWrite, write)) {
+        _playbackActiveWrite = null;
+      }
+    }
+    final raw = _prefs.getString(_kPlaybackActive);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final active = CodecCompatEntry.fromJson(_decodeMap(raw));
+      if (active.key == key) await _prefs.remove(_kPlaybackActive);
+    } on Object {
+      await _prefs.remove(_kPlaybackActive);
+    }
+  }
+
+  /// 清一条让这条视频下次再用直出硬解试一次；不传 key 则清空全部。
+  Future<void> clearCodecCompat([String? key]) async {
+    _codecCompat = VideoCodecGuard.clear(_codecCompat, key: key);
+    await _prefs.setString(
+      _kCodecCompat,
+      jsonEncode(_codecCompat.map((e) => e.toJson()).toList()),
+    );
+    notifyListeners();
   }
 
   /// What the viewer asked to have skipped at the head and tail of an episode.

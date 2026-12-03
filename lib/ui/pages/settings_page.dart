@@ -555,6 +555,8 @@ class _SettingsPageState extends State<SettingsPage> {
         return _searchInputRows(store);
       case '播放':
         return _playbackRows(store);
+      case '硬解兼容模式':
+        return _codecCompatRows(store);
       case '字幕':
         return _subtitleRows(store);
       case '字幕网站':
@@ -1472,6 +1474,16 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
             _Row(
+              icon: Icons.memory,
+              color: LcbColors.sysRed,
+              title: '硬解兼容模式',
+              subtitle: '直出硬解异常退出的视频改用拷贝式硬解',
+              value: store.codecCompatEntries.isEmpty
+                  ? '无记录'
+                  : '${store.codecCompatEntries.length} 个',
+              onTap: () => _open('硬解兼容模式'),
+            ),
+            _Row(
               icon: CupertinoIcons.slider_horizontal_3,
               color: LcbColors.sysOrange,
               title: '内置设置',
@@ -1706,6 +1718,37 @@ class _SettingsPageState extends State<SettingsPage> {
           '按键按键盘上的位置识别，中文输入法开着也能用。当前构建老板键只在应用有焦点时生效。',
         ),
       ];
+
+  List<Widget> _codecCompatRows(AppStore store) {
+    final entries = store.codecCompatEntries;
+    return [
+      const _Note('这些视频用直出硬解时应用异常退出过，已改用拷贝式硬解：'),
+      if (entries.isEmpty)
+        const _Note('当前没有这类视频。')
+      else
+        _Group(
+          rows: [
+            for (final entry in entries)
+              _Row(
+                icon: Icons.memory,
+                color: LcbColors.sysRed,
+                title: entry.label,
+                subtitle: '已改用拷贝式硬解',
+                value: '清除',
+                onTap: () => _clearCodecCompat(store, entry.key),
+              ),
+          ],
+        ),
+      const _Note(
+        '清除记录后会再用直出硬解试一次；如果又异常退出，会自动改回兼容模式。',
+      ),
+    ];
+  }
+
+  Future<void> _clearCodecCompat(AppStore store, String key) async {
+    await store.clearCodecCompat(key);
+    if (mounted) _toast('已清除：下次播放会再用直出硬解试一次');
+  }
 
   List<Widget> _subtitleRows(AppStore store) => [
         const _GroupLabel('默认'),

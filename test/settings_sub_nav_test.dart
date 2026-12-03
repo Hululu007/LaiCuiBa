@@ -244,4 +244,22 @@ void main() {
     expect(find.text('韩国版视频布局'), findsOneWidget);
     expect(find.text('后台播放'), findsOneWidget);
   });
+
+  testWidgets('播放 → 硬解兼容模式可达，空态给出清除重试说明', (tester) async {
+    await _pumpApp(tester);
+    await _openPlayback(tester);
+
+    await tester.ensureVisible(find.text('硬解兼容模式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('硬解兼容模式'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('这些视频用直出硬解时应用异常退出过'), findsOneWidget);
+    expect(find.textContaining('清除记录后会再用直出硬解试一次'), findsOneWidget);
+    expect(find.text('当前没有这类视频。'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.text('默认倍速'), findsOneWidget);
+  });
 }
