@@ -105,13 +105,19 @@ class HlsCleanProxy {
       }
 
       final port = await _port();
+      final before = _segmentCount(text);
       final cleaned = _filter.clean(
         text,
         source: upstream,
         rewritePlaylist: (uri) => _localUrl(uri.toString(), port, headers),
       );
+      // Print the full address and the segment delta: a rewritten media
+      // playlist grows because relative URLs become absolute, so byte counts
+      // alone cannot say whether an ad pod was actually dropped.
       stderr.writeln(
-        'LcbHls: cleaned ${upstream.path} (${bytes.length} -> ${cleaned.length} bytes)',
+        'LcbHls: cleaned $upstream '
+        '($before -> ${_segmentCount(cleaned)} segments, '
+        '${bytes.length} -> ${cleaned.length} bytes)',
       );
       await _reply(
         request,
@@ -128,6 +134,9 @@ class HlsCleanProxy {
       }
     }
   }
+
+  static int _segmentCount(String playlist) =>
+      playlist.split('\n').where((line) => line.startsWith('#EXTINF:')).length;
 
   static String _localUrl(String url, int port, Map<String, String> headers) {
     return Uri(

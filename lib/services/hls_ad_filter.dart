@@ -20,6 +20,11 @@
 ///     (the FF line of 尚公主: gaps 89 / 5 / 330 / 4 segments). The regular
 ///     lines are safe: RY has 116 gaps of exactly 6 and LZ's gaps are 7/7/420,
 ///     none of which has the required long neighbours on both sides.
+///  4. No marker, a pre-roll pod served from a different directory (the
+///     ytm3u8 line: ad under /20261117/.../870kb/hls/, show under
+///     /20261201/.../1500kb/hls/, one discontinuity after the pod). The ad is
+///     the *first* segment, so a reference-based prefix vote is biased toward
+///     it; directory votes identify the show instead.
 ///
 /// In every case the discontinuities around a removed pod go with it: the
 /// show's TS timestamps already run on one continuous clock, and it is the
@@ -263,35 +268,32 @@ class HlsAdFilter {
     return false;
   }
 
-  /// The longest URI prefix shared by a clear majority of the segments.
+  /// The directory shared by a clear majority of the segments.
   ///
-  /// Using the first and last segment alone fails on a pre-roll ad; requiring
-  /// 60% agreement makes a handful of injected chunks lose to the real video.
+  /// A pre-roll ad breaks any first-segment-anchored prefix: the ad directory
+  /// and the show directory share only a stub like `/2026...20261`, which both
+  /// sides satisfy, so nothing is dropped. Voting on whole directories instead
+  /// makes the injected minority lose regardless of where it sits in the list.
+  /// The 60% threshold keeps an evenly split / multi-directory stream intact.
   static String _dominantPrefix(List<String> uris) {
     if (uris.isEmpty) return '';
-    // Count the first URI itself as well; otherwise a playlist with just a
-    // handful of real segments can fall below the majority threshold.
-    final counts = <String, int>{uris.first: 1};
-    for (final other in uris.skip(1)) {
-      final prefix = _commonPrefix(uris.first, other);
-      counts[prefix] = (counts[prefix] ?? 0) + 1;
+    final counts = <String, int>{};
+    for (final uri in uris) {
+      final slash = uri.lastIndexOf('/');
+      final dir = slash < 0 ? '' : uri.substring(0, slash + 1);
+      counts[dir] = (counts[dir] ?? 0) + 1;
     }
-    // The first URI is the reference, so it is not one of the "other" votes.
-    final needed = (uris.length * 0.6).ceil() - 1;
+    final needed = (uris.length * 0.6).ceil();
     var best = '';
+    var bestCount = 0;
     for (final entry in counts.entries) {
       if (entry.value < needed) continue;
-      if (entry.key.length > best.length) best = entry.key;
+      if (entry.value > bestCount) {
+        best = entry.key;
+        bestCount = entry.value;
+      }
     }
     return best;
-  }
-
-  static String _commonPrefix(String a, String b) {
-    var i = 0;
-    while (i < a.length && i < b.length && a.codeUnitAt(i) == b.codeUnitAt(i)) {
-      i++;
-    }
-    return a.substring(0, i);
   }
 
   static Uri? _resolve(Uri source, String reference) {

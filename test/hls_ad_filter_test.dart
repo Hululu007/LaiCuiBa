@@ -214,6 +214,60 @@ seg003.ts
     );
   });
 
+  test('removes a pre-roll pod served from a different directory', () {
+    // ytm3u8 line: nine ad segments from an older directory open the list,
+    // one discontinuity, then the real show from the current directory. There
+    // is no marker, so the foreign directory is the only usable signal. The
+    // old first-segment-anchored prefix vote latched onto the ad's directory
+    // stub and dropped nothing.
+    final buf = StringBuffer('#EXTM3U\n#EXT-X-VERSION:3\n');
+    for (var i = 0; i < 9; i++) {
+      buf.writeln('#EXTINF:${i == 8 ? 1.067 : 2.5},');
+      buf.writeln('/20261117/5jnnmlLG/870kb/hls/ad$i.ts');
+    }
+    buf.writeln('#EXT-X-DISCONTINUITY');
+    for (var i = 0; i < 20; i++) {
+      buf.writeln('#EXTINF:4.000,');
+      buf.writeln('show$i.ts');
+    }
+    buf.writeln('#EXT-X-ENDLIST');
+
+    final cleaned = filter.clean(
+      buf.toString(),
+      source: Uri.parse(
+        'https://v.example.com/20261201/aSybTqDz/1500kb/hls/index.m3u8',
+      ),
+      rewritePlaylist: rewrite,
+    );
+    final lines = cleaned.split('\n');
+    expect(lines.where((l) => l.startsWith('#EXTINF:')).length, 20);
+    expect(cleaned, isNot(contains('/20261117/5jnnmlLG/')));
+    expect(cleaned, isNot(contains('#EXT-X-DISCONTINUITY')));
+    expect(cleaned, contains('#EXT-X-ENDLIST'));
+    expect(
+      cleaned,
+      contains('https://v.example.com/20261201/aSybTqDz/1500kb/hls/show0.ts'),
+    );
+  });
+
+  test('keeps segments evenly split across two directories', () {
+    // 60% majority is deliberate: a stream that legitimately alternates
+    // directories must not have one half treated as an injected pod.
+    final buf = StringBuffer('#EXTM3U\n');
+    for (var i = 0; i < 10; i++) {
+      buf.writeln('#EXTINF:4,');
+      buf.writeln('${i.isEven ? 'a' : 'b'}/seg$i.ts');
+    }
+    final cleaned = filter.clean(
+      buf.toString(),
+      source: source,
+      rewritePlaylist: rewrite,
+    );
+    expect(cleaned.split('\n').where((l) => l.startsWith('#EXTINF:')).length, 10);
+    expect(cleaned, contains('/a/seg0.ts'));
+    expect(cleaned, contains('/b/seg1.ts'));
+  });
+
   test('keeps regularly spaced short gaps (no long neighbours)', () {
     // 尚公主 RY line has 116 discontinuities exactly 6 segments apart. Every
     // gap is short, so none is "isolated between long stretches" and the whole
