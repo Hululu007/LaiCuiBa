@@ -3715,7 +3715,8 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
             ),
             const SizedBox(height: 10),
             const Text(
-              'Key 只保存在本机，不进备份。内核自己画字幕时拿不到文字，AI 翻译要换成 MPV 或 Exo；本客户端用的就是 MPV。',
+              'Key 只保存在本机，不进备份。内核自己画字幕时拿不到文字，AI 翻译要换成 MPV 或 Exo；本客户端用的就是 MPV。'
+              '图形字幕（PGS、VobSub）是图片，没有文字可翻。内封字幕要等句子出现才翻，会晚一两秒；字幕文字会发给你配置的大模型服务。',
               style: TextStyle(fontSize: 11.5, color: LcbColors.textSecondary),
             ),
           ],

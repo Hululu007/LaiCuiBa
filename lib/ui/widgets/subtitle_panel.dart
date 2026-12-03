@@ -71,7 +71,8 @@ class _SubtitlePanelState extends State<SubtitlePanel> {
               onTap: widget.onToggleAi ?? () {},
             ),
             const PanelNote(
-              '接口和 Key 在 设置 > 播放 > 字幕 > AI 翻译；Key 只保存在本机。',
+              '接口和 Key 在 设置 > 播放 > 字幕 > AI 翻译；Key 只保存在本机。'
+              '图形字幕（PGS、VobSub）是图片，没有文字可翻。',
             ),
           ],
           if (_tab == 3)
