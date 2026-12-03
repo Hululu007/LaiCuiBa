@@ -19,6 +19,7 @@ import 'services/runtime_paths.dart';
 import 'services/short_drama_startup.dart';
 import 'services/spider_session.dart';
 import 'services/store.dart';
+import 'services/ui_locale.dart';
 import 'services/widgets/widget_models.dart';
 import 'services/widgets/widget_runtime.dart';
 import 'ui/shell.dart';
@@ -57,6 +58,8 @@ Future<void> main() async {
   final store = await AppStore.load();
   NetworkSettings.apply(store.settings);
   DataLocale.apply(store.settings);
+  // 界面语言表在首帧前加载；切到非简体时才读资源，zh 用户零成本。
+  await UiLocale.load(store.settings.uiLanguage);
   await applyStatusBarPreference(store.settings.hideStatusBar);
 
   // 原版「自定义字体」：把用户导入并选中的字体在首帧前加载进引擎。字体只在本机，
@@ -258,6 +261,10 @@ class _LcbAppState extends State<LcbApp> {
     // UA / 代理 / 资料语言没有 UI 反馈，但下一次请求就该用新值，不能等重启。
     NetworkSettings.apply(widget.store.settings);
     DataLocale.apply(widget.store.settings);
+    final wantedLocale = widget.store.settings.uiLanguage;
+    if (wantedLocale != UiLocale.currentCode) {
+      unawaited(UiLocale.load(wantedLocale));
+    }
     final hideStatusBar = widget.store.settings.hideStatusBar;
     if (hideStatusBar != _hideStatusBar) {
       _hideStatusBar = hideStatusBar;

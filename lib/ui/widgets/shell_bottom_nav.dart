@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/models.dart';
 import '../../services/demo_data.dart';
+import '../../services/ui_locale.dart';
 
 /// Material 3's compact breakpoint. Below this the fixed 224px sidebar leaves
 /// too little room for page content — measured on a 411dp-wide phone it caused
@@ -29,14 +30,17 @@ class ShellBottomNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final items = shellNavItems;
     final selected = items.indexWhere((item) => item.$3 == current);
-    return NavigationBar(
-      key: const ValueKey('shell-bottom-nav'),
-      selectedIndex: selected < 0 ? 0 : selected,
-      onDestinationSelected: (index) => onSelect(items[index].$3),
-      destinations: [
-        for (final (icon, label, _) in items)
-          NavigationDestination(icon: Icon(icon), label: label),
-      ],
+    return ValueListenableBuilder<int>(
+      valueListenable: UiLocale.revision,
+      builder: (context, _, __) => NavigationBar(
+        key: const ValueKey('shell-bottom-nav'),
+        selectedIndex: selected < 0 ? 0 : selected,
+        onDestinationSelected: (index) => onSelect(items[index].$3),
+        destinations: [
+          for (final (icon, label, _) in items)
+            NavigationDestination(icon: Icon(icon), label: UiLocale.tr(label)),
+        ],
+      ),
     );
   }
 }

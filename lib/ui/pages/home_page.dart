@@ -13,6 +13,7 @@ import '../../services/node_channel.dart' show isNodeSetupError;
 import '../../services/source_catalogue.dart';
 import '../../services/store.dart';
 import '../widgets/hero_banner.dart';
+import '../widgets/l10n_text.dart';
 import '../widgets/media_card.dart';
 import '../widgets/rail.dart';
 import '../widgets/shell_bottom_nav.dart';
@@ -512,7 +513,7 @@ class HomeNotice extends StatelessWidget {
               color: LcbColors.textSecondary.withValues(alpha: 0.45),
             ),
             const SizedBox(height: 16),
-            Text(
+            LText(
               title,
               style: const TextStyle(
                 fontSize: 15,
@@ -520,7 +521,7 @@ class HomeNotice extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            Text(
+            LText(
               subtitle,
               textAlign: TextAlign.center,
               style: TextStyle(
@@ -530,7 +531,7 @@ class HomeNotice extends StatelessWidget {
             ),
             if (hint != null) ...[
               const SizedBox(height: 4),
-              Text(
+              LText(
                 hint!,
                 textAlign: TextAlign.center,
                 style: TextStyle(
@@ -547,7 +548,7 @@ class HomeNotice extends StatelessWidget {
                   if (onInstallNode != null)
                     TextButton(
                       onPressed: onInstallNode,
-                      child: const Text('去安装 Node.js'),
+                      child: const LText('去安装 Node.js'),
                     ),
                   if (onRetry != null)
                     TextButton(

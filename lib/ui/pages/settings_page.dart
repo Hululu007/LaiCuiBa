@@ -17,6 +17,7 @@ import '../../services/badge_rule.dart';
 import '../../services/custom_fonts.dart';
 import '../../services/danmaku/danmaku_api.dart';
 import '../../services/data_locale.dart';
+import '../../services/ui_locale.dart';
 import '../../services/icon_packs.dart';
 import '../../services/image_cache_stats.dart';
 import '../../services/node_channel.dart';
@@ -41,6 +42,7 @@ import '../widgets/update_dialog.dart' show showUpdateDialog;
 import '../widgets/subtitle_style.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
+import '../widgets/l10n_text.dart';
 import '../widgets/shell_bottom_nav.dart';
 
 /// Settings root + the sub-pages reachable from it.
@@ -559,7 +561,7 @@ class _SettingsPageState extends State<SettingsPage> {
     switch (sub) {
       case '外观':
         return _appearanceRows(store);
-      case '语言':
+      case '资料语言 / 地区':
         return _languageRows(store);
       case '字体与字号':
         return _fontRows(store);
@@ -606,6 +608,14 @@ class _SettingsPageState extends State<SettingsPage> {
             _tmdbKeyRow(store),
             _traktAccountRow(store),
             _bangumiAccountRow(store),
+            _Row(
+              icon: Icons.translate,
+              color: LcbColors.sysGreen,
+              title: '资料语言 / 地区',
+              subtitle: 'TMDB、Trakt、Bangumi 取资料用的语言；不影响 App 界面文字',
+              value: DataLocale.labelOf(store.settings.language),
+              onTap: () => _open('资料语言 / 地区'),
+            ),
           ]),
           const _Note(
             'Trakt 追更用设备码在浏览器授权，Bangumi 用个人令牌；'
@@ -1264,6 +1274,22 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// 界面语言弹窗：1.1.9「外观 → 语言」的七选一，标题照原版 Language / 语言。
+  /// 与资料语言分开——这里只换 App 自己画的文案，不改资料请求参数。
+  Future<void> _pickUiLanguage(AppStore store) async {
+    final picked = await showRemoteDialog<String>(
+      context: context,
+      barrierColor: const Color(0x78000000),
+      builder: (_) => _UiLanguageDialog(
+        current: UiLocale.normalize(store.settings.uiLanguage),
+      ),
+    );
+    if (picked == null) return;
+    await store.updateSettings(
+      store.settings.copyWith(uiLanguage: UiLocale.normalize(picked)),
+    );
+  }
+
   /// 资料语言 / 地区子页。控制「简介、片名、分集名、演员和艺术字用哪种语言」，
   /// 搜索匹配仍按简体中文（原版明文）。
   List<Widget> _languageRows(AppStore store) => [
@@ -1272,7 +1298,7 @@ class _SettingsPageState extends State<SettingsPage> {
             _Row(
               icon: Icons.translate,
               color: LcbColors.sysBlue,
-              title: '显示语言',
+              title: '资料语言',
               value: DataLocale.labelOf(store.settings.language),
               onTap: () => _pickDataLocale(store),
             ),
@@ -1443,8 +1469,8 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: Icons.translate,
               color: LcbColors.sysBlue,
               title: '语言',
-              value: DataLocale.labelOf(store.settings.language),
-              onTap: () => _open('语言'),
+              value: UiLocale.labelOf(store.settings.uiLanguage),
+              onTap: () => _pickUiLanguage(store),
             ),
             _Row(
               icon: Icons.text_fields,
@@ -2636,7 +2662,7 @@ class _Note extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
-          child: Text(
+          child: LText(
             text,
             style: const TextStyle(
               fontSize: 12.5,
@@ -2659,7 +2685,7 @@ class _GroupLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(left: 10, bottom: 10),
-      child: Text(
+      child: LText(
         text,
         style: const TextStyle(
           fontSize: 13,
@@ -2794,7 +2820,7 @@ class _RowState extends State<_Row> {
                     // same box: its gap to the subtitle is 9px, ours 10.
                     Transform.translate(
                       offset: const Offset(0, 1),
-                      child: Text(
+                      child: LText(
                         widget.title,
                         style: const TextStyle(
                           fontSize: 16,
@@ -2805,7 +2831,7 @@ class _RowState extends State<_Row> {
                     ),
                     if (widget.subtitle != null) ...[
                       const SizedBox(height: 3),
-                      Text(
+                      LText(
                         widget.subtitle!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -2820,7 +2846,7 @@ class _RowState extends State<_Row> {
               ),
               if (widget.value != null) ...[
                 const SizedBox(width: 12),
-                Text(
+                LText(
                   widget.value!,
                   style: TextStyle(
                     fontSize: compact ? 12.5 : 14.5,
@@ -3527,6 +3553,111 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
   }
 }
 
+
+/// 1.1.9「外观 → 语言」专用弹框。尺寸、圆角和分隔线缩进按原版截图取样：
+/// 白色外壳 560 宽、浅灰分组列表 526 宽、七行各 50 高，选中勾用原版的淡紫。
+/// 通用 [_choose] 弹框服务于其他设置项，不能为了语言页改动它的紧凑布局。
+class _UiLanguageDialog extends StatelessWidget {
+  const _UiLanguageDialog({required this.current});
+
+  /// 已经是 [UiLocale.normalize] 过的当前语言代码。
+  final String current;
+
+  @override
+  Widget build(BuildContext context) {
+    const rowHeight = 50.0;
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      titlePadding: const EdgeInsets.fromLTRB(26, 18, 17, 12),
+      title: Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'Language / 语言',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: LcbColors.text,
+              ),
+            ),
+          ),
+          GestureDetector(
+            onTap: () => Navigator.of(context).pop(),
+            child: Container(
+              width: 28,
+              height: 28,
+              decoration: const BoxDecoration(
+                color: Color(0xFFF2F2F7),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.close,
+                size: 14,
+                color: LcbColors.settingsQuiet,
+              ),
+            ),
+          ),
+        ],
+      ),
+      contentPadding: const EdgeInsets.fromLTRB(17, 0, 17, 38),
+      content: SizedBox(
+        width: 526,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: LcbColors.card,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < UiLocale.options.length; i++) ...[
+                SizedBox(
+                  height: rowHeight,
+                  child: InkWell(
+                    onTap: () =>
+                        Navigator.of(context).pop(UiLocale.options[i].value),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 17),
+                      child: Row(
+                        children: [
+                          Text(
+                            UiLocale.options[i].label,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              color: LcbColors.text,
+                            ),
+                          ),
+                          const Spacer(),
+                          if (current == UiLocale.options[i].value)
+                            const Icon(
+                              Icons.check,
+                              size: 18,
+                              color: LcbColors.primaryDim,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (i != UiLocale.options.length - 1)
+                  const Divider(
+                    height: 1,
+                    thickness: 1,
+                    indent: 66,
+                    endIndent: 16,
+                    color: LcbColors.cardDivider,
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// 单行文本设置弹窗，取消返回 null，保存返回输入框内容（允许留空）。
 class _TextValueDialog extends StatefulWidget {

@@ -806,6 +806,7 @@ class AppSettings {
     this.fontScale = 1.0,
     this.customFontFamily = '',
     this.language = 'zh',
+    this.uiLanguage = 'zh',
     this.startupStats = true,
     this.startupNotify = true,
     this.autoCheckUpdate = true,
@@ -894,7 +895,10 @@ class AppSettings {
   final double fontScale;
   /// 用户选中的自定义字体族名；字体文件本身只在本机，不进备份。
   final String customFontFamily;
+  /// 资料语言 / 地区：TMDB 等取资料用的 language 参数。
   final String language;
+  /// 界面语言：1.1.9 的 Language / 语言，控制 App 自己画的中文文案。
+  final String uiLanguage;
   final String platformListLayout;
   final bool aggregateSearch;
   final bool autoSwitchKernel;
@@ -1083,6 +1087,7 @@ class AppSettings {
     double? fontScale,
     String? customFontFamily,
     String? language,
+    String? uiLanguage,
     String? platformListLayout,
     bool? aggregateSearch,
     bool? autoSwitchKernel,
@@ -1168,6 +1173,7 @@ class AppSettings {
       fontScale: fontScale ?? this.fontScale,
       customFontFamily: customFontFamily ?? this.customFontFamily,
       language: language ?? this.language,
+      uiLanguage: uiLanguage ?? this.uiLanguage,
       platformListLayout: platformListLayout ?? this.platformListLayout,
       aggregateSearch: aggregateSearch ?? this.aggregateSearch,
       autoSwitchKernel: autoSwitchKernel ?? this.autoSwitchKernel,
@@ -1257,6 +1263,7 @@ class AppSettings {
     'fontScale': fontScale,
     'customFontFamily': customFontFamily,
     'language': language,
+    'uiLanguage': uiLanguage,
     'platformListLayout': platformListLayout,
     'aggregateSearch': aggregateSearch,
     'autoSwitchKernel': autoSwitchKernel,
@@ -1364,6 +1371,7 @@ class AppSettings {
       fontScale: pop('fontScale', 1.0),
       customFontFamily: pop('customFontFamily', ''),
       language: pop('language', 'zh'),
+      uiLanguage: pop('uiLanguage', 'zh'),
       platformListLayout: pop('platformListLayout', 'preset2'),
       aggregateSearch: pop('aggregateSearch', false),
       autoSwitchKernel: pop('autoSwitchKernel', false),

@@ -6,8 +6,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/services/ui_locale.dart';
 
 Future<void> _pumpApp(WidgetTester tester, {double height = 1040}) async {
+  // 每个用例都从默认简体中文起步，避免前一个用例切到英文污染界面文案。
+  UiLocale.debugReset();
   tester.view.physicalSize = Size(1920, height);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
@@ -250,7 +253,7 @@ void main() {
     expect(find.text('后台播放'), findsOneWidget);
   });
 
-  testWidgets('外观 → 语言子页：显示语言可切到繁体并持久化', (tester) async {
+  testWidgets('外观 → 语言弹窗：七种界面语言可选并持久化', (tester) async {
     await _pumpApp(tester);
     await tester.tap(find.text('设置').first);
     await tester.pumpAndSettle();
@@ -259,21 +262,80 @@ void main() {
 
     await tester.ensureVisible(find.text('语言'));
     await tester.pumpAndSettle();
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+    expect(store.settings.uiLanguage, 'zh');
+    expect(store.settings.language, 'zh');
+
     await tester.tap(find.text('语言'));
     await tester.pumpAndSettle();
 
-    expect(find.text('显示语言'), findsOneWidget);
+    // 标题照原版 Language / 语言；七个选项是界面语言，不是资料语言。
+    expect(find.text('Language / 语言'), findsOneWidget);
+    final dialog = find.byType(AlertDialog);
+    // 原版语言弹框是宽大的白色外壳 + 浅灰分组列表，不是其他设置项的紧凑弹框。
+    final alert = tester.widget<AlertDialog>(dialog);
+    expect((alert.content! as SizedBox).width, 526);
+    expect(alert.contentPadding, const EdgeInsets.fromLTRB(17, 0, 17, 38));
+    expect(alert.titlePadding, const EdgeInsets.fromLTRB(26, 18, 17, 12));
+    expect(
+      find.descendant(
+        of: dialog,
+        matching: find.byWidgetPredicate(
+          (w) => w is Icon && w.color == const Color(0xFF9186C2),
+        ),
+      ),
+      findsOneWidget,
+    );
+    for (final label in [
+      '简体中文',
+      '繁體中文',
+      'English',
+      '日本語',
+      'Español',
+      'Italiano',
+      'Русский',
+    ]) {
+      expect(find.descendant(of: dialog, matching: find.text(label)),
+          findsOneWidget);
+    }
+    expect(
+      find.descendant(of: dialog, matching: find.text('简体中文（中国大陆）')),
+      findsNothing,
+    );
+    expect(find.text('简体中文（中国大陆）'), findsNothing);
+    expect(find.text('跟随系统'), findsNothing);
+
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+    expect(store.settings.uiLanguage, 'en');
+    // 界面语言与资料语言互不干扰。
+    expect(store.settings.language, 'zh');
+  });
+
+  testWidgets('账号管理 → 资料语言 / 地区：取资料语言仍可切繁体', (tester) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('账号管理'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('资料语言 / 地区'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('资料语言 / 地区'));
+    await tester.pumpAndSettle();
+
     expect(find.textContaining('搜索匹配仍按简体中文'), findsOneWidget);
 
     final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
     expect(store.settings.language, 'zh');
 
-    await tester.tap(find.text('显示语言'));
+    await tester.tap(find.text('资料语言'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('繁体中文'));
     await tester.pumpAndSettle();
 
     expect(store.settings.language, 'zh-TW');
+    expect(store.settings.uiLanguage, 'zh');
     expect(find.textContaining('新打开的页面按新语言取资料'), findsWidgets);
   });
 

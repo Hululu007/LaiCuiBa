@@ -33,6 +33,7 @@ import 'pages/player_page.dart';
 import 'pages/search_page.dart';
 import 'pages/settings_page.dart';
 import 'page_header.dart';
+import 'widgets/l10n_text.dart';
 import 'widgets/manage_folders_sheet.dart';
 import 'widgets/search_sources_dialog.dart';
 import 'widgets/browse_dialog.dart';
@@ -1114,7 +1115,7 @@ class _Sidebar extends StatelessWidget {
                   // centre of the caption box.
                   child: Transform.translate(
                     offset: const Offset(0, -1),
-                    child: Text(
+                    child: LText(
                       group.$1,
                       style: const TextStyle(
                         fontSize: 11,
@@ -1202,7 +1203,7 @@ class _NavItemState extends State<_NavItem> {
             children: [
               Icon(widget.icon, size: 18, color: fg),
               const SizedBox(width: 12),
-              Text(
+              LText(
                 widget.text,
                 style: TextStyle(
                   fontSize: 14,
@@ -1273,7 +1274,7 @@ class _HeaderContent extends StatelessWidget {
           children: [
             _BackButton(onTap: onBack, circle: 36, iconSize: 19),
             const SizedBox(width: 15),
-            Text(
+            LText(
               header.title,
               style: const TextStyle(
                 fontSize: 18,
@@ -1401,7 +1402,7 @@ class _HeaderContent extends StatelessWidget {
 
             return Row(
               children: [
-                Text(
+                LText(
                   header.title,
                   style: const TextStyle(
                     fontSize: 18,
@@ -1538,7 +1539,7 @@ class _HeaderContent extends StatelessWidget {
             }
             return Row(
               children: [
-                Text(
+                LText(
                   header.title,
                   style: const TextStyle(
                     fontSize: 18,
@@ -1576,7 +1577,7 @@ class _HeaderContent extends StatelessWidget {
           listenable: resources,
           builder: (context, _) => Row(
             children: [
-              Text(
+              LText(
                 header.title,
                 style: const TextStyle(
                   fontSize: 18,
@@ -1618,7 +1619,7 @@ class _HeaderContent extends StatelessWidget {
       case LcbPage.settings:
         return Row(
           children: [
-            Text(
+            LText(
               header.title,
               style: const TextStyle(
                 fontSize: 18,

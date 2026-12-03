@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
+import 'l10n_text.dart';
 import 'media_badges.dart';
 import 'poster_art.dart';
 import 'remote_focusable.dart';
@@ -70,7 +71,7 @@ class _MoreButtonState extends State<_MoreButton> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
+            LText(
               widget.label,
               style: TextStyle(
                 fontSize: 12.5,
