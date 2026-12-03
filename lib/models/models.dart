@@ -481,6 +481,8 @@ String sourceTypeLabelOf(String type) {
   switch (type) {
     case 'cat':
       return 'CatVod';
+    case 'cms':
+      return 'CMS';
     case 'emby':
       return 'Emby';
     case 'webdav':
@@ -512,6 +514,7 @@ String sourceTypeLabelOf(String type) {
 /// Chinese names stay searchable even though the displayed labels are English.
 const Map<String, String> sourceTypeSearchAliases = {
   'cat': '猫源',
+  'cms': '影视接口',
   'live': '直播',
   'mount': '挂载',
   'hiker': '海阔',

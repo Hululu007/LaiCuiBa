@@ -1,6 +1,31 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/site_parser.dart';
+
+/// Minimal Base58 encoder, mirroring the relay's `format=2` output.
+String _base58Encode(List<int> bytes) {
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  var value = BigInt.zero;
+  for (final byte in bytes) {
+    value = value * BigInt.from(256) + BigInt.from(byte);
+  }
+  final out = StringBuffer();
+  while (value > BigInt.zero) {
+    out.write(alphabet[(value % BigInt.from(58)).toInt()]);
+    value ~/= BigInt.from(58);
+  }
+  var zeros = 0;
+  while (zeros < bytes.length && bytes[zeros] == 0) {
+    zeros++;
+  }
+  for (var i = 0; i < zeros; i++) {
+    out.write('1');
+  }
+  return out.toString().split('').reversed.join();
+}
 
 void main() {
   group('parseConfig', () {
@@ -145,6 +170,42 @@ void main() {
       expect(result.ok, isTrue);
       expect(result.count, 1);
       expect(result.invalid, 1);
+    });
+
+    test('reads a Base58-encoded config (relay format=2)', () {
+      const config = '''
+{"cache_time":7200,"api_site":{
+  "iqiyizyapi.com":{"name":"爱奇艺","api":"https://iqiyizyapi.com/api.php/provide/vod"},
+  "dbzy.tv":{"name":"豆瓣资源","api":"https://caiji.dbzy5.com/api.php/provide/vod"}
+}}
+''';
+      final encoded = _base58Encode(utf8.encode(config));
+      final result = parseConfig(encoded);
+      expect(result.ok, isTrue, reason: result.error);
+      expect(result.count, 2);
+      expect(result.sites.map((s) => s.key), ['iqiyizyapi.com', 'dbzy.tv']);
+      expect(result.sites.first.type, 'cms');
+      expect(result.isPureCms, isTrue);
+    });
+
+    test('Base58 that decodes to non-JSON falls back to the line parser', () {
+      // '1' * 40 decodes to zero bytes -- valid Base58, not a document.
+      final result = parseConfig('1' * 40);
+      expect(result.ok, isFalse);
+      expect(result.error, isNot('Base58 解出来的内容不是合法 JSON'));
+    });
+
+    test('isPureCms distinguishes api_site from a mixed spider config', () {
+      const cms = '{"api_site":{"a":{"name":"甲","api":"https://a.example/x"}}}';
+      const mixed = '{"sites":[{"key":"a","name":"甲","api":"x"}],'
+          '"api_site":{"b":{"name":"乙","api":"https://b.example/x"}}}';
+      const spider = '{"sites":[{"key":"a","name":"甲","api":"x"}]}';
+      expect(parseConfig(cms).isPureCms, isTrue);
+      expect(parseConfig(mixed).isPureCms, isFalse);
+      expect(parseConfig(spider).isPureCms, isFalse);
+      // The pure-CMS source gets its own group and stays searchable in Chinese.
+      expect(sourceTypeLabelOf('cms'), 'CMS');
+      expect(sourceTypeSearchAliases['cms'], '影视接口');
     });
   });
 }

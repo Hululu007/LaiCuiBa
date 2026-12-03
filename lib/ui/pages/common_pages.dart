@@ -474,6 +474,8 @@ extension SourceTypeStyle on String {
     switch (this) {
       case 'cat':
         return CupertinoIcons.square_grid_2x2;
+      case 'cms':
+        return CupertinoIcons.globe;
       case 'emby':
         return CupertinoIcons.tv;
       case 'webdav':

@@ -33,6 +33,9 @@ class FetchResult {
   final String? note;
 
   bool get ok => error == null && sites.isNotEmpty;
+
+  /// True when the fetched document was a pure `api_site` CMS config.
+  bool get isPureCms => sites.isNotEmpty && sites.every((s) => s.type == 'cms');
 }
 
 /// A 32- or 64-char hex file is an `.md5` checksum, not the config itself.

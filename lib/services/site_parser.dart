@@ -47,6 +47,11 @@ class SiteParseResult {
   bool get ok => error == null;
   int get count => sites.length;
   int get enabledCount => sites.where((site) => site.enabled).length;
+
+  /// True when every parsed site speaks the CMS JSON protocol (an `api_site`
+  /// document). Such a source needs no spider runtime, so it gets its own
+  /// type instead of pretending to be a TVBox config.
+  bool get isPureCms => sites.isNotEmpty && sites.every((s) => s.type == 'cms');
 }
 
 /// Keys the various TVBox forks use for the same concept, most specific first.
@@ -77,10 +82,63 @@ SiteParseResult parseConfig(String raw) {
   try {
     decoded = jsonDecode(text);
   } on FormatException {
+    final base58 = _decodeBase58Json(text);
+    if (base58 != null) {
+      try {
+        return _fromDecoded(jsonDecode(base58));
+      } on FormatException {
+        return const SiteParseResult.failure('Base58 解出来的内容不是合法 JSON');
+      }
+    }
     return _parseLines(text);
   }
 
   return _fromDecoded(decoded);
+}
+
+/// Some config relays publish Base58-encoded JSON (`?format=2` on an API
+/// proxy, for instance). Decode it before falling back to the line format so a
+/// subscription link works no matter which representation the relay picked.
+/// Returns null for anything that is not a long Base58 token wrapping JSON.
+String? _decodeBase58Json(String text) {
+  // Real configs are far longer than a name, and Base58 excludes 0/O/I/l.
+  if (text.length < 32) return null;
+  if (!RegExp(r'^[1-9A-HJ-NP-Za-km-z]+$').hasMatch(text)) return null;
+
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  var value = BigInt.zero;
+  const base = 58;
+  for (var i = 0; i < text.length; i++) {
+    final digit = alphabet.indexOf(text[i]);
+    if (digit < 0) return null;
+    value = value * BigInt.from(base) + BigInt.from(digit);
+  }
+
+  // Each leading '1' encodes a leading zero byte; BigInt drops those.
+  var leadingZeros = 0;
+  while (leadingZeros < text.length && text[leadingZeros] == '1') {
+    leadingZeros++;
+  }
+  // BigInt yields the least-significant byte first; JSON bytes must be big-
+  // endian after the leading zeros that Base58 encoded as '1'.
+  final tail = <int>[];
+  while (value > BigInt.zero) {
+    tail.add((value % BigInt.from(256)).toInt());
+    value ~/= BigInt.from(256);
+  }
+  final bytes = <int>[
+    for (var i = 0; i < leadingZeros; i++) 0,
+    ...tail.reversed,
+  ];
+
+  String decoded;
+  try {
+    decoded = utf8.decode(bytes);
+  } on FormatException {
+    return null;
+  }
+  final head = decoded.trimLeft();
+  return head.startsWith('{') || head.startsWith('[') ? decoded : null;
 }
 
 /// Handles both real JSON and the `name$api$ext` one-per-line shorthand.

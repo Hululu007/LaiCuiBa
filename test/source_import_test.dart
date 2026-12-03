@@ -58,6 +58,27 @@ void main() {
     expect(source.url, file.path);
   });
 
+  test('an api_site config is imported as a CMS source', () async {
+    final file = write(
+      'cms.json',
+      jsonEncode({
+        'api_site': {
+          'a': {'name': 'A 站', 'api': 'https://a.example/api.php/provide/vod'},
+          'b': {'name': 'B 站', 'api': 'https://b.example/api.php/provide/vod'},
+        },
+      }),
+    );
+
+    final outcome = await importPaths([file.path]);
+
+    expect(outcome.count, 1);
+    expect(outcome.skipped, isEmpty);
+    final source = outcome.sources.single;
+    expect(source.type, 'cms');
+    expect(source.sites.map((site) => site.type), ['cms', 'cms']);
+    expect(source.homeSite, 'a');
+  });
+
   test('a one-site-per-line txt is read as a TVBox list, not a live list',
       () async {
     final file = write('手写站点.txt', '甲站\$https://jia/api.php\$ext\n乙站\$https://yi/api.php');

@@ -137,6 +137,9 @@ Future<({String line, bool ok})> probeSourceQuietly(
       : (result.sites.isEmpty ? '' : result.sites.first.key);
   await store.updateSource(
     source.copyWith(
+      // A config that turned out to be pure CMS interfaces is not a TVBox
+      // source; let the card and the group say what it really is.
+      type: result.isPureCms ? 'cms' : source.type,
       sites: result.sites,
       homeSite: home,
       latencyMs: result.latencyMs,
@@ -520,7 +523,7 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
     await store.addSource(
       SourceInfo(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
-        type: 'tvbox',
+        type: result.isPureCms ? 'cms' : 'tvbox',
         name: name.isEmpty ? '粘贴的源' : name,
         url: '',
         sites: result.sites,

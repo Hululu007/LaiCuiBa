@@ -187,7 +187,7 @@ Future<void> _importOne(String path, ImportOutcome outcome) async {
       outcome.sources.add(
         SourceInfo(
           id: _newId(outcome),
-          type: 'tvbox',
+          type: parsed.isPureCms ? 'cms' : 'tvbox',
           name: _stem(base),
           url: path,
           sites: parsed.sites,
