@@ -1676,6 +1676,10 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
+        const _Note(
+          '小米、OPPO、vivo 等系统还可在系统应用设置中允许自启动、后台运行，并将电池策略设为“不限制”。'
+          '从最近任务中锁定应用可减少被清理。强行停止应用或清理进程后，请重新打开并继续未完成任务。',
+        ),
         const SizedBox(height: 23),
         const _GroupLabel('电脑快捷键'),
         _Group(
