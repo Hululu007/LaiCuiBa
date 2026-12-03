@@ -51,6 +51,8 @@ void main() {
     final label = '${(bytes / 1024).ceil()} KB';
 
     await _openSettings(tester);
+    await tester.ensureVisible(find.text('数据与存储'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('数据与存储'));
     await tester.pumpAndSettle();
     expect(find.text(label), findsWidgets);

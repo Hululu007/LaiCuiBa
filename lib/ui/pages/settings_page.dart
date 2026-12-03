@@ -462,16 +462,16 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: CupertinoIcons.sparkles,
               color: LcbColors.sysViolet,
               title: 'AI 大模型',
-              subtitle: '字幕翻译；集名净化、Py 源安全检测未实现',
+              subtitle: '集名净化、字幕翻译；Py 源安全检测未实现',
               value: _aiConfigured(store) ? '已配置' : '未配置',
               onTap: () => _open('AI 大模型'),
             ),
             _Row(
               icon: CupertinoIcons.tv_fill,
               color: LcbColors.sysGreen,
-              title: 'TVBox 功能',
+              title: 'TV友好功能',
               subtitle: '扫码输入、扫码控制、同步配置、网页端',
-              onTap: () => _open('TVBox 功能'),
+              onTap: () => _open('TV友好功能'),
             ),
             _Row(
               icon: CupertinoIcons.tag_fill,
@@ -486,6 +486,14 @@ class _SettingsPageState extends State<SettingsPage> {
               title: '猫源配置与网盘登录',
               subtitle: '配置猫源网页、安装 Node.js 运行环境',
               onTap: () => _open(lcbCatSettingsSub),
+            ),
+            _Row(
+              icon: CupertinoIcons.cube_box_fill,
+              color: LcbColors.sysViolet,
+              title: '第三方环境插件配置',
+              subtitle: 'TVBox 兼容环境',
+              value: '未安装',
+              onTap: () => _open('第三方环境插件配置'),
             ),
           ],
         ),
@@ -620,13 +628,20 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           const _Note(
-            '当前只有字幕翻译会调用这份配置；集名净化与 Py 源安全检测尚未实现，不调用也不编造结果。',
+            '字幕翻译，以及「播放 → 集名与标题净化」里开启的 AI 整理，会调用这份配置；'
+            'Py 源安全检测尚未实现，不调用也不编造结果。',
           ),
         ];
-      case 'TVBox 功能':
+      case 'TV友好功能':
         return _infoRows(
-          'TVBox 功能',
+          'TV友好功能',
           '扫码输入、扫码控制、同步配置与网页端依赖网关服务；当前没有已连接的设备。',
+        );
+      case '第三方环境插件配置':
+        return _infoRows(
+          'TVBox 兼容环境',
+          '这个入口原先用于安装 TVBox 兼容环境插件；本版跑猫源 / TVBox 影视源用的是内置 Node 与 Python 运行时，'
+          '不需要也不会加载第三方 apk 环境插件，因此这里没有可安装的插件。',
         );
       case '推送识别':
         return _infoRows(

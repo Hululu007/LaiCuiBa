@@ -534,6 +534,9 @@ void main() {
     // The root row already carries a real count instead of a chevron alone.
     expect(find.text('1 个源'), findsOneWidget);
 
+    // 第三方环境插件配置 (1.1.9) pushed this group below the first screen.
+    await tester.ensureVisible(find.text('数据与存储'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('数据与存储'));
     await tester.pumpAndSettle();
 
@@ -713,6 +716,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
 
     await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('数据与存储'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('数据与存储'));
     await tester.pumpAndSettle();

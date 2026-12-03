@@ -64,6 +64,10 @@ void main() {
     await _pumpApp(tester);
     await tester.tap(find.text('设置').first);
     await tester.pumpAndSettle();
+    // 1.1.9 aligns the 账号与服务 group with one more row (第三方环境插件配置),
+    // so 数据与存储 now sits below the first screen; scroll before tapping.
+    await tester.ensureVisible(find.text('数据与存储'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('数据与存储'));
     await tester.pumpAndSettle();
 
@@ -290,6 +294,35 @@ void main() {
     expect(find.text('系统字体'), findsOneWidget);
     expect(find.textContaining('没有的字'), findsOneWidget);
     expect(find.textContaining('不进备份'), findsOneWidget);
+  });
+
+  testWidgets('1.1.9 设置文案：TV友好功能与第三方环境插件配置可达', (tester) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    expect(find.text('TV友好功能'), findsOneWidget);
+    await tester.tap(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('扫码输入、扫码控制、同步配置与网页端依赖网关服务'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('第三方环境插件配置'));
+    await tester.pumpAndSettle();
+    expect(find.text('未安装'), findsOneWidget);
+    await tester.tap(find.text('第三方环境插件配置'));
+    await tester.pumpAndSettle();
+    // Honest empty state: no apk plugin is loaded, and the built-in runtimes
+    // are what actually run 猫源 / TVBox sources.
+    expect(find.text('TVBox 兼容环境'), findsOneWidget);
+    expect(find.textContaining('不需要也不会加载第三方 apk 环境插件'), findsOneWidget);
+    expect(find.text('没有可安装的插件'), findsNothing);
   });
 
   testWidgets('播放 → 硬解兼容模式可达，空态给出清除重试说明', (tester) async {
