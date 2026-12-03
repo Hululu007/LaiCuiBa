@@ -454,6 +454,9 @@ void main() {
 
     // The source landed in the list and its site reached the fan-out -- the
     // whole point of parsing locally instead of stubbing the add flow.
+    // 种子猫源占第一组并展开，粘贴的 tvbox 源在第二组，先点开。
+    await tester.tap(find.byKey(const ValueKey('resource-group-TVBox')));
+    await tester.pumpAndSettle();
     expect(find.text('粘贴的源'), findsOneWidget);
     expect(store.sources, hasLength(2));
     expect(
@@ -809,6 +812,10 @@ void main() {
     // No sites are invented: the address is all that was given.
     expect(added.sites, isEmpty);
     expect(added.homeSite, isEmpty);
+    // 种子豆儿猫源现在是 cat 组（默认展开），新加的 config.json 源在 tvbox
+    // 组（第二个，默认折叠），先点开再断言卡片。
+    await tester.tap(find.byKey(const ValueKey('resource-group-TVBox')));
+    await tester.pumpAndSettle();
     expect(find.text('未使用 · 地址待拉取'), findsOneWidget);
 
     // Selecting it does not make anything up either.
@@ -868,15 +875,15 @@ void main() {
     await tester.tap(find.text('资源').last);
     await tester.pumpAndSettle();
 
-    // 种子源是 TVBox：组标题在，第一组默认展开，卡片可见。
-    expect(find.text('TVBox'), findsWidgets);
+    // 种子豆儿猫源现在是 cat 身份：组标题叫「猫源」，第一组默认展开，卡片可见。
+    expect(find.text('猫源'), findsWidgets);
     expect(find.text('当前使用 · 59 个站点'), findsOneWidget);
 
     // 点组标题折叠：卡片收起，组标题还在。
-    await tester.tap(find.byKey(const ValueKey('resource-group-TVBox')));
+    await tester.tap(find.byKey(const ValueKey('resource-group-猫源')));
     await tester.pumpAndSettle();
     expect(find.text('当前使用 · 59 个站点'), findsNothing);
-    expect(find.text('TVBox'), findsWidgets);
+    expect(find.text('猫源'), findsWidgets);
   });
 
   testWidgets('资源页：自定义组名覆盖按类型分组', (tester) async {
@@ -898,7 +905,7 @@ void main() {
       find.byKey(const ValueKey('resource-group-我的常用')),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('resource-group-TVBox')), findsNothing);
+    expect(find.byKey(const ValueKey('resource-group-猫源')), findsNothing);
   });
 
   testWidgets('资源页搜索按名字过滤，没命中时说明没找到', (tester) async {
@@ -1071,7 +1078,7 @@ void main() {
 
     expect(store.sources.length, 1);
     expect(store.sources.first.groupName, '');
-    expect(find.byKey(const ValueKey('resource-group-TVBox')), findsOneWidget);
+    expect(find.byKey(const ValueKey('resource-group-猫源')), findsOneWidget);
   });
 
   testWidgets('批量导入前问一次分组，留空就按类型收', (tester) async {

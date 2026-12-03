@@ -211,7 +211,11 @@ class _ClearAllPill extends StatelessWidget {
 
 /// `TVBox 影视源 · 59 个站点`, or just the kind when no config was parsed.
 String _subtitleFor(SourceInfo source) {
-  final kind = source.type == 'tvbox' ? 'TVBox 影视源' : source.type;
+  final kind = switch (source.type) {
+    'tvbox' => 'TVBox 影视源',
+    'cat' => '猫源',
+    _ => source.type,
+  };
   final sites = source.searchableSites.length;
   return sites == 0 ? kind : '$kind · $sites 个站点';
 }
@@ -250,9 +254,11 @@ class _SourceRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(9),
                 ),
                 child: Icon(
-                  source.type == 'tvbox'
-                      ? CupertinoIcons.film
-                      : CupertinoIcons.tray_2,
+                  switch (source.type) {
+                    'tvbox' => CupertinoIcons.film,
+                    'cat' => CupertinoIcons.square_grid_2x2,
+                    _ => CupertinoIcons.tray_2,
+                  },
                   size: 16,
                   color: LcbColors.text,
                 ),

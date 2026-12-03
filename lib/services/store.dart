@@ -194,6 +194,10 @@ class AppStore extends ChangeNotifier {
     // Installs that predate site lists keep a source with no sites at all,
     // which would leave the whole fan-out empty after the upgrade.
     final sitesBackfilled = _migrateDemoSource(sources);
+    // 猫源 used to be stored as `tvbox` and told apart only by its .md5 address.
+    // Give those sources their true identity so the stored type matches what
+    // the runtime actually does; every other source keeps its chosen type.
+    final typesFixed = _migrateSourceTypes(sources);
 
     var current = prefs.getString(_kCurrent);
     if (current != null && current.length >= 2 && current.startsWith('"')) {
@@ -258,7 +262,7 @@ class AppStore extends ChangeNotifier {
         jsonEncode(favorites.map((e) => e.toJson()).toList()),
       );
       await prefs.setBool(_kSeeded, true);
-    } else if (sitesBackfilled) {
+    } else if (sitesBackfilled || typesFixed) {
       await prefs.setString(
         _kSources,
         jsonEncode(sources.map((e) => e.toJson()).toList()),
@@ -933,15 +937,11 @@ class AppStore extends ChangeNotifier {
   /// bundle would only produce a download failure that reads like "source is
   /// broken" instead of "this kind of source is checked another way".
   String? spiderAddressOf(SourceInfo source) {
-    if (source.type != 'js' && source.type != 'tvbox') return null;
-    final url = source.url.trim();
-    if (url.isEmpty) return null;
-    final lower = url.toLowerCase();
-    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+    if (source.type != 'cat' && source.type != 'js' && source.type != 'tvbox') {
       return null;
     }
-    if (!lower.endsWith('.md5') && !lower.endsWith('/index.js')) return null;
-    return url;
+    final url = source.url.trim();
+    return isCatBundleAddress(url) ? url : null;
   }
 
   /// The current source's id and subscription address, or null when the active
@@ -953,7 +953,9 @@ class AppStore extends ChangeNotifier {
   (String, String)? _jsSource() {
     final source = currentSource;
     if (source == null) return null;
-    if (source.type != 'js' && source.type != 'tvbox') return null;
+    if (source.type != 'cat' && source.type != 'js' && source.type != 'tvbox') {
+      return null;
+    }
     final url = source.url.trim();
     if (url.isEmpty) return null;
     final lower = url.toLowerCase();
@@ -2660,7 +2662,7 @@ class AppStore extends ChangeNotifier {
 
   static SourceInfo _demoSource() => const SourceInfo(
     id: _demoSourceId,
-    type: 'tvbox',
+    type: 'cat',
     name: '豆儿猫源',
     url:
         '${GitHubMirrors.primary}raw.githubusercontent.com/Darklessing/catvod/refs/heads/main/douer/index.js.md5',
@@ -2745,6 +2747,29 @@ class AppStore extends ChangeNotifier {
         sources[index] = source;
         changed = true;
       }
+    }
+    return changed;
+  }
+
+  /// One-time identity repair for 猫源 stored as `tvbox`.
+  ///
+  /// The add-source form used to write every 影视源 as `type: 'tvbox'`, and the
+  /// runtime told a 猫源 apart only by its `.md5` / `index.js` address. That left
+  /// the stored type lying about the source and made every reader re-run the
+  /// address inference. Migrate only the unambiguous case: a `tvbox` source
+  /// whose address is a catvod bundle. A real config URL (`.json`, `.txt`, a
+  /// local file) keeps `tvbox`, and any type the user already has is untouched.
+  ///
+  /// Idempotent: after the first run no source is still a `tvbox` bundle, so a
+  /// later load is a no-op. Returns true when something changed so [load] can
+  /// persist the corrected list.
+  static bool _migrateSourceTypes(List<SourceInfo> sources) {
+    var changed = false;
+    for (var index = 0; index < sources.length; index++) {
+      final source = sources[index];
+      if (source.type != 'tvbox' || !isCatBundleAddress(source.url)) continue;
+      sources[index] = source.copyWith(type: 'cat');
+      changed = true;
     }
     return changed;
   }

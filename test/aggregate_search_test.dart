@@ -57,7 +57,8 @@ void main() {
         .toList();
     expect(names, contains('站点 A'));
     expect(names, contains('站点 B'));
-    expect(names, contains('「盘」多多')); // the seeded tvbox source
+    // 种子豆儿猫源现在是 cat 身份，和 tvbox 不是同一类型，不该被聚合进来。
+    expect(names, isNot(contains('「盘」多多')));
     expect(names, isNot(contains('站点 C'))); // live source stays out
   });
 

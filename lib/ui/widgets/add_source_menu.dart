@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/emby_client.dart';
 import '../../services/webdav_client.dart';
+import '../../services/script_runtime.dart' show isCatBundleAddress;
 import '../../services/source_import.dart';
 import 'source_dialogs.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
@@ -485,10 +486,15 @@ class _UrlFormState extends State<_UrlForm> {
     final store = StoreScope.of(context);
     final url = _url.text.trim();
     final name = _name.text.trim();
+    // 影视源表单也收猫源订阅：地址是 .md5 / index.js 时落 cat，身份当场说真话，
+    // 不必等检测或迁移再来纠正。其余表单（直播/挂载）的 type 原样保留。
+    final type = widget.type == 'tvbox' && isCatBundleAddress(url)
+        ? 'cat'
+        : widget.type;
     await store.addSource(
       SourceInfo(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
-        type: widget.type,
+        type: type,
         name: name.isEmpty ? widget.title : name,
         url: url,
       ),

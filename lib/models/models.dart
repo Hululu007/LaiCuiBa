@@ -549,6 +549,7 @@ class SourceInfo {
       sites.where((site) => site.enabled).toList(growable: false);
 
   SourceInfo copyWith({
+    String? type,
     String? name,
     String? url,
     String? username,
@@ -567,7 +568,7 @@ class SourceInfo {
     String? iconPath,
   }) => SourceInfo(
     id: id,
-    type: type,
+    type: type ?? this.type,
     name: name ?? this.name,
     url: url ?? this.url,
     username: username ?? this.username,

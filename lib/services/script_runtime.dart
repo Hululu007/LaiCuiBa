@@ -39,6 +39,21 @@ bool isJsApi(String api) {
 /// not by the 猫源 host and not a jar.
 bool isScriptApi(String api) => isPyApi(api) || isJsApi(api);
 
+/// True when [url] is a catvod (猫源) bundle subscription address: a remote
+/// `.../index.js.md5` checksum or the `.../index.js` entry itself.
+///
+/// This is the one address-shape test shared by source-type migration, the
+/// add-source form and the runtime gate. Keeping a single definition matters:
+/// the three must agree on what counts as a 猫源, or a migrated source would be
+/// tagged `cat` while the runtime still refuses to boot it.
+bool isCatBundleAddress(String url) {
+  final address = url.trim().toLowerCase();
+  if (!address.startsWith('http://') && !address.startsWith('https://')) {
+    return false;
+  }
+  return address.endsWith('.md5') || address.endsWith('/index.js');
+}
+
 String _extensionOf(String api) {
   final address = api.trim().toLowerCase();
   if (address.isEmpty) return '';
