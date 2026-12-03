@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
 
@@ -243,6 +244,52 @@ void main() {
     expect(find.text('直播切换样式'), findsOneWidget);
     expect(find.text('韩国版视频布局'), findsOneWidget);
     expect(find.text('后台播放'), findsOneWidget);
+  });
+
+  testWidgets('外观 → 语言子页：显示语言可切到繁体并持久化', (tester) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('外观'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('语言'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('语言'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('显示语言'), findsOneWidget);
+    expect(find.textContaining('搜索匹配仍按简体中文'), findsOneWidget);
+
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+    expect(store.settings.language, 'zh');
+
+    await tester.tap(find.text('显示语言'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('繁体中文'));
+    await tester.pumpAndSettle();
+
+    expect(store.settings.language, 'zh-TW');
+    expect(find.textContaining('新打开的页面按新语言取资料'), findsWidgets);
+  });
+
+  testWidgets('外观 → 字体与字号子页：字号与系统字体出口可达', (tester) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('外观'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('字体与字号'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('字体与字号'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('字号'), findsOneWidget);
+    expect(find.text('导入字体文件'), findsOneWidget);
+    expect(find.text('系统字体'), findsOneWidget);
+    expect(find.textContaining('没有的字'), findsOneWidget);
+    expect(find.textContaining('不进备份'), findsOneWidget);
   });
 
   testWidgets('播放 → 硬解兼容模式可达，空态给出清除重试说明', (tester) async {

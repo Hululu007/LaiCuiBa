@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models/models.dart';
+import 'data_locale.dart';
 import 'tmdb_cache.dart';
 
 /// 一个真实的 TMDB 片单。slug 写进页面配置，endpoint 是 v3 的真实路径；
@@ -59,20 +60,23 @@ class TmdbService {
     String kind = 'movie',
     int page = 1,
   }) async {
+    final language = DataLocale.tmdbLanguageOf(DataLocale.currentCode);
+    final langParam = language.isEmpty ? '' : '&language=$language';
     // 命中直接用上次的响应，不发网络请求；失败响应从不落盘，见下方 write。
-    final cached = cache.read(apiKey, kind, page);
+    // language 进缓存键：切资料语言后不能读到上一语种的片名。
+    final cached = cache.read(apiKey, kind, page, language);
     if (cached != null) return parseTrending(jsonDecode(cached), kind: kind);
 
     final uri = Uri.parse(
       '$baseUrl/trending/$kind/week?api_key=${Uri.encodeComponent(apiKey)}'
-      '&language=zh-CN&page=$page',
+      '$langParam&page=$page',
     );
     try {
       final body = await fetchBody(uri);
       // 只有成功解析的响应才落盘；401 / HTTP 错误 / 坏 JSON 都不会缓存，
       // 下次仍会重新请求，不会把失败状态记住。
       final items = parseTrending(jsonDecode(body), kind: kind);
-      cache.write(apiKey, kind, page, body);
+      cache.write(apiKey, kind, page, body, language);
       return items;
     } on FormatException {
       rethrow;
@@ -88,17 +92,19 @@ class TmdbService {
     int page = 1,
   }) async {
     final preset = TmdbPreset.of(slug);
-    final cached = cache.read(apiKey, preset.slug, page);
+    final language = DataLocale.tmdbLanguageOf(DataLocale.currentCode);
+    final langParam = language.isEmpty ? '' : '&language=$language';
+    final cached = cache.read(apiKey, preset.slug, page, language);
     if (cached != null) {
       return parseTrending(jsonDecode(cached), kind: preset.kind);
     }
     final uri = Uri.parse(
       '$baseUrl/${preset.endpoint}?api_key=${Uri.encodeComponent(apiKey)}'
-      '&language=zh-CN&page=$page',
+      '$langParam&page=$page',
     );
     final body = await fetchBody(uri);
     final items = parseTrending(jsonDecode(body), kind: preset.kind);
-    cache.write(apiKey, preset.slug, page, body);
+    cache.write(apiKey, preset.slug, page, body, language);
     return items;
   }
 
@@ -114,6 +120,8 @@ class TmdbService {
     final key = apiKey.trim();
     final term = query.trim();
     if (key.isEmpty || term.isEmpty) return const [];
+    // 原版明文「搜索匹配仍按简体中文」：搜索固定 zh-CN，不受资料语言影响，
+    // 否则用户用中文名就匹配不到作品了。只有取资料才跟随 DataLocale。
     final uri = Uri.parse(
       '$baseUrl/search/$kind?api_key=${Uri.encodeComponent(key)}'
       '&query=${Uri.encodeComponent(term)}&language=zh-CN&page=1',
@@ -165,15 +173,17 @@ class TmdbService {
     final key = apiKey.trim();
     if (key.isEmpty) return const {};
     final cacheKey = 'stills-$tmdbId-s$season';
-    final cached = cache.read(key, cacheKey, 1);
+    final language = DataLocale.tmdbLanguageOf(DataLocale.currentCode);
+    final langParam = language.isEmpty ? '' : '&language=$language';
+    final cached = cache.read(key, cacheKey, 1, language);
     if (cached != null) return parseEpisodeStills(jsonDecode(cached));
     final uri = Uri.parse(
       '$baseUrl/tv/$tmdbId/season/$season?api_key=${Uri.encodeComponent(key)}'
-      '&language=zh-CN',
+      '$langParam',
     );
     final body = await fetchBody(uri);
     final stills = parseEpisodeStills(jsonDecode(body));
-    cache.write(key, cacheKey, 1, body);
+    cache.write(key, cacheKey, 1, body, language);
     return stills;
   }
 

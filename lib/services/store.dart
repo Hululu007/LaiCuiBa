@@ -9,6 +9,7 @@ import '../models/models.dart';
 import 'catalog_sites.dart';
 import 'cms_source.dart';
 import 'config_fetcher.dart';
+import 'custom_fonts.dart';
 import 'danmaku/danmaku_api.dart';
 import 'danmaku/source_danmaku.dart';
 import 'demo_data.dart' as demo;
@@ -82,6 +83,10 @@ class AppStore extends ChangeNotifier {
   /// 直出硬解曾让应用异常退出的视频。只存本机，不进备份：它是设备解码器
   /// 的结论，换设备不该继承。
   List<CodecCompatEntry> _codecCompat;
+
+  /// 本机字体索引，首次访问时从 prefs 读。可变字段避免改动构造签名，
+  /// 让现有大量 `AppStore.load()` 测试不受影响。
+  List<CustomFont>? _customFonts;
 
   /// 进播放时写 active 标记的 future。正常退出必须排在它后面清，否则快速
   /// 进出时清除先落盘、写入后落盘，会留下一个假的异常退出记录。
@@ -176,6 +181,8 @@ class AppStore extends ChangeNotifier {
   /// 播放中 active 标记：正常退出清掉，下次启动还在就是异常退出。
   static const _kPlaybackActive = 'playbackActive';
   static const _kCodecCompat = 'codecCompatVideos';
+  /// 本机导入的字体索引。字体文件只在磁盘，索引也不进备份（原版明文）。
+  static const _kCustomFonts = 'customFonts';
   static const _kSources = 'sources';
   static const _kCurrent = 'current';
   static const _kSettings = 'settings';
@@ -746,6 +753,38 @@ class AppStore extends ChangeNotifier {
       jsonEncode(_codecCompat.map((e) => e.toJson()).toList()),
     );
     notifyListeners();
+  }
+
+  // -------------------------------------------------------------------------
+  // 本机自定义字体（字体文件与索引都不进备份）
+  // -------------------------------------------------------------------------
+
+  List<CustomFont> get customFonts {
+    final cached = _customFonts;
+    if (cached != null) return List.unmodifiable(cached);
+    final parsed = CustomFonts().readIndex(_prefs.getString(_kCustomFonts) ?? '');
+    _customFonts = parsed;
+    return List.unmodifiable(parsed);
+  }
+
+  Future<void> _persistCustomFonts(List<CustomFont> fonts) async {
+    _customFonts = fonts;
+    await _prefs.setString(_kCustomFonts, CustomFonts().encodeIndex(fonts));
+    notifyListeners();
+  }
+
+  Future<void> addCustomFont(CustomFont font) async {
+    final next = [
+      ...customFonts.where((f) => f.family != font.family),
+      font,
+    ];
+    await _persistCustomFonts(next);
+  }
+
+  Future<void> removeCustomFont(CustomFont font) async {
+    await _persistCustomFonts(
+      customFonts.where((f) => f.family != font.family).toList(),
+    );
   }
 
   /// What the viewer asked to have skipped at the head and tail of an episode.
@@ -2860,6 +2899,8 @@ class AppStore extends ChangeNotifier {
     json.remove('widgetProxy');
     json.remove('tmdbApiKey');
     json.remove('aiApiKey');
+    // 字体文件只在本机；备份里带一个指向不存在文件的族名没有意义。
+    json.remove('customFontFamily');
     return json;
   }
 

@@ -804,6 +804,7 @@ class AppSettings {
     this.accent = '自定义',
     this.customAccent = 0,
     this.fontScale = 1.0,
+    this.customFontFamily = '',
     this.language = 'zh',
     this.startupStats = true,
     this.startupNotify = true,
@@ -885,6 +886,8 @@ class AppSettings {
   final String accent;
   final int customAccent;
   final double fontScale;
+  /// 用户选中的自定义字体族名；字体文件本身只在本机，不进备份。
+  final String customFontFamily;
   final String language;
   final String platformListLayout;
   final bool aggregateSearch;
@@ -1065,6 +1068,7 @@ class AppSettings {
     String? accent,
     int? customAccent,
     double? fontScale,
+    String? customFontFamily,
     String? language,
     String? platformListLayout,
     bool? aggregateSearch,
@@ -1144,6 +1148,7 @@ class AppSettings {
       accent: accent ?? this.accent,
       customAccent: customAccent ?? this.customAccent,
       fontScale: fontScale ?? this.fontScale,
+      customFontFamily: customFontFamily ?? this.customFontFamily,
       language: language ?? this.language,
       platformListLayout: platformListLayout ?? this.platformListLayout,
       aggregateSearch: aggregateSearch ?? this.aggregateSearch,
@@ -1227,6 +1232,7 @@ class AppSettings {
     'accent': accent,
     'customAccent': customAccent,
     'fontScale': fontScale,
+    'customFontFamily': customFontFamily,
     'language': language,
     'platformListLayout': platformListLayout,
     'aggregateSearch': aggregateSearch,
@@ -1328,6 +1334,7 @@ class AppSettings {
       accent: pop('accent', '自定义'),
       customAccent: pop('customAccent', 0),
       fontScale: pop('fontScale', 1.0),
+      customFontFamily: pop('customFontFamily', ''),
       language: pop('language', 'zh'),
       platformListLayout: pop('platformListLayout', 'preset2'),
       aggregateSearch: pop('aggregateSearch', false),

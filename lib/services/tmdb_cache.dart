@@ -29,16 +29,16 @@ class TmdbCache {
   Directory get directory =>
       directoryOverride ?? testDirectory ?? defaultDirectory();
 
-  static String keyOf(String apiKey, String kind, int page) => md5
-      .convert(utf8.encode('$apiKey|$kind|$page'))
-      .toString();
+  /// [language] 进键：切换资料语言后必须重新取，不能读到另一个语种的片名。
+  static String keyOf(String apiKey, String kind, int page, [String language = '']) =>
+      md5.convert(utf8.encode('$apiKey|$kind|$page|$language')).toString();
 
-  String pathOf(String apiKey, String kind, int page) =>
-      p.join(directory.path, '${keyOf(apiKey, kind, page)}.json');
+  String pathOf(String apiKey, String kind, int page, [String language = '']) =>
+      p.join(directory.path, '${keyOf(apiKey, kind, page, language)}.json');
 
   /// 命中的原始响应体；没缓存或读不出来返回 null（当作未命中重新取）。
-  String? read(String apiKey, String kind, int page) {
-    final file = File(pathOf(apiKey, kind, page));
+  String? read(String apiKey, String kind, int page, [String language = '']) {
+    final file = File(pathOf(apiKey, kind, page, language));
     if (!file.existsSync()) return null;
     try {
       final body = file.readAsStringSync();
@@ -49,13 +49,13 @@ class TmdbCache {
   }
 
   /// 只在成功响应时调用。写失败不该让片单加载失败——缓存是加速，不是数据源。
-  void write(String apiKey, String kind, int page, String body) {
+  void write(String apiKey, String kind, int page, String body, [String language = '']) {
     if (body.isEmpty) return;
     try {
       if (!directory.existsSync()) {
         directory.createSync(recursive: true);
       }
-      File(pathOf(apiKey, kind, page)).writeAsStringSync(body);
+      File(pathOf(apiKey, kind, page, language)).writeAsStringSync(body);
     } on Object {
       // 磁盘满 / 只读目录：这次不缓存，下一次仍走网络。
     }
@@ -96,6 +96,6 @@ class TmdbCache {
   }
 
   /// 供测试断言：缓存里有没有这一条。
-  bool has(String apiKey, String kind, int page) =>
-      File(pathOf(apiKey, kind, page)).existsSync();
+  bool has(String apiKey, String kind, int page, [String language = '']) =>
+      File(pathOf(apiKey, kind, page, language)).existsSync();
 }

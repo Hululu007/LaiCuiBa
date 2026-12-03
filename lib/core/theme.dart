@@ -110,7 +110,13 @@ abstract final class LcbText {
   static const body = 'Microsoft YaHei UI';
 }
 
-ThemeData buildBclTheme({double fontScale = 1.0}) {
+ThemeData buildBclTheme({
+  double fontScale = 1.0,
+  String? fontFamily,
+}) {
+  final bodyFont = fontFamily?.trim().isNotEmpty == true
+      ? fontFamily!.trim()
+      : LcbText.body;
   final scheme = ColorScheme.fromSeed(
     seedColor: LcbColors.primary,
     brightness: Brightness.light,
@@ -126,7 +132,7 @@ ThemeData buildBclTheme({double fontScale = 1.0}) {
 
   TextStyle body(double size, FontWeight weight, Color color, {double? height, double? spacing}) =>
       TextStyle(
-        fontFamily: LcbText.body,
+        fontFamily: bodyFont,
         fontSize: size * fontScale,
         fontWeight: weight,
         color: color,
@@ -143,7 +149,7 @@ ThemeData buildBclTheme({double fontScale = 1.0}) {
     splashFactory: NoSplash.splashFactory,
     highlightColor: Colors.transparent,
     hoverColor: LcbColors.hover,
-    fontFamily: LcbText.body,
+    fontFamily: bodyFont,
     textTheme: TextTheme(
       displayLarge: body(40, FontWeight.w600, LcbColors.text, height: 1.15),
       displayMedium: body(34, FontWeight.w600, LcbColors.text, height: 1.15),

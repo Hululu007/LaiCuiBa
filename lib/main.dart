@@ -10,6 +10,8 @@ import 'core/app_info.dart';
 import 'core/store_scope.dart';
 import 'core/theme.dart';
 import 'services/chaquopy_py_host.dart';
+import 'services/custom_fonts.dart';
+import 'services/data_locale.dart';
 import 'services/network_settings.dart';
 import 'services/node_channel.dart';
 import 'services/script_runtime.dart';
@@ -54,7 +56,25 @@ Future<void> main() async {
   // Load persisted state before the first frame so the pages open populated.
   final store = await AppStore.load();
   NetworkSettings.apply(store.settings);
+  DataLocale.apply(store.settings);
   await applyStatusBarPreference(store.settings.hideStatusBar);
+
+  // 原版「自定义字体」：把用户导入并选中的字体在首帧前加载进引擎。字体只在本机，
+  // 文件丢了就当没选，回退系统字体，不让启动失败。
+  var initialFontFamily = '';
+  final wanted = store.settings.customFontFamily;
+  if (wanted.trim().isNotEmpty) {
+    for (final font in store.customFonts) {
+      if (font.family != wanted) continue;
+      try {
+        await CustomFonts().load(font);
+        initialFontFamily = font.family;
+      } on Object {
+        // 文件丢失 / 损坏：静默回退，字体索引里那条留给设置页删。
+      }
+      break;
+    }
+  }
 
   // Wire the catvod runtime when node.exe + cat_host.js are present, so search
   // and detail reach the real source. Absent binaries leave nothing to answer
@@ -156,7 +176,7 @@ Future<void> main() async {
   // 常驻后台服务；运行时已就绪，fire-and-forget 不阻塞首帧。
   unawaited(checkShortDramaOnStartup(store));
 
-  runApp(LcbApp(store: store));
+  runApp(LcbApp(store: store, initialFontFamily: initialFontFamily));
 }
 
 class LcbApp extends StatefulWidget {
@@ -164,6 +184,7 @@ class LcbApp extends StatefulWidget {
     super.key,
     required this.store,
     this.statusBarApplier,
+    this.initialFontFamily = '',
   });
 
   final AppStore store;
@@ -172,12 +193,17 @@ class LcbApp extends StatefulWidget {
   /// widget tests observe the requested `hide` value instead of the channel.
   final StatusBarApplier? statusBarApplier;
 
+  /// 启动时已由 FontLoader 加载好的字体族名；空则用系统字体。设置页切换字体
+  /// 后由 [_onStoreChanged] 即时加载并更新。
+  final String initialFontFamily;
+
   @override
   State<LcbApp> createState() => _LcbAppState();
 }
 
 class _LcbAppState extends State<LcbApp> {
   late double _fontScale;
+  late String _fontFamily;
   late bool _hideStatusBar;
   Timer? _updateTimer;
 
@@ -189,6 +215,7 @@ class _LcbAppState extends State<LcbApp> {
   void initState() {
     super.initState();
     _fontScale = widget.store.settings.fontScale;
+    _fontFamily = widget.initialFontFamily;
     _hideStatusBar = widget.store.settings.hideStatusBar;
     widget.store.addListener(_onStoreChanged);
     // 原版启动时检查更新并弹窗。延迟到首帧后，避免拖慢启动；widget test
@@ -228,8 +255,9 @@ class _LcbAppState extends State<LcbApp> {
   /// store notification (playback clock, favourites...) would rebuild the
   /// whole app for nothing.
   void _onStoreChanged() {
-    // UA / 代理没有 UI 反馈，但下一次请求就该用新值，不能等重启。
+    // UA / 代理 / 资料语言没有 UI 反馈，但下一次请求就该用新值，不能等重启。
     NetworkSettings.apply(widget.store.settings);
+    DataLocale.apply(widget.store.settings);
     final hideStatusBar = widget.store.settings.hideStatusBar;
     if (hideStatusBar != _hideStatusBar) {
       _hideStatusBar = hideStatusBar;
@@ -238,8 +266,15 @@ class _LcbAppState extends State<LcbApp> {
       );
     }
     final scale = widget.store.settings.fontScale;
-    if (scale == _fontScale) return;
-    setState(() => _fontScale = scale);
+    final wantedFont = widget.store.settings.customFontFamily;
+    if (scale == _fontScale && wantedFont == _fontFamily) return;
+    // 选中的字体已在设置页加载过，这里只切换 theme 指向它；清空则回系统字体。
+    if (mounted) {
+      setState(() {
+        _fontScale = scale;
+        _fontFamily = wantedFont;
+      });
+    }
   }
 
   @override
@@ -250,7 +285,7 @@ class _LcbAppState extends State<LcbApp> {
         navigatorKey: _navigatorKey,
         title: LcbAppInfo.name,
         debugShowCheckedModeBanner: false,
-        theme: buildBclTheme(fontScale: _fontScale),
+        theme: buildBclTheme(fontScale: _fontScale, fontFamily: _fontFamily),
         // Windows 的 AXTree 桥在热重启/视频输出尺寸变化时会对已移除的语义节点
         // 反复报错。这个客户端没有读屏语义需求，整个 Navigator（含对话框）都
         // 不进语义树；播放页自己也包了一层，双保险。

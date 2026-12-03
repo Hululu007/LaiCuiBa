@@ -14,7 +14,9 @@ import '../../services/ai/subtitle_translate.dart' show AiTranslationConfig;
 import '../../services/follow_client.dart' show FollowClient;
 import '../../services/app_update.dart' show AppUpdateChecker;
 import '../../services/badge_rule.dart';
+import '../../services/custom_fonts.dart';
 import '../../services/danmaku/danmaku_api.dart';
+import '../../services/data_locale.dart';
 import '../../services/icon_packs.dart';
 import '../../services/image_cache_stats.dart';
 import '../../services/node_channel.dart';
@@ -547,6 +549,10 @@ class _SettingsPageState extends State<SettingsPage> {
     switch (sub) {
       case '外观':
         return _appearanceRows(store);
+      case '语言':
+        return _languageRows(store);
+      case '字体与字号':
+        return _fontRows(store);
       case '首页与导航':
         return _homeNavRows(store);
       case '首页布局':
@@ -1231,6 +1237,160 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// 资料语言 / 地区子页。控制「简介、片名、分集名、演员和艺术字用哪种语言」，
+  /// 搜索匹配仍按简体中文（原版明文）。
+  List<Widget> _languageRows(AppStore store) => [
+        _Group(
+          rows: [
+            _Row(
+              icon: Icons.translate,
+              color: LcbColors.sysBlue,
+              title: '显示语言',
+              value: DataLocale.labelOf(store.settings.language),
+              onTap: () => _pickDataLocale(store),
+            ),
+          ],
+        ),
+        const _Note(
+          '简介、片名、分集名、演员和艺术字用哪种语言；搜索匹配仍按简体中文。',
+        ),
+        const _Note('已切换，新打开的页面按新语言取资料。'),
+      ];
+
+  Future<void> _pickDataLocale(AppStore store) async {
+    final picked = await _choose<String>(
+      '显示语言',
+      [
+        for (final option in DataLocale.options)
+          (value: option.value, label: option.label, hint: null),
+      ],
+      isCurrent: (v) => v == DataLocale.normalize(store.settings.language),
+    );
+    if (picked == null) return;
+    await store.updateSettings(
+      store.settings.copyWith(language: DataLocale.normalize(picked)),
+    );
+    if (!mounted) return;
+    _toast('已切换，新打开的页面按新语言取资料');
+  }
+
+  /// 字体与字号子页：全局字号 + 本机导入的自定义字体。
+  List<Widget> _fontRows(AppStore store) {
+    final fonts = store.customFonts;
+    return [
+      _Group(
+        rows: [
+          _Row(
+            icon: Icons.text_fields,
+            color: LcbColors.sysGray,
+            title: '字号',
+            value: '${(store.settings.fontScale * 100).round()}%',
+            onTap: () => _pickFontScale(store),
+          ),
+          _Row(
+            icon: Icons.font_download_outlined,
+            color: LcbColors.sysPurple,
+            title: '导入字体文件',
+            subtitle: 'ttf / otf / ttc，不超过 60 MB',
+            onTap: () => _importFont(store),
+          ),
+        ],
+      ),
+      const _GroupLabel('自定义字体'),
+      _Group(
+        rows: [
+          _Row(
+            icon: Icons.check_circle_outline,
+            color: LcbColors.sysGreen,
+            title: '系统字体',
+            value: store.settings.customFontFamily.isEmpty ? '当前' : null,
+            onTap: () => _useFont(store, ''),
+          ),
+          for (final font in fonts)
+            _Row(
+              icon: Icons.font_download,
+              color: LcbColors.sysBlue,
+              title: font.family,
+              subtitle: CustomFonts().exists(font) ? null : '字体文件已丢失，长按删除',
+              value: store.settings.customFontFamily == font.family ? '当前' : null,
+              onTap: () => _useFont(store, font.family),
+              onLongPress: () => _deleteFont(store, font),
+            ),
+          if (fonts.isEmpty)
+            const _Row(
+              icon: Icons.info_outline,
+              color: LcbColors.sysGray,
+              title: '还没导入字体',
+              subtitle: '先在 设置 › 外观 › 字体与字号 里导入字体',
+            ),
+        ],
+      ),
+      const _Note(
+        '在系统字号的基础上整体放大或缩小，播放器等所有页面都会生效。',
+      ),
+      const _Note(
+        '字体里没有的字（如部分中文）会用系统字体补上。字体只保存在本机，不进备份。',
+      ),
+    ];
+  }
+
+  Future<void> _useFont(AppStore store, String family) async {
+    if (family.isEmpty) {
+      await store.updateSettings(
+        store.settings.copyWith(customFontFamily: ''),
+      );
+      if (!mounted) return;
+      _toast('已恢复系统字体');
+      return;
+    }
+    final font = store.customFonts.firstWhere(
+      (f) => f.family == family,
+      orElse: () => throw const CustomFontException('字体文件已丢失，长按删除'),
+    );
+    try {
+      await CustomFonts().load(font);
+    } on CustomFontException catch (error) {
+      if (!mounted) return;
+      _toast(error.message);
+      return;
+    }
+    await store.updateSettings(
+      store.settings.copyWith(customFontFamily: family),
+    );
+  }
+
+  Future<void> _importFont(AppStore store) async {
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          label: '字体',
+          extensions: CustomFonts.extensions,
+        ),
+      ],
+    );
+    if (file == null) return;
+    try {
+      final font = await CustomFonts().importFile(file.path);
+      await store.addCustomFont(font);
+      await _useFont(store, font.family);
+      if (!mounted) return;
+      _toast('已导入字体 ${font.family}');
+    } on CustomFontException catch (error) {
+      if (!mounted) return;
+      _toast(error.message);
+    }
+  }
+
+  Future<void> _deleteFont(AppStore store, CustomFont font) async {
+    await CustomFonts().remove(font);
+    await store.removeCustomFont(font);
+    if (store.settings.customFontFamily == font.family) {
+      await store.updateSettings(store.settings.copyWith(customFontFamily: ''));
+    }
+    if (!mounted) return;
+    _toast('删除字体“${font.family}”');
+  }
+
   List<Widget> _appearanceRows(AppStore store) => [
         _Group(
           rows: [
@@ -1252,18 +1412,21 @@ class _SettingsPageState extends State<SettingsPage> {
               title: '自定义背景',
               subtitle: '当前构建没有背景图片设置入口',
             ),
-            _unavailableRow(
+            _Row(
               icon: Icons.translate,
               color: LcbColors.sysBlue,
               title: '语言',
-              subtitle: 'i18n 文件随包分发，但运行时仍固定显示简体中文',
+              value: DataLocale.labelOf(store.settings.language),
+              onTap: () => _open('语言'),
             ),
             _Row(
               icon: Icons.text_fields,
               color: LcbColors.sysGray,
               title: '字体与字号',
-              value: '${(store.settings.fontScale * 100).round()}%',
-              onTap: () => _pickFontScale(store),
+              subtitle: store.settings.customFontFamily.isEmpty
+                  ? '${(store.settings.fontScale * 100).round()}%'
+                  : '${(store.settings.fontScale * 100).round()}% · ${store.settings.customFontFamily}',
+              onTap: () => _open('字体与字号'),
             ),
             _unavailableRow(
               icon: Icons.palette_outlined,
@@ -2450,6 +2613,7 @@ class _Row extends StatefulWidget {
     this.toggleValue,
     this.onToggle,
     this.onTap,
+    this.onLongPress,
   });
 
   final IconData icon;
@@ -2469,6 +2633,9 @@ class _Row extends StatefulWidget {
   final ValueChanged<bool>? onToggle;
 
   final VoidCallback? onTap;
+
+  /// 少数行（自定义字体）沿用原版的长按删除语义。
+  final VoidCallback? onLongPress;
 
   @override
   State<_Row> createState() => _RowState();
@@ -2496,6 +2663,7 @@ class _RowState extends State<_Row> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _handleTap,
+        onLongPress: widget.onLongPress,
         child: Container(
           height: widget.subtitle != null
               ? LcbMetrics.settingsRowHeight
