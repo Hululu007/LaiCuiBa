@@ -62,7 +62,7 @@ void main() {
     await tester.tap(find.text('首页平台字数限制'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '3');
-    await tester.tap(find.text('保存'));
+    await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
 
     expect(store.settings.platformNameLimit, 3);

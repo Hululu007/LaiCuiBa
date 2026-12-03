@@ -1170,6 +1170,7 @@ class AppSettings {
     bool? titleCleanSearch,
     bool? titleCleanOnlyNumber,
     bool? titleCleanUseAi,
+    Map<String, dynamic>? extra,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -1257,7 +1258,7 @@ class AppSettings {
       titleCleanSearch: titleCleanSearch ?? this.titleCleanSearch,
       titleCleanOnlyNumber: titleCleanOnlyNumber ?? this.titleCleanOnlyNumber,
       titleCleanUseAi: titleCleanUseAi ?? this.titleCleanUseAi,
-      extra: extra,
+      extra: extra ?? this.extra,
     );
   }
 

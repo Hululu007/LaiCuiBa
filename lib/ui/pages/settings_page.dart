@@ -187,7 +187,7 @@ class _SettingsPageState extends State<SettingsPage> {
   static const _indexedSubs = [
     '外观',
     '首页与导航',
-    '首页布局',
+    '导航栏',
     '搜索与输入',
     '播放',
     '字幕',
@@ -582,8 +582,8 @@ class _SettingsPageState extends State<SettingsPage> {
         return _fontRows(store);
       case '首页与导航':
         return _homeNavRows(store);
-      case '首页布局':
-        return _homeLayoutRows(store);
+      case '导航栏':
+        return _navBarRows(store);
       case '搜索与输入':
         return _searchInputRows(store);
       case '集名与标题净化':
@@ -1119,9 +1119,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _setPlatformNameLimit(AppStore store) async {
     final raw = await showRemoteDialog<String>(
       context: context,
-      builder: (_) => _TextValueDialog(
-        title: '首页平台字数限制',
-        label: '最多显示的字数（0=整名，最多 40）',
+      builder: (_) => _PlatformLimitDialog(
         current: '${store.settings.platformNameLimit}',
       ),
     );
@@ -1627,77 +1625,250 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ];
 
-  /// 原版「首页布局」的三个入口开关。字段名与 app.so 明文一一对应：
-  /// 左上角资源按钮 / 顶部平台按钮 / 右下角分类按钮。关掉后入口不再出现在
-  /// 首页顶栏，但仍能从资源页或搜索页切换，不会把能力彻底藏死。
-  List<Widget> _homeLayoutRows(AppStore store) => [
-        const _Note('关掉只是不在首页顶栏显示，仍可从资源页换源、从资源弹窗换平台。'),
-        const SizedBox(height: 12),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.square_grid_2x2,
-              color: LcbColors.sysBlue,
-              title: '左上角资源按钮',
-              subtitle: '关掉后仍可从资源页切换',
-              toggle: true,
-              toggleValue: store.settings.homeSourceButton,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(homeSourceButton: v),
+  /// 1.1.9「首页布局」是弹框，不是子页：三行开关同框显示，标题右上 ×。
+  /// 三个开关本来就是真开关（控制首页顶栏三个入口），这里只换形态不换语义。
+  Future<void> _showHomeLayoutDialog(AppStore store) async {
+    void flip(String key) {
+      final s = store.settings;
+      store.updateSettings(
+        switch (key) {
+          'homeCategoryButton' =>
+            s.copyWith(homeCategoryButton: !s.homeCategoryButton),
+          'homeSourceButton' =>
+            s.copyWith(homeSourceButton: !s.homeSourceButton),
+          _ => s.copyWith(homePlatformButton: !s.homePlatformButton),
+        },
+      );
+    }
+
+    bool valueOf(String key) {
+      final s = store.settings;
+      return switch (key) {
+        'homeCategoryButton' => s.homeCategoryButton,
+        'homeSourceButton' => s.homeSourceButton,
+        _ => s.homePlatformButton,
+      };
+    }
+
+    await showRemoteDialog<void>(
+      context: context,
+      barrierColor: const Color(0x78000000),
+      builder: (_) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                '首页布局',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
             ),
-            _Row(
-              icon: CupertinoIcons.layers,
-              color: LcbColors.sysTeal,
-              title: '顶部平台按钮',
-              subtitle: '隐藏后可从资源弹窗切换平台',
-              toggle: true,
-              toggleValue: store.settings.homePlatformButton,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(homePlatformButton: v),
-              ),
-            ),
-            _Row(
-              icon: CupertinoIcons.rectangle_grid_2x2,
-              color: LcbColors.sysPurple,
-              title: '右下角分类按钮',
-              subtitle: '打开浏览内容弹框；关掉后分类仍可从资源页进入',
-              toggle: true,
-              toggleValue: store.settings.homeCategoryButton,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(homeCategoryButton: v),
+            GestureDetector(
+              onTap: () => Navigator.of(context).pop(),
+              child: Container(
+                width: 28,
+                height: 28,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF2F2F7),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.close, size: 16, color: Colors.grey),
               ),
             ),
           ],
         ),
-      ];
+        content: SizedBox(
+          width: 480,
+          child: ListenableBuilder(
+            listenable: store,
+            builder: (context, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (key, title, subtitle) in [
+                  ('homeCategoryButton', '右下角分类按钮', '隐藏后长按搜索按钮打开分类'),
+                  ('homeSourceButton', '左上角资源按钮', '选择当前资源'),
+                  ('homePlatformButton', '顶部平台按钮', '隐藏后可从资源弹窗切换平台'),
+                ])
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: LcbColors.settingsQuiet,
+                      ),
+                    ),
+                    trailing: GestureDetector(
+                      key: ValueKey('home-layout-$key'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => flip(key),
+                      child: _Switch(value: valueOf(key)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-  /// 首页与导航 — home carousel, home categories and the navigation bar.
+  /// 1.1.9「导航栏」子页：顶部说明居中，底栏行为是弹框，下面四行入口各自一卡，
+  /// 每行右侧是开关 + 拖拽把手。入口显隐/排序本版尚未接入，开关只保存用户
+  /// 选择；真实边界写在这里和 parity.md，不往页面底部塞说明。
+  List<Widget> _navBarRows(AppStore store) {
+    final s = store.settings;
+    String behaviorLabel(String value) => switch (value) {
+          'fold' => '滚动折叠',
+          'hide' => '滚动隐藏',
+          _ => '始终显示',
+        };
+    bool entryOf(String key) =>
+        s.extra[key] as bool? ?? (key != 'navEntrySettings');
+
+    Future<void> flipEntry(String key, bool value) async {
+      await store.updateSettings(
+        s.copyWith(extra: {...s.extra, key: value}),
+      );
+      if (!mounted) return;
+      _toast('已记录导航栏入口选择（显隐与排序尚未接入）');
+    }
+
+    _Row entryRow({
+      required IconData icon,
+      required String title,
+      required String key,
+    }) =>
+        _Row(
+          icon: icon,
+          color: LcbColors.sysGray,
+          title: title,
+          plainIcon: true,
+          toggle: true,
+          toggleValue: entryOf(key),
+          trailingIcon: Icons.menu,
+          onToggle: (v) => flipEntry(key, v),
+        );
+
+    return [
+      const _Note(
+        '拖动右侧的把手调整顺序，关掉开关的入口不会出现在导航栏里，但仍可从“设置”进入。“设置”入口不能隐藏。',
+        centered: true,
+      ),
+      const SizedBox(height: 12),
+      _Group(
+        rows: [
+          _Row(
+            icon: CupertinoIcons.rectangle_on_rectangle,
+            color: LcbColors.sysGray,
+            title: '底栏行为',
+            subtitle: '页面往下滑时折叠或隐藏底栏，往回滑、回到顶部或点一下折叠按钮就展开',
+            plainIcon: true,
+            value: behaviorLabel(s.navBehavior),
+            onTap: () => _pickNavBehavior(store),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      _Group(
+        rows: [
+          entryRow(
+            icon: CupertinoIcons.play_rectangle_fill,
+            title: '媒体',
+            key: 'navEntryMedia',
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      _Group(
+        rows: [
+          entryRow(
+            icon: CupertinoIcons.heart_fill,
+            title: '我的',
+            key: 'navEntryMine',
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      _Group(
+        rows: [
+          entryRow(
+            icon: CupertinoIcons.folder_fill,
+            title: '资源',
+            key: 'navEntrySource',
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      _Group(
+        rows: [
+          entryRow(
+            icon: CupertinoIcons.settings,
+            title: '设置',
+            key: 'navEntrySettings',
+          ),
+        ],
+      ),
+    ];
+  }
+
+  /// 1.1.9「底栏行为」弹框三选项，当前值打勾。滚动折叠/隐藏尚未接入底栏，
+  /// 这里保存选择并在切换后诚实说明，不伪造已经生效的行为。
+  Future<void> _pickNavBehavior(AppStore store) async {
+    final picked = await _choose<String>(
+      '底栏行为',
+      [
+        (value: 'always', label: '始终显示', hint: null),
+        (
+          value: 'fold',
+          label: '滚动折叠（上滑时收成一个按钮，搜索保留）',
+          hint: null,
+        ),
+        (value: 'hide', label: '滚动隐藏（上滑时整个底栏藏起来）', hint: null),
+      ],
+      isCurrent: (v) => v == store.settings.navBehavior,
+      contentWidth: 480,
+    );
+    if (picked == null) return;
+    await store.updateSettings(store.settings.copyWith(navBehavior: picked));
+    if (!mounted) return;
+    _toast('已记录底栏行为（滚动折叠/隐藏尚未接入）');
+  }
+
+  /// 1.1.9「首页与导航」五个设置项，顺序、文案与右侧形态逐行对齐截图。
   List<Widget> _homeNavRows(AppStore store) => [
         _Group(
           rows: [
-            const _Row(
+            _Row(
               icon: CupertinoIcons.list_bullet,
               color: LcbColors.sysOrange,
               title: '导航栏',
-              subtitle: '侧栏固定为 首页 / 资源 / 收藏 / 历史 / 设置',
-              value: '5 个入口',
+              subtitle: '入口排序、显示哪些、底栏行为',
+              value: '4 个入口',
+              onTap: () => _open('导航栏'),
             ),
             _Row(
               icon: CupertinoIcons.rectangle_grid_2x2,
               color: LcbColors.sysBlue,
               title: '首页布局',
               subtitle: '设置分类、资源和平台入口',
-              onTap: () => _open('首页布局'),
+              onTap: () => _showHomeLayoutDialog(store),
             ),
             _Row(
               icon: CupertinoIcons.textformat_size,
               color: LcbColors.sysTeal,
               title: '首页平台字数限制',
-              subtitle: '首页顶部中间按钮最多显示的文本数，0 为完整显示',
-              value: store.settings.platformNameLimit == 0
-                  ? '完整'
-                  : '${store.settings.platformNameLimit} 字',
+              subtitle: '首页顶部中间按钮最多显示的文本数',
+              value: '${store.settings.platformNameLimit} 字',
               onTap: () => _setPlatformNameLimit(store),
             ),
             _Row(
@@ -1711,11 +1882,22 @@ class _SettingsPageState extends State<SettingsPage> {
                 store.settings.copyWith(homeBannerEnabled: v),
               ),
             ),
-            _unavailableRow(
+            _Row(
               icon: CupertinoIcons.square_on_square,
               color: LcbColors.sysPurple,
               title: '第二媒体界面',
-              subtitle: '当前构建只有一套媒体界面，滑动切换尚未接入',
+              subtitle: '按住底栏“媒体”往上滑动切换，或在首页往右滑',
+              toggle: true,
+              toggleValue: store.settings.secondHome,
+              onToggle: (v) async {
+                await store.updateSettings(
+                  store.settings.copyWith(secondHome: v),
+                );
+                if (!mounted) return;
+                _toast(v
+                    ? '第二媒体界面已开启（切换入口尚未接入）'
+                    : '第二媒体界面已关闭');
+              },
             ),
           ],
         ),
@@ -2523,6 +2705,7 @@ class _SettingsPageState extends State<SettingsPage> {
     String title,
     List<({T value, String label, String? hint})> options, {
     required bool Function(T value) isCurrent,
+    double? contentWidth,
   }) {
     return showRemoteDialog<T>(
       context: context,
@@ -2552,33 +2735,36 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final o in options)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: Text(o.label),
-                subtitle: o.hint == null || o.hint!.isEmpty
-                    ? null
-                    : Text(
-                        o.hint!,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: LcbColors.settingsQuiet,
+        content: SizedBox(
+          width: contentWidth,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final o in options)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(o.label),
+                  subtitle: o.hint == null || o.hint!.isEmpty
+                      ? null
+                      : Text(
+                          o.hint!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: LcbColors.settingsQuiet,
+                          ),
                         ),
-                      ),
-                trailing: isCurrent(o.value)
-                    ? const Icon(
-                        Icons.check,
-                        color: LcbColors.primary,
-                        size: 18,
-                      )
-                    : null,
-                onTap: () => Navigator.of(ctx).pop(o.value),
-              ),
-          ],
+                  trailing: isCurrent(o.value)
+                      ? const Icon(
+                          Icons.check,
+                          color: LcbColors.primary,
+                          size: 18,
+                        )
+                      : null,
+                  onTap: () => Navigator.of(ctx).pop(o.value),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -2879,9 +3065,12 @@ class _SettingsPageState extends State<SettingsPage> {
 
 /// 一节说明文字。设置页里凡是要讲清「为什么这里没有开关」的地方都用它。
 class _Note extends StatelessWidget {
-  const _Note(this.text);
+  const _Note(this.text, {this.centered = false});
 
   final String text;
+
+  /// 1.1.9「导航栏」子页顶部的说明是居中的，其余说明保持左对齐。
+  final bool centered;
 
   @override
   Widget build(BuildContext context) {
@@ -2891,7 +3080,7 @@ class _Note extends StatelessWidget {
       // 外面必须包一层 Align —— ListView 给子节点的是「和视口一样宽」的紧约束，
       // 直接放 ConstrainedBox 会被那对约束按回去，宽度根本收不窄。
       child: Align(
-        alignment: Alignment.centerLeft,
+        alignment: centered ? Alignment.center : Alignment.centerLeft,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
           child: LText(
@@ -3075,6 +3264,7 @@ class _Row extends StatefulWidget {
     this.onToggle,
     this.onTap,
     this.onLongPress,
+    this.plainIcon = false,
   });
 
   final IconData icon;
@@ -3103,6 +3293,9 @@ class _Row extends StatefulWidget {
 
   /// 少数行（自定义字体）沿用原版的长按删除语义。
   final VoidCallback? onLongPress;
+
+  /// 1.1.9「导航栏」子页的入口行是裸图标，没有彩色圆底盘。
+  final bool plainIcon;
 
   @override
   State<_Row> createState() => _RowState();
@@ -3142,11 +3335,14 @@ class _RowState extends State<_Row> {
           ),
           child: Row(
             children: [
-              _IconDisc(
-                icon: widget.icon,
-                color: widget.color,
-                size: compact ? 32 : 36,
-              ),
+              if (widget.plainIcon)
+                Icon(widget.icon, size: 21, color: LcbColors.text)
+              else
+                _IconDisc(
+                  icon: widget.icon,
+                  color: widget.color,
+                  size: compact ? 32 : 36,
+                ),
               SizedBox(width: compact ? 10 : 14),
               Expanded(
                 child: Column(
@@ -3206,10 +3402,10 @@ class _RowState extends State<_Row> {
                 Padding(
                   padding: const EdgeInsets.only(left: 12),
                   child: _Switch(value: _isOn),
-                )
-              // 「我的界面」三行用拖拽手柄，和原版一致；手柄只是形态，排序本身
-              // 依赖侧栏「我的」结构，已排期，本版不做假拖拽。
-              else if (widget.trailingIcon != null)
+                ),
+              // 「我的界面」「导航栏」的入口行在开关右边还有拖拽手柄，原版同款；
+              // 手柄只是形态，排序本身依赖侧栏结构，已排期，本版不做假拖拽。
+              if (widget.trailingIcon != null)
                 Padding(
                   padding: const EdgeInsets.only(left: 4),
                   child: Icon(
@@ -3219,7 +3415,7 @@ class _RowState extends State<_Row> {
                   ),
                 )
               // 什么都不做的行就不画箭头：箭头是在说「点我还有下一页」。
-              else if (widget.onTap != null)
+              else if (widget.toggle == null && widget.onTap != null)
                 const Padding(
                   padding: EdgeInsets.only(left: 4),
                   child: Icon(
@@ -3912,6 +4108,96 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
   }
 }
 
+
+/// 1.1.9「首页平台字数限制」弹框：标题右上 ×、一个带清除按钮的输入框、
+/// 底部整条「完成」。原版没有「取消/保存」双按钮，也没有字段标签。
+class _PlatformLimitDialog extends StatefulWidget {
+  const _PlatformLimitDialog({required this.current});
+
+  final String current;
+
+  @override
+  State<_PlatformLimitDialog> createState() => _PlatformLimitDialogState();
+}
+
+class _PlatformLimitDialogState extends State<_PlatformLimitDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.current);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Row(
+        children: [
+          const Expanded(
+            child: Text(
+              '首页平台字数限制',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+          ),
+          GestureDetector(
+            onTap: () => Navigator.of(context).pop(),
+            child: Container(
+              width: 28,
+              height: 28,
+              decoration: const BoxDecoration(
+                color: Color(0xFFF2F2F7),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.close, size: 16, color: Colors.grey),
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 480,
+        child: TextField(
+          controller: _controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: const Color(0xFFF2F2F7),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide.none,
+            ),
+            suffixIcon: IconButton(
+              icon: const Icon(Icons.cancel, size: 17, color: Colors.grey),
+              onPressed: () => _controller.clear(),
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: LcbColors.primaryDim,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () => Navigator.of(context).pop(_controller.text),
+              child: const Text('完成'),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 /// 1.1.9「外观 → 语言」专用弹框。尺寸、圆角和分隔线缩进按原版截图取样：
 /// 白色外壳 560 宽、浅灰分组列表 526 宽、七行各 50 高，选中勾用原版的淡紫。

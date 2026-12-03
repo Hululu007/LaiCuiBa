@@ -565,4 +565,78 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('默认倍速'), findsOneWidget);
   });
+
+  testWidgets('首页与导航 5 项与 1.1.9 同序：导航栏进子页，布局/字数是弹框', (
+    tester,
+  ) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('首页与导航'));
+    await tester.pumpAndSettle();
+
+    for (final title in [
+      '导航栏',
+      '首页布局',
+      '首页平台字数限制',
+      '首页轮播海报',
+      '第二媒体界面',
+    ]) {
+      expect(find.text(title), findsOneWidget, reason: '首页与导航缺少 $title');
+    }
+    expect(find.text('入口排序、显示哪些、底栏行为'), findsOneWidget);
+    expect(find.text('4 个入口'), findsOneWidget);
+    expect(find.text('设置分类、资源和平台入口'), findsOneWidget);
+    expect(find.text('首页顶部中间按钮最多显示的文本数'), findsOneWidget);
+    expect(find.text('10 字'), findsOneWidget);
+    expect(find.text('关闭后首页直接展示内容分区'), findsOneWidget);
+    expect(
+      find.text('按住底栏“媒体”往上滑动切换，或在首页往右滑'),
+      findsOneWidget,
+    );
+    expect(_switchCount(tester), 2);
+
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+
+    // 第二媒体界面是开关，默认开，切换后写入设置并持久化。
+    expect(store.settings.secondHome, isTrue);
+    await tester.tap(find.text('第二媒体界面'));
+    await tester.pumpAndSettle();
+    expect(store.settings.secondHome, isFalse);
+    expect((await AppStore.load()).settings.secondHome, isFalse);
+
+    // 导航栏是子页：居中说明 + 底栏行为 + 四个入口（开关 + 把手）。
+    await tester.tap(find.text('导航栏'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('拖动右侧的把手调整顺序'), findsOneWidget);
+    expect(find.text('始终显示'), findsOneWidget);
+    expect(find.text('媒体'), findsOneWidget);
+    expect(_switchCount(tester), 4);
+    expect(find.byIcon(Icons.menu), findsNWidgets(4));
+
+    // 底栏行为是弹框，三选项照 1.1.9，当前值打勾。
+    await tester.tap(find.text('底栏行为'));
+    await tester.pumpAndSettle();
+    for (final label in [
+      '始终显示',
+      '滚动折叠（上滑时收成一个按钮，搜索保留）',
+      '滚动隐藏（上滑时整个底栏藏起来）',
+    ]) {
+      expect(find.text(label), findsWidgets, reason: '底栏行为弹框缺少 $label');
+    }
+    await tester.tap(find.text('滚动折叠（上滑时收成一个按钮，搜索保留）'));
+    await tester.pumpAndSettle();
+    expect(store.settings.navBehavior, 'fold');
+    expect(find.text('滚动折叠'), findsOneWidget);
+
+    // 入口行开关保存选择；显隐与排序尚未接入，只断言真实的持久化状态。
+    await tester.tap(find.text('媒体'));
+    await tester.pumpAndSettle();
+    expect(store.settings.extra['navEntryMedia'], isFalse);
+    expect((await AppStore.load()).settings.extra['navEntryMedia'], isFalse);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.text('首页轮播海报'), findsOneWidget);
+  });
 }

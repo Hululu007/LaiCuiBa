@@ -76,12 +76,15 @@ void main() {
     expect(find.text('顶部平台按钮'), findsOneWidget);
     expect(find.text('右下角分类按钮'), findsOneWidget);
 
-    await tester.tap(find.text('左上角资源按钮'));
-    await tester.tap(find.text('顶部平台按钮'));
+    // 1.1.9 的「首页布局」是弹框，不再是可 push 的子页；点右侧开关原生写入。
+    await tester.tap(find.byKey(const ValueKey('home-layout-homeSourceButton')));
+    await tester.tap(find.byKey(const ValueKey('home-layout-homePlatformButton')));
     await tester.pumpAndSettle();
     expect(store.settings.homeSourceButton, isFalse);
     expect(store.settings.homePlatformButton, isFalse);
 
+    await tester.tap(find.byIcon(Icons.close).last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('首页').first);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('home-source-button')), findsNothing);
