@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,7 +11,7 @@ import 'package:lai_cui_ba/services/widgets/widget_models.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('自定义页面能设为首页，也能从设置里改回去', (tester) async {
+  testWidgets('自定义页面设为首页后 shell 展示真实页面', (tester) async {
     tester.view.physicalSize = const Size(1920, 1040);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -30,17 +31,7 @@ void main() {
     // Shell is now showing the custom page, not the source's own rails.
     expect(find.text('这个页面还没有组件'), findsOneWidget);
 
-    await tester.tap(find.text('设置').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('组件'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('我的页面'), findsOneWidget);
-    expect(find.text('当前首页'), findsOneWidget);
-
-    // Tapping the current page toggles it off; the shell goes back to the
-    // source's own rails instead of showing a page that no longer exists.
-    await tester.tap(find.text('我的页面'));
+    await WidgetCenter.setHomePage(store, null);
     await tester.pumpAndSettle();
     expect(WidgetCenter.homePage(store), isNull);
   });
@@ -61,13 +52,18 @@ void main() {
     await tester.tap(find.text('新建页面'));
     await tester.pumpAndSettle();
 
-    expect(find.text('新建页面'), findsWidgets);
-    expect(find.text('页面名称'), findsOneWidget);
+    // 1.1.9 的新页面是设置子页，标题在页头，副标题显示组件数。
+    expect(find.text('新页面'), findsWidgets);
+    expect(find.text('0 个组件'), findsOneWidget);
+    expect(find.text('页面外观'), findsOneWidget);
+    await tester.tap(find.text('名称'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '周末首页');
-    await tester.tap(find.text('保存').first);
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(CupertinoIcons.checkmark_circle));
     await tester.pumpAndSettle();
 
-    expect(find.text('周末首页'), findsOneWidget);
     expect(WidgetCenter.pages(store).single.name, '周末首页');
   });
 
@@ -90,15 +86,20 @@ void main() {
     // 默认关闭，和原版「关闭后首页直接展示内容分区」一致。
     expect(find.text('启用轮播图'), findsOneWidget);
     expect(find.text('数据源'), findsNothing);
-    await tester.tap(find.widgetWithText(SwitchListTile, '启用轮播图'));
+    await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
     expect(find.text('未选择'), findsOneWidget);
 
+    await tester.tap(find.text('名称'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '轮播首页');
-    await tester.tap(find.text('保存').first);
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(CupertinoIcons.checkmark_circle));
     await tester.pumpAndSettle();
 
     final saved = WidgetCenter.pages(store).single;
+    expect(saved.name, '轮播首页');
     expect(saved.carousel.enabled, isTrue);
     expect(saved.carousel.section, isNull, reason: '没选数据源时不能造一个空 Banner');
   });

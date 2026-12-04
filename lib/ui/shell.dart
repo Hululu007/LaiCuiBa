@@ -1619,36 +1619,48 @@ class _HeaderContent extends StatelessWidget {
       case LcbPage.settings:
         return Row(
           children: [
-            LText(
-              header.title,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: LcbColors.text,
-              ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LText(
+                  header.title,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: LcbColors.text,
+                  ),
+                ),
+                if (header.subtitle != null)
+                  Text(
+                    header.subtitle!,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: LcbColors.settingsQuiet,
+                    ),
+                  ),
+              ],
             ),
             if (header.onBack != null) ...[
               if (header.title == '组件') ...[
+                // 1.1.9 的三枚页头动作：搜索组件、恢复内置组件库、新建页面。
                 const SizedBox(width: 16),
                 _HeaderGlyph(
-                  icon: CupertinoIcons.pencil,
-                  onTap: () =>
-                      _showSettingsHint(context, '编辑组件', '页面编辑与组件仓库请在这个页面里操作。'),
+                  icon: CupertinoIcons.search,
+                  semanticLabel: '搜索组件',
+                  onTap: header.onTitleAction ?? () {},
                 ),
                 const SizedBox(width: 8),
                 _HeaderGlyph(
-                  icon: CupertinoIcons.question_circle,
-                  onTap: () => _showSettingsHint(
-                    context,
-                    '组件说明',
-                    '组件运行在沙箱里，可以读取数据源；这里不展示未经核实的说明文字。',
-                  ),
+                  icon: CupertinoIcons.checkmark_circle,
+                  semanticLabel: '恢复内置组件库',
+                  onTap: header.onExtraAction ?? () {},
                 ),
                 const SizedBox(width: 8),
                 _HeaderGlyph(
                   icon: CupertinoIcons.plus,
-                  onTap: () =>
-                      _showSettingsHint(context, '新建页面', '请在这个页面底部点「新建页面」。'),
+                  semanticLabel: '新建页面',
+                  onTap: header.onSecondAction ?? () {},
                 ),
               ] else if (header.title == '媒体徽章') ...[
                 const SizedBox(width: 16),
@@ -1665,7 +1677,10 @@ class _HeaderContent extends StatelessWidget {
                 const SizedBox(width: 16),
                 _HeaderGlyph(
                   icon: header.extraActionIcon!,
-                  semanticLabel: '导入字体文件',
+                  semanticLabel: header.title == '新页面' ||
+                          header.title == '编辑页面'
+                      ? '保存页面'
+                      : '导入字体文件',
                   onTap: header.onExtraAction!,
                 ),
               ],

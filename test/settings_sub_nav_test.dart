@@ -639,4 +639,82 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('首页轮播海报'), findsOneWidget);
   });
+
+  testWidgets('组件页按 1.1.9 摆行：仓库占位、地址弹框、新建子页', (tester) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('组件'));
+    await tester.tap(find.text('组件'));
+    await tester.pumpAndSettle();
+
+    for (final label in [
+      '组件仓库',
+      '豆瓣',
+      'TMDB',
+      'Bangumi 番组计划',
+      '蜜柑计划',
+      '导入',
+      '从地址导入',
+      '从本地文件导入',
+      '自定义页面',
+      '新建页面',
+    ]) {
+      expect(find.text(label), findsWidgets, reason: '组件页缺少 $label');
+    }
+    expect(find.text('v1.0.0 · 16 个数据源 · 内置'), findsOneWidget);
+    expect(find.text('v1.0.0 · 8 个数据源 · 内置'), findsOneWidget);
+    expect(find.text('v1.0.0 · 5 个数据源 · 内置'), findsOneWidget);
+    expect(find.text('v1.0.0 · 4 个数据源 · 内置'), findsOneWidget);
+    expect(
+      find.text(
+        '兼容 CapyPlayer / Forward 组件（WidgetMetadata + 数据源函数）。'
+        '组件运行在沙箱里，但仍能访问网络，请只安装可信来源的组件。',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        '页面由一个个组件区域组成，在首页左上角换源弹窗的“自定义组件”分组里切换。',
+      ),
+      findsOneWidget,
+    );
+
+    // 组件仓库本版没有接入：行按原版摆出，点选只给诚实说明，不做假详情。
+    await tester.tap(find.text('豆瓣'));
+    await tester.pumpAndSettle();
+    expect(find.text('组件仓库尚未接入，暂不能查看内部数据源'), findsOneWidget);
+
+    // 地址导入是弹框，不是子页。
+    await tester.tap(find.text('从地址导入'));
+    await tester.pumpAndSettle();
+    expect(find.text('安装'), findsOneWidget);
+    expect(
+      find.text(
+        '填写组件脚本（.js / .rex）的地址，也可以是列出多个组件地址的 JSON 仓库索引。'
+        'REXENC 模块会提交到 Rex 解密服务自动处理。只安装来源可信的组件：组件可以访问网络。',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byIcon(Icons.close),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 新建页面是设置子页，右上 ✓ 保存。
+    await tester.tap(find.text('新建页面'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 个组件'), findsOneWidget);
+    expect(find.text('页面外观'), findsOneWidget);
+    expect(find.text('启用轮播图'), findsOneWidget);
+    expect(
+      find.text(
+        '点下方 + 新增组件区域：先选展示方式，再选数据来自哪个组件仓库、TMDB 或资源的分类。',
+      ),
+      findsOneWidget,
+    );
+  });
 }

@@ -28,10 +28,13 @@ import '../../services/store.dart';
 import '../../services/tmdb_cache.dart';
 import '../../services/track_choice.dart';
 import '../../services/widgets/widget_center.dart';
+import '../../services/widgets/widget_models.dart' show CustomPage;
 import '../page_header.dart';
 import '../cat_panel_launcher.dart' show openCatPanel;
 import '../widgets/cat_source_picker.dart' show showCatSourcePicker;
 import 'settings_search_view.dart' show SettingsSearchView, SettingsSearchEntry;
+import '../custom/page_editor.dart'
+    show PageEditorContent, PageEditorController;
 import '../custom/widgets_settings_page.dart';
 import '../widgets/backup_dialog.dart';
 import '../widgets/follow_account_dialogs.dart';
@@ -65,6 +68,15 @@ class SettingsPage extends StatefulWidget {
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
+/// 1.1.9「组件」页固定列出的四个内置仓库，顺序与截图一致。
+/// 版本号与数据源数取自随应用分发的 `assets/widgets/*.js` 的 WidgetMetadata。
+const _builtinWidgetCatalogue = <({String id, String title, String version, int sources})>[
+  (id: 'builtin.douban', title: '豆瓣', version: '1.0.0', sources: 16),
+  (id: 'builtin.tmdb', title: 'TMDB', version: '1.0.0', sources: 8),
+  (id: 'builtin.bangumi', title: 'Bangumi 番组计划', version: '1.0.0', sources: 5),
+  (id: 'builtin.mikan', title: '蜜柑计划', version: '1.0.0', sources: 4),
+];
+
 class _SettingsPageState extends State<SettingsPage> {
   static const _title = '设置';
 
@@ -83,6 +95,15 @@ class _SettingsPageState extends State<SettingsPage> {
 
   LcbPageHeader? _headerController;
   bool _initialSubApplied = false;
+
+  /// 「组件」页的局部状态：搜索框默认收起，点页头放大镜才展开。
+  bool _widgetSearching = false;
+  final TextEditingController _widgetQuery = TextEditingController();
+  final FocusNode _widgetSearchFocus = FocusNode();
+
+  /// 1.1.9 页面编辑器是设置里的子页，右上 ✓ 保存。
+  final PageEditorController _pageEditorController = PageEditorController();
+  CustomPage? _editingPage;
 
   /// Opening the panel may have to boot the cat host (and download a bundle),
   /// so the row shows a real busy state instead of looking unresponsive.
@@ -123,6 +144,9 @@ class _SettingsPageState extends State<SettingsPage> {
   void dispose() {
     // Don't leave a stale action behind for the next root page's magnifier.
     _headerController?.setTitleAction(null);
+    _headerController?.clearSecondAction();
+    _widgetQuery.dispose();
+    _widgetSearchFocus.dispose();
     super.dispose();
   }
 
@@ -332,6 +356,22 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _sub = sub);
     final header = LcbPageHeaderScope.of(context);
     header.push(sub, _back, showSearch: false);
+    if (sub == '组件') {
+      _bindWidgetHeaderActions();
+      return;
+    }
+    if (sub == '新页面' || sub == '编辑页面') {
+      header.setTitleAction(_openSettingsSearch);
+      header.clearSecondAction();
+      header.setSubtitle('${_editingPage?.sections.length ?? 0} 个组件');
+      header.setExtraAction(
+        icon: CupertinoIcons.checkmark_circle,
+        action: () => _pageEditorController.save?.call(),
+      );
+      return;
+    }
+    header.setTitleAction(_openSettingsSearch);
+    header.clearSecondAction();
     if (sub == '字体与字号') {
       header.setExtraAction(
         icon: Icons.add,
@@ -348,10 +388,19 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _sub = parent);
     final header = LcbPageHeaderScope.of(context);
     header.clearExtraAction();
+    header.clearSecondAction();
+    header.setTitleAction(_openSettingsSearch);
     if (parent == null) {
       header.reset(_title, showSearch: false);
     } else {
       header.push(parent, _back, showSearch: false);
+      if (parent == '组件') _bindWidgetHeaderActions();
+      if (parent == '字体与字号') {
+        header.setExtraAction(
+          icon: Icons.add,
+          action: () => _importFont(StoreScope.of(context)),
+        );
+      }
     }
   }
 
@@ -601,7 +650,17 @@ class _SettingsPageState extends State<SettingsPage> {
       case '弹幕源':
         return _danmakuSourceRows(store);
       case '组件':
-        return const [CustomPagesSettings()];
+        return _widgetRows(store);
+      case '新页面':
+      case '编辑页面':
+        return [
+          PageEditorContent(
+            key: ValueKey(_editingPage?.id ?? 'new'),
+            page: _editingPage,
+            controller: _pageEditorController,
+            embedded: true,
+          ),
+        ];
       case '媒体徽章':
         return _badgeRows(store);
       case '内置徽章':
@@ -1347,6 +1406,68 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  void _bindWidgetHeaderActions() {
+    final header = LcbPageHeaderScope.of(context);
+    header.setTitleAction(_toggleWidgetSearch);
+    // 原版这里还有第二枚 ✓ 动作；本版组件仓库是占位，点它只给诚实说明。
+    header.setExtraAction(
+      icon: CupertinoIcons.checkmark_circle,
+      action: () => _toast('组件仓库尚未接入，暂不能批量选择'),
+    );
+    header.setSecondAction(() => _newCustomPage());
+  }
+
+  void _toggleWidgetSearch() {
+    setState(() => _widgetSearching = !_widgetSearching);
+    if (_widgetSearching) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _widgetSearchFocus.requestFocus();
+      });
+    }
+  }
+
+  void _newCustomPage({CustomPage? page}) {
+    _editingPage = page;
+    _pageEditorController.onSaved = () {
+      if (mounted) _back();
+    };
+    _open(page == null ? '新页面' : '编辑页面');
+  }
+
+  Future<void> _importWidgetAddress(AppStore store) async {
+    final address = await showRemoteDialog<String>(
+      context: context,
+      builder: (_) => const _WidgetAddressDialog(),
+    );
+    if (address == null || address.trim().isEmpty) return;
+    try {
+      final repo = await WidgetCenter.importAddress(store, address);
+      _toast(repo == null ? '没有导入任何组件' : '已导入 ${repo.displayName}');
+    } on FormatException catch (error) {
+      _toast(error.message);
+    } on Object catch (error) {
+      _toast('导入组件仓库失败：$error');
+    }
+  }
+
+  Future<void> _importWidgetFile(AppStore store) async {
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: '组件脚本', extensions: ['js', 'json', 'rex']),
+      ],
+    );
+    if (file == null) return;
+    try {
+      final repo = await WidgetCenter.importAddress(store, file.path);
+      _toast(repo == null ? '没有导入任何组件' : '已导入 ${repo.displayName}');
+    } on FormatException catch (error) {
+      _toast(error.message);
+    } on Object catch (error) {
+      _toast('导入组件仓库失败：$error');
+    }
+  }
+
+
   /// 界面语言弹窗：1.1.9「外观 → 语言」的七选一，标题照原版 Language / 语言。
   /// 与资料语言分开——这里只换 App 自己画的文案，不改资料请求参数。
   Future<void> _pickUiLanguage(AppStore store) async {
@@ -1380,7 +1501,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const _Note(
           '简介、片名、分集名、演员和艺术字用哪种语言；搜索匹配仍按简体中文。',
         ),
-        const _Note('已切换，新打开的页面按新语言取资料。'),
+        const _Note('已切换，新打开的页面按新语言取资料。', topGap: 0),
       ];
 
   Future<void> _pickDataLocale(AppStore store) async {
@@ -1431,7 +1552,7 @@ class _SettingsPageState extends State<SettingsPage> {
       const _Note(
         '应用默认是粗体风格；选“普通”后标题、按钮等整体变细。斜体可与两种字重叠加。',
       ),
-      const _Note('字形切换在本版未接入，上面是原版选项占位，当前按内置样式显示。'),
+      const _Note('字形切换在本版未接入，上面是原版选项占位，当前按内置样式显示。', topGap: 0),
       const _GroupLabel('字体'),
       _Group(
         rows: [
@@ -1763,6 +1884,7 @@ class _SettingsPageState extends State<SettingsPage> {
       const _Note(
         '拖动右侧的把手调整顺序，关掉开关的入口不会出现在导航栏里，但仍可从“设置”进入。“设置”入口不能隐藏。',
         centered: true,
+        topGap: 0,
       ),
       const SizedBox(height: 12),
       _Group(
@@ -1844,6 +1966,88 @@ class _SettingsPageState extends State<SettingsPage> {
     _toast('已记录底栏行为（滚动折叠/隐藏尚未接入）');
   }
 
+  /// 1.1.9「组件」页：四个内置仓库先按原版摆行占位，两个导入入口与新建页面
+  /// 各自用原版形态。组件仓库本版没有实现，点行只给诚实说明，不做假详情。
+  List<Widget> _widgetRows(AppStore store) {
+    final query = _widgetQuery.text.trim().toLowerCase();
+    final repos = _builtinWidgetCatalogue.where(
+      (repo) =>
+          query.isEmpty ||
+          repo.title.toLowerCase().contains(query) ||
+          repo.id.toLowerCase().contains(query),
+    );
+    return [
+      if (_widgetSearching)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 14),
+          child: TextField(
+            controller: _widgetQuery,
+            focusNode: _widgetSearchFocus,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              hintText: '搜索内置组件仓库',
+              prefixIcon: Icon(Icons.search, size: 16),
+              isDense: true,
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ),
+      const _GroupLabel('组件仓库'),
+      _Group(
+        rows: [
+          for (final repo in repos)
+            _Row(
+              icon: CupertinoIcons.cube_fill,
+              color: LcbColors.sysIndigo,
+              title: repo.title,
+              subtitle: 'v${repo.version} · ${repo.sources} 个数据源 · 内置',
+              squareIcon: true,
+              onTap: () => _toast('组件仓库尚未接入，暂不能查看内部数据源'),
+            ),
+        ],
+      ),
+      if (repos.isEmpty) const _Note('没有匹配的组件仓库'),
+      const SizedBox(height: 18),
+      const _GroupLabel('导入'),
+      _Group(
+        rows: [
+          _Row(
+            icon: CupertinoIcons.link,
+            color: LcbColors.sysBlue,
+            title: '从地址导入',
+            onTap: () => _importWidgetAddress(store),
+          ),
+          _Row(
+            icon: CupertinoIcons.doc,
+            color: LcbColors.sysGreen,
+            title: '从本地文件导入',
+            onTap: () => _importWidgetFile(store),
+          ),
+        ],
+      ),
+      const _Note(
+        '兼容 CapyPlayer / Forward 组件（WidgetMetadata + 数据源函数）。'
+        '组件运行在沙箱里，但仍能访问网络，请只安装可信来源的组件。',
+        maxWidth: double.infinity,
+      ),
+      const SizedBox(height: 18),
+      const _GroupLabel('自定义页面'),
+      _Group(
+        rows: [
+          _Row(
+            icon: CupertinoIcons.add,
+            color: LcbColors.sysRed,
+            title: '新建页面',
+            onTap: () => _newCustomPage(),
+          ),
+        ],
+      ),
+      const _Note(
+        '页面由一个个组件区域组成，在首页左上角换源弹窗的“自定义组件”分组里切换。',
+      ),
+    ];
+  }
+
   /// 1.1.9「首页与导航」五个设置项，顺序、文案与右侧形态逐行对齐截图。
   List<Widget> _homeNavRows(AppStore store) => [
         _Group(
@@ -1913,6 +2117,7 @@ class _SettingsPageState extends State<SettingsPage> {
         '配置了大模型用 AI 整理；没配置时按本地规则整理（去掉插进去的符号、'
         '清晰度编码标签，认出季集号），AI 出错时也退回本地规则。'
         '只改显示，不影响播放和续播。',
+        topGap: 0,
       ),
       const _GroupLabel('开关'),
       _Group(
@@ -2307,9 +2512,9 @@ class _SettingsPageState extends State<SettingsPage> {
   List<Widget> _codecCompatRows(AppStore store) {
     final entries = store.codecCompatEntries;
     return [
-      const _Note('这些视频用直出硬解时应用异常退出过，已改用拷贝式硬解：'),
+      const _Note('这些视频用直出硬解时应用异常退出过，已改用拷贝式硬解：', topGap: 0),
       if (entries.isEmpty)
-        const _Note('当前没有这类视频。')
+        const _Note('当前没有这类视频。', topGap: 0)
       else
         _Group(
           rows: [
@@ -2416,6 +2621,7 @@ class _SettingsPageState extends State<SettingsPage> {
           '「默认字幕」只在一条线路还没有你的选择时生效。在播放页右下角的轨道'
           '面板里点过任何一条（包括「关闭」），那部剧就按你点的来，不会再被这里'
           '的默认值改回去。次字幕是另一条轨，挑不到就只显示主字幕。',
+          topGap: 0,
         ),
       ];
 
@@ -2486,10 +2692,12 @@ class _SettingsPageState extends State<SettingsPage> {
       const _Note(
         '播放时按「片名 + 集数」去问，问不到再拿拼出来的文件名匹配。'
         '一个源给出结果就不再问下一个。',
+        topGap: 0,
       ),
       const _Note(
         '弹弹play 官方接口要 AppId/AppSecret（到它的开发者后台申请后填进弹幕源）；'
         '自建的同构服务器一般不用。没填凭据时进播放页不会提示，也不发请求；只有主动点开弹幕才会问你填。',
+        topGap: 0,
       ),
     ];
   }
@@ -2535,6 +2743,7 @@ class _SettingsPageState extends State<SettingsPage> {
         '接口只用三个：`/api/v2/search/episodes` 按片名集数找、`/api/v2/match` '
         '按文件名找、`/api/v2/comment/{id}` 取弹幕。所以任何实现了这三个接口的'
         '自建服务都能填进来。',
+        topGap: 0,
       ),
     ];
   }
@@ -3058,31 +3267,44 @@ class _SettingsPageState extends State<SettingsPage> {
       );
       rows.add(const SizedBox(height: 23));
     }
-    rows.add(const _Note('关闭后这一类规格不再识别；缺省全部开启。'));
+    rows.add(const _Note('关闭后这一类规格不再识别；缺省全部开启。', topGap: 0));
     return rows;
   }
 }
 
 /// 一节说明文字。设置页里凡是要讲清「为什么这里没有开关」的地方都用它。
 class _Note extends StatelessWidget {
-  const _Note(this.text, {this.centered = false});
+  const _Note(
+    this.text, {
+    this.centered = false,
+    this.maxWidth = 760,
+    this.topGap = 8,
+  });
 
   final String text;
 
   /// 1.1.9「导航栏」子页顶部的说明是居中的，其余说明保持左对齐。
   final bool centered;
 
+  /// 原版说明文字跟内容区同宽；760 是各页的常规阅读宽度，组件页的兼容说明
+  /// 在 1920 窗口下仍是一整行，单独放宽，避免末尾几个字被挤到第二行。
+  final double maxWidth;
+
+  /// 卡片底边到说明文字的间距，原版约 8px。页面顶部的说明传 0，
+  /// 因为它上面并没有卡片，留出这个间距反而把整段往下推。
+  final double topGap;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+      padding: EdgeInsets.fromLTRB(10, topGap, 10, 8),
       // 说明文字不跟着卡片拉满一行：760 以内的行宽才读得动，再宽眼睛要来回扫。
       // 外面必须包一层 Align —— ListView 给子节点的是「和视口一样宽」的紧约束，
       // 直接放 ConstrainedBox 会被那对约束按回去，宽度根本收不窄。
       child: Align(
         alignment: centered ? Alignment.center : Alignment.centerLeft,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
+          constraints: BoxConstraints(maxWidth: maxWidth),
           child: LText(
             text,
             style: const TextStyle(
@@ -3265,6 +3487,7 @@ class _Row extends StatefulWidget {
     this.onTap,
     this.onLongPress,
     this.plainIcon = false,
+    this.squareIcon = false,
   });
 
   final IconData icon;
@@ -3296,6 +3519,9 @@ class _Row extends StatefulWidget {
 
   /// 1.1.9「导航栏」子页的入口行是裸图标，没有彩色圆底盘。
   final bool plainIcon;
+
+  /// 组件仓库行用原版的圆角方图标，不是其他设置项的圆形图标。
+  final bool squareIcon;
 
   @override
   State<_Row> createState() => _RowState();
@@ -3342,6 +3568,7 @@ class _RowState extends State<_Row> {
                   icon: widget.icon,
                   color: widget.color,
                   size: compact ? 32 : 36,
+                  square: widget.squareIcon,
                 ),
               SizedBox(width: compact ? 10 : 14),
               Expanded(
@@ -3433,18 +3660,28 @@ class _RowState extends State<_Row> {
 }
 
 class _IconDisc extends StatelessWidget {
-  const _IconDisc({required this.icon, required this.color, this.size = 36});
+  const _IconDisc({
+    required this.icon,
+    required this.color,
+    this.size = 36,
+    this.square = false,
+  });
 
   final IconData icon;
   final Color color;
   final double size;
+  final bool square;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      decoration: BoxDecoration(
+        color: color,
+        shape: square ? BoxShape.rectangle : BoxShape.circle,
+        borderRadius: square ? BorderRadius.circular(size * 0.24) : null,
+      ),
       child: Icon(icon, size: size * 0.53, color: Colors.white),
     );
   }
@@ -4197,6 +4434,112 @@ class _PlatformLimitDialogState extends State<_PlatformLimitDialog> {
       ],
     );
   }
+}
+
+/// 1.1.9「组件 → 从地址导入」弹框：说明 + 带链接图标的输入框 + 整条「安装」。
+class _WidgetAddressDialog extends StatefulWidget {
+  const _WidgetAddressDialog();
+
+  @override
+  State<_WidgetAddressDialog> createState() => _WidgetAddressDialogState();
+}
+
+class _WidgetAddressDialogState extends State<_WidgetAddressDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    backgroundColor: Colors.white,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    titlePadding: const EdgeInsets.fromLTRB(24, 20, 18, 10),
+    title: Row(
+      children: [
+        const Expanded(
+          child: Text(
+            '从地址导入',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: LcbColors.text,
+            ),
+          ),
+        ),
+        GestureDetector(
+          onTap: () => Navigator.of(context).pop(),
+          child: Container(
+            width: 28,
+            height: 28,
+            decoration: const BoxDecoration(
+              color: Color(0xFFF2F2F7),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.close,
+              size: 14,
+              color: LcbColors.settingsQuiet,
+            ),
+          ),
+        ),
+      ],
+    ),
+    contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+    content: SizedBox(
+      width: 480,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '填写组件脚本（.js / .rex）的地址，也可以是列出多个组件地址的 JSON 仓库索引。'
+            'REXENC 模块会提交到 Rex 解密服务自动处理。只安装来源可信的组件：组件可以访问网络。',
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.45,
+              color: LcbColors.settingsQuiet,
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              filled: true,
+              fillColor: Color(0xFFF2F2F7),
+              hintText: 'https://example.com/widgets/demo.js',
+              prefixIcon: Icon(Icons.link, size: 17, color: Colors.grey),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.all(Radius.circular(10)),
+                borderSide: BorderSide.none,
+              ),
+              isDense: true,
+            ),
+          ),
+        ],
+      ),
+    ),
+    actionsPadding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
+    actions: [
+      SizedBox(
+        width: double.infinity,
+        child: FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: LcbColors.primaryDim,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+          child: const Text('安装'),
+        ),
+      ),
+    ],
+  );
 }
 
 /// 1.1.9「外观 → 语言」专用弹框。尺寸、圆角和分隔线缩进按原版截图取样：

@@ -9,6 +9,7 @@ class LcbPageHeader extends ChangeNotifier {
   LcbPageHeader(this._title);
 
   String _title;
+  String? _subtitle;
   VoidCallback? _onBack;
   bool _showSearch = true;
 
@@ -21,7 +22,14 @@ class LcbPageHeader extends ChangeNotifier {
   IconData? _extraActionIcon;
   VoidCallback? _onExtraAction;
 
+  /// Second contextual action on sub-pages with a three-glyph header. The
+  /// 1.1.9 组件 page uses it for the trailing "+", alongside search and ✓.
+  VoidCallback? _onSecondAction;
+
   String get title => _title;
+
+  /// Small line under the title; the 1.1.9 page editor shows "N 个组件" here.
+  String? get subtitle => _subtitle;
 
   /// Non-null when the page is a sub-page and the bar should show a back arrow.
   VoidCallback? get onBack => _onBack;
@@ -35,6 +43,7 @@ class LcbPageHeader extends ChangeNotifier {
 
   IconData? get extraActionIcon => _extraActionIcon;
   VoidCallback? get onExtraAction => _onExtraAction;
+  VoidCallback? get onSecondAction => _onSecondAction;
 
   void setExtraAction({
     required IconData icon,
@@ -53,6 +62,17 @@ class LcbPageHeader extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setSubtitle(String? subtitle) {
+    if (_subtitle == subtitle) return;
+    _subtitle = subtitle;
+    notifyListeners();
+  }
+
+  /// Bound at tap time like [setTitleAction], so no rebuild is needed.
+  void setSecondAction(VoidCallback? action) => _onSecondAction = action;
+
+  void clearSecondAction() => _onSecondAction = null;
+
   /// Bind without notifying. The magnifier's onTap reads [onTitleAction] at
   /// tap time, so no rebuild is needed; avoiding notify lets the settings page
   /// bind from didChangeDependencies (build phase) safely.
@@ -62,6 +82,7 @@ class LcbPageHeader extends ChangeNotifier {
   void push(String title, VoidCallback onBack, {bool showSearch = true}) {
     if (_title == title && _onBack != null && _showSearch == showSearch) return;
     _title = title;
+    _subtitle = null;
     _onBack = onBack;
     _showSearch = showSearch;
     notifyListeners();
@@ -71,6 +92,7 @@ class LcbPageHeader extends ChangeNotifier {
   void reset(String title, {bool showSearch = true}) {
     if (_title == title && _onBack == null && _showSearch == showSearch) return;
     _title = title;
+    _subtitle = null;
     _onBack = null;
     _showSearch = showSearch;
     notifyListeners();
