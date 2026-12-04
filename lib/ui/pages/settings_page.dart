@@ -47,6 +47,7 @@ import '../widgets/key_capture_dialog.dart' show showLcbKeyCaptureDialog;
 import '../widgets/media_badges.dart' show MediaBadgeLocation, MediaBadgeRow;
 import '../widgets/slider_dialog.dart' show showLcbSliderDialog;
 import '../widgets/text_area_dialog.dart' show showLcbTextAreaDialog;
+import '../widgets/user_agreement_content.dart' show UserAgreementContent;
 import '../../services/player/shortcut_binding.dart' show ShortcutBinding;
 import 'settings_search_view.dart' show SettingsSearchView, SettingsSearchEntry;
 import '../custom/page_editor.dart'
@@ -626,11 +627,12 @@ class _SettingsPageState extends State<SettingsPage> {
         const _GroupLabel('关于'),
         _Group(
           rows: [
-            const _Row(
+            _Row(
               icon: CupertinoIcons.doc_text_fill,
               color: LcbColors.sysIndigo,
               title: '用户协议',
-              subtitle: '没有用户协议文本，本版不会显示占位内容。',
+              subtitle: '最后更新：2026-12-04',
+              onTap: () => _open('用户协议'),
             ),
             _unavailableRow(
               icon: CupertinoIcons.chart_bar_alt_fill,
@@ -706,6 +708,8 @@ class _SettingsPageState extends State<SettingsPage> {
         return _dataRows(store);
       case '版本更新':
         return _updateRows(store);
+      case '用户协议':
+        return const [UserAgreementContent()];
       case '下载管理':
         return _downloadRows();
       case '源图标包':

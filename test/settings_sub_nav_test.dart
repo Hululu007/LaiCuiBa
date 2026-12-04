@@ -167,15 +167,11 @@ void main() {
     expect(find.text('本版未接入'), findsNothing);
     expect(_switchCount(tester), 0);
 
-    // 用户协议不再开子页，原来那句说明直接做标题下的副标题。
     expect(find.text('用户协议'), findsOneWidget);
-    expect(
-      find.text('没有用户协议文本，本版不会显示占位内容。'),
-      findsOneWidget,
-    );
+    expect(find.text('最后更新：2026-12-04'), findsOneWidget);
 
-    // 这几项都没有 onTap：点下去仍留在设置根页，不会开一个假子页。
-    for (final title in ['用户协议', '联系我们']) {
+    // 联系我们没有 onTap：点下去仍留在设置根页，不会开一个假子页。
+    for (final title in ['联系我们']) {
       await tester.ensureVisible(find.text(title));
       await tester.pumpAndSettle();
       await tester.tap(find.text(title));
