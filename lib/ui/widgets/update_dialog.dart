@@ -10,6 +10,7 @@ import '../../core/theme.dart';
 import '../../services/app_update.dart';
 import '../../services/github_mirrors.dart';
 import '../../services/system_browser.dart' show openInSystemBrowser;
+import 'notice_dialog.dart' show showLcbNoticeDialog;
 import 'remote_dialog_scope.dart';
 import 'release_notes.dart' show releaseNotesView;
 import 'shell_bottom_nav.dart' show shellUsesBottomNav;
@@ -29,24 +30,10 @@ Future<void> showUpdateDialog(
   required Future<void> Function(String version) onSkip,
 }) async {
   if (!result.ok) {
-    await showRemoteDialog<void>(
+    await showLcbNoticeDialog(
       context: context,
-      barrierColor: const Color(0x78000000),
-      builder: (_) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('版本更新', style: TextStyle(fontSize: 16)),
-        content: Text(
-          result.error ?? '检查失败',
-          style: const TextStyle(fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
+      title: '版本更新',
+      message: result.error ?? '检查失败',
     );
     return;
   }

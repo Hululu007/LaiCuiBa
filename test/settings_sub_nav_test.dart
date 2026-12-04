@@ -8,6 +8,8 @@ import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/services/ui_locale.dart';
+import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart'
+    show LcbDialogShell;
 
 Future<void> _pumpApp(WidgetTester tester, {double height = 1040}) async {
   // 每个用例都从默认简体中文起步，避免前一个用例切到英文污染界面文案。
@@ -1039,7 +1041,7 @@ void main() {
     expect(find.text('恢复默认布局？'), findsOneWidget);
     await tester.tap(
       find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(LcbDialogShell),
         matching: find.text('恢复默认'),
       ),
     );

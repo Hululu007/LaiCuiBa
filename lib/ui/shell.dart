@@ -44,7 +44,7 @@ import 'widgets/remote_focusable.dart';
 import 'widgets/add_source_menu.dart';
 import 'widgets/site_picker_dialog.dart';
 import 'widgets/source_dialogs.dart';
-import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import 'widgets/confirm_dialog.dart' show showLcbConfirmDialog;
 
 /// 首页顶部平台按钮的文字上限。0 表示整名显示；按 rune 截断，避免切坏 emoji。
 String clipPlatformName(String name, int limit) {
@@ -1348,21 +1348,10 @@ class _HeaderContent extends StatelessWidget {
 
   Future<void> _confirmDeleteSelectedHistory(BuildContext context) async {
     final store = StoreScope.of(context);
-    final confirmed = await showRemoteDialog<bool>(
+    final confirmed = await showLcbConfirmDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('删除选中的观看记录？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除', style: TextStyle(color: Color(0xFFE5484D))),
-          ),
-        ],
-      ),
+      title: '删除选中的观看记录？',
+      confirmLabel: '删除',
     );
     if (confirmed == true) {
       await store.deleteSelectedHistory();
@@ -1373,33 +1362,11 @@ class _HeaderContent extends StatelessWidget {
   /// original's guard on the destructive 清空 action.
   Future<void> _confirmClearHistory(BuildContext context) async {
     final store = StoreScope.of(context);
-    final confirmed = await showRemoteDialog<bool>(
+    final confirmed = await showLcbConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: const Text(
-          '清空观看历史',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-        ),
-        content: const Text(
-          '清空后将无法恢复，确定要删除全部观看记录吗？',
-          style: TextStyle(fontSize: 13, color: LcbColors.settingsQuiet),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text(
-              '取消',
-              style: TextStyle(color: LcbColors.textSecondary),
-            ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清空', style: TextStyle(color: LcbColors.sysRed)),
-          ),
-        ],
-      ),
+      title: '清空观看历史？',
+      message: '清空后将无法恢复，确定要删除全部观看记录吗？',
+      confirmLabel: '清空',
     );
     if (confirmed == true) {
       await store.clearHistory();

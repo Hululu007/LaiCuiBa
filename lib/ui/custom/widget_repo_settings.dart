@@ -6,6 +6,7 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/widgets/widget_center.dart';
 import '../../services/widgets/widget_models.dart';
+import '../widgets/confirm_dialog.dart' show showLcbConfirmDialog;
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// 设置里的「组件仓库」区，对应原版 `widgets_settings_page.dart` 的仓库管理。
@@ -86,22 +87,11 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
 
   Future<void> _deleteRepo(WidgetRepo repo) async {
     final store = StoreScope.of(context);
-    final confirmed = await showRemoteDialog<bool>(
+    final confirmed = await showLcbConfirmDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('删除组件仓库'),
-        content: const Text('组件仓库或数据源已被删除；用到这些组件的页面区域会显示加载失败。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      title: '删除组件仓库',
+      message: '组件仓库或数据源已被删除；用到这些组件的页面区域会显示加载失败。',
+      confirmLabel: '删除',
     );
     if (confirmed != true) return;
     await WidgetCenter.deleteRepo(store, repo.id);

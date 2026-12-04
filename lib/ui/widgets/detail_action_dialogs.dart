@@ -7,6 +7,7 @@ import '../../services/follow_client.dart';
 import '../../services/short_drama_follow.dart';
 import '../../services/store.dart';
 import '../../services/tmdb.dart';
+import 'notice_dialog.dart' show showLcbNoticeDialog;
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 class FavoritePick {
@@ -19,24 +20,10 @@ class FavoritePick {
 /// 换平台：原版会跨源搜同名作品。当前没有跨源搜索服务，给真空态，
 /// 不列看起来像结果其实没数据的卡片。
 Future<void> showPlatformDialog(BuildContext context, String title) =>
-    showRemoteDialog<void>(
+    showLcbNoticeDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        title: Text('换平台 · $title'),
-        content: const SizedBox(
-          width: 400,
-          child: Text(
-            '正在搜索其他平台…\n\n当前没有可用的跨源搜索结果。可以在「资源」页切换有这个作品的站点。',
-            style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
+      title: '换平台 · $title',
+      message: '正在搜索其他平台…\n\n当前没有可用的跨源搜索结果。可以在「资源」页切换有这个作品的站点。',
     );
 
 /// 一集可交给下载工具的地址。
@@ -357,28 +344,11 @@ Future<void> showFollowDialog(
     return _chooseFollowKind(context, title, store, tmdbApiKey, item);
   }
   if (store == null || store.followPlatform == FollowPlatform.none) {
-    return showRemoteDialog<void>(
+    return showLcbNoticeDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('追更'),
-        content: SizedBox(
-          width: 400,
-          child: Text(
-            '还没有登录 Trakt 或 Bangumi 账号。\n\n'
-            '请先到 设置 → 账号管理 登录后，再把「$title」加入追更。',
-            style: const TextStyle(
-              fontSize: 13,
-              color: LcbColors.textSecondary,
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
+      title: '追更',
+      message: '还没有登录 Trakt 或 Bangumi 账号。\n\n'
+          '请先到 设置 → 账号管理 登录后，再把「$title」加入追更。',
     );
   }
   return showRemoteDialog<void>(
@@ -448,29 +418,11 @@ Future<void> _chooseFollowKind(
   } else if (choice == 'platform') {
     if (store.followPlatform == FollowPlatform.none) {
       if (context.mounted) {
-        await showRemoteDialog<void>(
+        await showLcbNoticeDialog(
           context: context,
-          builder: (_) => AlertDialog(
-            title: const Text('追更'),
-            content: const SizedBox(
-              width: 380,
-              child: Text(
-                '还没有登录 Trakt 或 Bangumi 账号。\n\n'
-                '请先到 设置 → 账号管理 登录，再按平台追更。',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: LcbColors.textSecondary,
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('知道了'),
-
-              ),
-            ],
-          ),
+          title: '追更',
+          message: '还没有登录 Trakt 或 Bangumi 账号。\n\n'
+              '请先到 设置 → 账号管理 登录，再按平台追更。',
         );
       }
       return;
@@ -514,19 +466,10 @@ Future<void> _toggleShortDramaFollow(
     }
   }
   if (!context.mounted) return;
-  await showRemoteDialog<void>(
+  await showLcbNoticeDialog(
     context: context,
-    builder: (_) => AlertDialog(
-      title: const Text('短剧追更'),
-      content: SizedBox(width: 320, child: Text(message)),
-
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('知道了'),
-        ),
-      ],
-    ),
+    title: '短剧追更',
+    message: message,
   );
 }
 

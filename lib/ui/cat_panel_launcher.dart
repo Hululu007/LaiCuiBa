@@ -4,7 +4,7 @@ import '../models/models.dart';
 import '../services/cat_panel.dart';
 import '../services/store.dart';
 import '../services/system_browser.dart';
-import 'widgets/remote_dialog_scope.dart';
+import 'widgets/notice_dialog.dart' show showLcbNoticeDialog;
 
 /// How the panel URL is handed to the OS. Injected in tests so none of them
 /// spawn a real browser process.
@@ -61,34 +61,18 @@ Future<void> presentCatPanelTarget(
   if (!context.mounted) return;
   final uri = target.uri;
   if (uri == null) {
-    await showRemoteDialog<void>(
+    await showLcbNoticeDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('猫源配置网页'),
-        content: Text(target.reason ?? '当前没有可打开的配置网页。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
+      title: '猫源配置网页',
+      message: target.reason ?? '当前没有可打开的配置网页。',
     );
     return;
   }
   final launched = await launcher(uri);
   if (launched || !context.mounted) return;
-  await showRemoteDialog<void>(
+  await showLcbNoticeDialog(
     context: context,
-    builder: (_) => AlertDialog(
-      title: const Text('猫源配置网页'),
-      content: Text('无法打开系统浏览器，请手动访问 $uri 登录网盘后重试。'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('知道了'),
-        ),
-      ],
-    ),
+    title: '猫源配置网页',
+    message: '无法打开系统浏览器，请手动访问 $uri 登录网盘后重试。',
   );
 }

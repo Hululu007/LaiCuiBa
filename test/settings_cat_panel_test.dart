@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart'
+    show LcbDialogShell;
 
 void main() {
   testWidgets('设置入口先进二级页露出 Node 安装，点猫源配置网页才弹选源框', (
@@ -50,7 +52,10 @@ void main() {
     await tester.tap(find.text('豆儿猫源'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.descendant(
+      of: find.byType(LcbDialogShell),
+      matching: find.text('猫源配置网页'),
+    ), findsOneWidget);
     expect(find.text('没有可用的猫源运行环境，无法打开配置网页。'), findsOneWidget);
     expect(find.text('知道了'), findsOneWidget);
     // No WebView/blank page fallback: the honest reason is the only result.

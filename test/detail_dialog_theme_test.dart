@@ -36,8 +36,26 @@ void main() {
     final finder = find.byWidgetPredicate((w) => w is Dialog);
     expect(finder, findsOneWidget, reason: '应打开一个弹框');
     final dialog = tester.widget<Dialog>(finder);
-    expect(dialog.backgroundColor, isNull,
-        reason: '弹框背景应跟随主题，不能硬编码近黑色');
+    // 统一外壳的 Dialog 背景是 transparent，真正的浅色表面在内部 Container；
+    // 尚未迁移的裸 AlertDialog 背景为 null、靠主题取色。两者都保证浅色可见面。
+    if (dialog.backgroundColor == Colors.transparent) {
+      final shells = find.descendant(
+        of: finder,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).color != null &&
+              (w.decoration as BoxDecoration).color!.computeLuminance() > 0.5,
+        ),
+      );
+      expect(shells, findsWidgets, reason: '统一外壳内部应有浅色表面');
+    } else {
+      expect(dialog.backgroundColor, isNull,
+          reason: '未迁移的弹框背景应跟随主题，不能硬编码近黑色');
+      expect((dialog.backgroundColor ?? Colors.white).computeLuminance(),
+          greaterThan(0.5));
+    }
     final theme = Theme.of(tester.element(finder));
     expect(theme.colorScheme.surface, LcbColors.surface);
     expect(theme.colorScheme.surface.computeLuminance(), greaterThan(0.5),

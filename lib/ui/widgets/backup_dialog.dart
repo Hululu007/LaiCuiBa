@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../services/backup.dart';
 import '../../services/store.dart';
+import 'confirm_dialog.dart' show showLcbConfirmDialog;
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 const _width = 558.0;
@@ -64,31 +65,11 @@ class _BackupDialogState extends State<_BackupDialog> {
   }
 
   Future<void> _restore(BackupFile file) async {
-    final confirmed = await showRemoteDialog<bool>(
+    final confirmed = await showLcbConfirmDialog(
       context: context,
-      barrierColor: const Color(0x78000000),
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          '恢复这个备份？',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        content: Text(
-          '当前的源、站点开关、收藏与观看历史会被 ${file.name} 覆盖，无法撤销。',
-          style: const TextStyle(fontSize: 13.5, height: 1.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('恢复', style: TextStyle(color: LcbColors.sysRed)),
-          ),
-        ],
-      ),
+      title: '恢复这个备份？',
+      message: '当前的源、站点开关、收藏与观看历史会被 ${file.name} 覆盖，无法撤销。',
+      confirmLabel: '恢复',
     );
     if (confirmed != true || !mounted) return;
 

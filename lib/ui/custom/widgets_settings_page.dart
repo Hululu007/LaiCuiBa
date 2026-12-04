@@ -1,5 +1,4 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
@@ -7,7 +6,7 @@ import '../../services/widgets/widget_center.dart';
 import '../../services/widgets/widget_models.dart';
 import 'page_editor.dart';
 import 'widget_repo_settings.dart';
-import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import '../widgets/confirm_dialog.dart' show showLcbConfirmDialog;
 
 /// 设置里的「自定义页面」子页，对应原版 `widgets_settings_page.dart`。
 class CustomPagesSettings extends StatefulWidget {
@@ -41,24 +40,11 @@ class _CustomPagesSettingsState extends State<CustomPagesSettings> {
 
   Future<void> _delete(CustomPage page) async {
     final store = StoreScope.of(context);
-    final confirmed = await showRemoteDialog<bool>(
+    final confirmed = await showLcbConfirmDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('删除页面'),
-        content: const Text(
-          '页面和其中的组件区域都会删除，已导入的组件仓库不受影响。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      title: '删除页面',
+      message: '页面和其中的组件区域都会删除，已导入的组件仓库不受影响。',
+      confirmLabel: '删除',
     );
     if (confirmed != true) return;
     await WidgetCenter.deletePage(store, page.id);

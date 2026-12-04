@@ -50,6 +50,7 @@ import '../widgets/input_dialog.dart' show showLcbInputDialog;
 import '../widgets/key_capture_dialog.dart' show showLcbKeyCaptureDialog;
 import '../widgets/media_badges.dart'
     show BadgePng, MediaBadgeLocation, MediaBadgeRow;
+import '../widgets/notice_dialog.dart' show showLcbNoticeDialog;
 import '../widgets/slider_dialog.dart' show showLcbSliderDialog;
 import '../widgets/text_area_dialog.dart' show showLcbTextAreaDialog;
 import '../widgets/user_agreement_content.dart' show UserAgreementContent;
@@ -904,18 +905,10 @@ class _SettingsPageState extends State<SettingsPage> {
       await openCatPanel(context, store: store, source: source);
     } on Object catch (e) {
       if (!mounted) return;
-      await showRemoteDialog<void>(
+      await showLcbNoticeDialog(
         context: context,
-        builder: (_) => AlertDialog(
-          title: const Text('猫源配置网页'),
-          content: Text('打开失败：$e'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('知道了'),
-            ),
-          ],
-        ),
+        title: '猫源配置网页',
+        message: '打开失败：$e',
       );
     } finally {
       if (mounted) setState(() => _catPanelBusy = false);
@@ -1123,26 +1116,11 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 标题右侧「恢复默认」走原版确认弹框。按钮排布尚未接入，确认后只给
   /// 诚实提示，不写入任何设置——不能让用户以为布局已经复位。
   Future<void> _confirmResetPlayerButtonLayout() async {
-    final confirmed = await showRemoteDialog<bool>(
+    final confirmed = await showLcbConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          '恢复默认布局？',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('恢复默认', style: TextStyle(color: LcbColors.primary)),
-          ),
-        ],
-      ),
+      title: '恢复默认布局？',
+      confirmLabel: '恢复默认',
+      danger: false,
     );
     if (confirmed == true && mounted) _toast('播放页按钮布局尚未接入');
   }
@@ -1277,32 +1255,12 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast('当前没有短剧预载缓存');
       return;
     }
-    final confirmed = await showRemoteDialog<bool>(
+    final confirmed = await showLcbConfirmDialog(
       context: context,
-      barrierColor: const Color(0x78000000),
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          '清理短剧预载缓存？',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        content: Text(
-          '共 ${stats.files} 个文件、${_cacheSizeLabel(stats.bytes)}。'
+      title: '清理短剧预载缓存？',
+      message: '共 ${stats.files} 个文件、${_cacheSizeLabel(stats.bytes)}。'
           '清除后下一集会重新从源站下载，手动下载和内核磁盘缓存不受影响。',
-          style: const TextStyle(fontSize: 13.5, height: 1.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清除', style: TextStyle(color: LcbColors.sysRed)),
-          ),
-        ],
-      ),
+      confirmLabel: '清除',
     );
     if (confirmed != true) return;
     final removed = await _preloadCache.clear();
@@ -3229,32 +3187,13 @@ class _SettingsPageState extends State<SettingsPage> {
       return;
     }
     final live = store.externalSubtitleCount;
-    final confirmed = await showRemoteDialog<bool>(
+    final confirmed = await showLcbConfirmDialog(
       context: context,
-      barrierColor: const Color(0x78000000),
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          '清除外挂字幕记录？',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        content: Text(
-          '共 ${has.length} 集（其中 $live 集的文件还在）。清除后这些集下次打开'
+      title: '清除外挂字幕记录？',
+      message: '共 ${has.length} 集（其中 $live 集的文件还在）。清除后这些集下次打开'
           '不会再自动挂字幕，磁盘上的字幕文件不会被删除。',
-          style: const TextStyle(fontSize: 13.5, height: 1.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清除'),
-          ),
-        ],
-      ),
+      confirmLabel: '清除',
+      danger: false,
     );
     if (confirmed != true || !mounted) return;
     await store.clearExternalSubtitles();
@@ -3270,32 +3209,12 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast('还没有哪条线路记过轨道选择');
       return;
     }
-    final confirmed = await showRemoteDialog<bool>(
+    final confirmed = await showLcbConfirmDialog(
       context: context,
-      barrierColor: const Color(0x78000000),
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          '清除轨道选择？',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        content: Text(
-          '共 $count 条线路。清除后下次打开这些线路，画质、音轨、字幕都回到'
+      title: '清除轨道选择？',
+      message: '共 $count 条线路。清除后下次打开这些线路，画质、音轨、字幕都回到'
           '播放器自己的默认。',
-          style: const TextStyle(fontSize: 13.5, height: 1.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清除', style: TextStyle(color: LcbColors.sysRed)),
-          ),
-        ],
-      ),
+      confirmLabel: '清除',
     );
     if (confirmed != true) return;
     await store.clearTrackPrefs();
@@ -4963,32 +4882,12 @@ class _IconPacksSectionState extends State<_IconPacksSection> {
   }
 
   Future<void> _delete(IconPack pack) async {
-    final confirmed = await showRemoteDialog<bool>(
+    final confirmed = await showLcbConfirmDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('删除图标包'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('将删除这个图标包的 ${pack.count} 个图标'),
-            const SizedBox(height: 8),
-            Text(
-              '${pack.count} 个图标。已经设置到资源上的图标已单独保存，不受影响。',
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      title: '删除图标包',
+      message: '将删除这个图标包的 ${pack.count} 个图标。\n'
+          '已经设置到资源上的图标已单独保存，不受影响。',
+      confirmLabel: '删除',
     );
     if (confirmed != true) return;
     await IconPacks.delete(pack.id);

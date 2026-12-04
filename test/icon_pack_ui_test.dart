@@ -133,9 +133,9 @@ void main() {
 
     await tester.longPress(find.text('我的猫'));
     await tester.pumpAndSettle();
-    expect(find.text('将删除这个图标包的 1 个图标'), findsOneWidget);
+    expect(find.textContaining('将删除这个图标包的 1 个图标'), findsOneWidget);
     expect(
-      find.text('1 个图标。已经设置到资源上的图标已单独保存，不受影响。'),
+      find.textContaining('已经设置到资源上的图标已单独保存，不受影响'),
       findsOneWidget,
     );
     await tester.tap(find.text('删除').last);

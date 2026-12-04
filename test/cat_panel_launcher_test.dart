@@ -49,7 +49,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('猫源配置网页'), findsOneWidget);
     expect(
       find.textContaining(
         '请手动访问 http://127.0.0.1:2334/website 登录网盘后重试',
