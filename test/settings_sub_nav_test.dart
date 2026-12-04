@@ -717,4 +717,78 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('搜索与输入 3 项与 1.1.9 同序：布局/聚合是弹框，键盘占位', (
+    tester,
+  ) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('搜索与输入'));
+    await tester.pumpAndSettle();
+
+    for (final title in ['平台列表布局', '聚合搜索', '遥控器键盘']) {
+      expect(find.text(title), findsOneWidget, reason: '搜索与输入缺少 $title');
+    }
+    // 分组标题与副标题逐字对齐原版截图。
+    expect(find.text('搜索'), findsOneWidget);
+    expect(find.text('输入'), findsOneWidget);
+    expect(find.text('搜索结果按平台分组时的展示方式'), findsOneWidget);
+    expect(find.text('当前资源是所选类型时，同时搜索该类型的全部资源'), findsOneWidget);
+    expect(find.textContaining('开启后，点输入框会弹出应用自带的键盘'), findsOneWidget);
+    expect(find.text('顶部横排'), findsOneWidget);
+    expect(find.text('关闭'), findsNWidgets(2));
+
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+    expect(store.settings.platformListLayout, 'preset2');
+    expect(store.settings.aggregateSearchMode, 'off');
+
+    // 平台列表布局是弹框，选左侧竖排后右侧值与设置同步。
+    await tester.tap(find.text('平台列表布局'));
+    await tester.pumpAndSettle();
+    expect(find.text('左侧竖排'), findsOneWidget);
+    await tester.tap(find.text('左侧竖排'));
+    await tester.pumpAndSettle();
+    expect(store.settings.platformListLayout, 'single');
+    expect((await AppStore.load()).settings.platformListLayout, 'single');
+    expect(find.text('左侧竖排'), findsOneWidget);
+
+    // 聚合搜索是三态弹框：Emby / TVBox-Py 两项带原版副标题与底部说明。
+    await tester.tap(find.text('聚合搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text('当前资源是 Emby 时，同时搜索全部 Emby 服务器'), findsOneWidget);
+    expect(find.text('当前资源是 TVBox/Py 时，同时搜索全部 TVBox/Py 资源'), findsOneWidget);
+    expect(find.textContaining('只聚合与当前资源同一类的资源'), findsOneWidget);
+    await tester.tap(find.text('TVBox / Py'));
+    await tester.pumpAndSettle();
+    expect(store.settings.aggregateSearchMode, 'tvbox');
+    expect((await AppStore.load()).settings.aggregateSearchMode, 'tvbox');
+    expect(find.text('TVBox / Py'), findsOneWidget);
+
+    // 遥控器键盘三选一形态；应用内键盘未接入，选非关闭项给诚实 toast 且不写值。
+    await tester.tap(find.text('遥控器键盘'));
+    await tester.pumpAndSettle();
+    for (final label in ['关闭（用系统输入法）', '全键盘', '九宫格']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.tap(find.text('九宫格'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('尚未接入'), findsWidgets);
+    expect(store.settings.extra.containsKey('remoteKeyboard'), isFalse);
+  });
+
+  testWidgets('旧版 bool 聚合搜索配置迁移为三态、不丢设置', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'settings':
+          '{"aggregateSearch":true,"platformListLayout":"single"}',
+    });
+    final store = await AppStore.load();
+    expect(store.settings.aggregateSearchMode, 'tvbox');
+    expect(store.settings.platformListLayout, 'single');
+    // 新键写入后优先于旧键。
+    expect(
+      store.settings.copyWith(aggregateSearchMode: 'emby').aggregateSearchMode,
+      'emby',
+    );
+  });
 }

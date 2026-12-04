@@ -2177,7 +2177,9 @@ class _SettingsPageState extends State<SettingsPage> {
     ];
   }
 
-  /// 搜索与输入 — platform layout, aggregate search and the remote keyboard.
+  /// 1.1.9「搜索与输入」三个设置项，顺序、文案、右侧值与弹框形态逐行对齐
+  /// 原版：平台列表布局 / 聚合搜索各一个单选弹框，遥控器键盘三选一，但应用内
+  /// 自绘键盘本版未接入，选非关闭项给诚实说明不造假开关。
   List<Widget> _searchInputRows(AppStore store) => [
         const _GroupLabel('搜索'),
         _Group(
@@ -2189,27 +2191,20 @@ class _SettingsPageState extends State<SettingsPage> {
               subtitle: '搜索结果按平台分组时的展示方式',
               value: store.settings.platformListLayout == 'preset2'
                   ? '顶部横排'
-                  : '单列',
-              onTap: () => store.updateSettings(
-                store.settings.copyWith(
-                  platformListLayout:
-                      store.settings.platformListLayout == 'preset2'
-                      ? 'single'
-                      : 'preset2',
-                ),
-              ),
+                  : '左侧竖排',
+              onTap: () => _pickPlatformLayout(store),
             ),
             _Row(
-              icon: CupertinoIcons.search,
+              icon: CupertinoIcons.square_stack_3d_down_right,
               color: LcbColors.sysGreen,
               title: '聚合搜索',
               subtitle: '当前资源是所选类型时，同时搜索该类型的全部资源',
-              value: store.settings.aggregateSearch ? '开启' : '关闭',
-              onTap: () => store.updateSettings(
-                store.settings.copyWith(
-                  aggregateSearch: !store.settings.aggregateSearch,
-                ),
-              ),
+              value: switch (store.settings.aggregateSearchMode) {
+                'emby' => 'Emby',
+                'tvbox' => 'TVBox / Py',
+                _ => '关闭',
+              },
+              onTap: () => _pickAggregateSearch(store),
             ),
           ],
         ),
@@ -2217,15 +2212,82 @@ class _SettingsPageState extends State<SettingsPage> {
         const _GroupLabel('输入'),
         _Group(
           rows: [
-            _unavailableRow(
+            _Row(
               icon: CupertinoIcons.keyboard,
               color: LcbColors.sysIndigo,
               title: '遥控器键盘',
-              subtitle: '当前使用系统输入法；应用内遥控器键盘尚未接入',
+              subtitle:
+                  '开启后，点输入框会弹出应用自带的键盘，用遥控器方向键选键输入，'
+                  '支持拼音打中文。全键盘：字母直接拼音（全拼或首字母）；'
+                  '九宫格：按字母所在的数字键拼音，也能用遥控器上的数字键。'
+                  '适合电视上系统输入法不好用的情况。',
+              value: '关闭',
+              onTap: _pickRemoteKeyboard,
             ),
           ],
         ),
       ];
+
+  /// 平台列表布局：顶部横排 / 左侧竖排，当前值打勾。
+  Future<void> _pickPlatformLayout(AppStore store) async {
+    final picked = await _choose<String>(
+      '平台列表布局',
+      [
+        (value: 'preset2', label: '顶部横排', hint: null),
+        (value: 'single', label: '左侧竖排', hint: null),
+      ],
+      isCurrent: (v) => v == store.settings.platformListLayout,
+    );
+    if (picked == null || !mounted) return;
+    await store.updateSettings(
+      store.settings.copyWith(platformListLayout: picked),
+    );
+  }
+
+  /// 聚合搜索：关闭 / Emby / TVBox-Py 三选一，关闭就是弹框右上角 × 取消。
+  Future<void> _pickAggregateSearch(AppStore store) async {
+    final picked = await _choose<String>(
+      '聚合搜索',
+      [
+        (
+          value: 'emby',
+          label: 'Emby',
+          hint: '当前资源是 Emby 时，同时搜索全部 Emby 服务器',
+        ),
+        (
+          value: 'tvbox',
+          label: 'TVBox / Py',
+          hint: '当前资源是 TVBox/Py 时，同时搜索全部 TVBox/Py 资源',
+        ),
+      ],
+      isCurrent: (v) => v == store.settings.aggregateSearchMode,
+      contentWidth: 420,
+      footer: '只聚合与当前资源同一类的资源：当前是 Emby 就搜全部 Emby，'
+          '当前是 TVBox/Py 就搜全部 TVBox/Py。',
+    );
+    if (picked == null || !mounted) return;
+    await store.updateSettings(
+      store.settings.copyWith(aggregateSearchMode: picked),
+    );
+  }
+
+  /// 遥控器键盘：三选一形态对齐原版。应用内自绘键盘本版未接入，选非关闭项
+  /// 只给诚实说明，不写进设置、不摆一个点了没反应的假值。
+  Future<void> _pickRemoteKeyboard() async {
+    final picked = await _choose<String>(
+      '遥控器键盘',
+      [
+        (value: 'off', label: '关闭（用系统输入法）', hint: null),
+        (value: 'full', label: '全键盘', hint: null),
+        (value: 'nine', label: '九宫格', hint: null),
+      ],
+      isCurrent: (v) => v == 'off',
+      contentWidth: 380,
+    );
+    if (picked == null || picked == 'off' || !mounted) return;
+    _toast('应用内遥控器键盘（${picked == 'full' ? '全键盘' : '九宫格'}）尚未接入，'
+        '当前仍用系统输入法');
+  }
 
   List<Widget> _playbackRows(AppStore store) => [
         const _GroupLabel('播放器内核'),
@@ -2915,6 +2977,7 @@ class _SettingsPageState extends State<SettingsPage> {
     List<({T value, String label, String? hint})> options, {
     required bool Function(T value) isCurrent,
     double? contentWidth,
+    String? footer,
   }) {
     return showRemoteDialog<T>(
       context: context,
@@ -2971,6 +3034,18 @@ class _SettingsPageState extends State<SettingsPage> {
                         )
                       : null,
                   onTap: () => Navigator.of(ctx).pop(o.value),
+                ),
+              if (footer != null && footer.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    footer,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: LcbColors.settingsQuiet,
+                      height: 1.5,
+                    ),
+                  ),
                 ),
             ],
           ),

@@ -830,7 +830,7 @@ class AppSettings {
     this.tvClassicUi = false,
     this.tvKeyboard = false,
     this.platformListLayout = 'preset2',
-    this.aggregateSearch = false,
+    this.aggregateSearchMode = 'off',
     this.autoSwitchKernel = false,
     this.autoSwitchSource = false,
     this.liveSwitchStyle = 'text',
@@ -901,7 +901,11 @@ class AppSettings {
   /// 界面语言：1.1.9 的 Language / 语言，控制 App 自己画的中文文案。
   final String uiLanguage;
   final String platformListLayout;
-  final bool aggregateSearch;
+
+  /// 1.1.9「聚合搜索」三态：off / emby / tvbox。选中一种资源类型时，把同族
+  /// 的其它资源也纳入搜索；emby 对应挂载源，tvbox 对应爬虫源。旧版 bool
+  /// 配置在反序列化时迁移：true -> tvbox, false -> off。
+  final String aggregateSearchMode;
   final bool autoSwitchKernel;
   final bool autoSwitchSource;
   final String liveSwitchStyle;
@@ -1093,7 +1097,7 @@ class AppSettings {
     String? language,
     String? uiLanguage,
     String? platformListLayout,
-    bool? aggregateSearch,
+    String? aggregateSearchMode,
     bool? autoSwitchKernel,
     bool? autoSwitchSource,
     String? liveSwitchStyle,
@@ -1181,7 +1185,7 @@ class AppSettings {
       language: language ?? this.language,
       uiLanguage: uiLanguage ?? this.uiLanguage,
       platformListLayout: platformListLayout ?? this.platformListLayout,
-      aggregateSearch: aggregateSearch ?? this.aggregateSearch,
+      aggregateSearchMode: aggregateSearchMode ?? this.aggregateSearchMode,
       autoSwitchKernel: autoSwitchKernel ?? this.autoSwitchKernel,
       autoSwitchSource: autoSwitchSource ?? this.autoSwitchSource,
       liveSwitchStyle: liveSwitchStyle ?? this.liveSwitchStyle,
@@ -1272,7 +1276,7 @@ class AppSettings {
     'language': language,
     'uiLanguage': uiLanguage,
     'platformListLayout': platformListLayout,
-    'aggregateSearch': aggregateSearch,
+    'aggregateSearchMode': aggregateSearchMode,
     'autoSwitchKernel': autoSwitchKernel,
     'autoSwitchSource': autoSwitchSource,
     'liveSwitchStyle': liveSwitchStyle,
@@ -1381,7 +1385,17 @@ class AppSettings {
       language: pop('language', 'zh'),
       uiLanguage: pop('uiLanguage', 'zh'),
       platformListLayout: pop('platformListLayout', 'preset2'),
-      aggregateSearch: pop('aggregateSearch', false),
+      // 旧版 bool aggregateSearch 迁移为三态：true -> tvbox, false -> off。
+      aggregateSearchMode: () {
+        final mode = extra.remove('aggregateSearchMode');
+        if (mode is String && const {'off', 'emby', 'tvbox'}.contains(mode)) {
+          extra.remove('aggregateSearch');
+          return mode;
+        }
+        final legacy = extra.remove('aggregateSearch');
+        if (legacy is bool) return legacy ? 'tvbox' : 'off';
+        return 'off';
+      }(),
       autoSwitchKernel: pop('autoSwitchKernel', false),
       autoSwitchSource: pop('autoSwitchSource', false),
       liveSwitchStyle: pop('liveSwitchStyle', 'text'),

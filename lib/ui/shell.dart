@@ -85,7 +85,7 @@ class _ShellState extends State<Shell> {
   late final _search = LcbSearch(
     sitesProvider: (selection) => _store.sitesForSearch(
       selection,
-      aggregate: _store.settings.aggregateSearch,
+      mode: _store.settings.aggregateSearchMode,
     ),
     realSearchStream: (keyword, {strict = false}) =>
         _store.searchRealStream(keyword, strict: strict),

@@ -79,4 +79,66 @@ void main() {
     expect(store.sitesForSelection({'agg-a'}).map((s) => s.name).toList(), before);
     expect(before, ['站点 A']);
   });
+
+  test('1.1.9 three modes: emby widens mounts, tvbox widens scrapers only',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    await store.addSource(
+      const SourceInfo(
+        id: 'mount-a',
+        type: 'emby',
+        name: 'Emby A',
+        url: '',
+        sites: [SiteInfo(key: 'ea', name: '站点 EA')],
+      ),
+    );
+    await store.addSource(
+      const SourceInfo(
+        id: 'mount-b',
+        type: 'emby',
+        name: 'Emby B',
+        url: '',
+        sites: [SiteInfo(key: 'eb', name: '站点 EB')],
+      ),
+    );
+    await store.addSource(
+      const SourceInfo(
+        id: 'scraper-a',
+        type: 'tvbox',
+        name: 'TVBox A',
+        url: '',
+        sites: [SiteInfo(key: 'ta', name: '站点 TA')],
+      ),
+    );
+
+    // off: 选中什么就搜什么。
+    expect(
+      store.sitesForSearch({'mount-a'}, mode: 'off').map((s) => s.name).toList(),
+      ['站点 EA'],
+    );
+    // emby: 只把同族挂载源纳入，爬虫源不进。
+    final emby = store
+        .sitesForSearch({'mount-a'}, mode: 'emby')
+        .map((s) => s.name)
+        .toList();
+    expect(emby, contains('站点 EA'));
+    expect(emby, contains('站点 EB'));
+    expect(emby, isNot(contains('站点 TA')));
+    // tvbox: 选中爬虫源时只在同一爬虫族内扩展，挂载源不进。
+    final tvbox = store
+        .sitesForSearch({'scraper-a'}, mode: 'tvbox')
+        .map((s) => s.name)
+        .toList();
+    expect(tvbox, contains('站点 TA'));
+    expect(tvbox, isNot(contains('站点 EA')));
+    // emby 模式下选爬虫源不触发跨族聚合。
+    expect(
+      store
+          .sitesForSearch({'scraper-a'}, mode: 'emby')
+          .map((s) => s.name)
+          .toList(),
+      ['站点 TA'],
+    );
+  });
 }

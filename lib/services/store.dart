@@ -2454,22 +2454,37 @@ class AppStore extends ChangeNotifier {
   /// counts read that one, and aggregation must not change what it reports.
   List<SiteInfo> sitesForSearch(
     Set<String>? selection, {
-    required bool aggregate,
+    bool? aggregate,
+    String? mode,
   }) {
-    if (!aggregate || selection == null || selection.isEmpty) {
+    // 1.1.9「聚合搜索」三态：off 不聚合；emby 只聚合挂载源族；tvbox 只聚合
+    // 爬虫源族。旧调用方传 bool aggregate，等价全类型聚合，保留兼容。
+    final resolved = mode ?? (aggregate == true ? 'all' : 'off');
+    if (resolved == 'off' || selection == null || selection.isEmpty) {
       return sitesForSelection(selection);
     }
-    final types = _sources
-        .where((source) => selection.contains(source.id))
-        .map((source) => source.type)
-        .toSet();
+    final inFamily = _sources.where(
+      (source) =>
+          selection.contains(source.id) && _inAggregateFamily(source.type, resolved),
+    );
+    final types = inFamily.map((source) => source.type).toSet();
     if (types.isEmpty) return sitesForSelection(selection);
     final expanded = <String>{
       ...selection,
       for (final source in _sources)
-        if (types.contains(source.type)) source.id,
+        if (types.contains(source.type) && _inAggregateFamily(source.type, resolved))
+          source.id,
     };
     return sitesForSelection(expanded);
+  }
+
+  /// Emby 族是媒体挂载（Emby / Jellyfin / WebDAV），TVBox 族是爬虫源；
+  /// 其余类型（IPTV 等）两族都不认，保持旧版只聚合同类型的边界。
+  static bool _inAggregateFamily(String type, String mode) {
+    final mount = type == 'emby' || type == 'jellyfin' || type == 'webdav';
+    if (mode == 'emby') return mount;
+    if (mode == 'tvbox') return !mount && type != 'live';
+    return true; // 'all' 旧行为：任何类型都按同类型聚合。
   }
 
   /// Silences or re-enables one site inside a source.
