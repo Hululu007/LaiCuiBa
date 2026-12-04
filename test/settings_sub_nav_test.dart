@@ -135,25 +135,14 @@ void main() {
     expect(find.text('已配置'), findsOneWidget);
   });
 
-  testWidgets('弹幕子页只留开关；弹幕源从播放设置进入，返回不跳级', (
-    tester,
-  ) async {
+  testWidgets('弹幕开关并入播放设置；弹幕源直达且不重复', (tester) async {
     await _pumpApp(tester, height: 2600);
     await _openPlayback(tester);
 
-    expect(find.text('弹幕'), findsOneWidget);
-    await tester.ensureVisible(find.text('弹幕'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('弹幕'));
-    await tester.pumpAndSettle();
-
     expect(find.text('屏蔽顶部弹幕'), findsOneWidget);
+    expect(find.text('屏蔽底部弹幕'), findsOneWidget);
     expect(find.text('弹幕来源'), findsNothing);
-    expect(find.text('弹幕源'), findsNothing);
-
-    await tester.tap(find.byIcon(Icons.arrow_back));
-    await tester.pumpAndSettle();
-    expect(find.text('默认倍速'), findsOneWidget);
+    expect(find.text('显示弹幕'), findsNothing);
 
     await tester.ensureVisible(find.text('弹幕源'));
     await tester.pumpAndSettle();
@@ -163,7 +152,7 @@ void main() {
     expect(find.text('添加弹幕源'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
-    expect(find.text('默认倍速'), findsOneWidget);
+    expect(find.text('屏蔽顶部弹幕'), findsOneWidget);
   });
 
   testWidgets('关于页没有假子页：说明直接摊在标题下面', (tester) async {
@@ -390,8 +379,9 @@ void main() {
 
     expect(find.text('本版未接入'), findsNothing);
     expect(find.text('播放失败自动切换内核'), findsOneWidget);
-    expect(find.text('直播切换样式'), findsOneWidget);
-    expect(find.text('韩国版视频布局'), findsOneWidget);
+    // 1.1.9 无明文、无实现的两个不可用占位已从「更多」删除。
+    expect(find.text('直播切换样式'), findsNothing);
+    expect(find.text('韩国版视频布局'), findsNothing);
     expect(find.text('后台播放'), findsOneWidget);
   });
 
@@ -553,9 +543,14 @@ void main() {
     expect(find.text('没有可安装的插件'), findsNothing);
   });
 
-  testWidgets('播放 → 硬解兼容模式可达，空态给出清除重试说明', (tester) async {
+  testWidgets('硬解兼容模式收进内核设置，空态给出清除重试说明', (tester) async {
     await _pumpApp(tester, height: 2600);
     await _openPlayback(tester);
+
+    await tester.ensureVisible(find.text('内核设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('内核设置'));
+    await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.text('硬解兼容模式'));
     await tester.pumpAndSettle();
@@ -566,6 +561,9 @@ void main() {
     expect(find.textContaining('清除记录后会再用直出硬解试一次'), findsOneWidget);
     expect(find.text('当前没有这类视频。'), findsOneWidget);
 
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.text('画面直出'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
     expect(find.text('默认倍速'), findsOneWidget);
@@ -839,6 +837,8 @@ void main() {
       '双指滑动换集',
       '弹幕源',
       '默认显示弹幕',
+      '屏蔽顶部弹幕',
+      '屏蔽底部弹幕',
       '默认倍速',
       '长按倍速',
       '优先字幕',
@@ -869,8 +869,9 @@ void main() {
         reason: '$key 应是一枚占位开关',
       );
     }
-    // 「自定义 mpv.conf」已搬进内核设置子页，播放主列表不再重复出现。
+    // 「自定义 mpv.conf」「硬解兼容模式」已搬进内核设置子页，播放主列表不重复。
     expect(find.text('自定义 mpv.conf'), findsNothing);
+    expect(find.text('硬解兼容模式'), findsNothing);
     // 两条原版说明。
     expect(find.textContaining('每次打开视频、换集都从默认内核开始'), findsOneWidget);
     expect(find.textContaining('按键按键盘上的位置识别'), findsOneWidget);
@@ -1064,6 +1065,7 @@ void main() {
       '改动对之后打开的视频生效，正在播放的需要重新打开。',
       '电脑',
       '画面直出',
+      '硬解兼容模式',
       'MPV',
       '最大缓冲大小',
       '最大缓冲时长',

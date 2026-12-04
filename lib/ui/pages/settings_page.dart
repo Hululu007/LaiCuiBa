@@ -229,7 +229,6 @@ class _SettingsPageState extends State<SettingsPage> {
     '搜索与输入',
     '播放',
     '字幕',
-    '弹幕',
     '弹幕源',
     '媒体徽章',
     '内置徽章',
@@ -683,8 +682,6 @@ class _SettingsPageState extends State<SettingsPage> {
         return _subtitleRows(store);
       case '字幕网站':
         return const [SubtitleSitesSettings()];
-      case '弹幕':
-        return _danmakuRows(store);
       case '弹幕源':
         return _danmakuSourceRows(store);
       case '组件':
@@ -938,6 +935,18 @@ class _SettingsPageState extends State<SettingsPage> {
             toggleValue: false,
             onToggle: (_) =>
                 _toast('画面直出尚未接入；当前版本画面经 Flutter 纹理输出'),
+          ),
+          // 解码兼容记录按设备结论收藏，和内核/画面直出同属一组；1.1.9 内核
+          // 设置截图没有这一行，属于我们自己的超越项，不再放在「更多」里。
+          _Row(
+            icon: Icons.memory,
+            color: LcbColors.sysRed,
+            title: '硬解兼容模式',
+            subtitle: '直出硬解异常退出的视频改用拷贝式硬解',
+            value: store.codecCompatEntries.isEmpty
+                ? '无记录'
+                : '${store.codecCompatEntries.length} 个',
+            onTap: () => _open('硬解兼容模式'),
           ),
         ],
       ),
@@ -2914,6 +2923,30 @@ class _SettingsPageState extends State<SettingsPage> {
                 store.settings.copyWith(danmakuEnabled: v),
               ),
             ),
+            // 这两项原先在自定义「弹幕」子页；1.1.9 播放设置没有子页，
+            // 合并到这里，和原版的弹幕源/默认显示弹幕摆在一起（超越项）。
+            _Row(
+              icon: Icons.vertical_align_top,
+              color: LcbColors.sysIndigo,
+              title: '屏蔽顶部弹幕',
+              subtitle: '顶部固定弹幕会挡住画面，滚动的不受影响',
+              toggle: true,
+              toggleValue: store.settings.danmakuBlockTop,
+              onToggle: (v) => store.updateSettings(
+                store.settings.copyWith(danmakuBlockTop: v),
+              ),
+            ),
+            _Row(
+              icon: Icons.vertical_align_bottom,
+              color: LcbColors.sysIndigo,
+              title: '屏蔽底部弹幕',
+              subtitle: '底部固定弹幕会和字幕、控制条打架',
+              toggle: true,
+              toggleValue: store.settings.danmakuBlockBottom,
+              onToggle: (v) => store.updateSettings(
+                store.settings.copyWith(danmakuBlockBottom: v),
+              ),
+            ),
             _Row(
               icon: CupertinoIcons.speedometer,
               color: LcbColors.sysGreen,
@@ -2997,6 +3030,8 @@ class _SettingsPageState extends State<SettingsPage> {
           '按键按键盘上的位置识别，中文输入法开着也能用。老板键在任何程序里都有用（播放页开着时）。',
         ),
         const SizedBox(height: 23),
+        // 1.1.9 没有「更多」分组：下面两项都是我们自己的真功能（超越项），
+        // 只做汇总入口，不冒充原版项。
         const _GroupLabel('更多'),
         _Group(
           rows: [
@@ -3017,39 +3052,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   '${LcbSubtitleStyle.labelOf(store.settings.subtitleSize)}',
               onTap: () => _open('字幕'),
             ),
-            _Row(
-              icon: CupertinoIcons.chat_bubble_2,
-              color: LcbColors.sysTeal,
-              title: '弹幕',
-              subtitle: '按片名和集数自动匹配；关掉就不问源',
-              value: store.settings.danmakuEnabled
-                  ? '开 · ${store.danmakuSources.length} 个源'
-                  : '关',
-              onTap: () => _open('弹幕'),
-            ),
-            _Row(
-              icon: Icons.memory,
-              color: LcbColors.sysRed,
-              title: '硬解兼容模式',
-              subtitle: '直出硬解异常退出的视频改用拷贝式硬解',
-              value: store.codecCompatEntries.isEmpty
-                  ? '无记录'
-                  : '${store.codecCompatEntries.length} 个',
-              onTap: () => _open('硬解兼容模式'),
-            ),
-            // 「自定义 mpv.conf」已搬进「内核设置」子页的 MPV 组，这里不再重复。
-            _unavailableRow(
-              icon: CupertinoIcons.rectangle_grid_1x2,
-              color: LcbColors.sysPurple,
-              title: '直播切换样式',
-              subtitle: '当前构建没有直播频道切换模块，这项不提供切换',
-            ),
-            _unavailableRow(
-              icon: CupertinoIcons.rectangle_on_rectangle,
-              color: LcbColors.sysTeal,
-              title: '韩国版视频布局',
-              subtitle: '当前构建只有一套视频布局，这项不提供切换',
-            ),
+            // 「自定义 mpv.conf」「硬解兼容模式」已搬进「内核设置」子页；
+            // 「直播切换样式」「韩国版视频布局」在 1.1.9 明文里不存在且没有实现，
+            // 连同不可用占位一起删除，不再把「本版没有」摊给用户。
           ],
         ),
       ];
@@ -3169,64 +3174,6 @@ class _SettingsPageState extends State<SettingsPage> {
           topGap: 0,
         ),
       ];
-
-  /// 弹幕 — 只放显示与屏蔽开关。
-  ///
-  /// 「弹幕源」入口按 1.1.9 留在「播放 → 播放设置」里，这里不再重复摆一份
-  /// 「弹幕来源」分组；匹配走「片名 + 集数」，这一页只负责开关。
-  List<Widget> _danmakuRows(AppStore store) {
-    return [
-      const _GroupLabel('显示'),
-      _Group(
-        rows: [
-          _Row(
-            icon: CupertinoIcons.chat_bubble_2_fill,
-            color: LcbColors.sysTeal,
-            title: '显示弹幕',
-            subtitle: '打开后每次进播放页默认显示弹幕；关掉后弹幕按钮也不再向弹幕源发请求',
-            toggle: true,
-            toggleValue: store.settings.danmakuEnabled,
-            onToggle: (v) => store.updateSettings(
-              store.settings.copyWith(danmakuEnabled: v),
-            ),
-          ),
-          _Row(
-            icon: Icons.vertical_align_top,
-            color: LcbColors.sysIndigo,
-            title: '屏蔽顶部弹幕',
-            subtitle: '顶部固定弹幕会挡住画面，滚动的不受影响',
-            toggle: true,
-            toggleValue: store.settings.danmakuBlockTop,
-            onToggle: (v) => store.updateSettings(
-              store.settings.copyWith(danmakuBlockTop: v),
-            ),
-          ),
-          _Row(
-            icon: Icons.vertical_align_bottom,
-            color: LcbColors.sysIndigo,
-            title: '屏蔽底部弹幕',
-            subtitle: '底部固定弹幕会和字幕、控制条打架',
-            toggle: true,
-            toggleValue: store.settings.danmakuBlockBottom,
-            onToggle: (v) => store.updateSettings(
-              store.settings.copyWith(danmakuBlockBottom: v),
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 23),
-      const _Note(
-        '播放时按「片名 + 集数」去问，问不到再拿拼出来的文件名匹配。'
-        '一个源给出结果就不再问下一个。',
-        topGap: 0,
-      ),
-      const _Note(
-        '弹弹play 官方接口要 AppId/AppSecret（到它的开发者后台申请后填进弹幕源）；'
-        '自建的同构服务器一般不用。没填凭据时进播放页不会提示，也不发请求；只有主动点开弹幕才会问你填。',
-        topGap: 0,
-      ),
-    ];
-  }
 
   /// 1.1.9「弹幕源」子页：没有可用源时只给空态和添加入口，不摆一张内置
   /// 假源；配置过以后才列「已配置」。未填凭据的内置弹弹play 对官方接口
