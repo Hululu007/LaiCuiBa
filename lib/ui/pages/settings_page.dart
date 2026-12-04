@@ -28,6 +28,8 @@ import '../../services/store.dart';
 import '../../services/tmdb_cache.dart';
 import '../../services/track_choice.dart';
 import '../../services/widgets/widget_center.dart';
+import '../widgets/third_party_env.dart'
+    show TvBoxEnvRows, thirdPartyEnvRows;
 import '../../services/widgets/widget_models.dart' show CustomPage;
 import '../page_header.dart';
 import '../cat_panel_launcher.dart' show openCatPanel;
@@ -777,11 +779,17 @@ class _SettingsPageState extends State<SettingsPage> {
           '扫码输入、扫码控制、同步配置与网页端依赖网关服务；当前没有已连接的设备。',
         );
       case '第三方环境插件配置':
-        return _infoRows(
-          'TVBox 兼容环境',
-          '这个入口原先用于安装 TVBox 兼容环境插件；本版跑猫源 / TVBox 影视源用的是内置 Node 与 Python 运行时，'
-          '不需要也不会加载第三方 apk 环境插件，因此这里没有可安装的插件。',
+        return thirdPartyEnvRows(
+          onOpenDetail: () => _open('TVBox 兼容环境'),
         );
+      case 'TVBox 兼容环境':
+        return [
+          TvBoxEnvRows(
+            onNotice: () => _toast(
+              '本版用内置 Node 与 Python 运行时跑猫源 / TVBox 影视源，不加载第三方环境插件',
+            ),
+          ),
+        ];
       case '推送识别':
         return _infoRows(
           '推送识别',

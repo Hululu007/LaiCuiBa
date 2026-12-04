@@ -547,11 +547,32 @@ void main() {
     expect(find.text('未安装'), findsOneWidget);
     await tester.tap(find.text('第三方环境插件配置'));
     await tester.pumpAndSettle();
-    // Honest empty state: no apk plugin is loaded, and the built-in runtimes
-    // are what actually run 猫源 / TVBox sources.
+    // 1.1.9 第一页：一行入口 + 原版说明，未安装是真实状态。
     expect(find.text('TVBox 兼容环境'), findsOneWidget);
-    expect(find.textContaining('不需要也不会加载第三方 apk 环境插件'), findsOneWidget);
-    expect(find.text('没有可安装的插件'), findsNothing);
+    expect(
+      find.text('jar / JS 站点与扫码登录，环境插件单独安装'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('TVBox 环境插件单独下载，从文件安装一次，软件更新后继续复用。'),
+      findsOneWidget,
+    );
+    expect(find.text('未安装'), findsOneWidget);
+
+    await tester.tap(find.text('TVBox 兼容环境'));
+    await tester.pumpAndSettle();
+    // 1.1.9 第二页：两张卡片共六行 + 两段说明。
+    expect(find.text('TVBox 环境插件'), findsOneWidget);
+    expect(find.text('从文件安装环境插件'), findsOneWidget);
+    expect(find.text('自动启动 TVBox 兼容环境'), findsOneWidget);
+    expect(find.text('兼容环境状态'), findsOneWidget);
+    expect(find.text('打开源配置窗口'), findsOneWidget);
+    expect(find.text('停止 TVBox 兼容环境'), findsOneWidget);
+    expect(find.textContaining('环境插件与主程序分开提供'), findsOneWidget);
+    expect(find.textContaining('源自带的原生配置、扫码登录'), findsOneWidget);
+    // 未接入操作只给诚实说明，不伪造已经安装或已经启动。
+    expect(find.text('已安装'), findsNothing);
+    expect(find.text('运行中'), findsNothing);
   });
 
   testWidgets('硬解兼容模式收进内核设置，空态给出清除重试说明', (tester) async {
