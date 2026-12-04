@@ -28,6 +28,7 @@ import '../../services/store.dart';
 import '../../services/tmdb_cache.dart';
 import '../../services/track_choice.dart';
 import '../../services/widgets/widget_center.dart';
+import '../widgets/push_recognition.dart' show PushRecognitionPage;
 import '../widgets/third_party_env.dart'
     show TvBoxEnvRows, thirdPartyEnvRows;
 import '../../services/widgets/widget_models.dart' show CustomPage;
@@ -791,10 +792,11 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ];
       case '推送识别':
-        return _infoRows(
-          '推送识别',
-          '打开分享、剪贴板或其他设备推来的链接需要系统分享与设备发现权限；当前未接入。',
-        );
+        return [
+          PushRecognitionPage(
+            onNotice: (message) => _toast(message),
+          ),
+        ];
       case lcbCatSettingsSub:
         return _catConfigRows();
       default:
