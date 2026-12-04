@@ -21,7 +21,7 @@ void main() {
           subtitle: error ?? '宿主请求超时。',
           hint: nodeSetup
               ? '到「设置 → 猫源配置与网盘登录 → Node.js 运行环境」安装一次，猫源就能用了。'
-              : '可以重试一次，或者换一个站点看看它有没有片单。',
+              : '可以重试一次，或者换一个平台看看它有没有片单。',
           onInstallNode: onInstallNode,
           onRetry: onRetry,
           onPickSite: onPickSite,
@@ -30,7 +30,7 @@ void main() {
     );
   }
 
-  testWidgets('Node 缺失：给安装按钮，不再给无用的重试/换站点', (tester) async {
+  testWidgets('Node 缺失：给安装按钮，不再给无用的重试/换平台', (tester) async {
     var installed = 0;
     await tester.pumpWidget(
       notice(
@@ -50,11 +50,11 @@ void main() {
     expect(installed, 1);
   });
 
-  testWidgets('普通源故障：照旧只有重试/换站点，不冒出安装按钮', (tester) async {
+  testWidgets('普通源故障：照旧只有重试/换平台，不冒出安装按钮', (tester) async {
     var retried = 0;
     await tester.pumpWidget(
       notice(
-        error: '宿主请求超时，可能站点暂时不可用。',
+        error: '宿主请求超时，可能平台暂时不可用。',
         nodeSetup: false,
         onRetry: () => retried++,
         onPickSite: () {},
@@ -62,7 +62,7 @@ void main() {
     );
 
     expect(find.text('重试'), findsOneWidget);
-    expect(find.text('换个站点'), findsOneWidget);
+    expect(find.text('换个平台'), findsOneWidget);
     expect(find.text('去安装 Node.js'), findsNothing);
     await tester.tap(find.text('重试'));
     expect(retried, 1);

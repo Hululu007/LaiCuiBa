@@ -42,8 +42,8 @@ import 'widgets/shell_bottom_nav.dart';
 import 'widgets/remote_nav_focus.dart';
 import 'widgets/remote_focusable.dart';
 import 'widgets/add_source_menu.dart';
-import 'widgets/site_picker_dialog.dart';
 import 'widgets/source_dialogs.dart';
+import 'widgets/source_switch_dialog.dart';
 import 'widgets/confirm_dialog.dart' show showLcbConfirmDialog;
 
 /// 首页顶部平台按钮的文字上限。0 表示整名显示；按 rune 截断，避免切坏 emoji。
@@ -1414,7 +1414,10 @@ class _HeaderContent extends StatelessWidget {
                       key: const ValueKey('home-source-button'),
                       child: _IconGhost(
                         icon: CupertinoIcons.folder,
-                        onTap: () => onSelectPage(LcbPage.resources),
+                        onTap: () => showSourceSwitchDialog(
+                          context,
+                          initialTab: SourceSwitchTab.source,
+                        ),
                       ),
                     ),
                   ],
@@ -1424,7 +1427,10 @@ class _HeaderContent extends StatelessWidget {
                       key: const ValueKey('home-platform-button'),
                       child: _IconGhost(
                         icon: CupertinoIcons.layers,
-                        onTap: () => showSitePicker(context),
+                        onTap: () => showSourceSwitchDialog(
+                          context,
+                          initialTab: SourceSwitchTab.platform,
+                        ),
                       ),
                     ),
                   ],
@@ -1447,7 +1453,10 @@ class _HeaderContent extends StatelessWidget {
                       label:
                           StoreScope.of(context).currentSource?.name ?? '未选择源',
                       glyph: const _SourceGlyph(),
-                      onTap: () => onSelectPage(LcbPage.resources),
+                      onTap: () => showSourceSwitchDialog(
+                        context,
+                        initialTab: SourceSwitchTab.source,
+                      ),
                     ),
                   ),
                 ],
@@ -1465,7 +1474,10 @@ class _HeaderContent extends StatelessWidget {
                         settings.platformNameLimit,
                       ),
                       labelGap: 5,
-                      onTap: () => showSitePicker(context),
+                      onTap: () => showSourceSwitchDialog(
+                        context,
+                        initialTab: SourceSwitchTab.platform,
+                      ),
                     ),
                   ),
                 ],

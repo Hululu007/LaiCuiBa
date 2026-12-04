@@ -17,10 +17,15 @@ class LcbDialogShell extends StatelessWidget {
     this.shellKey,
     this.closeKey,
     this.onClose,
+    this.titleActions = const [],
   });
 
   /// 标题与关闭圆钮之间那一行的固定高度。
   static const double titleHeight = 24;
+
+  /// 带标题工具栏时工具圆钮是 34px（1.1.9 量取），标题行要跟着变高。
+  /// 关闭圆钮仍是 24px，在这行里垂直居中，位置与其它弹框完全一致。
+  static const double actionTitleHeight = 34;
 
   /// 标题行之后、内容之前的固定间距。
   static const double titleGap = 15;
@@ -32,6 +37,11 @@ class LcbDialogShell extends StatelessWidget {
   final Key? shellKey;
   final Key? closeKey;
   final VoidCallback? onClose;
+
+  /// Optional circular buttons shown between the title and the close button.
+  /// Used by the combined source/platform switcher for its ↔ / locate / layout
+  /// / search controls. Empty for ordinary settings sheets.
+  final List<Widget> titleActions;
 
   @override
   Widget build(BuildContext context) => Dialog(
@@ -59,12 +69,15 @@ class LcbDialogShell extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              height: titleHeight,
+              height: titleActions.isEmpty ? titleHeight : actionTitleHeight,
               child: Padding(
                 padding: const EdgeInsets.only(left: 7, right: 2),
                 child: Row(
                   children: [
-                    Expanded(
+                    Flexible(
+                      // flex 必须为 0：否则与 Spacer 同权，各分一半剩余宽度，
+                      // 标题那半被浪费，关闭圆钮就被推到标题行中间。
+                      flex: 0,
                       child: Text(
                         title,
                         maxLines: 1,
@@ -76,6 +89,14 @@ class LcbDialogShell extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (titleActions.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      for (final action in titleActions) ...[
+                        action,
+                        const SizedBox(width: 6),
+                      ],
+                    ],
+                    const Spacer(),
                     GestureDetector(
                       key: closeKey,
                       onTap: onClose ?? () => Navigator.of(context).pop(),

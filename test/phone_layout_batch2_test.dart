@@ -8,7 +8,8 @@ import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/common_pages.dart';
 import 'package:lai_cui_ba/ui/widgets/hero_banner.dart';
-import 'package:lai_cui_ba/ui/widgets/site_picker_dialog.dart';
+import 'package:lai_cui_ba/ui/widgets/source_switch_dialog.dart'
+    show SourceSwitchTab, showSourceSwitchDialog;
 
 MediaItem _item(String id, String title) =>
     MediaItem(id: id, title: title, tag: '正片');
@@ -76,32 +77,26 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('手机选择站点弹框留 12px 边距，不与屏幕等宽', (tester) async {
+  testWidgets('手机换站打开合并弹框，外壳随窄屏收窄不溢出', (tester) async {
     _phone(tester);
     final store = await _store();
     await tester.pumpWidget(StoreScope(
       store: store,
       child: const MaterialApp(home: Scaffold(body: SizedBox())),
     ));
-    // showSitePicker awaits the dialog's pop; do NOT await it here or the test
-    // hangs waiting for a close that never comes.
+    // showSourceSwitchDialog awaits the dialog's pop; do NOT await it here or
+    // the test hangs waiting for a close that never comes.
     // ignore: unawaited_futures
-    showSitePicker(tester.element(find.byType(Scaffold)));
+    showSourceSwitchDialog(
+      tester.element(find.byType(Scaffold)),
+      initialTab: SourceSwitchTab.platform,
+    );
     await tester.pumpAndSettle();
 
-    final dialog = tester.widget<Dialog>(find.byType(Dialog));
-    expect(dialog.insetPadding!.left, 12);
-    expect(dialog.insetPadding!.right, 12);
-    expect(dialog.insetPadding!.top, 24);
-    // The Dialog's own box spans the screen; its inner SizedBox is the visible
-    // card, which must be 411 - 12*2 wide like the 浏览内容 panel.
-    final card = find.ancestor(
-      of: find.text('选择站点'),
-      matching: find.byWidgetPredicate(
-        (w) => w is SizedBox && w.width == double.maxFinite,
-      ),
-    );
-    expect(tester.getSize(card).width, 411 - 24);
+    expect(find.byKey(const ValueKey('source-switch-shell')), findsOneWidget);
+    expect(find.text('切换平台'), findsOneWidget);
+    final shell = find.byKey(const ValueKey('source-switch-shell'));
+    expect(tester.getSize(shell).width, lessThanOrEqualTo(411 - 48));
   });
 
   testWidgets('手机历史行宽度占满内容列（与资源页一致）', (tester) async {

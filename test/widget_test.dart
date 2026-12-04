@@ -166,10 +166,12 @@ void main() {
 
     await tester.tap(find.text('「直」荐片'));
     await tester.pumpAndSettle();
-    expect(find.text('选择站点'), findsOneWidget);
-    expect(find.textContaining('59 个可选'), findsOneWidget);
+    expect(find.text('切换平台'), findsOneWidget);
+    expect(find.text('TMDB'), findsOneWidget);
 
-    // 59 names need a filter, not a scroll.
+    // The combined 1.1.9 dialog keeps the search behind its search disc.
+    await tester.tap(find.byKey(const ValueKey('source-switch-search-site')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '夸克');
     await tester.pumpAndSettle();
     expect(find.text('「盘」夸克'), findsOneWidget);
@@ -179,7 +181,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(store.sources.first.homeSite, 'nodejs_myquark');
-    expect(find.text('选择站点'), findsNothing);
+    expect(find.text('切换平台'), findsNothing);
     // The chip follows the choice. The cards do too, but they are drawn from
     // whatever the site answers with, so there is nothing here to pin until a
     // source answers -- the fixtures that used to stand in are off.
@@ -1468,7 +1470,9 @@ void main() {
     expect(find.text('乙站'), findsOneWidget);
   });
 
-  testWidgets('一个站没有片单时说清楚，并给出换站入口', (tester) async {
+  testWidgets('一个站没有片单时给出换平台入口，且能进合并弹框', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1920, 1040);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -1496,11 +1500,20 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
     await tester.pump(const Duration(milliseconds: 400));
 
-    // 原版的话：换一个站点试试。这里不能说「源坏了」，也不能端出乙站的片单
-    // 顶在甲站名下。
+    // 不能说「源坏了」，也不能端出乙站的片单顶在甲站名下。
     expect(find.textContaining('甲站'), findsWidgets);
-    expect(find.text('换个站点'), findsOneWidget);
     expect(find.text('乙站片'), findsNothing);
+    // 换平台入口仍在，文案统一成平台。
+    expect(find.text('换个平台'), findsOneWidget);
+
+    // 1.1.9 没有独立的「选择站点」弹框：换站入口直接进合并弹框的平台页。
+    await tester.tap(find.text('换个平台'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('source-switch-shell')), findsOneWidget);
+    expect(find.text('切换平台'), findsOneWidget);
+    expect(find.text('切换资源'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('source-switch-close')));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('a 猫源 that cannot answer says so on 首页', (

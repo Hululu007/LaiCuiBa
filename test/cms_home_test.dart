@@ -93,6 +93,27 @@ void main() {
     expect(find.textContaining('请求超时'), findsOneWidget);
   });
 
+  testWidgets('CMS 站点答了但没片单时静默跳过，不画空态块', (tester) async {
+    final store = await cmsStore();
+    store.cmsCatalogueStub = (site) async => CatalogueFeed(
+      siteName: site.name,
+      sections: const [],
+      note: '甲资源 给了 5 个分类，但分类下都没有片单',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: StoreScope(store: store, child: const HomePage())),
+    );
+    await tester.pumpAndSettle();
+
+    // 1.1.9 对「答了但没片单」不画任何说明块：既没有空态文案，也没有失败态
+    // 的「没有答上来」和换平台按钮。换平台入口仍在顶栏 chip。
+    expect(find.textContaining('分类下都没有片单'), findsNothing);
+    expect(find.textContaining('没有答上来'), findsNothing);
+    expect(find.text('换个平台'), findsNothing);
+    expect(find.text('还没有可用的来源'), findsNothing);
+  });
+
   testWidgets('CMS 站点只被识别一次，切到普通源不再走 CMS', (tester) async {
     final store = await cmsStore();
     expect(store.hasCmsHome, isTrue);

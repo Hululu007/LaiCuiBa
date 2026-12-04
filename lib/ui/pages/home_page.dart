@@ -17,7 +17,8 @@ import '../widgets/l10n_text.dart';
 import '../widgets/media_card.dart';
 import '../widgets/rail.dart';
 import '../widgets/shell_bottom_nav.dart';
-import '../widgets/site_picker_dialog.dart';
+import '../widgets/source_switch_dialog.dart'
+    show SourceSwitchTab, showSourceSwitchDialog;
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -278,10 +279,10 @@ class _HomePageState extends State<HomePage> {
                 title: isNodeSetupError(_feedError)
                     ? '猫源还不能工作'
                     : '${_feedSite.isEmpty ? _sourceNameOf(store) : _feedSite} 没有答上来',
-                subtitle: _feedError ?? '宿主请求超时，可能站点暂时不可用。',
+                subtitle: _feedError ?? '宿主请求超时，可能平台暂时不可用。',
                 hint: isNodeSetupError(_feedError)
                     ? '到「设置 → 猫源配置与网盘登录 → Node.js 运行环境」安装一次，猫源就能用了。'
-                    : '可以重试一次，或者换一个站点看看它有没有片单。',
+                    : '可以重试一次，或者换一个平台看看它有没有片单。',
                 onInstallNode: isNodeSetupError(_feedError)
                     ? () => _openNodeInstall(context)
                     : null,
@@ -290,15 +291,16 @@ class _HomePageState extends State<HomePage> {
                 onRetry: isNodeSetupError(_feedError) ? null : () => _retry(store),
                 onPickSite: isNodeSetupError(_feedError) || _mount
                     ? null
-                    : () => showSitePicker(context),
+                    : () => showSourceSwitchDialog(
+                          context,
+                          initialTab: SourceSwitchTab.platform,
+                        ),
               )
-            else if (answered != null && answered.isEmpty)
-              _EmptyCatalogue(
-                spider: !_mount,
-                siteName: _mount ? _sourceNameOf(store) : _feedSite,
-                reason: _feedError,
-                onPickSite: _mount ? null : () => showSitePicker(context),
-              ),
+            // 1.1.9 对「源答了但分类下没片单」不做任何说明，直接接着画下面的
+            // 继续观看/历史。只在挂载源（用户自己加的影片库）里保留一句诚实
+            // 说明；猫源/脚本源沿用原版的静默行为，换平台仍走顶栏 chip。
+            else if (answered != null && answered.isEmpty && _mount)
+              _EmptyCatalogue(siteName: _sourceNameOf(store)),
             LayoutBuilder(
               builder: (context, constraints) {
                 final contentWidth = constraints.maxWidth;
@@ -440,7 +442,7 @@ class _StaleRailsNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final who = siteName.isEmpty ? '这个站点' : siteName;
+    final who = siteName.isEmpty ? '这个平台' : siteName;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 9, 6, 9),
       decoration: BoxDecoration(
@@ -478,9 +480,10 @@ class _StaleRailsNote extends StatelessWidget {
   }
 }
 
-/// What the home screen says when the source cannot fill it: no source at all,
-/// or one that failed to answer. Both are stated plainly -- an empty page with
-/// no explanation reads as a broken app, and fixtures read as working content.
+/// What the home screen says when a source cannot answer or cannot be reached.
+/// Stated plainly -- an empty page with no explanation reads as a broken app,
+/// and fixtures read as working content. Spider/script sources that simply
+/// answered with no rails stay silent, as 1.1.9 does.
 class HomeNotice extends StatelessWidget {
   const HomeNotice({
     super.key,
@@ -565,7 +568,7 @@ class HomeNotice extends StatelessWidget {
                   if (onPickSite != null)
                     TextButton(
                       onPressed: onPickSite,
-                      child: const Text('换个站点'),
+                      child: const Text('换个平台'),
                     ),
                 ],
               ),
@@ -668,31 +671,17 @@ class _HeroPlaceholderState extends State<_HeroPlaceholder>
 /// Names the site instead of the whole source -- the site is what the user just
 /// picked, and the sentence under it is the original's own advice: pick another
 /// one. Nothing here suggests the app is broken when a single site is dry.
+/// A mounted library the user added but that holds no videos yet. Spider and
+/// script sources that answered with no rails stay silent like 1.1.9, so this
+/// notice is mount-only and deliberately has no switch-site button.
 class _EmptyCatalogue extends StatelessWidget {
-  const _EmptyCatalogue({
-    required this.spider,
-    this.siteName = '',
-    this.reason,
-    this.onPickSite,
-  });
+  const _EmptyCatalogue({required this.siteName});
 
-  final bool spider;
-
-  /// The site that answered, as the source named it.
   final String siteName;
-
-  final String? reason;
-  final VoidCallback? onPickSite;
 
   @override
   Widget build(BuildContext context) {
-    final name = siteName.isEmpty ? '这个站点' : siteName;
-    final head = spider ? '$name 的首页没有取到片单' : '$name 的影片库里还没有内容';
-    final detail = spider
-        ? (reason ?? '站点今天可能没有更新')
-        : '在服务器上添加电影或剧集后，重新选择一次这个源即可刷新';
-    final hint = spider ? '换一个站点，或者过一会儿再回来看看。' : null;
-
+    final name = siteName.isEmpty ? '这个平台' : siteName;
     return SizedBox(
       height: 260,
       child: Center(
@@ -700,7 +689,7 @@ class _EmptyCatalogue extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              head,
+              '$name 的影片库里还没有内容',
               style: const TextStyle(
                 fontSize: 15,
                 color: LcbColors.textSecondary,
@@ -708,30 +697,13 @@ class _EmptyCatalogue extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              detail,
+              '在服务器上添加电影或剧集后，重新选择一次这个源即可刷新',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 13,
                 color: LcbColors.textSecondary.withValues(alpha: 0.75),
               ),
             ),
-            if (hint != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                hint,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: LcbColors.textSecondary.withValues(alpha: 0.6),
-                ),
-              ),
-            ],
-            if (onPickSite != null) ...[
-              const SizedBox(height: 14),
-              TextButton(
-                onPressed: onPickSite,
-                child: const Text('换个站点'),
-              ),
-            ],
           ],
         ),
       ),
