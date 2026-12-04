@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:lai_cui_ba/services/ui_locale.dart';
@@ -63,5 +65,52 @@ void main() {
     UiLocale.debugSetStrings('en', {'设置': 'Settings'});
     expect(revisions, greaterThan(0));
     expect(UiLocale.tr('设置'), 'Settings');
+  });
+
+  testWidgets('表加载期间保持旧语言，就绪后才原子切换，不留中间帧', (tester) async {
+    // 用可控加载器卡住 await 窗口：期间 currentCode 必须仍是旧值，否则 tr()
+    // 会用新 code 查还没填好的表，闪一帧中文原文。
+    final gate = Completer<void>();
+    UiLocale.debugLoadTables = () => gate.future;
+    addTearDown(UiLocale.debugReset);
+
+    var revisions = 0;
+    void listener() => revisions++;
+    UiLocale.revision.addListener(listener);
+    addTearDown(() => UiLocale.revision.removeListener(listener));
+
+    var loaded = false;
+    UiLocale.load('en').then((_) => loaded = true);
+    await tester.pump(); // 让 load 走到 await gate 处
+    expect(loaded, isFalse);
+    expect(UiLocale.currentCode, 'zh', reason: '表未就绪时不能提前改 code');
+    expect(UiLocale.tr('设置'), '设置');
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(loaded, isTrue);
+    expect(UiLocale.currentCode, 'en');
+    expect(revisions, 1, reason: '一次切换只发一次重建通知');
+  });
+
+  testWidgets('并发切换只有最后一次请求生效', (tester) async {
+    final gate = Completer<void>();
+    UiLocale.debugLoadTables = () => gate.future;
+    addTearDown(UiLocale.debugReset);
+
+    var rev1 = 0, rev2 = 0, rev3 = 0;
+    UiLocale.load('en').then((_) => rev1++);
+    UiLocale.load('ja').then((_) => rev2++);
+    UiLocale.load('en').then((_) => rev3++);
+    await tester.pump();
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    // 三个请求共享一次表加载；只有最后一次（en）提交 code 并通知。
+    expect(UiLocale.currentCode, 'en');
+    expect(rev1 + rev2 + rev3, 3, reason: '三个 future 都完成');
+    // load 内部对旧请求的返回是静默的；这里只断言最终 code 正确、
+    // 且不会因旧请求回写而变成 ja。
+    expect(UiLocale.tr('设置'), '设置');
   });
 }

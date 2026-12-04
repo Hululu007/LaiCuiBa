@@ -176,6 +176,15 @@ class LcbBackup {
               title: entry.title,
               bytes: _bytes(entry.toJson()),
             ),
+          // 短剧追更同属追更数据，和云预约一起显示、可逐项取消。
+          for (final entry in store.shortDramaFollows)
+            BackupItem(
+              key: 'trakt:${entry.key}',
+              category: category,
+              title: entry.title,
+              detail: '短剧',
+              bytes: _bytes(entry.toJson()),
+            ),
         ];
       case 'danmaku':
         return [
@@ -302,6 +311,12 @@ class LcbBackup {
     if (selected.contains('trakt')) {
       bundle['follows'] = _keep(
         base['follows'],
+        'trakt',
+        (item) => '${item['key'] ?? ''}',
+        drop,
+      );
+      bundle['shortDramaFollows'] = _keep(
+        base['shortDramaFollows'],
         'trakt',
         (item) => '${item['key'] ?? ''}',
         drop,

@@ -40,7 +40,18 @@ class UiLocale {
       .first;
 
   /// 当前生效的界面语言。apply 之前是默认值，保证首帧可用。
+  ///
+  /// 只在翻译表就绪后才切换：绝不能在 await 加载表的窗口里提前改，否则
+  /// [tr] 会用新 code 查还没填好的表，界面闪一帧中文原文。
   static String currentCode = 'zh';
+
+  /// 切换序号。加载期间 [currentCode] 保持旧值，只有最后一次请求才提交，
+  /// 避免重复/并发切换时先完成的旧请求覆盖新目标或多发一次重建通知。
+  static int _loadSeq = 0;
+  static Future<void>? _loading;
+
+  /// 仅供测试：注入可控的加载器，制造 await 窗口验证原子切换。
+  static Future<void> Function()? debugLoadTables;
 
   /// 文案 widget 监听这个版本号；切换语言后 +1 触发重建。
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
@@ -53,19 +64,32 @@ class UiLocale {
   static bool _tablesLoaded = false;
 
   /// 启动 / store 变更时同步 code。加载表之前不发通知，避免首帧多一次重建。
+  ///
+  /// 真正切语言走 [load]：那里会等表就绪再原子提交。这里只在表已就绪（或 zh
+  /// 无需表）时同步，避免把 code 提前改成「新值 + 空表」的中间态。
   static void apply(AppSettings settings) {
-    currentCode = normalize(settings.uiLanguage);
+    final code = normalize(settings.uiLanguage);
+    if (code == 'zh' || _tablesLoaded) currentCode = code;
   }
 
-  /// 首次加载翻译表。zh 不需要任何资源；重复调用不会重复解析。
+  /// 切换界面语言并原子提交。zh 不需要任何资源；重复调用不会重复解析。
+  ///
+  /// 关键：await 加载表期间保持 [currentCode] 为旧值，`tr()` 仍用完整可用的
+  /// 旧表；表就绪后再一次性切 code 并 +revision，中间不会出现「新 code + 空表」
+  /// 的中文原文闪帧。并发/重复调用共享同一次加载，只有最后一次请求的目标生效。
   static Future<void> load(String code) async {
-    currentCode = normalize(code);
-    if (currentCode == 'zh' || _tablesLoaded) {
-      revision.value++;
-      return;
+    final target = normalize(code);
+    final seq = ++_loadSeq;
+    final needsTables = target != 'zh' && !_tablesLoaded;
+    if (needsTables) {
+      final loading = _loading ??= (debugLoadTables ?? _loadTables)()
+          .whenComplete(() => _loading = null);
+      await loading;
+      _tablesLoaded = true;
     }
-    await _loadTables();
-    _tablesLoaded = true;
+    // 加载期间若又有切换请求，旧请求到此为止：不切 code、不发重建通知。
+    if (seq != _loadSeq) return;
+    currentCode = target;
     revision.value++;
   }
 
@@ -172,6 +196,9 @@ class UiLocale {
     _phraseS2t.clear();
     _charS2t.clear();
     _tablesLoaded = false;
+    _loadSeq++;
+    _loading = null;
+    debugLoadTables = null;
     currentCode = 'zh';
     revision.value++;
   }

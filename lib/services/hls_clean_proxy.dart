@@ -55,12 +55,13 @@ class HlsCleanProxy {
   }
 
   Future<void> _handle(HttpRequest request) async {
+    Uri? upstream;
     try {
       if (request.uri.path != '/hls') {
         await _reply(request, 404, 'text/plain; charset=utf-8', 'not found');
         return;
       }
-      final upstream = Uri.tryParse(request.uri.queryParameters['u'] ?? '');
+      upstream = Uri.tryParse(request.uri.queryParameters['u'] ?? '');
       if (upstream == null ||
           (upstream.scheme != 'http' && upstream.scheme != 'https')) {
         await _reply(request, 400, 'text/plain; charset=utf-8', 'bad url');
@@ -83,12 +84,10 @@ class HlsCleanProxy {
         (buffer, chunk) => buffer..addAll(chunk),
       );
       if (response.statusCode != 200) {
-        await _reply(
-          request,
-          response.statusCode,
-          'text/plain; charset=utf-8',
-          utf8.decode(bytes, allowMalformed: true),
-        );
+        // 上游限流/鉴权失败：把错误体交给 mpv 只会让它当媒体解析失败。
+        // 重定向回源地址，让 mpv 用原始 headers 自己请求；最差和不开过滤
+        // 一样，但不会因为本机代理这一跳把本来能播的源弄成打不开。
+        await _redirectToSource(request, upstream);
         return;
       }
 
@@ -127,12 +126,31 @@ class HlsCleanProxy {
       );
     } on Object catch (e) {
       stderr.writeln('LcbHls: failed to clean playlist: $e');
+      // 代理拿不到上游（DNS/TLS/超时）：同样回退源地址，别让 mpv 吃 502。
+      if (upstream != null) {
+        try {
+          await _redirectToSource(request, upstream);
+          return;
+        } on Object {
+          // 客户端可能已经断开，退回尽力回复。
+        }
+      }
       try {
         await _reply(request, 502, 'text/plain; charset=utf-8', '$e');
       } on Object {
         // The client already went away.
       }
     }
+  }
+
+  /// 302 回源：mpv 跟随重定向到原始 HLS 地址，用 Media 上带的原始 headers
+  /// 重新请求。本机代理这一跳失败不该成为「这一集打不开」的原因。
+  static Future<void> _redirectToSource(HttpRequest request, Uri upstream) async {
+    final response = request.response;
+    response.statusCode = HttpStatus.movedTemporarily;
+    response.headers.set(HttpHeaders.locationHeader, upstream.toString());
+    response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+    await response.close();
   }
 
   static int _segmentCount(String playlist) =>

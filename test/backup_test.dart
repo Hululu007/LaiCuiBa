@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/services/backup.dart';
+import 'package:lai_cui_ba/services/short_drama_follow.dart';
 import 'package:lai_cui_ba/services/store.dart';
 
 void main() {
@@ -166,5 +167,51 @@ void main() {
     final left = await LcbBackup.list();
     expect(left, hasLength(1));
     expect(left.single.path, second.path);
+  });
+
+  test('短剧追更随备份往返，旧备份缺 key 不丢现有追更', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    const follow = ShortDramaFollow(
+      key: 'short-drama|nodejs_duoduo|short-42',
+      title: '测试短剧',
+      siteKey: 'nodejs_duoduo',
+      vodId: 'short-42',
+      season: 1,
+      episode: 12,
+      addedAt: 1000,
+    );
+    await store.addShortDramaFollow(follow);
+    expect(store.shortDramaFollows, hasLength(1));
+
+    final raw = store.exportBundle();
+    expect(raw['shortDramaFollows'], hasLength(1),
+        reason: '短剧追更必须进导出，和 follows 同属追更数据');
+
+    // 恢复到新 store：追更列表应完整回来。
+    SharedPreferences.setMockInitialValues({});
+    final fresh = await AppStore.load();
+    expect(fresh.shortDramaFollows, isEmpty);
+    await fresh.importBundle(Map<String, dynamic>.from(raw));
+    expect(fresh.shortDramaFollows, hasLength(1));
+    expect(fresh.shortDramaFollows.single.key, follow.key);
+    expect(fresh.shortDramaFollows.single.episode, 12);
+
+    // 旧备份没有 shortDramaFollows：保留现有追更，不能静默清空。
+    final legacy = Map<String, dynamic>.from(raw)..remove('shortDramaFollows');
+    await fresh.addShortDramaFollow(
+      const ShortDramaFollow(
+        key: 'short-drama|other|keep-me',
+        title: '已有追更',
+        siteKey: 'other',
+        vodId: 'keep-me',
+      ),
+    );
+    await fresh.importBundle(legacy);
+    expect(
+      fresh.shortDramaFollows.map((e) => e.key),
+      contains('short-drama|other|keep-me'),
+      reason: '缺 key 的旧备份不该丢掉已有短剧追更',
+    );
   });
 }

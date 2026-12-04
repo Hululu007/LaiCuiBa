@@ -2928,6 +2928,10 @@ class AppStore extends ChangeNotifier {
     'sources': [for (final source in _sources) source.toJson()],
     'current': _current,
     'follows': [for (final entry in _follows) entry.toJson()],
+    // 短剧追更只含公开的资源标识，和 follows 同属追更数据，一起备份。
+    'shortDramaFollows': [
+      for (final entry in _shortDramaFollows) entry.toJson(),
+    ],
     'history': [for (final entry in _history) entry.toJson()],
     'favorites': [for (final entry in _favorites) entry.toJson()],
     'favoriteFolders': [for (final entry in _favoriteFolders) entry.toJson()],
@@ -2959,6 +2963,10 @@ class AppStore extends ChangeNotifier {
     final follows = bundle.containsKey('follows')
         ? _listFrom(bundle['follows'], FollowEntry.fromJson)
         : List<FollowEntry>.from(_follows);
+    // 旧备份没有短剧追更；缺 key 时保留现状，升级不丢已有追更。
+    final shortDramaFollows = bundle.containsKey('shortDramaFollows')
+        ? _listFrom(bundle['shortDramaFollows'], ShortDramaFollow.fromJson)
+        : List<ShortDramaFollow>.from(_shortDramaFollows);
     final folders = _listFrom(
       bundle['favoriteFolders'],
       FavoriteFolder.fromJson,
@@ -2987,6 +2995,9 @@ class AppStore extends ChangeNotifier {
     _follows
       ..clear()
       ..addAll(follows);
+    _shortDramaFollows
+      ..clear()
+      ..addAll(shortDramaFollows);
     _settings = settings;
 
     final rawCurrent = bundle['current'];
@@ -3002,6 +3013,7 @@ class AppStore extends ChangeNotifier {
     await _persistFavorites();
     await _persistFolders();
     await _persistFollows();
+    await _persistShortDramaFollows();
     await _persistSettings();
     await _prefs.setString(_kCurrent, jsonEncode(_current));
     // A restored bundle is a populated install; without this the next launch
