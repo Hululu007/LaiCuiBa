@@ -55,9 +55,8 @@ flutter:
     - assets/widget_samples/
     - assets/pinyin.txt
     - assets/torrent_trackers.txt
-    # Posters the original app had already cached locally; used as fixture art
-    # so the home feed matches it frame by frame. Self-use only.
-    - assets/demo/
+    # assets/demo/ holds offline fixture posters for 1.1.9 layout diffs. It is
+    # intentionally NOT declared here: fixture art must never ship in a build.
 
   fonts:
     - family: LcbSerif

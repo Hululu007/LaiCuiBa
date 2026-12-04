@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,18 @@ import 'package:lai_cui_ba/core/assets.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('fixture posters are declared nowhere in the shipped asset list', () {
+    final declared = File('pubspec.yaml')
+        .readAsStringSync()
+        .split('\n')
+        .where((line) => RegExp(r'^\s*-\s*assets/').hasMatch(line));
+    expect(
+      declared.where((line) => line.contains('assets/demo/')),
+      isEmpty,
+      reason: '夹具海报只能留在仓库做离线对照，不能进发行包',
+    );
+  });
 
   test('asset bundle ships the extracted resources', () async {
     for (final key in [
