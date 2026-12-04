@@ -238,12 +238,17 @@ class PosterCard extends StatefulWidget {
     this.width = LcbMetrics.posterWidth,
     this.onTap,
     this.onMore,
+    this.showYear = false,
   });
 
   final MediaItem item;
   final double width;
   final VoidCallback? onTap;
   final ValueChanged<Offset>? onMore;
+
+  /// 自定义组件区域「视图调整 → 显示年份」：在标题尾部拼出年份，
+  /// 不加第二行，避免破坏 rail 预留的 20px 标题槽。
+  final bool showYear;
 
   @override
   State<PosterCard> createState() => _PosterCardState();
@@ -347,16 +352,29 @@ class _PosterCardState extends State<PosterCard> {
                 ClipRect(
                   child: SizedBox(
                     height: 20,
-                    child: Text(
-                      widget.item.title,
+                    child: Text.rich(
+                      TextSpan(
+                        style: const TextStyle(
+                          fontSize: 14,
+                          height: 1.43,
+                          fontWeight: FontWeight.w500,
+                          color: LcbColors.text,
+                        ),
+                        children: [
+                          TextSpan(text: widget.item.title),
+                          if (widget.showYear && widget.item.year != null)
+                            TextSpan(
+                              text: ' · ${widget.item.year}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w400,
+                                color: LcbColors.textSecondary,
+                              ),
+                            ),
+                        ],
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        height: 1.43,
-                        fontWeight: FontWeight.w500,
-                        color: LcbColors.text,
-                      ),
                     ),
                   ),
                 ),

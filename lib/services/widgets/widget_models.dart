@@ -6,10 +6,13 @@
 library;
 
 /// 区域展示方式，slug 会写进设置，中文只用于界面。
+/// 视图文案按 1.1.9「选择视图」弹框对齐；slug 保持旧值不动，存量设置照常读。
+/// rail 画横版封面卡片、grid 画 2:3 竖版海报、list 是左侧海报+右侧信息，
+/// hero 是页面顶部的轮播，四种都有真实渲染，不是占位。
 enum SectionView {
-  rail('rail', '顶部横排'),
-  grid('grid', '网格排列'),
-  list('list', '列表排列'),
+  rail('rail', '横向卡片'),
+  grid('grid', '竖向卡片'),
+  list('list', '侧边信息卡'),
   hero('hero', '轮播图');
 
   const SectionView(this.slug, this.label);
@@ -22,6 +25,27 @@ enum SectionView {
         (view) => view.slug == raw,
         orElse: () => SectionView.rail,
       );
+}
+
+/// 卡片大小，对应 1.1.9「视图调整 → 卡片大小」的小 / 中 / 大。
+/// 只存 slug，界面文案单独维护。
+enum CardSize {
+  small('small', '小', 0.82),
+  medium('medium', '中', 1.0),
+  large('large', '大', 1.18);
+
+  const CardSize(this.slug, this.label, this.scale);
+
+  final String slug;
+  final String label;
+
+  /// 相对基准卡片宽度的倍率，渲染层据此缩放海报。
+  final double scale;
+
+  static CardSize parse(String raw) => CardSize.values.firstWhere(
+    (size) => size.slug == raw,
+    orElse: () => CardSize.small,
+  );
 }
 
 /// 区域数据来源。组件仓库和 TMDB 还没有真数据源时，界面照原版摆出这两个
@@ -54,6 +78,10 @@ class PageSection {
     this.widgetId = '',
     this.moduleId = '',
     this.params = const {},
+    this.showSort = false,
+    this.showTitle = true,
+    this.showYear = true,
+    this.cardSize = CardSize.small,
   });
 
   final String id;
@@ -72,6 +100,12 @@ class PageSection {
   /// 数据源函数的运行时参数（搜索框等填进来的值）。
   final Map<String, dynamic> params;
 
+  /// 1.1.9「视图调整」：排序/标题/年份开关与卡片大小，真正影响渲染。
+  final bool showSort;
+  final bool showTitle;
+  final bool showYear;
+  final CardSize cardSize;
+
   PageSection copyWith({
     String? title,
     SectionView? view,
@@ -81,6 +115,10 @@ class PageSection {
     String? widgetId,
     String? moduleId,
     Map<String, dynamic>? params,
+    bool? showSort,
+    bool? showTitle,
+    bool? showYear,
+    CardSize? cardSize,
   }) => PageSection(
     id: id,
     title: title ?? this.title,
@@ -91,6 +129,10 @@ class PageSection {
     widgetId: widgetId ?? this.widgetId,
     moduleId: moduleId ?? this.moduleId,
     params: params ?? this.params,
+    showSort: showSort ?? this.showSort,
+    showTitle: showTitle ?? this.showTitle,
+    showYear: showYear ?? this.showYear,
+    cardSize: cardSize ?? this.cardSize,
   );
 
   Map<String, dynamic> toJson() => {
@@ -103,6 +145,10 @@ class PageSection {
     'widgetId': widgetId,
     'moduleId': moduleId,
     'params': params,
+    'showSort': showSort,
+    'showTitle': showTitle,
+    'showYear': showYear,
+    'cardSize': cardSize.slug,
   };
 
   factory PageSection.fromJson(Map<String, dynamic> json) => PageSection(
@@ -118,6 +164,11 @@ class PageSection {
       for (final entry in ((json['params'] as Map?) ?? const {}).entries)
         if (entry.key is String) '${entry.key}': entry.value,
     },
+    // 旧设置没有这四个键：回退到原版默认（排序关、标题/年份开、小卡片）。
+    showSort: json['showSort'] as bool? ?? false,
+    showTitle: json['showTitle'] as bool? ?? true,
+    showYear: json['showYear'] as bool? ?? true,
+    cardSize: CardSize.parse(json['cardSize'] as String? ?? ''),
   );
 }
 
@@ -158,6 +209,10 @@ class CustomPage {
     required this.id,
     this.name = '',
     this.iconId = '',
+
+    /// 从本机图片选的页面图标：IconPacks 复制后的绝对路径。内置图标包用
+    /// [iconId]，本机图片用这里，二者互斥。
+    this.iconPath = '',
     this.translucent = false,
     this.carousel = const CarouselConfig(),
     this.sections = const [],
@@ -166,6 +221,7 @@ class CustomPage {
   final String id;
   final String name;
   final String iconId;
+  final String iconPath;
 
   /// 原版「页面底色会变成半透明，背景图从下面透出来；…只保存在本机」。
   final bool translucent;
@@ -177,6 +233,7 @@ class CustomPage {
   CustomPage copyWith({
     String? name,
     String? iconId,
+    String? iconPath,
     bool? translucent,
     CarouselConfig? carousel,
     List<PageSection>? sections,
@@ -184,6 +241,7 @@ class CustomPage {
     id: id,
     name: name ?? this.name,
     iconId: iconId ?? this.iconId,
+    iconPath: iconPath ?? this.iconPath,
     translucent: translucent ?? this.translucent,
     carousel: carousel ?? this.carousel,
     sections: sections ?? this.sections,
@@ -195,6 +253,7 @@ class CustomPage {
     'id': id,
     'name': name,
     'iconId': iconId,
+    'iconPath': iconPath,
     'translucent': translucent,
     'carousel': carousel.toJson(),
     'sections': [for (final section in sections) section.toJson()],
@@ -204,6 +263,7 @@ class CustomPage {
     id: json['id'] as String? ?? '',
     name: json['name'] as String? ?? '',
     iconId: json['iconId'] as String? ?? '',
+    iconPath: json['iconPath'] as String? ?? '',
     translucent: json['translucent'] as bool? ?? false,
     carousel: CarouselConfig.fromJson(json['carousel']),
     sections: [

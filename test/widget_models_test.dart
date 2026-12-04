@@ -30,6 +30,10 @@ void main() {
           categoryName: '电影',
           widgetId: 'w1',
           moduleId: 'popular',
+          showSort: true,
+          showTitle: false,
+          showYear: true,
+          cardSize: CardSize.large,
         ),
         PageSection(
           id: 's2',
@@ -52,7 +56,22 @@ void main() {
     expect(restored.sections.first.categoryId, '1');
     expect(restored.sections.first.widgetId, 'w1');
     expect(restored.sections.first.moduleId, 'popular');
+    expect(restored.sections.first.showSort, isTrue);
+    expect(restored.sections.first.showTitle, isFalse);
+    expect(restored.sections.first.showYear, isTrue);
+    expect(restored.sections.first.cardSize, CardSize.large);
     expect(restored.sections.last.source, SectionSource.tmdb);
+  });
+
+  test('视图调整字段缺省按原版默认：排序关、标题/年份开、小卡片', () {
+    final section = PageSection.fromJson({'id': 's'});
+    expect(section.showSort, isFalse);
+    expect(section.showTitle, isTrue);
+    expect(section.showYear, isTrue);
+    expect(section.cardSize, CardSize.small);
+    // 坏 slug 也退回安全默认，不崩。
+    final bad = PageSection.fromJson({'id': 's', 'cardSize': 'nonsense'});
+    expect(bad.cardSize, CardSize.small);
   });
 
   test('老配置没有轮播字段时默认关闭，enabled 但没数据源也不画 Banner', () {

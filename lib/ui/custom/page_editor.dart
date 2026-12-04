@@ -1,13 +1,19 @@
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart'
+    show XTypeGroup, openFile;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/app_icons.dart';
+import '../../services/icon_packs.dart';
 import '../../services/spider_client.dart';
 import '../../services/tmdb.dart';
 import '../../services/widgets/widget_center.dart';
 import '../../services/widgets/widget_models.dart';
+import 'section_wizard.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
 
@@ -75,6 +81,7 @@ class _PageEditorState extends State<PageEditorContent> {
     text: widget.page?.name ?? '',
   );
   late String _iconId = widget.page?.iconId ?? '';
+  late String _iconPath = widget.page?.iconPath ?? '';
   late final bool _translucent = widget.page?.translucent ?? false;
   late CarouselConfig _carousel = widget.page?.carousel ?? const CarouselConfig();
   late List<PageSection> _sections = [
@@ -103,6 +110,7 @@ class _PageEditorState extends State<PageEditorContent> {
       id: widget.page?.id ?? newPageId(),
       name: _name.text.trim(),
       iconId: _iconId,
+      iconPath: _iconPath,
       translucent: _translucent,
       carousel: _carousel,
       sections: _sections,
@@ -117,75 +125,84 @@ class _PageEditorState extends State<PageEditorContent> {
     Navigator.of(context).pop(true);
   }
 
+  /// 原版「页面图标」弹框只有三项：图标包 / 从相册选择 / 从文件选择。
+  /// 选中内置图标包后进入 6 列网格；相册与文件都落到本机图片，不造图标 id。
   Future<void> _pickIcon() async {
+    final choice = await showRemoteDialog<String>(
+      context: context,
+      builder: (_) => const _IconSourceDialog(),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == '图标包') {
+      await _pickPackIcon();
+      return;
+    }
+    await _pickLocalIcon(choice);
+  }
+
+  Future<void> _pickPackIcon() async {
     final icons = await loadAppIcons();
     if (!mounted) return;
     final picked = await showRemoteDialog<String>(
       context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('页面图标'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(ctx).pop(''),
-            child: const Text('默认图标'),
-          ),
-          for (final icon in icons)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(ctx).pop(icon.id),
-              child: Text(icon.name),
-            ),
-        ],
-      ),
+      builder: (_) => _IconPackDialog(icons: icons, current: _iconId),
     );
-    if (picked != null) setState(() => _iconId = picked);
+    if (picked != null && mounted) setState(() => _iconId = picked);
   }
 
+  /// 「从相册选择」「从文件选择」在桌面端都是选一张本机图片；原版把相册
+  /// 与文件分开，桌面没有相册概念，但落盘与持久化走同一条真实路径。
+  Future<void> _pickLocalIcon(String label) async {
+    try {
+      final path = await pickWidgetPageIcon(context, label);
+      if (path == null || !mounted) return;
+      setState(() {
+        _iconId = '';
+        _iconPath = path;
+      });
+    } on IconPackException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    }
+  }
+
+  /// 原版「页面名称」弹框：输入框带清除、整条紫色「确定」，右上 × 关闭。
   Future<void> _editName() async {
-    final controller = TextEditingController(text: _name.text);
     final picked = await showRemoteDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('名称'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(isDense: true),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: const Text('完成'),
-          ),
-        ],
-      ),
+      builder: (_) => _PageNameDialog(initial: _name.text),
     );
     if (picked == null) return;
     setState(() => _name.text = picked);
   }
 
+  /// 1.1.9 的三个独立弹框依次弹出：选择视图 → 选择数据源 → 配置视图。
+  /// 任一步取消就整条作废，绝不带着半截配置落盘。
+  Future<PageSection?> _pickSection({
+    required List<SpiderClass> categories,
+    PageSection? initial,
+    bool heroOnly = false,
+  }) async {
+    final view = heroOnly
+        ? SectionView.hero
+        : await showViewPicker(context, initial: initial?.view);
+    if (view == null || !mounted) return null;
+    final choice = await showDataSourcePicker(context, categories: categories);
+    if (choice == null || !mounted) return null;
+    return showViewConfig(
+      context,
+      choice: choice,
+      view: view,
+      initial: initial,
+      heroOnly: heroOnly,
+    );
+  }
+
   Future<void> _addSection() async {
     final categories = await _categories;
     if (!mounted) return;
-    if (categories.isEmpty) {
-      setState(() => _error = '这个资源没有分类，先给资源加一个可用的站点');
-      return;
-    }
-    final edited = await showRemoteDialog<PageSection>(
-      context: context,
-      builder: (_) => _SectionEditor(
-        categories: categories,
-        section: PageSection(
-          id: newSectionId(),
-          categoryId: categories.first.typeId,
-          categoryName: categories.first.name,
-        ),
-      ),
-    );
-    if (edited == null) return;
+    final edited = await _pickSection(categories: categories);
+    if (edited == null || !mounted) return;
     setState(() {
       _sections = [..._sections, edited];
       _error = null;
@@ -196,40 +213,25 @@ class _PageEditorState extends State<PageEditorContent> {
     final original = _sections[index];
     final categories = await _categories;
     if (!mounted) return;
-    final edited = await showRemoteDialog<PageSection>(
-      context: context,
-      builder: (_) => _SectionEditor(
-        categories: categories,
-        section: original,
-      ),
+    final edited = await _pickSection(
+      categories: categories,
+      initial: original,
     );
-    if (edited == null) return;
+    if (edited == null || !mounted) return;
     setState(() => _sections = [
       for (var i = 0; i < _sections.length; i++)
         if (i == index) edited else _sections[i],
     ]);
   }
 
-  /// 轮播图的数据源和组件区域共用一套取数出口；这里只是把展示方式固定为
-  /// 轮播，避免用户选了网格却发现页面顶部仍然画 Banner。
+  /// 轮播图共用同一套弹框，只是展示方式固定为轮播，不再让用户先选视图。
   Future<void> _editCarousel() async {
     final categories = await _categories;
     if (!mounted) return;
-    final section = _carousel.section ??
-        PageSection(
-          id: newSectionId(),
-          title: '轮播图',
-          view: SectionView.hero,
-          categoryId: categories.isNotEmpty ? categories.first.typeId : '',
-          categoryName: categories.isNotEmpty ? categories.first.name : '',
-        );
-    final edited = await showRemoteDialog<PageSection>(
-      context: context,
-      builder: (_) => _SectionEditor(
-        categories: categories,
-        section: section,
-        heroOnly: true,
-      ),
+    final edited = await _pickSection(
+      categories: categories,
+      initial: _carousel.section,
+      heroOnly: true,
     );
     if (edited == null || !mounted) return;
     setState(() => _carousel = CarouselConfig(
@@ -284,11 +286,7 @@ class _PageEditorState extends State<PageEditorContent> {
         _card([
           _editorRow(
             title: '图标',
-            trailing: const Icon(
-              CupertinoIcons.square_grid_2x2,
-              size: 16,
-              color: LcbColors.settingsQuiet,
-            ),
+            trailing: _PageIconGlyph(iconId: _iconId, iconPath: _iconPath),
             onTap: _pickIcon,
           ),
           _editorRow(title: '名称', value: name, onTap: _editName),
@@ -309,9 +307,18 @@ class _PageEditorState extends State<PageEditorContent> {
                   const Spacer(),
                   Switch(
                     value: _carousel.enabled,
-                    onChanged: (value) => setState(
-                      () => _carousel = _carousel.copyWith(enabled: value),
-                    ),
+                    onChanged: (value) {
+                      if (!value) {
+                        // 关闭是纯状态切换，不需要数据源。
+                        setState(
+                          () => _carousel = _carousel.copyWith(enabled: false),
+                        );
+                        return;
+                      }
+                      // 打开时联动选数据源：_editCarousel 只在选成功才置
+                      // enabled=true，取消弹框就停在关闭，绝不留下空轮播。
+                      _editCarousel();
+                    },
                   ),
                 ],
               ),
@@ -438,6 +445,450 @@ String _carouselLabel(PageSection? section) {
   };
 }
 
+/// 1.1.9「页面图标」弹框：三项，浅灰圆角分组，右上 × 关闭。
+class _IconSourceDialog extends StatelessWidget {
+  const _IconSourceDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      child: SizedBox(
+        width: 460,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 18, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Text(
+                    '页面图标',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: LcbColors.text,
+                    ),
+                  ),
+                  const Spacer(),
+                  _DialogClose(onTap: () => Navigator.of(context).pop()),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF6F6F8),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    for (final label in const [
+                      '图标包',
+                      '从相册选择',
+                      '从文件选择',
+                    ]) ...[
+                      _SourceChoice(
+                        label: label,
+                        onTap: () => Navigator.of(context).pop(label),
+                      ),
+                      if (label != '从文件选择')
+                        const Divider(
+                          indent: 16,
+                          endIndent: 16,
+                          height: 1,
+                          color: Color(0xFFECECF0),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SourceChoice extends StatelessWidget {
+  const _SourceChoice({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 50,
+    child: RemoteGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 14.5, color: LcbColors.text),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _DialogClose extends StatelessWidget {
+  const _DialogClose({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: Container(
+      width: 28,
+      height: 28,
+      decoration: const BoxDecoration(
+        color: Color(0xFFF1F1F4),
+        shape: BoxShape.circle,
+      ),
+      child: const Icon(
+        Icons.close,
+        size: 15,
+        color: LcbColors.settingsQuiet,
+      ),
+    ),
+  );
+}
+
+/// 1.1.9「图标包」弹框：包名下拉 + 搜索 + 6 列图标网格。内置包即 assets 里
+/// 随应用分发的「派大星图标包」，不做一个点开没内容的假下拉。
+class _IconPackDialog extends StatefulWidget {
+  const _IconPackDialog({required this.icons, required this.current});
+
+  final List<AppIcon> icons;
+  final String current;
+
+  @override
+  State<_IconPackDialog> createState() => _IconPackDialogState();
+}
+
+class _IconPackDialogState extends State<_IconPackDialog> {
+  final TextEditingController _search = TextEditingController();
+  String _filter = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final icons = widget.icons
+        .where(
+          (icon) =>
+              _filter.isEmpty ||
+              icon.name.toLowerCase().contains(_filter) ||
+              icon.id.toLowerCase().contains(_filter),
+        )
+        .toList();
+    return Dialog(
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      child: SizedBox(
+        width: 560,
+        height: 540,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 18, 18, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Text(
+                    '图标包',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: LcbColors.text,
+                    ),
+                  ),
+                  const Spacer(),
+                  _DialogClose(onTap: () => Navigator.of(context).pop()),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  border: Border.all(color: const Color(0xFFE2E2E6)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Text(
+                  '派大星图标包',
+                  style: TextStyle(fontSize: 14.5, color: LcbColors.text),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _search,
+                onChanged: (value) =>
+                    setState(() => _filter = value.trim().toLowerCase()),
+                decoration: const InputDecoration(
+                  hintText: '搜索图标名称',
+                  prefixIcon: Icon(Icons.search, size: 17),
+                  filled: true,
+                  fillColor: Color(0xFFF6F6F8),
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderSide: BorderSide.none,
+                    borderRadius: BorderRadius.all(Radius.circular(10)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Expanded(
+                child: icons.isEmpty
+                    ? const Center(
+                        child: Text(
+                          '没有找到图标',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: LcbColors.textSecondary,
+                          ),
+                        ),
+                      )
+                    : GridView.builder(
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 6,
+                          mainAxisSpacing: 10,
+                          crossAxisSpacing: 10,
+                          childAspectRatio: 0.82,
+                        ),
+                        itemCount: icons.length,
+                        itemBuilder: (context, index) {
+                          final icon = icons[index];
+                          return _PackIconTile(
+                            icon: icon,
+                            selected: icon.id == widget.current,
+                            onTap: () => Navigator.of(context).pop(icon.id),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PackIconTile extends StatelessWidget {
+  const _PackIconTile({
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AppIcon icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: Container(
+      decoration: BoxDecoration(
+        color: selected ? LcbColors.primaryContainer : const Color(0xFFF6F6F8),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Image.asset(icon.assetPath, width: 40, height: 40, fit: BoxFit.contain),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            child: Text(
+              icon.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10.5,
+                color: LcbColors.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// 1.1.9「页面名称」弹框：灰底输入框带清除按钮，整条紫色「确定」。
+class _PageNameDialog extends StatefulWidget {
+  const _PageNameDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_PageNameDialog> createState() => _PageNameDialogState();
+}
+
+class _PageNameDialogState extends State<_PageNameDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      child: SizedBox(
+        width: 460,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 18, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Text(
+                    '页面名称',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: LcbColors.text,
+                    ),
+                  ),
+                  const Spacer(),
+                  _DialogClose(onTap: () => Navigator.of(context).pop()),
+                ],
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _controller,
+                autofocus: true,
+                decoration: InputDecoration(
+                  filled: true,
+                  fillColor: const Color(0xFFF6F6F8),
+                  isDense: true,
+                  border: const OutlineInputBorder(
+                    borderSide: BorderSide.none,
+                    borderRadius: BorderRadius.all(Radius.circular(10)),
+                  ),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                  suffixIcon: _controller.text.isEmpty
+                      ? null
+                      : GestureDetector(
+                          onTap: () => setState(() => _controller.clear()),
+                          child: const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: Icon(
+                              Icons.cancel,
+                              size: 16,
+                              color: LcbColors.settingsQuiet,
+                            ),
+                          ),
+                        ),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () =>
+                      Navigator.of(context).pop(_controller.text.trim()),
+                  child: const Text('确定'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 编辑器「图标」行右侧的真实预览：本机图片优先，其次内置包，最后四宫格。
+class _PageIconGlyph extends StatelessWidget {
+  const _PageIconGlyph({required this.iconId, required this.iconPath});
+
+  final String iconId;
+  final String iconPath;
+
+  @override
+  Widget build(BuildContext context) {
+    if (iconPath.isNotEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: Image.file(
+          File(iconPath),
+          width: 20,
+          height: 20,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => const _DefaultIconGlyph(),
+        ),
+      );
+    }
+    if (iconId.isNotEmpty) {
+      return Image.asset(
+        'assets/app_icons/$iconId.webp',
+        width: 20,
+        height: 20,
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) => const _DefaultIconGlyph(),
+      );
+    }
+    return const _DefaultIconGlyph();
+  }
+}
+
+class _DefaultIconGlyph extends StatelessWidget {
+  const _DefaultIconGlyph();
+
+  @override
+  Widget build(BuildContext context) => const Icon(
+    CupertinoIcons.square_grid_2x2,
+    size: 16,
+    color: LcbColors.settingsQuiet,
+  );
+}
+
+/// 「从相册选择 / 从文件选择」共用一条真实落盘路径：复制图片到本机 icons
+/// 目录，返回稳定路径写进页面设置。桌面端没有相册，二者都打开文件选择器。
+Future<String?> pickWidgetPageIcon(BuildContext context, String label) async {
+  final file = await openFile(
+    acceptedTypeGroups: const [
+      XTypeGroup(
+        label: '图片',
+        extensions: ['webp', 'png', 'jpg', 'jpeg', 'gif', 'bmp'],
+      ),
+    ],
+  );
+  if (file == null) return null;
+  return IconPacks.applyFile('widget-page', file.path);
+}
+
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel(this.text);
 
@@ -525,237 +976,3 @@ class _SectionRow extends StatelessWidget {
       );
 }
 
-class _SectionEditor extends StatefulWidget {
-  const _SectionEditor({
-    required this.categories,
-    required this.section,
-    this.heroOnly = false,
-  });
-
-  final List<SpiderClass> categories;
-  final PageSection section;
-
-  /// 页面顶部的轮播图只选数据源，展示方式固定为原版的轮播。
-  final bool heroOnly;
-
-  @override
-  State<_SectionEditor> createState() => _SectionEditorState();
-}
-
-class _SectionEditorState extends State<_SectionEditor> {
-  late final TextEditingController _title = TextEditingController(
-    text: widget.section.title,
-  );
-  late SectionView _view = widget.section.view;
-  late SectionSource _source = widget.section.source;
-  late String _categoryId = widget.section.categoryId;
-  late final List<WidgetInfo> _widgets = WidgetCenter.widgets(
-    StoreScope.of(context),
-  );
-  late String _widgetId = widget.section.widgetId.isNotEmpty
-      ? widget.section.widgetId
-      : (_widgets.isNotEmpty ? _widgets.first.id : '');
-  late String _moduleId = widget.section.moduleId.isNotEmpty
-      ? widget.section.moduleId
-      : (_widgets.isNotEmpty && _widgets.first.modules.isNotEmpty
-          ? _widgets.first.modules.first.id
-          : '');
-
-  @override
-  void dispose() {
-    _title.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final categories = widget.categories;
-    final selectedCategory = categories.any((c) => c.typeId == _categoryId)
-        ? _categoryId
-        : (categories.isNotEmpty ? categories.first.typeId : null);
-    return AlertDialog(
-      title: Text(widget.heroOnly ? '选择轮播数据源' : '组件区域'),
-      content: SizedBox(
-        width: 380,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (!widget.heroOnly) ...[
-              TextField(
-                controller: _title,
-                decoration: const InputDecoration(
-                  labelText: '组件标题（可留空）',
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<SectionView>(
-                initialValue: _view,
-                decoration: const InputDecoration(
-                  labelText: '展示方式',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final view in SectionView.values)
-                    DropdownMenuItem(value: view, child: Text(view.label)),
-                ],
-                onChanged: (value) => setState(() => _view = value ?? _view),
-              ),
-              const SizedBox(height: 12),
-            ],
-            DropdownButtonFormField<SectionSource>(
-              initialValue: _source,
-              decoration: const InputDecoration(
-                labelText: '数据来自',
-                border: OutlineInputBorder(),
-              ),
-              items: [
-                for (final source in SectionSource.values)
-                  DropdownMenuItem(
-                    value: source,
-                    child: Text(source.label),
-                  ),
-              ],
-              onChanged: (value) => setState(() => _source = value ?? _source),
-            ),
-            if (_source == SectionSource.category) ...[
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: selectedCategory,
-                decoration: const InputDecoration(
-                  labelText: '资源分类',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final category in categories)
-                    DropdownMenuItem(
-                      value: category.typeId,
-                      child: Text(category.name),
-                    ),
-                ],
-                onChanged: (value) => setState(() => _categoryId = value ?? ''),
-              ),
-            ],
-            if (_source == SectionSource.tmdb) ...[
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: TmdbPreset.presets.any(
-                  (preset) => preset.slug == _categoryId,
-                )
-                    ? _categoryId
-                    : TmdbPreset.presets.first.slug,
-                decoration: const InputDecoration(
-                  labelText: 'TMDB 片单',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final preset in TmdbPreset.presets)
-                    DropdownMenuItem(
-                      value: preset.slug,
-                      child: Text(preset.label),
-                    ),
-                ],
-                onChanged: (value) => setState(
-                  () => _categoryId = value ?? TmdbPreset.presets.first.slug,
-                ),
-              ),
-            ],
-            if (_source == SectionSource.widget) ...[
-              const SizedBox(height: 12),
-              if (_widgets.isEmpty)
-                const Text(
-                  '还没有导入组件仓库。可以在 设置 → 自定义页面 → 组件仓库 里导入。',
-                  style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
-                )
-              else ...[
-                DropdownButtonFormField<String>(
-                  initialValue: _widgets.any((w) => w.id == _widgetId)
-                      ? _widgetId
-                      : _widgets.first.id,
-                  decoration: const InputDecoration(
-                    labelText: '组件',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final widget in _widgets)
-                      DropdownMenuItem(
-                        value: widget.id,
-                        child: Text(widget.displayName),
-                      ),
-                  ],
-                  onChanged: (value) {
-                    final picked = _widgets.firstWhere(
-                      (widget) => widget.id == value,
-                      orElse: () => _widgets.first,
-                    );
-                    setState(() {
-                      _widgetId = picked.id;
-                      _moduleId = picked.modules.isNotEmpty
-                          ? picked.modules.first.id
-                          : '';
-                    });
-                  },
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: _moduleId,
-                  decoration: const InputDecoration(
-                    labelText: '数据源',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final module in _widgets
-                        .firstWhere(
-                          (widget) => widget.id == _widgetId,
-                          orElse: () => _widgets.first,
-                        )
-                        .modules)
-                      DropdownMenuItem(
-                        value: module.id,
-                        child: Text(module.title),
-                      ),
-                  ],
-                  onChanged: (value) => setState(() => _moduleId = value ?? ''),
-                ),
-              ],
-            ],
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        TextButton(
-          onPressed: () {
-            final category = categories.firstWhere(
-              (candidate) => candidate.typeId == _categoryId,
-              orElse: () => const SpiderClass(typeId: '', name: ''),
-            );
-            Navigator.of(context).pop(
-              widget.section.copyWith(
-                title: widget.heroOnly ? '轮播图' : _title.text.trim(),
-                view: widget.heroOnly ? SectionView.hero : _view,
-                source: _source,
-                // TMDB 的 movie/tv 片单选择也放在 categoryId，区域列表靠它取真数据。
-                categoryId: switch (_source) {
-                  SectionSource.category => category.typeId,
-                  SectionSource.tmdb => _categoryId,
-                  SectionSource.widget => '',
-                },
-                categoryName: _source == SectionSource.category
-                    ? category.name
-                    : '',
-                widgetId: _source == SectionSource.widget ? _widgetId : '',
-                moduleId: _source == SectionSource.widget ? _moduleId : '',
-              ),
-            );
-          },
-          child: const Text('保存'),
-        ),
-      ],
-    );
-  }
-}
