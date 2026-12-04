@@ -75,12 +75,14 @@ void main() {
     }
   });
 
-  testWidgets('还没有图标包时给出空态和导入入口', (tester) async {
+  testWidgets('内置派大星图标包按 1.1.9 列在首位，导入入口在页头', (tester) async {
     IconPacks.directoryOverride = dir;
     final store = await AppStore.load();
     await _openIconPacksPage(tester, store);
 
-    expect(find.text('还没有图标包'), findsOneWidget);
+    expect(find.text('派大星图标包'), findsOneWidget);
+    expect(find.text('39 个图标 · 内置'), findsOneWidget);
+    expect(find.text('还没有图标包'), findsNothing);
     expect(
       find.text('ZIP 图标保存在本机，链接图标按需联网加载，编辑资源时选“图标包”即可使用。'),
       findsOneWidget,
@@ -91,6 +93,23 @@ void main() {
     expect(find.text('导入源图标包'), findsOneWidget);
     expect(find.text('从本地 ZIP 导入'), findsOneWidget);
     expect(find.text('从 JSON 链接导入'), findsOneWidget);
+  });
+
+  testWidgets('内置图标包是只读行，点击和长按都不会改名或删除', (tester) async {
+    IconPacks.directoryOverride = dir;
+    final store = await AppStore.load();
+    await _openIconPacksPage(tester, store);
+
+    await tester.tap(find.text('派大星图标包'));
+    await tester.pumpAndSettle();
+    expect(find.text('图标包名称'), findsNothing);
+    expect(find.text('删除图标包'), findsNothing);
+
+    await tester.longPress(find.text('派大星图标包'));
+    await tester.pumpAndSettle();
+    expect(find.text('图标包名称'), findsNothing);
+    expect(find.text('删除图标包'), findsNothing);
+    expect(find.text('派大星图标包'), findsOneWidget);
   });
 
   testWidgets('源图标包列表能命名，也能删：删除前先说清影响面', (tester) async {
@@ -123,7 +142,9 @@ void main() {
     await tester.pumpAndSettle();
     await _flush(tester);
     expect(find.text('图标包已删除'), findsOneWidget);
-    expect(find.text('还没有图标包'), findsOneWidget);
+    expect(find.text('猫咪'), findsNothing);
+    // 内置包不随用户导入包一起消失。
+    expect(find.text('派大星图标包'), findsOneWidget);
   });
 
   testWidgets('更换图标里有图标包分区、搜索和选择图标文件', (tester) async {

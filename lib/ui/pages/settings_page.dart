@@ -12,6 +12,7 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart' show AppSettings, MediaItem, SourceInfo;
 import '../../services/ai/subtitle_translate.dart' show AiTranslationConfig;
+import '../../services/app_icons.dart' show loadAppIconPackName, loadAppIcons;
 import '../../services/app_update.dart' show AppUpdateChecker;
 import '../../services/badge_rule.dart';
 import '../../services/custom_fonts.dart';
@@ -3878,6 +3879,7 @@ class _Row extends StatefulWidget {
     this.onLongPress,
     this.plainIcon = false,
     this.squareIcon = false,
+    this.readOnly = false,
   });
 
   final IconData icon;
@@ -3913,6 +3915,9 @@ class _Row extends StatefulWidget {
   /// 组件仓库行用原版的圆角方图标，不是其他设置项的圆形图标。
   final bool squareIcon;
 
+  /// 内置图标包这类只读行：保留原版外观，但不画手型、不响应点击/长按。
+  final bool readOnly;
+
   @override
   State<_Row> createState() => _RowState();
 }
@@ -3933,13 +3938,14 @@ class _RowState extends State<_Row> {
   Widget build(BuildContext context) {
     final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
     return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
+      cursor:
+          widget.readOnly ? SystemMouseCursors.basic : SystemMouseCursors.click,
+      onEnter: widget.readOnly ? null : (_) => setState(() => _hover = true),
+      onExit: widget.readOnly ? null : (_) => setState(() => _hover = false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _handleTap,
-        onLongPress: widget.onLongPress,
+        onTap: widget.readOnly ? null : _handleTap,
+        onLongPress: widget.readOnly ? null : widget.onLongPress,
         child: Container(
           height: widget.subtitle != null
               ? LcbMetrics.settingsRowHeight
@@ -4860,6 +4866,8 @@ class _IconPacksSection extends StatefulWidget {
 
 class _IconPacksSectionState extends State<_IconPacksSection> {
   List<IconPack> _packs = const [];
+  int _builtinIconCount = 0;
+  String? _builtinPackName;
   String? _message;
   bool _busy = false;
 
@@ -4871,8 +4879,16 @@ class _IconPacksSectionState extends State<_IconPacksSection> {
 
   Future<void> _reload() async {
     final packs = IconPacks.load();
+    // 原版把随包分发的「派大星图标包」也列在这里；数量读真实清单，
+    // 清单损坏时就不画这一行，绝不写一个写死的 39。
+    final builtinCount = (await loadAppIcons()).length;
+    final builtinName = await loadAppIconPackName();
     if (!mounted) return;
-    setState(() => _packs = packs);
+    setState(() {
+      _packs = packs;
+      _builtinIconCount = builtinCount;
+      _builtinPackName = builtinName;
+    });
   }
 
   Future<void> _import() async {
@@ -4988,11 +5004,26 @@ class _IconPacksSectionState extends State<_IconPacksSection> {
 
   @override
   Widget build(BuildContext context) {
+    final builtinName = _builtinPackName?.trim() ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const _GroupLabel('图标包'),
-        if (_packs.isEmpty)
+        if (_builtinIconCount > 0) ...[
+          _Group(
+            rows: [
+              _Row(
+                icon: CupertinoIcons.square_stack_3d_down_right,
+                color: LcbColors.sysPurple,
+                title: builtinName.isEmpty ? '内置图标包' : builtinName,
+                subtitle: '$_builtinIconCount 个图标 · 内置',
+                readOnly: true,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (_packs.isEmpty && _builtinIconCount == 0)
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 10, vertical: 18),
             child: LText(

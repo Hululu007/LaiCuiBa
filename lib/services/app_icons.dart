@@ -20,6 +20,14 @@ class AppIcon {
 }
 
 List<AppIcon>? _cache;
+String? _packName;
+
+/// The name inside the manifest, so settings can show the pack's real name
+/// instead of duplicating a literal from the original screenshot.
+Future<String?> loadAppIconPackName() async {
+  await loadAppIcons();
+  return _packName;
+}
 
 /// Loads and caches the bundled pack. A broken or missing manifest yields an
 /// empty list rather than throwing: a picker with nothing to show is a visible
@@ -30,6 +38,7 @@ Future<List<AppIcon>> loadAppIcons() async {
   try {
     final raw = await rootBundle.loadString('assets/app_icons/icons.json');
     final data = jsonDecode(raw);
+    _packName = data is Map ? data['name'] as String? : null;
     final icons = <AppIcon>[
       for (final entry in (data['icons'] as List? ?? const []))
         if (entry is Map)
@@ -42,6 +51,7 @@ Future<List<AppIcon>> loadAppIcons() async {
     _cache = icons;
     return icons;
   } on Object {
+    _packName = null;
     _cache = const [];
     return const [];
   }
