@@ -1687,16 +1687,6 @@ class _HeaderContent extends StatelessWidget {
                   semanticLabel: '新建页面',
                   onTap: header.onSecondAction ?? () {},
                 ),
-              ] else if (header.title == '媒体徽章') ...[
-                const SizedBox(width: 16),
-                _HeaderGlyph(
-                  icon: CupertinoIcons.plus,
-                  onTap: () => _showSettingsHint(
-                    context,
-                    '添加徽章包',
-                    '当前只有内置徽章包；没有可导入的第三方徽章包。',
-                  ),
-                ),
               ] else if (header.extraActionIcon != null &&
                   header.onExtraAction != null) ...[
                 const SizedBox(width: 16),
@@ -1707,7 +1697,9 @@ class _HeaderContent extends StatelessWidget {
                       ? '保存页面'
                       : header.title == '弹幕源'
                           ? '添加弹幕源'
-                          : '导入字体文件',
+                          : header.title == '媒体徽章'
+                              ? '添加徽章包'
+                              : '导入字体文件',
                   onTap: header.onExtraAction!,
                 ),
               ],
@@ -1732,23 +1724,6 @@ class _HeaderContent extends StatelessWidget {
     }
   }
 
-  Future<void> _showSettingsHint(
-    BuildContext context,
-    String title,
-    String message,
-  ) => showRemoteDialog<void>(
-    context: context,
-    builder: (_) => AlertDialog(
-      title: Text(title),
-      content: Text(message),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('知道了'),
-        ),
-      ],
-    ),
-  );
 }
 
 class _BackButton extends StatefulWidget {

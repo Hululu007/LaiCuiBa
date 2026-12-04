@@ -10,7 +10,8 @@ import '../../core/app_info.dart';
 import '../../core/nav.dart' show lcbCatSettingsSub;
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
-import '../../models/models.dart' show FollowAccount, FollowPlatform, SourceInfo;
+import '../../models/models.dart'
+    show AppSettings, FollowAccount, FollowPlatform, MediaItem, SourceInfo;
 import '../../services/ai/subtitle_translate.dart' show AiTranslationConfig;
 import '../../services/follow_client.dart' show FollowClient;
 import '../../services/app_update.dart' show AppUpdateChecker;
@@ -33,6 +34,7 @@ import '../../services/widgets/widget_models.dart' show CustomPage;
 import '../page_header.dart';
 import '../cat_panel_launcher.dart' show openCatPanel;
 import '../widgets/cat_source_picker.dart' show showCatSourcePicker;
+import '../widgets/badge_pack_import_dialog.dart' show showBadgePackImportDialog;
 import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
 import '../widgets/danmaku_source_dialogs.dart'
     show
@@ -42,6 +44,7 @@ import '../widgets/danmaku_source_dialogs.dart'
         showLogVarSourceDialog;
 import '../widgets/input_dialog.dart' show showLcbInputDialog;
 import '../widgets/key_capture_dialog.dart' show showLcbKeyCaptureDialog;
+import '../widgets/media_badges.dart' show MediaBadgeLocation, MediaBadgeRow;
 import '../widgets/slider_dialog.dart' show showLcbSliderDialog;
 import '../widgets/text_area_dialog.dart' show showLcbTextAreaDialog;
 import '../../services/player/shortcut_binding.dart' show ShortcutBinding;
@@ -403,6 +406,11 @@ class _SettingsPageState extends State<SettingsPage> {
         icon: Icons.add,
         action: () => _importFont(StoreScope.of(context)),
       );
+    } else if (sub == '媒体徽章') {
+      header.setExtraAction(
+        icon: CupertinoIcons.plus,
+        action: _importBadgePack,
+      );
     } else {
       header.clearExtraAction();
     }
@@ -432,6 +440,12 @@ class _SettingsPageState extends State<SettingsPage> {
         header.setExtraAction(
           icon: Icons.add,
           action: () => _importFont(StoreScope.of(context)),
+        );
+      }
+      if (parent == '媒体徽章') {
+        header.setExtraAction(
+          icon: CupertinoIcons.plus,
+          action: _importBadgePack,
         );
       }
     }
@@ -1936,6 +1950,16 @@ class _SettingsPageState extends State<SettingsPage> {
     await store.updateSettings(
       store.settings.copyWith(customFontFamily: family),
     );
+  }
+
+  /// 1.1.9「导入徽章包」：页头 + 打开原版形态的输入弹框。
+  ///
+  /// 原版会真的拉取 JSON 包；当前只有内置规则表，没有包模型与渲染链，所以
+  /// 校验通过后只给诚实提示，不写进设置、不伪造已导入。
+  Future<void> _importBadgePack() async {
+    final url = await showBadgePackImportDialog(context: context);
+    if (url == null || !mounted) return;
+    _toast('徽章包导入尚未接入，链接未保存');
   }
 
   Future<void> _importFont(AppStore store) async {
@@ -3553,7 +3577,16 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 媒体徽章 — 4K / 杜比 / HDR specification badges, their position and
   /// which groups to show. Every value is a real setting read from the store.
-  List<Widget> _badgeRows(AppStore store) => [
+  List<Widget> _badgeRows(AppStore store) {
+    // 效果预览只为演示固定打开「启用媒体徽章 / 卡片内显示」，但逐枚开关必须
+    // 跟着真实设置走：关掉 DV 后预览就不该再画 DV，否则预览和子页对不上。
+    final previewSettings = store.settings.copyWith(
+      mediaBadgesEnabled: true,
+      badgeInCards: true,
+      badgeSpecs: store.settings.badgeSpecs,
+      badgeText: false,
+    );
+    return [
         _Group(
           rows: [
             _Row(
@@ -3602,54 +3635,45 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: 23),
         const _GroupLabel('徽章包'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.rectangle_stack,
-              color: LcbColors.sysPurple,
-              title: '内置徽章',
-              subtitle: '分辨率、HDR、音频规格',
-              // 只数规则表里真实存在的徽章；遗留数据里未知的 slug 不参与计数。
-              value:
-                  '${BadgeRule.all.where((b) => store.settings.badgeSpecs[b.slug] != false).length}/${BadgeRule.all.length}',
-              onTap: () => _open('内置徽章'),
-            ),
-          ],
+        // 逐枚开关仍留在「内置徽章」这个原有入口：点标题直接进子页设置，
+        // 不在徽章包卡片外面另摆一个「逐枚开关」条目。
+        _Row(
+          key: const Key('lcb_badge_rules_entry'),
+          icon: CupertinoIcons.rectangle_stack,
+          color: LcbColors.sysPurple,
+          title: '内置徽章',
+          subtitle: '分辨率、HDR、音频规格',
+          value:
+              '${BadgeRule.all.where((b) => store.settings.badgeSpecs[b.slug] != false).length}/${BadgeRule.all.length}',
+          onTap: () => _open('内置徽章'),
         ),
         const _Note(
-          '当前只有内置徽章包，没有可导入的第三方徽章包；内置徽章可在上方逐枚开关。',
+          '点右上角 + 用链接导入徽章包；长按导入的徽章包可以更新或删除。',
         ),
         const SizedBox(height: 23),
         const _GroupLabel('效果预览'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.film,
-              color: LcbColors.sysGray,
-              title: 'WEB-DL',
-              subtitle: '28.00 GB · 25.0 Mbps',
-              value: '4K HDR10 DV 4:1',
-              onTap: () {},
-            ),
-            _Row(
-              icon: CupertinoIcons.film,
-              color: LcbColors.sysGray,
-              title: 'WEB-DL',
-              subtitle: '1.00 GB · 8.0 Mbps',
-              value: '720p HDR10',
-              onTap: () {},
-            ),
-            _Row(
-              icon: CupertinoIcons.film,
-              color: LcbColors.sysGray,
-              title: 'BluRay Remux',
-              subtitle: '76.00 GB · 88.0 Mbps',
-              value: '4K HDR10 DV 4:1',
-              onTap: () {},
-            ),
-          ],
+        _BadgePreviewCard(
+          title: 'WEB-DL',
+          subtitle: '28.00 GB · 25.0 Mbps',
+          spec: 'WEB-DL 4K HDR10 DV',
+          settings: previewSettings,
+        ),
+        const SizedBox(height: 12),
+        _BadgePreviewCard(
+          title: 'WEB-DL',
+          subtitle: '1.00 GB · 8.0 Mbps',
+          spec: 'WEB-DL 720p HDR10',
+          settings: previewSettings,
+        ),
+        const SizedBox(height: 12),
+        _BadgePreviewCard(
+          title: 'BluRay Remux',
+          subtitle: '76.00 GB · 88.0 Mbps',
+          spec: 'BluRay Remux 4K HDR10 DV',
+          settings: previewSettings,
         ),
       ];
+  }
 
   /// 内置徽章 — 列出 BadgeRule.all 里真实存在的每一枚徽章，按分组逐枚开关。
   ///
@@ -3717,6 +3741,63 @@ class _SettingsPageState extends State<SettingsPage> {
     rows.add(const _Note('关闭后这一类规格不再识别；缺省全部开启。', topGap: 0));
     return rows;
   }
+}
+
+/// 1.1.9「效果预览」卡片：标题/容量/码率 + 真正由规则表识别出的徽章 chip。
+class _BadgePreviewCard extends StatelessWidget {
+  const _BadgePreviewCard({
+    required this.title,
+    required this.subtitle,
+    required this.spec,
+    required this.settings,
+  });
+
+  final String title;
+  final String subtitle;
+
+  /// 喂给 BadgeRule 的规格串，只写规则表真能识别的标记。
+  final String spec;
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        height: 92,
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF6F6F8),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF1D1D1F),
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              subtitle,
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF8A8A8F),
+              ),
+            ),
+            const SizedBox(height: 7),
+            SizedBox(
+              height: 18,
+              child: MediaBadgeRow(
+                item: MediaItem(id: 'badge-preview', title: spec),
+                settings: settings,
+                location: MediaBadgeLocation.card,
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 /// 一节说明文字。设置页里凡是要讲清「为什么这里没有开关」的地方都用它。

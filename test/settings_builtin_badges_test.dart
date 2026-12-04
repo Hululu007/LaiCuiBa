@@ -26,6 +26,7 @@ Future<void> _openBuiltinBadges(WidgetTester tester) async {
   await tester.pumpAndSettle();
   await tester.tap(find.text('媒体徽章'));
   await tester.pumpAndSettle();
+  // 逐枚开关仍在「内置徽章」原有入口里，点标题进入子页。
   await tester.ensureVisible(find.text('内置徽章'));
   await tester.pumpAndSettle();
   await tester.tap(find.text('内置徽章'));
