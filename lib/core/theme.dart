@@ -54,7 +54,7 @@ abstract final class LcbColors {
   /// palette, so it does not belong next to sysPurple.
   static const sysViolet = Color(0xFF8E5CF7);
 
-  /// 历史通知 / 联系我们 use two more one-offs: the system red and QQ's blue.
+  /// 联系我们 uses QQ's blue; sysRed is kept for other error callouts.
   static const sysRed = Color(0xFFFF3B30);
   static const sysSky = Color(0xFF12B7F5);
 }
@@ -95,7 +95,7 @@ abstract final class LcbMetrics {
   static const settingsRowHeight = 68.5;
 
   /// Rows without a subtitle collapse to this: the 关于 card measures 62px on
-  /// 用户协议 and 历史通知 against 68.5 for the two-line rows beside them.
+  /// its single-line rows against 68.5 for the two-line rows beside them.
   static const settingsRowCompactHeight = 62.0;
   static const chipRadius = 6.0;
 

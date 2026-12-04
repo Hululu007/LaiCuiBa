@@ -639,18 +639,6 @@ class _SettingsPageState extends State<SettingsPage> {
               subtitle: '没有上报后端，本版不会发送任何统计',
             ),
             _unavailableRow(
-              icon: CupertinoIcons.bell_circle_fill,
-              color: LcbColors.sysOrange,
-              title: '启动时弹出通知',
-              subtitle: '没有通知服务，本版不会在启动时弹窗',
-            ),
-            _unavailableRow(
-              icon: CupertinoIcons.bell_solid,
-              color: LcbColors.sysRed,
-              title: '历史通知',
-              subtitle: '没有通知服务，本版不会收到更新或追更提醒',
-            ),
-            _unavailableRow(
               icon: CupertinoIcons.chat_bubble_2_fill,
               color: LcbColors.sysSky,
               title: '联系我们',

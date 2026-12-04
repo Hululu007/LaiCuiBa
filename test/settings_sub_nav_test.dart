@@ -161,9 +161,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('匿名启动统计'), findsOneWidget);
-    expect(find.text('启动时弹出通知'), findsOneWidget);
-    expect(find.text('历史通知'), findsOneWidget);
     expect(find.text('联系我们'), findsOneWidget);
+    expect(find.text('启动时弹出通知'), findsNothing);
+    expect(find.text('历史通知'), findsNothing);
     expect(find.text('本版未接入'), findsNothing);
     expect(_switchCount(tester), 0);
 
@@ -175,7 +175,7 @@ void main() {
     );
 
     // 这几项都没有 onTap：点下去仍留在设置根页，不会开一个假子页。
-    for (final title in ['用户协议', '历史通知', '联系我们']) {
+    for (final title in ['用户协议', '联系我们']) {
       await tester.ensureVisible(find.text(title));
       await tester.pumpAndSettle();
       await tester.tap(find.text(title));
