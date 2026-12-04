@@ -88,26 +88,39 @@ void main() {
     expect(find.text('清除图片缓存'), findsOneWidget);
   });
 
-  testWidgets('账号管理打开真实 TMDB Key 入口，保存后回显已设置', (tester) async {
+  testWidgets('账号管理 → TMDB 子页保存真实 Key，回列表显示已配置', (tester) async {
     await _pumpApp(tester);
     await tester.tap(find.text('设置').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('账号管理'));
     await tester.pumpAndSettle();
 
-    expect(find.text('填写 TMDB API Key'), findsOneWidget);
-    expect(find.text('未设置'), findsOneWidget);
+    expect(find.text('资料与网络'), findsOneWidget);
+    expect(find.text('影视服务'), findsOneWidget);
+    expect(find.text('未配置'), findsOneWidget);
 
-    await tester.tap(find.text('填写 TMDB API Key'));
+    await tester.tap(find.text('TMDB'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).last, 'tmdb-key');
+
+    expect(find.text('TMDB 接口地址'), findsOneWidget);
+    expect(find.text('API 代理地址（可选）'), findsOneWidget);
+    expect(find.text('图片代理地址（可选）'), findsOneWidget);
+    expect(find.text('详情元数据刮削'), findsOneWidget);
+    expect(find.text('保存并测试'), findsOneWidget);
+
+    final keyField = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.decoration?.hintText == 'API Key (v3)',
+    );
+    await tester.enterText(keyField, 'tmdb-key');
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
 
-    expect(find.text('已设置'), findsOneWidget);
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+    expect(store.settings.tmdbApiKey, 'tmdb-key');
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
-    expect(find.text('TMDB 已设置'), findsOneWidget);
+    expect(find.text('已配置'), findsOneWidget);
   });
 
   testWidgets('AI 大模型打开真实配置弹窗，保存后回显已配置', (tester) async {
@@ -445,6 +458,8 @@ void main() {
     await tester.tap(find.text('设置').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('账号管理'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TMDB'));
     await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.text('资料语言 / 地区'));

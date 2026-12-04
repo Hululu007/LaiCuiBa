@@ -10,10 +10,8 @@ import '../../core/app_info.dart';
 import '../../core/nav.dart' show lcbCatSettingsSub;
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
-import '../../models/models.dart'
-    show AppSettings, FollowAccount, FollowPlatform, MediaItem, SourceInfo;
+import '../../models/models.dart' show AppSettings, MediaItem, SourceInfo;
 import '../../services/ai/subtitle_translate.dart' show AiTranslationConfig;
-import '../../services/follow_client.dart' show FollowClient;
 import '../../services/app_update.dart' show AppUpdateChecker;
 import '../../services/badge_rule.dart';
 import '../../services/custom_fonts.dart';
@@ -56,7 +54,13 @@ import '../custom/page_editor.dart'
 import '../custom/widgets_settings_page.dart';
 import '../../services/backup.dart' show BackupItem, LcbBackup;
 import '../widgets/lcb_dialog_shell.dart' show LcbDialogShell;
-import '../widgets/follow_account_dialogs.dart';
+import '../widgets/account_settings.dart'
+    show
+        AccountSettingsContent,
+        AccountSubtitleSitesContent,
+        ProxySettingsContent,
+        ShortDramaSettingsContent,
+        TmdbSettingsContent;
 import '../widgets/kernel_dialog.dart';
 import '../widgets/playback_logs_dialog.dart' show showPlaybackLogsDialog;
 import '../widgets/subtitle_sites_settings.dart';
@@ -738,26 +742,15 @@ class _SettingsPageState extends State<SettingsPage> {
       case '自定义页面':
         return const [CustomPagesSettings()];
       case '账号管理':
-        return [
-          const _GroupLabel('账号与服务'),
-          _Group(rows: [
-            _tmdbKeyRow(store),
-            _traktAccountRow(store),
-            _bangumiAccountRow(store),
-            _Row(
-              icon: Icons.translate,
-              color: LcbColors.sysGreen,
-              title: '资料语言 / 地区',
-              subtitle: 'TMDB、Trakt、Bangumi 取资料用的语言；不影响 App 界面文字',
-              value: DataLocale.labelOf(store.settings.language),
-              onTap: () => _open('资料语言 / 地区'),
-            ),
-          ]),
-          const _Note(
-            'Trakt 追更用设备码在浏览器授权，Bangumi 用个人令牌；'
-            '凭据只保存在本机，不进备份。浏览器 UA 与系统代理在「播放」里配置。',
-          ),
-        ];
+        return [AccountSettingsContent(onOpen: _open)];
+      case 'TMDB':
+        return [TmdbSettingsContent(store: store, onOpen: _open)];
+      case '服务代理':
+        return [ProxySettingsContent(store: store)];
+      case '账号字幕网站':
+        return [AccountSubtitleSitesContent(store: store)];
+      case '短剧追更':
+        return [ShortDramaSettingsContent(store: store)];
       case 'AI 大模型':
         return [
           const _GroupLabel('AI 大模型'),
@@ -1264,146 +1257,12 @@ class _SettingsPageState extends State<SettingsPage> {
         subtitle: subtitle,
       );
 
-  _Row _tmdbKeyRow(AppStore store) => _Row(
-        icon: Icons.key,
-        color: LcbColors.sysBlue,
-        title: '填写 TMDB API Key',
-        subtitle: '只保存在本机，不进备份；留空保存即清除',
-        value: store.settings.tmdbApiKey.isEmpty ? '未设置' : '已设置',
-        onTap: _setTmdbKey,
-      );
-
   bool _aiConfigured(AppStore store) => AiTranslationConfig(
         baseUrl: store.settings.aiBaseUrl,
         model: store.settings.aiModel,
         apiKey: store.settings.aiApiKey,
         targetLang: store.settings.aiTargetLang,
       ).ready;
-
-  Future<void> _setTmdbKey() async {
-    final store = StoreScope.of(context);
-    final key = await showRemoteDialog<String>(
-      context: context,
-      builder: (_) => _ApiKeyDialog(current: store.settings.tmdbApiKey),
-    );
-    if (key == null) return;
-    await store.updateSettings(store.settings.copyWith(tmdbApiKey: key.trim()));
-    if (!mounted) return;
-    _toast(key.trim().isEmpty ? 'TMDB API Key 已清除' : 'TMDB API Key 已保存');
-  }
-
-  _Row _traktAccountRow(AppStore store) {
-    final account = store.followAccount(FollowPlatform.trakt);
-    final loggedIn = account?.isLoggedIn == true;
-    return _Row(
-      icon: Icons.tv,
-      color: LcbColors.sysRed,
-      title: '登录 Trakt',
-      subtitle: loggedIn
-          ? '设备码授权，追更列表跟着账号走'
-          : '设备码授权后可以把作品加入 Trakt 追更',
-      value: loggedIn ? (account!.username.isEmpty ? '已登录' : account.username) : '未登录',
-      onTap: () => _loginTrakt(store, account),
-    );
-  }
-
-  _Row _bangumiAccountRow(AppStore store) {
-    final account = store.followAccount(FollowPlatform.bangumi);
-    final loggedIn = account?.isLoggedIn == true;
-    return _Row(
-      icon: Icons.animation,
-      color: LcbColors.sysPink,
-      title: '登录 Bangumi',
-      subtitle: loggedIn
-          ? '个人令牌，追更标为「在看」'
-          : '用 Bangumi 个人令牌登录，追更标为「在看」',
-      value: loggedIn ? (account!.username.isEmpty ? '已登录' : account.username) : '未登录',
-      onTap: () => _loginBangumi(store, account),
-    );
-  }
-
-  Future<void> _loginTrakt(AppStore store, FollowAccount? account) async {
-    if (account?.isLoggedIn == true) {
-      final logout = await showRemoteDialog<bool>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: const Text('退出 Trakt 账号？'),
-          content: const Text(
-            '退出后追剧日历不再显示，Trakt 上的追更列表不受影响。',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('退出'),
-            ),
-          ],
-        ),
-      );
-      if (logout == true) {
-        await store.removeFollowAccount(FollowPlatform.trakt);
-        if (mounted) _toast('已退出 Trakt');
-      }
-      return;
-    }
-    final signedIn = await showTraktLoginDialog(
-      context,
-      buildClient: () => FollowClient(
-        platform: FollowPlatform.trakt,
-        token: '',
-      ),
-      // 用刚拿到的 token 查用户名，此时 store 里还没有这次登录的 account。
-      usernameLookup: (token) => FollowClient(
-        platform: FollowPlatform.trakt,
-        token: token,
-      ).traktUsername(),
-    );
-    if (signedIn == null) return;
-    await store.saveFollowAccount(signedIn);
-    if (!mounted) return;
-    _toast('已登录 Trakt：${signedIn.username.isEmpty ? '' : signedIn.username}');
-  }
-
-  Future<void> _loginBangumi(AppStore store, FollowAccount? account) async {
-    if (account?.isLoggedIn == true) {
-      final logout = await showRemoteDialog<bool>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: const Text('退出 Bangumi 账号？'),
-          content: const Text('退出后本地追更缓存会清除，Bangumi 上的收藏不受影响。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('退出'),
-            ),
-          ],
-        ),
-      );
-      if (logout == true) {
-        await store.removeFollowAccount(FollowPlatform.bangumi);
-        if (mounted) _toast('已退出 Bangumi');
-      }
-      return;
-    }
-    final signedIn = await showBangumiLoginDialog(
-      context,
-      buildClient: (token) => FollowClient(
-        platform: FollowPlatform.bangumi,
-        token: token,
-      ),
-    );
-    if (signedIn == null) return;
-    await store.saveFollowAccount(signedIn);
-    if (!mounted) return;
-    _toast('已登录 Bangumi：${signedIn.username.isEmpty ? '' : signedIn.username}');
-  }
 
   String _cacheSizeLabel(int bytes) {
     if (bytes <= 0) return '0 KB';
@@ -5601,53 +5460,6 @@ class _UiLanguageDialog extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// 单行文本设置弹窗，取消返回 null，保存返回输入框内容（允许留空）。
-class _ApiKeyDialog extends StatefulWidget {
-  const _ApiKeyDialog({required this.current});
-
-  final String current;
-
-  @override
-  State<_ApiKeyDialog> createState() => _ApiKeyDialogState();
-}
-
-class _ApiKeyDialogState extends State<_ApiKeyDialog> {
-  late final _controller = TextEditingController(text: widget.current);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('填写 TMDB API Key'),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        obscureText: true,
-        decoration: const InputDecoration(
-          labelText: 'API Key（v3）',
-          isDense: true,
-          border: OutlineInputBorder(),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text),
-          child: const Text('保存'),
-        ),
-      ],
     );
   }
 }
