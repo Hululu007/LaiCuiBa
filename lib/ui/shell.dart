@@ -73,7 +73,12 @@ class _ShellState extends State<Shell> {
   /// SettingsPage mounts. Reset on every other navigation so the next ordinary
   /// visit to 设置 still starts at the root list.
   String? _settingsInitialSub;
-  int _settingsDeepLinkId = 0;
+
+  /// SettingsPage's sub-page is page state, not a route. Every navigation to
+  /// 设置 gets a new key so a sidebar tap from inside a sub-page really returns
+  /// to the root list (the header title alone cannot do that), and repeated
+  /// deep links always land on their requested row.
+  int _settingsPageId = 0;
 
   /// The store, captured here so the search mode can resolve which sites to fan
   /// out to. Assigned in didChangeDependencies, which also subscribes the shell
@@ -210,10 +215,11 @@ class _ShellState extends State<Shell> {
     if (_page == LcbPage.resources && page != LcbPage.resources) {
       _resources.resetView();
     }
-    if (page == LcbPage.settings && settingsSub != null) {
+    if (page == LcbPage.settings) {
       // A fresh key forces a new SettingsPage even when the shell is already
-      // showing 设置, so repeated deep links always land on the requested row.
-      _settingsDeepLinkId++;
+      // showing 设置: its _sub would otherwise survive a sidebar tap and only
+      // the header would flip back to 「设置」.
+      _settingsPageId++;
     }
     setState(() {
       _page = page;
@@ -740,7 +746,7 @@ class _ShellState extends State<Shell> {
         return const HistoryPage();
       case LcbPage.settings:
         return SettingsPage(
-          key: ValueKey('settings-$_settingsDeepLinkId'),
+          key: ValueKey('settings-$_settingsPageId'),
           initialSub: _settingsInitialSub,
         );
     }

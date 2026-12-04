@@ -36,6 +36,24 @@ int _switchCount(WidgetTester tester) => find
     .length;
 
 void main() {
+  testWidgets('设置子页再点侧栏「设置」回根列表，不只回标题', (tester) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('外观'));
+    await tester.pumpAndSettle();
+    expect(find.text('轮椅加载动画'), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('通用'), findsOneWidget);
+    expect(find.text('外观'), findsOneWidget);
+    expect(find.text('轮椅加载动画'), findsNothing);
+    expect(find.byIcon(Icons.arrow_back), findsNothing);
+  });
+
   testWidgets('播放 → 字幕 → 字幕网站三级可达，逐级返回不跳级', (tester) async {
     await _pumpApp(tester, height: 2600);
     await _openPlayback(tester);
