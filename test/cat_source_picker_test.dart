@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -43,6 +44,37 @@ void main() {
     expect(find.text('豆儿猫源'), findsOneWidget);
     expect(find.text('另一个猫源'), findsOneWidget);
 
+    // 1.1.9 样式：统一白底外壳 + 实心紫圆图标 + 白色地球，选项行直接落白底。
+    expect(find.byKey(const Key('cat_source_picker_shell')), findsOneWidget);
+    final iconCircle = find.byWidgetPredicate(
+      (w) =>
+          w is Container &&
+          w.decoration is BoxDecoration &&
+          (w.decoration as BoxDecoration).color == const Color(0xFF9186C2) &&
+          (w.decoration as BoxDecoration).shape == BoxShape.circle,
+    );
+    expect(iconCircle, findsWidgets);
+    expect(
+      find.descendant(of: iconCircle.first, matching: find.byIcon(CupertinoIcons.globe)),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<Icon>(find.byIcon(CupertinoIcons.globe).first).color,
+      Colors.white,
+    );
+    expect(
+      find.ancestor(
+        of: find.text('豆儿猫源'),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).color == const Color(0xFFF6F6F8),
+        ),
+      ),
+      findsNothing,
+    );
+
     await tester.tap(find.text('豆儿猫源'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
@@ -63,9 +95,10 @@ void main() {
       find.text('当前没有可配置的猫源；请先添加一个猫源订阅，再打开它的配置网页。'),
       findsOneWidget,
     );
-    expect(find.byTooltip('关闭'), findsOneWidget);
+    expect(find.byKey(const Key('cat_source_picker_shell')), findsOneWidget);
+    expect(find.byKey(const Key('cat_source_picker_close')), findsOneWidget);
 
-    await tester.tap(find.byTooltip('关闭'));
+    await tester.tap(find.byKey(const Key('cat_source_picker_close')));
     await tester.pump();
     final pick = await pickFuture;
     expect(pick.source, isNull);

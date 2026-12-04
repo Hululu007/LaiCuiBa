@@ -10,7 +10,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/models.dart';
-import '../../ui/widgets/remote_dialog_scope.dart';
+import 'lcb_dialog_shell.dart' show LcbDialogShell;
+import 'remote_dialog_scope.dart';
 
 class CatSourcePick {
   const CatSourcePick(this.source, {this.manageRuntime = false});
@@ -18,6 +19,13 @@ class CatSourcePick {
   final SourceInfo? source;
   final bool manageRuntime;
 }
+
+/// 1.1.9 原版弹框（590×209 截图逐像素量取）：外壳 558 宽、白底圆角 16；
+/// 标题 16/右上 24 圆钮沿用 [LcbDialogShell]；说明文字 13 灰；选项行没有
+/// 浅灰分组卡片，直接落白底，左侧实心紫圆直径 36（`#9186C2` + 白色地球），
+/// 文字左距外壳 105、右箭头距外壳右侧约 45。
+const _pickerShellKey = Key('cat_source_picker_shell');
+const _pickerCloseKey = Key('cat_source_picker_close');
 
 /// Shows the picker. Returns the tapped source, or a [CatSourcePick] with
 /// [manageRuntime] when the caller supplied a runtime entry.
@@ -29,100 +37,151 @@ Future<CatSourcePick> showCatSourcePicker(
 }) {
   return showRemoteDialog<CatSourcePick>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      titlePadding: const EdgeInsets.fromLTRB(24, 20, 12, 8),
-      title: Row(
+    barrierColor: const Color(0x78000000),
+    builder: (ctx) => LcbDialogShell(
+      shellKey: _pickerShellKey,
+      closeKey: _pickerCloseKey,
+      title: '猫源配置与网盘登录',
+      bottomPadding: 34,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Expanded(
+          const SizedBox(height: LcbDialogShell.titleGap),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 7),
             child: Text(
-              '猫源配置与网盘登录',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-            ),
-          ),
-          SizedBox(
-            width: 32,
-            height: 32,
-            child: IconButton(
-              padding: EdgeInsets.zero,
-              icon: const Icon(Icons.close, size: 18),
-              color: Colors.grey,
-              tooltip: '关闭',
-              onPressed: () => Navigator.of(ctx).pop(const CatSourcePick(null)),
-            ),
-          ),
-        ],
-      ),
-      contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-      // Wide enough for the original 31-character line to stay on one row, as
-      // it does in 1.0.6; at 400 it wrapped and stopped matching the screenshot.
-      content: SizedBox(
-        width: 480,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
               '选择猫源，在浏览器中登录网盘或调整站点配置。登录由源自行保存。',
-              style: TextStyle(fontSize: 13, color: Colors.black54),
+              style: TextStyle(fontSize: 13, color: Color(0xFF8E8E93)),
             ),
-            const SizedBox(height: 16),
-            if (sources.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Text(
-                  '当前没有可配置的猫源；请先添加一个猫源订阅，再打开它的配置网页。',
-                  style: TextStyle(fontSize: 13, color: Colors.black54),
+          ),
+          const SizedBox(height: 18),
+          if (sources.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 7, vertical: 20),
+              child: Text(
+                '当前没有可配置的猫源；请先添加一个猫源订阅，再打开它的配置网页。',
+                style: TextStyle(fontSize: 13, color: Color(0xFF8E8E93)),
+              ),
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 320),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: sources.length,
+                separatorBuilder: (_, __) => const Divider(
+                  height: 1,
+                  thickness: 1,
+                  indent: 83,
+                  endIndent: 16,
+                  color: Color(0xFFEDEDF0),
                 ),
-              )
-            else
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 320),
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: sources.length,
-                  itemBuilder: (context, index) {
-                    final source = sources[index];
-                    return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                      leading: const CircleAvatar(
-                        backgroundColor: Color(0xFFEFE9F8),
-                        child: Icon(
-                          CupertinoIcons.globe,
-                          size: 18,
-                          color: Color(0xFF7B5AC4),
+                itemBuilder: (context, index) {
+                  final source = sources[index];
+                  final subtitle = subtitleOf == null ? null : subtitleOf(source);
+                  return InkWell(
+                    onTap: () => Navigator.of(ctx).pop(CatSourcePick(source)),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 22, right: 27),
+                      child: SizedBox(
+                        height: subtitle == null || subtitle.isEmpty ? 48.5 : 64,
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFF9186C2),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                CupertinoIcons.globe,
+                                size: 19,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    source.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      color: Color(0xFF1D1D1F),
+                                    ),
+                                  ),
+                                  if (subtitle != null && subtitle.isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Text(
+                                        subtitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF8E8E93),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const Icon(
+                              CupertinoIcons.chevron_right,
+                              size: 16,
+                              color: Color(0xFF8E8E93),
+                            ),
+                          ],
                         ),
                       ),
-                      title: Text(source.name),
-                      subtitle: subtitleOf == null
-                          ? null
-                          : Text(subtitleOf(source)!),
-                      trailing: const Icon(
-                        CupertinoIcons.chevron_right,
-                        size: 16,
-                        color: Colors.grey,
-                      ),
-                      onTap: () => Navigator.of(ctx).pop(
-                        CatSourcePick(source),
-                      ),
-                    );
-                  },
-                ),
+                    ),
+                  );
+                },
               ),
-            if (onManageRuntime != null)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: () {
+            ),
+          if (onManageRuntime != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 22, right: 27, top: 8),
+              child: SizedBox(
+                height: 40,
+                child: InkWell(
+                  onTap: () {
                     Navigator.of(ctx).pop(
                       const CatSourcePick(null, manageRuntime: true),
                     );
                     onManageRuntime();
                   },
-                  child: const Text('Node 运行时状态'),
+                  child: const Row(
+                    children: [
+                      Icon(
+                        CupertinoIcons.gear,
+                        size: 18,
+                        color: Color(0xFF9186C2),
+                      ),
+                      SizedBox(width: 16),
+                      Expanded(
+                        child: Text(
+                          'Node 运行时状态',
+                          style: TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+                        ),
+                      ),
+                      Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 16,
+                        color: Color(0xFF8E8E93),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     ),
   ).then((pick) => pick ?? const CatSourcePick(null));
