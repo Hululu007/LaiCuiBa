@@ -449,6 +449,22 @@ void main() {
     expect((alert.content! as SizedBox).width, 526);
     expect(alert.contentPadding, const EdgeInsets.fromLTRB(17, 0, 17, 38));
     expect(alert.titlePadding, const EdgeInsets.fromLTRB(26, 18, 17, 12));
+    // 墨迹画在最近的 Material 上：分组本身就是那块裁剪过的 Material，
+    // 首行顶边两端才不会露出三角。只裁剪 DecoratedBox/Container 没用。
+    expect(
+      find.ancestor(
+        of: find.descendant(of: dialog, matching: find.text('简体中文')),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Material &&
+              w.color == const Color(0xFFF6F6F8) &&
+              w.borderRadius == BorderRadius.circular(14) &&
+              w.clipBehavior == Clip.antiAlias,
+        ),
+      ),
+      findsOneWidget,
+      reason: '语言弹框浅灰组不是裁剪过的 Material，悬停时会露出灰色三角',
+    );
     expect(
       find.descendant(
         of: dialog,

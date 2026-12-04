@@ -5408,11 +5408,12 @@ class _UiLanguageDialog extends StatelessWidget {
       contentPadding: const EdgeInsets.fromLTRB(17, 0, 17, 38),
       content: SizedBox(
         width: 526,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: LcbColors.card,
-            borderRadius: BorderRadius.circular(14),
-          ),
+        child: Material(
+          // InkWell 的悬停/水波纹画在最近的 Material 上。只有让分组本身就是
+          // 那块 Material 并裁到圆角，矩形墨迹才不会在首行顶边两端露出三角。
+          color: LcbColors.card,
+          borderRadius: BorderRadius.circular(14),
+          clipBehavior: Clip.antiAlias,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
