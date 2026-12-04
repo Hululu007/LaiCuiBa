@@ -9,7 +9,6 @@ import '../widgets/detail_action_dialogs.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/ai/title_clean_display.dart';
-import '../../services/tmdb.dart';
 import '../widgets/media_badges.dart';
 import '../widgets/poster_art.dart';
 import '../widgets/shell_bottom_nav.dart';
@@ -64,13 +63,6 @@ class _DetailPageState extends State<DetailPage> {
   bool _lineChosen = false;
   bool _originalNames = false;
   bool _descending = false;
-
-  /// 1.1.9「选集显示 TMDB 的分集剧照卡片」。剧照来自用户自己的 TMDB Key，
-  /// 拿不到就保持文字 chip，不摆一排空壳图片。
-  bool _stills = false;
-  bool _stillsLoading = false;
-  Map<int, String> _stillsByEpisode = const {};
-  String? _stillsMessage;
 
   static const _rangeSize = 20;
 
@@ -186,53 +178,6 @@ class _DetailPageState extends State<DetailPage> {
     });
   }
 
-  /// 只有真的拿到 TMDB 分集剧照才切卡片；无 Key、无匹配、接口失败都留在
-  /// 文字选集并说明原因，和原版「不确定时保留源信息」一致。
-  Future<void> _toggleStills() async {
-    if (_stills) {
-      setState(() => _stills = false);
-      return;
-    }
-    if (_stillsByEpisode.isNotEmpty) {
-      setState(() {
-        _stills = true;
-        _stillsMessage = null;
-      });
-      return;
-    }
-    final key = StoreScope.of(context).settings.tmdbApiKey.trim();
-    if (key.isEmpty) {
-      setState(() => _stillsMessage = '请先到设置配置 TMDB API Key');
-      return;
-    }
-    setState(() {
-      _stillsLoading = true;
-      _stillsMessage = null;
-    });
-    try {
-      final id = TmdbService.tmdbIdOf(item) ??
-          await TmdbService.findTmdbId(key, item.title);
-      if (id == null) {
-        if (mounted) setState(() => _stillsMessage = '没有匹配到这部剧的 TMDB 资料');
-        return;
-      }
-      final stills = await TmdbService.episodeStills(key, id);
-      if (!mounted) return;
-      if (stills.isEmpty) {
-        setState(() => _stillsMessage = 'TMDB 还没有这部剧的分集剧照');
-        return;
-      }
-      setState(() {
-        _stillsByEpisode = stills;
-        _stills = true;
-      });
-    } on Object catch (error) {
-      if (mounted) setState(() => _stillsMessage = '$error');
-    } finally {
-      if (mounted) setState(() => _stillsLoading = false);
-    }
-  }
-
   @override
   void didUpdateWidget(covariant DetailPage oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -334,10 +279,6 @@ class _DetailPageState extends State<DetailPage> {
                       descending: _descending,
                       onDescending: () =>
                           setState(() => _descending = !_descending),
-                      stills: _stills,
-                      stillsLoading: _stillsLoading,
-                      stillsMessage: _stillsMessage,
-                      onStills: _toggleStills,
                       onLocate: () => setState(
                         () => _range = _rangeOf(widget.episodeIndex),
                       ),
@@ -355,7 +296,6 @@ class _DetailPageState extends State<DetailPage> {
                       indices: pageIndices,
                       current: widget.episodeIndex,
                       offset: start,
-                      stills: _stills ? _stillsByEpisode : const {},
                       onEpisode: _onPlayEpisode,
                     ),
                   ],
@@ -893,10 +833,6 @@ class _EpisodeHeader extends StatelessWidget {
     required this.descending,
     required this.onDescending,
     required this.onLocate,
-    this.stills = false,
-    this.stillsLoading = false,
-    this.stillsMessage,
-    this.onStills,
   });
 
   final List<int> ranges;
@@ -924,22 +860,7 @@ class _EpisodeHeader extends StatelessWidget {
   final VoidCallback onDescending;
   final VoidCallback onLocate;
 
-  /// TMDB 分集剧照开关。null 表示当前作品没有分集（电影），不画这个按钮。
-  final bool stills;
-  final bool stillsLoading;
-  final String? stillsMessage;
-  final VoidCallback? onStills;
-
   static const _pageSize = 20;
-
-  Widget get _stillsChip => _FilterChip(
-    label: stillsLoading
-        ? '正在加载剧照'
-        : (stills ? '切换为文字卡片' : '切换为剧照卡片'),
-    icon: CupertinoIcons.photo,
-    selected: stills,
-    onTap: onStills ?? () {},
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -1001,21 +922,6 @@ class _EpisodeHeader extends StatelessWidget {
               ),
             ],
           ),
-          if (onStills != null) ...[
-            const SizedBox(height: 8),
-            _stillsChip,
-            if (stillsMessage != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  stillsMessage!,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: LcbColors.textSecondary,
-                  ),
-                ),
-              ),
-          ],
           if (ranges.length > 1) ...[
             const SizedBox(height: 12),
             LayoutBuilder(
@@ -1097,21 +1003,6 @@ class _EpisodeHeader extends StatelessWidget {
             ],
           ),
         ),
-        if (onStills != null) ...[
-          const SizedBox(height: 9),
-          _stillsChip,
-          if (stillsMessage != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 5),
-              child: Text(
-                stillsMessage!,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  color: LcbColors.textSecondary,
-                ),
-              ),
-            ),
-        ],
         if (ranges.length > 1) ...[
           const SizedBox(height: 13),
           Row(
@@ -1194,15 +1085,11 @@ class _EpisodeGrid extends StatelessWidget {
     required this.offset,
     required this.onEpisode,
     this.indices,
-    this.stills = const {},
   });
 
   final List<String> labels;
   final List<int>? indices;
   final int? current;
-
-  /// TMDB 分集剧照，键是 1-based 的 episode_number。空时保持原文字 chip。
-  final Map<int, String> stills;
 
   /// Index of [labels]' first entry within the full episode list.
   final int offset;
@@ -1222,27 +1109,6 @@ class _EpisodeGrid extends StatelessWidget {
         final phone = shellUsesBottomNav(constraints.maxWidth);
         final chipWidth =
             phone ? (constraints.maxWidth - _gap * 3) / 4 : null;
-        if (stills.isNotEmpty) {
-          final cardWidth = phone
-              ? (constraints.maxWidth - _gap * 2) / 3
-              : 188.0;
-          return Wrap(
-            spacing: _gap,
-            runSpacing: 14,
-            children: [
-              for (final (i, label) in labels.indexed)
-                _EpisodeStillCard(
-                  key: ValueKey('episode-still-${indices?[i] ?? i + offset}'),
-                  label: label,
-                  image: stills[(indices?[i] ?? i + offset) + 1],
-                  width: cardWidth,
-                  selected:
-                      current != null && current == (indices?[i] ?? i + offset),
-                  onTap: () => onEpisode(indices?[i] ?? i + offset),
-                ),
-            ],
-          );
-        }
         return Wrap(
           spacing: _gap,
           runSpacing: 10,
@@ -1259,85 +1125,6 @@ class _EpisodeGrid extends StatelessWidget {
           ],
         );
       },
-    );
-  }
-}
-
-/// TMDB 分集剧照卡片：16:9 剧照 + 下面一行真实集名。没有剧照的分集沿用
-/// 文字 chip 的观感，不会塞一张灰图冒充「有剧照」。
-class _EpisodeStillCard extends StatelessWidget {
-  const _EpisodeStillCard({
-    super.key,
-    required this.label,
-    required this.image,
-    required this.width,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final String? image;
-  final double width;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onTap,
-        child: SizedBox(
-          width: width,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(9),
-                child: Container(
-                  height: width * 9 / 16,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(9),
-                    border: selected
-                        ? Border.all(color: LcbColors.primary, width: 2)
-                        : null,
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: image == null
-                      ? ColoredBox(
-                          color: LcbColors.searchFill,
-                          child: Center(
-                            child: Text(
-                              label,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: LcbColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                        )
-                      : PosterArt(
-                          seed: label.hashCode,
-                          image: image,
-                          fit: BoxFit.cover,
-                        ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? LcbColors.primaryDim : LcbColors.text,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

@@ -185,12 +185,9 @@ void main() {
     }
   });
 
-  testWidgets('没有 TMDB Key 时剧照按钮说明原因，不摆一排空图', (tester) async {
+  testWidgets('选集区不显示剧照切换按钮', (tester) async {
     await pumpDetail(tester, 1100, makeItem());
-    expect(find.text('切换为剧照卡片'), findsOneWidget);
-    await tester.tap(find.text('切换为剧照卡片'));
-    await tester.pumpAndSettle();
-    expect(find.text('请先到设置配置 TMDB API Key'), findsOneWidget);
+    expect(find.text('切换为剧照卡片'), findsNothing);
     expect(find.text('切换为文字卡片'), findsNothing);
   });
 }
