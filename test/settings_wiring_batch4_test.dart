@@ -50,13 +50,11 @@ void main() {
     await tester.tap(find.text('默认倍速'));
     await tester.pumpAndSettle();
 
-    final slider = find.byType(Slider);
-    expect(slider, findsOneWidget);
-    await tester.drag(slider, const Offset(60, 0));
-    await tester.tap(find.text('保存'));
+    // 1.1.9 uses five fixed choices, not a slider.
+    await tester.tap(find.text('1.5x'));
     await tester.pumpAndSettle();
 
-    expect(store.settings.playerRate, greaterThan(1.0));
+    expect(store.settings.playerRate, 1.5);
     expect(find.textContaining('默认倍速已设为'), findsOneWidget);
   });
 
@@ -111,14 +109,26 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(store.settings.playerButtons, 'icon');
-    await tester.ensureVisible(find.text('操作按钮'));
+    await tester.scrollUntilVisible(
+      find.text('播放页按钮样式'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('操作按钮'));
+    await tester.tap(find.text('播放页按钮样式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('文字'));
     await tester.pumpAndSettle();
     expect(store.settings.playerButtons, 'text');
 
     // A fresh install starts with danmaku off; the switch itself still writes through.
     expect(store.settings.danmakuEnabled, isFalse);
+    await tester.scrollUntilVisible(
+      find.text('默认显示弹幕'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('默认显示弹幕'));
     await tester.pumpAndSettle();
     expect(store.settings.danmakuEnabled, isTrue);

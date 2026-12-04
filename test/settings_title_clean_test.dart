@@ -23,7 +23,11 @@ Future<void> _open(WidgetTester tester) async {
   await tester.pumpAndSettle();
   await tester.tap(find.text('播放'));
   await tester.pumpAndSettle();
-  await tester.ensureVisible(find.text('集名与标题净化'));
+  await tester.scrollUntilVisible(
+    find.text('集名与标题净化'),
+    200,
+    scrollable: find.byType(Scrollable).last,
+  );
   await tester.pumpAndSettle();
   await tester.tap(find.text('集名与标题净化'));
   await tester.pumpAndSettle();

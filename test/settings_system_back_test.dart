@@ -137,7 +137,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('播放'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('字幕'));
+    await tester.scrollUntilVisible(
+      find.text('字幕'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('字幕'));
     await tester.pumpAndSettle();
