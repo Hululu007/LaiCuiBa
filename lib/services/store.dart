@@ -2902,6 +2902,7 @@ class AppStore extends ChangeNotifier {
   Map<String, dynamic> exportBundle() => {
     'sources': [for (final source in _sources) source.toJson()],
     'current': _current,
+    'follows': [for (final entry in _follows) entry.toJson()],
     'history': [for (final entry in _history) entry.toJson()],
     'favorites': [for (final entry in _favorites) entry.toJson()],
     'favoriteFolders': [for (final entry in _favoriteFolders) entry.toJson()],
@@ -2928,6 +2929,11 @@ class AppStore extends ChangeNotifier {
     final sources = _listFrom(bundle['sources'], SourceInfo.fromJson);
     final history = _listFrom(bundle['history'], HistoryEntry.fromJson);
     final favorites = _listFrom(bundle['favorites'], FavoriteEntry.fromJson);
+    // Older bundles have no follows key; keep the current list in that case so
+    // upgrading never silently drops someone's Trakt / Bangumi tracking.
+    final follows = bundle.containsKey('follows')
+        ? _listFrom(bundle['follows'], FollowEntry.fromJson)
+        : List<FollowEntry>.from(_follows);
     final folders = _listFrom(
       bundle['favoriteFolders'],
       FavoriteFolder.fromJson,
@@ -2953,6 +2959,9 @@ class AppStore extends ChangeNotifier {
     _favoriteFolders
       ..clear()
       ..addAll(folders);
+    _follows
+      ..clear()
+      ..addAll(follows);
     _settings = settings;
 
     final rawCurrent = bundle['current'];
@@ -2967,6 +2976,7 @@ class AppStore extends ChangeNotifier {
     await _persistHistory();
     await _persistFavorites();
     await _persistFolders();
+    await _persistFollows();
     await _persistSettings();
     await _prefs.setString(_kCurrent, jsonEncode(_current));
     // A restored bundle is a populated install; without this the next launch

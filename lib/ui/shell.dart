@@ -1699,8 +1699,19 @@ class _HeaderContent extends StatelessWidget {
                           ? '添加弹幕源'
                           : header.title == '媒体徽章'
                               ? '添加徽章包'
-                              : '导入字体文件',
+                              : header.title == '源图标包'
+                                  ? '导入源图标包'
+                                  : '导入字体文件',
                   onTap: header.onExtraAction!,
+                ),
+              ],
+              if (header.extra2ActionIcon != null &&
+                  header.onExtra2Action != null) ...[
+                const SizedBox(width: 8),
+                _HeaderGlyph(
+                  icon: header.extra2ActionIcon!,
+                  semanticLabel: header.extra2SemanticLabel,
+                  onTap: header.onExtra2Action!,
                 ),
               ],
             ] else ...[

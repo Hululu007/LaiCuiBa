@@ -540,13 +540,9 @@ void main() {
     await tester.tap(find.text('数据与存储'));
     await tester.pumpAndSettle();
 
-    // 本机数据 sums what the store holds -- 59 seeded sites, all enabled.
-    expect(find.text('59 个站点'), findsOneWidget);
-    expect(
-      find.textContaining('59/59 个启用站点'),
-      findsOneWidget,
-      reason: 'the summary must show enabled / total sites',
-    );
+    // 本机数据 was a duplicate of 备份与恢复 and is gone; the history count
+    // still lives on the 清空观看历史 row.
+    expect(find.text('本机数据'), findsNothing);
     expect(find.text('1 条'), findsOneWidget);
 
     // Clearing needs a confirmation, then the count, the history page and the
@@ -724,19 +720,20 @@ void main() {
     await tester.tap(find.text('备份与恢复'));
     await tester.pumpAndSettle();
 
-    expect(find.text('还没有备份'), findsOneWidget);
-    expect(find.textContaining('本机共 1 个源 · 59 个站点'), findsOneWidget);
+    expect(find.text('选择备份文件'), findsOneWidget);
+    expect(find.text('导出备份'), findsOneWidget);
+    expect(find.textContaining('导出到文件 · 约'), findsOneWidget);
 
     // The export touches the real file system, which only runs inside
     // runAsync; pumpAndSettle alone would leave the future pending.
     await tester.runAsync(() async {
-      await tester.tap(find.text('立即备份'));
+      await tester.tap(find.text('导出备份'));
       await tester.pump();
       await Future<void>.delayed(const Duration(milliseconds: 300));
     });
     await tester.pumpAndSettle();
 
-    expect(find.text('还没有备份'), findsNothing);
+    expect(find.textContaining('已导出 lcb-'), findsOneWidget);
     // Three places name the file: the toast, the folder hint and the row.
     expect(find.textContaining('lcb-'), findsWidgets);
     expect(scratch.listSync().whereType<File>(), hasLength(1));

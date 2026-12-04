@@ -51,7 +51,7 @@ void main() {
     await _pumpApp(tester);
     await _openStorage(tester);
 
-    expect(find.text('2 份 · 1 KB'), findsOneWidget);
+    expect(find.text('1 KB'), findsOneWidget);
     await tester.ensureVisible(find.text('清理 TMDB 缓存'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('清理 TMDB 缓存'));

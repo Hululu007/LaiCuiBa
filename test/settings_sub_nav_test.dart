@@ -80,8 +80,8 @@ void main() {
     await tester.tap(find.text('下载管理'));
     await tester.pumpAndSettle();
 
-    expect(find.text('交给下载工具'), findsOneWidget);
-    expect(find.textContaining('不内置下载器'), findsOneWidget);
+    expect(find.text('还没有下载'), findsOneWidget);
+    expect(find.textContaining('逐集复制播放地址'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();

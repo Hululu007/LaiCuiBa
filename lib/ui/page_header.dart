@@ -22,6 +22,11 @@ class LcbPageHeader extends ChangeNotifier {
   IconData? _extraActionIcon;
   VoidCallback? _onExtraAction;
 
+  /// 1.1.9 下载管理页头有两枚动作：滑杆进下载设置、文件夹打开本机目录。
+  IconData? _extra2ActionIcon;
+  String? _extra2SemanticLabel;
+  VoidCallback? _onExtra2Action;
+
   /// 1.1.9 的「播放页按钮布局」把「恢复默认」作为标题右侧的文字动作。
   /// 与右侧图标动作分开，避免为了显示文字硬塞一个图标。
   String? _inlineActionLabel;
@@ -48,6 +53,9 @@ class LcbPageHeader extends ChangeNotifier {
 
   IconData? get extraActionIcon => _extraActionIcon;
   VoidCallback? get onExtraAction => _onExtraAction;
+  IconData? get extra2ActionIcon => _extra2ActionIcon;
+  String? get extra2SemanticLabel => _extra2SemanticLabel;
+  VoidCallback? get onExtra2Action => _onExtra2Action;
   VoidCallback? get onSecondAction => _onSecondAction;
   String? get inlineActionLabel => _inlineActionLabel;
   VoidCallback? get onInlineAction => _onInlineAction;
@@ -83,6 +91,30 @@ class LcbPageHeader extends ChangeNotifier {
     if (_extraActionIcon == null && _onExtraAction == null) return;
     _extraActionIcon = null;
     _onExtraAction = null;
+    notifyListeners();
+  }
+
+  void setExtra2Action({
+    required IconData icon,
+    required String semanticLabel,
+    required VoidCallback action,
+  }) {
+    if (_extra2ActionIcon == icon &&
+        _extra2SemanticLabel == semanticLabel &&
+        _onExtra2Action == action) {
+      return;
+    }
+    _extra2ActionIcon = icon;
+    _extra2SemanticLabel = semanticLabel;
+    _onExtra2Action = action;
+    notifyListeners();
+  }
+
+  void clearExtra2Action() {
+    if (_extra2ActionIcon == null && _onExtra2Action == null) return;
+    _extra2ActionIcon = null;
+    _extra2SemanticLabel = null;
+    _onExtra2Action = null;
     notifyListeners();
   }
 

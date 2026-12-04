@@ -1,4 +1,4 @@
-import 'dart:io' show Directory, Platform;
+import 'dart:io' show Directory, Platform, Process;
 
 import 'package:file_selector/file_selector.dart'
     show XTypeGroup, openFile;
@@ -48,12 +48,14 @@ import '../widgets/media_badges.dart' show MediaBadgeLocation, MediaBadgeRow;
 import '../widgets/slider_dialog.dart' show showLcbSliderDialog;
 import '../widgets/text_area_dialog.dart' show showLcbTextAreaDialog;
 import '../widgets/user_agreement_content.dart' show UserAgreementContent;
+import '../widgets/confirm_dialog.dart' show showLcbConfirmDialog;
 import '../../services/player/shortcut_binding.dart' show ShortcutBinding;
 import 'settings_search_view.dart' show SettingsSearchView, SettingsSearchEntry;
 import '../custom/page_editor.dart'
     show PageEditorContent, PageEditorController;
 import '../custom/widgets_settings_page.dart';
-import '../widgets/backup_dialog.dart';
+import '../../services/backup.dart' show BackupItem, LcbBackup;
+import '../widgets/lcb_dialog_shell.dart' show LcbDialogShell;
 import '../widgets/follow_account_dialogs.dart';
 import '../widgets/kernel_dialog.dart';
 import '../widgets/playback_logs_dialog.dart' show showPlaybackLogsDialog;
@@ -121,6 +123,10 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 1.1.9 页面编辑器是设置里的子页，右上 ✓ 保存。
   final PageEditorController _pageEditorController = PageEditorController();
   CustomPage? _editingPage;
+
+  /// 源图标包页的页头「+」要调用子页自己的导入流程，用 key 取状态。
+  final GlobalKey<_IconPacksSectionState> _iconPacksKey =
+      GlobalKey<_IconPacksSectionState>();
 
   /// Opening the panel may have to boot the cat host (and download a bundle),
   /// so the row shows a real busy state instead of looking unresponsive.
@@ -290,33 +296,11 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast('当前没有可清除的 TMDB 缓存');
       return;
     }
-    final confirmed = await showRemoteDialog<bool>(
+    final confirmed = await showLcbConfirmDialog(
       context: context,
-      barrierColor: const Color(0x78000000),
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          '清理 TMDB 缓存？',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        content: Text(
-          '当前缓存 ${_tmdbStats.files} 份片单、'
-          '${_cacheSizeLabel(_tmdbStats.bytes)}。'
-          '清理后下次打开 TMDB 片单会重新请求。',
-          style: const TextStyle(fontSize: 13.5, height: 1.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清理', style: TextStyle(color: LcbColors.sysRed)),
-          ),
-        ],
-      ),
+      title: '清理 TMDB 缓存？',
+      message: '网络挂载的海报缓存会在下次打开时重新扫描和刮削。',
+      confirmLabel: '清理',
     );
     if (confirmed != true) return;
     _tmdbCache.clear();
@@ -330,32 +314,12 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast('当前没有可清除的图片缓存');
       return;
     }
-    final confirmed = await showRemoteDialog<bool>(
+    final confirmed = await showLcbConfirmDialog(
       context: context,
-      barrierColor: const Color(0x78000000),
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          '清除图片缓存？',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        content: Text(
-          '当前缓存 ${_imageCache.count} 张图片、${_cacheSizeLabel(_imageCache.bytes)}。'
-          '清除后海报和头像会重新从网络获取。',
-          style: const TextStyle(fontSize: 13.5, height: 1.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清除', style: TextStyle(color: LcbColors.sysRed)),
-          ),
-        ],
-      ),
+      title: '清除图片缓存？',
+      message: '当前缓存 ${_imageCache.count} 张图片、'
+          '${_cacheSizeLabel(_imageCache.bytes)}。清除后海报和头像会重新从网络获取。',
+      confirmLabel: '清除',
     );
     if (confirmed != true) return;
     _imageCache.clear();
@@ -390,13 +354,24 @@ class _SettingsPageState extends State<SettingsPage> {
     header.setTitleAction(_openSettingsSearch);
     header.clearSecondAction();
     header.clearInlineAction();
+    header.clearExtra2Action();
     if (sub == '播放页按钮布局') {
       header.setInlineAction(
         label: '恢复默认',
         action: _confirmResetPlayerButtonLayout,
       );
     }
-    if (sub == '弹幕源') {
+    if (sub == '下载管理') {
+      header.setExtraAction(
+        icon: CupertinoIcons.slider_horizontal_3,
+        action: () => _open('下载设置'),
+      );
+      header.setExtra2Action(
+        icon: CupertinoIcons.folder,
+        semanticLabel: '打开本机目录',
+        action: _openLocalFolder,
+      );
+    } else if (sub == '弹幕源') {
       // 1.1.9 页头「+」直接进三选一，和空态里的「添加弹幕源」同一入口。
       header.setExtraAction(
         icon: CupertinoIcons.plus,
@@ -406,6 +381,13 @@ class _SettingsPageState extends State<SettingsPage> {
       header.setExtraAction(
         icon: Icons.add,
         action: () => _importFont(StoreScope.of(context)),
+      );
+    } else if (sub == '源图标包') {
+      header.setExtraAction(
+        icon: CupertinoIcons.plus,
+        action: () {
+          _iconPacksKey.currentState?.importPacks();
+        },
       );
     } else if (sub == '媒体徽章') {
       header.setExtraAction(
@@ -417,12 +399,28 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> _openLocalFolder() async {
+    final path = LcbBackup.directory().path;
+    try {
+      if (Platform.isWindows) {
+        await Process.run('explorer', <String>[path]);
+      } else if (Platform.isMacOS) {
+        await Process.run('open', <String>[path]);
+      } else {
+        await Process.run('xdg-open', <String>[path]);
+      }
+    } on Object {
+      if (mounted) _toast('本机目录：$path');
+    }
+  }
+
   void _back() {
     if (!mounted) return;
     final parent = _parents.isEmpty ? null : _parents.removeLast();
     setState(() => _sub = parent);
     final header = LcbPageHeaderScope.of(context);
     header.clearExtraAction();
+    header.clearExtra2Action();
     header.clearSecondAction();
     header.clearInlineAction();
     header.setTitleAction(_openSettingsSearch);
@@ -431,6 +429,17 @@ class _SettingsPageState extends State<SettingsPage> {
     } else {
       header.push(parent, _back, showSearch: false);
       if (parent == '组件') _bindWidgetHeaderActions();
+      if (parent == '下载管理') {
+        header.setExtraAction(
+          icon: CupertinoIcons.slider_horizontal_3,
+          action: () => _open('下载设置'),
+        );
+        header.setExtra2Action(
+          icon: CupertinoIcons.folder,
+          semanticLabel: '打开本机目录',
+          action: _openLocalFolder,
+        );
+      }
       if (parent == '弹幕源') {
         header.setExtraAction(
           icon: CupertinoIcons.plus,
@@ -441,6 +450,14 @@ class _SettingsPageState extends State<SettingsPage> {
         header.setExtraAction(
           icon: Icons.add,
           action: () => _importFont(StoreScope.of(context)),
+        );
+      }
+      if (parent == '源图标包') {
+        header.setExtraAction(
+          icon: CupertinoIcons.plus,
+          action: () {
+            _iconPacksKey.currentState?.importPacks();
+          },
         );
       }
       if (parent == '媒体徽章') {
@@ -710,10 +727,14 @@ class _SettingsPageState extends State<SettingsPage> {
         return _updateRows(store);
       case '用户协议':
         return const [UserAgreementContent()];
+      case '备份与恢复':
+        return [_BackupRestoreSection(store: store)];
       case '下载管理':
         return _downloadRows();
+      case '下载设置':
+        return _downloadSettingsRows();
       case '源图标包':
-        return const [_IconPacksSection()];
+        return [_IconPacksSection(key: _iconPacksKey)];
       case '自定义页面':
         return const [CustomPagesSettings()];
       case '账号管理':
@@ -1525,25 +1546,58 @@ class _SettingsPageState extends State<SettingsPage> {
   // 数据与存储
   // ---------------------------------------------------------------------------
 
-  /// 下载管理 — 本版不内置下载器，如实说明链接从哪里拿。
-  ///
-  /// 详情页的「下载」会逐集给出真实播放地址（需要二次解析的源先解析），
-  /// 用户粘贴到自己的下载工具即可；这里没有队列，不显示假的任务计数。
+  /// 下载管理 — 1.1.9 是空态；本版不内置下载器，空态说明写真实的取地址方式。
   List<Widget> _downloadRows() => [
-        const _GroupLabel('下载管理'),
+        const Padding(
+          padding: EdgeInsets.only(top: 168),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  CupertinoIcons.arrow_down_circle,
+                  size: 42,
+                  color: LcbColors.sysGray,
+                ),
+                SizedBox(height: 14),
+                LText(
+                  '还没有下载',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: LcbColors.text,
+                  ),
+                ),
+                SizedBox(height: 8),
+                LText(
+                  '在影视详情页点「下载」，逐集复制播放地址，交给自己的下载工具',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: LcbColors.settingsQuiet,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ];
+
+  /// 下载设置 — 原版是线程数/分片/限速滑块；本版没有下载器，只保留真实的
+  /// 取地址方式说明，不画假滑块、不写假参数。
+  List<Widget> _downloadSettingsRows() => [
+        const _GroupLabel('下载方式'),
         const _Group(
           rows: [
             _Row(
-              icon: CupertinoIcons.arrow_down_circle_fill,
+              icon: CupertinoIcons.link,
               color: LcbColors.sysBlue,
-              title: '交给下载工具',
-              subtitle: '在详情页点「下载」，逐集复制播放地址，再粘贴到常用下载工具',
+              title: '复制播放地址',
+              subtitle: '在详情页逐集解析真实地址，粘贴到自己的下载工具',
             ),
           ],
         ),
         const _Note(
-          '本版不内置下载器，也没有下载队列；不显示假的任务计数。'
-          '需要二次解析的源会先向源站取真实地址再复制。',
+          '本版不内置下载器，也没有下载队列；线程数、分片、限速等参数不适用。',
         ),
       ];
 
@@ -1607,59 +1661,38 @@ class _SettingsPageState extends State<SettingsPage> {
         const _GroupLabel('数据'),
         _Group(
           rows: [
-            _tmdbKeyRow(store),
-            _Row(
-              icon: CupertinoIcons.chart_pie_fill,
-              color: LcbColors.sysPurple,
-              title: '本机数据',
-              subtitle:
-                  '${store.sources.length} 个源 · '
-                  '${store.activeSites.length}/${store.siteCount} 个启用站点 · '
-                  '${store.favorites.length} 条收藏 · '
-                  '${store.history.length} 条历史',
-              value: '${store.siteCount} 个站点',
-            ),
             _Row(
               icon: CupertinoIcons.archivebox_fill,
               color: LcbColors.sysOrange,
               title: '备份与恢复',
-              subtitle: '把源、站点开关、收藏和观看历史导出成文件，或从文件恢复',
-              onTap: () => showBackupDialog(context, store),
+              subtitle: '把资源、收藏等导出成文件，或从文件恢复',
+              onTap: () => _open('备份与恢复'),
             ),
             _Row(
               icon: CupertinoIcons.arrow_down_circle_fill,
               color: LcbColors.sysBlue,
               title: '下载管理',
-              subtitle: '在详情页逐集复制播放地址，交给自己的下载工具',
+              value: '0 个',
               onTap: () => _open('下载管理'),
             ),
             _Row(
-              icon: CupertinoIcons.settings,
+              icon: CupertinoIcons.slider_horizontal_3,
               color: LcbColors.sysTeal,
               title: '下载设置',
-              subtitle: '本版不内置下载器，没有分片、限速等参数',
-              onTap: () => _toast('本版只提供播放地址，没有下载参数可调'),
+              subtitle: '线程数、m3u8 分片、同时下载数、限速、重试',
+              onTap: () => _open('下载设置'),
             ),
             _Row(
               icon: CupertinoIcons.square_stack_3d_down_right,
               color: LcbColors.sysPurple,
               title: '源图标包',
-              subtitle: '导入、合并或删除 ZIP 图标包',
+              subtitle: '从 ZIP 或链接导入、命名和删除图标包',
               onTap: () => _open('源图标包'),
-            ),
-            _Row(
-              icon: CupertinoIcons.doc_text_fill,
-              color: LcbColors.sysIndigo,
-              title: '播放日志',
-              subtitle: '每次播放单独存一份，AI 诊断要用；可导出',
-              value: '${PlaybackLogStore.list().length} 份',
-              onTap: () => showPlaybackLogsDialog(context),
             ),
             _Row(
               icon: CupertinoIcons.photo,
               color: LcbColors.sysGray,
               title: '清除图片缓存',
-              subtitle: '海报与头像的网络图片缓存',
               value: _cacheSizeLabel(_imageCacheBytes),
               onTap: () => _clearImageCache(),
             ),
@@ -1667,21 +1700,30 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: CupertinoIcons.bubble_left_fill,
               color: LcbColors.sysSky,
               title: '清理 TMDB 缓存',
-              subtitle: '网络数据占满给标题与 TMDB 资料；清理后下次打开会重新刷新',
-              value: _tmdbStats.files == 0
-                  ? '0 KB'
-                  : '${_tmdbStats.files} 份 · ${_cacheSizeLabel(_tmdbStats.bytes)}',
+              subtitle: '网络挂载的剧集结果与 TMDB 资料；清理后下次打开会重新刷新',
+              value: _cacheSizeLabel(_tmdbStats.bytes),
               onTap: () => _clearTmdbCache(),
             ),
             _Row(
               icon: CupertinoIcons.time,
               color: LcbColors.sysRed,
               title: '清空观看历史',
-              subtitle: store.history.isEmpty
-                  ? '历史已经空了'
-                  : '清空后首页的「继续观看」也会一起收起',
               value: '${store.history.length} 条',
               onTap: () => _clearHistory(store),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        const _GroupLabel('更多'),
+        _Group(
+          rows: [
+            _Row(
+              icon: CupertinoIcons.doc_text_fill,
+              color: LcbColors.sysIndigo,
+              title: '播放日志',
+              subtitle: '每次播放单独存一份，AI 诊断要用；可导出',
+              value: '${PlaybackLogStore.list().length} 份',
+              onTap: () => showPlaybackLogsDialog(context),
             ),
           ],
         ),
@@ -1697,33 +1739,10 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast('观看历史已经是空的');
       return;
     }
-    final confirmed = await showRemoteDialog<bool>(
+    final confirmed = await showLcbConfirmDialog(
       context: context,
-      barrierColor: const Color(0x78000000),
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        title: const Text(
-          '清空观看历史？',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        content: Text(
-          '共 $count 条，清空后无法恢复（收藏不受影响）。',
-          style: const TextStyle(fontSize: 13.5, height: 1.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清空', style: TextStyle(color: LcbColors.sysRed)),
-          ),
-        ],
-      ),
+      title: '清空观看历史？',
+      confirmLabel: '清空',
     );
     if (confirmed != true) return;
     await store.clearHistory();
@@ -4473,13 +4492,510 @@ class _DanmakuSourceEmptyState extends StatelessWidget {
       );
 }
 
+/// 1.1.9「备份与恢复」子页：逐类展开、逐项勾选导出、从文件恢复，下面接
+/// WebDAV 与观看历史同步。本版只有本地文件备份是真功能；WebDAV 相关行照
+/// 原版摆出，点击给诚实提示，不伪造已配置状态。
+class _BackupRestoreSection extends StatefulWidget {
+  const _BackupRestoreSection({required this.store});
+
+  final AppStore store;
+
+  @override
+  State<_BackupRestoreSection> createState() => _BackupRestoreSectionState();
+}
+
+class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
+  static const _categories = <(String, String)>[
+    ('资源', 'sources'),
+    ('弹幕源', 'danmaku'),
+    ('Trakt 追更', 'trakt'),
+    ('收藏', 'favorites'),
+    ('观看历史', 'history'),
+    ('组件', 'pages'),
+    ('外观与播放设置', 'settings'),
+  ];
+
+  final Set<String> _selected = {..._categories.map((item) => item.$2)};
+  final Set<String> _excluded = <String>{};
+  final Set<String> _expanded = <String>{};
+  bool _busy = false;
+  String? _error;
+
+  List<BackupItem> _items(String key) => LcbBackup.items(widget.store, key);
+
+  int _includedBytes(String key) => _items(
+    key,
+  ).where((item) => !_excluded.contains(item.key)).fold<int>(
+    0,
+    (sum, item) => sum + item.bytes,
+  );
+
+  String _fmtBytes(int bytes) {
+    if (bytes <= 0) return '0 B';
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  String _subtitle(String key) {
+    final items = _items(key);
+    if (items.isEmpty) return '0 项';
+    final removed = items.where((item) => _excluded.contains(item.key)).length;
+    final size = _fmtBytes(_includedBytes(key));
+    final suffix = removed == 0 ? '' : ' · 已去掉 $removed 项';
+    if (key == 'settings') return '当前设置 · $size$suffix';
+    return '${items.length} 项 · $size$suffix';
+  }
+
+  int get _totalBytes {
+    var total = 0;
+    for (final (_, key) in _categories) {
+      if (_selected.contains(key)) total += _includedBytes(key);
+    }
+    return total;
+  }
+
+  Future<void> _export() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final file = await LcbBackup.write(
+        widget.store,
+        categories: _selected,
+        excluded: _excluded,
+      );
+      if (!mounted) return;
+      _toast('已导出 ${file.name}（${file.sizeLabel}）');
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _error = '备份失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _restore() async {
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: '备份文件', extensions: ['json']),
+      ],
+    );
+    if (file == null || !mounted) return;
+    final confirmed = await showLcbConfirmDialog(
+      context: context,
+      title: '恢复这个备份？',
+      message: '当前的源、收藏与观看历史会被 ${file.name} 覆盖，无法撤销。',
+      confirmLabel: '恢复',
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await LcbBackup.restore(widget.store, file.path);
+      if (!mounted) return;
+      _toast('已从 ${file.name} 恢复');
+    } on FormatException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _error = '恢复失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+    );
+  }
+
+  void _notReady() => _toast('WebDAV 备份尚未接入');
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _GroupLabel('导出到文件 · 约 ${_fmtBytes(_totalBytes)}'),
+        _Card(
+          child: Column(
+            children: [
+              for (var i = 0; i < _categories.length; i++) ...[
+                if (i > 0)
+                  const Divider(
+                    height: 1,
+                    indent: 16,
+                    endIndent: 16,
+                    color: LcbColors.cardDivider,
+                  ),
+                _BackupCategoryRow(
+                  title: _categories[i].$1,
+                  subtitle: _subtitle(_categories[i].$2),
+                  enabled: _selected.contains(_categories[i].$2),
+                  expanded: _expanded.contains(_categories[i].$2),
+                  expandable: _items(_categories[i].$2).isNotEmpty,
+                  onExpand: () => setState(() {
+                    if (!_expanded.add(_categories[i].$2)) {
+                      _expanded.remove(_categories[i].$2);
+                    }
+                  }),
+                  onChanged: (value) => setState(() {
+                    if (value) {
+                      _selected.add(_categories[i].$2);
+                    } else {
+                      _selected.remove(_categories[i].$2);
+                    }
+                  }),
+                ),
+                if (_expanded.contains(_categories[i].$2))
+                  ..._expandedRows(_categories[i].$2),
+              ],
+            ],
+          ),
+        ),
+        const _Note(
+          '点一类可以展开，看里面每一项占多大，单独去掉不需要的（比如很大的本地包）。'
+          '备份文件里的 Emby 密码和网盘凭据是明文保存的，请不要把它发给别人。',
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: GestureDetector(
+            onTap: _busy ? null : _export,
+            behavior: HitTestBehavior.opaque,
+            child: Container(
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: _busy ? LcbColors.primaryContainer : LcbColors.primary,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: LText(
+                _busy ? '导出中…' : '导出备份',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: LText(
+              _error!,
+              style: const TextStyle(fontSize: 12.5, color: LcbColors.sysRed),
+            ),
+          ),
+        ],
+        const SizedBox(height: 18),
+        const _GroupLabel('从文件恢复'),
+        _Group(
+          rows: [
+            _Row(
+              icon: CupertinoIcons.folder_open,
+              color: LcbColors.sysBlue,
+              title: '选择备份文件',
+              onTap: _busy ? null : _restore,
+            ),
+          ],
+        ),
+        const _Note('只会新增本机没有的内容，不会删除或覆盖已有的资源和收藏。'),
+        const SizedBox(height: 10),
+        const _GroupLabel('WebDAV 备份与恢复'),
+        _Group(
+          rows: [
+            _Row(
+              icon: Icons.cloud_outlined,
+              color: LcbColors.sysPurple,
+              title: '服务器配置',
+              value: '未配置',
+              onTap: _notReady,
+            ),
+            _Row(
+              icon: CupertinoIcons.cloud_upload,
+              color: LcbColors.sysGreen,
+              title: '上传备份',
+              onTap: _notReady,
+            ),
+            _Row(
+              icon: CupertinoIcons.cloud_download,
+              color: LcbColors.sysBlue,
+              title: '从 WebDAV 恢复',
+              onTap: _notReady,
+            ),
+            _Row(
+              icon: CupertinoIcons.lock_shield,
+              color: LcbColors.sysOrange,
+              title: '网盘凭据备份',
+              subtitle: '上传备份时一并加密备份各网的 Cookie / Token',
+              toggle: true,
+              toggleValue: false,
+              onToggle: (_) => _notReady(),
+            ),
+            _Row(
+              icon: CupertinoIcons.arrow_up_circle,
+              color: LcbColors.sysBlue,
+              title: '从 WebDAV 恢复网盘凭据',
+              onTap: _notReady,
+            ),
+          ],
+        ),
+        const _Note(
+          '使用上方勾选的类别上传备份；恢复时仍可单独选择类别。WebDAV 账号只保存在本机。',
+        ),
+        const SizedBox(height: 10),
+        const _GroupLabel('观看历史自动同步'),
+        _Group(
+          rows: [
+            _Row(
+              icon: CupertinoIcons.clock_fill,
+              color: LcbColors.sysOrange,
+              title: '自动同步观看历史',
+              subtitle: '先在上面配置 WebDAV 服务器',
+              toggle: true,
+              toggleValue: false,
+              onToggle: (_) => _notReady(),
+            ),
+            _Row(
+              icon: CupertinoIcons.refresh_circled,
+              color: LcbColors.sysGreen,
+              title: '立即同步观看历史',
+              onTap: _notReady,
+            ),
+          ],
+        ),
+        const _Note(
+          '开启后，打开应用、回到应用、看完退出播放、退到后台时，以及开着应用每 3 分钟，'
+          '只把观看历史这一个小文件和 WebDAV 上的合并后传回，不是整份备份。'
+          '安卓、电脑、iPhone / iPad 各自填同一个 WebDAV 文件夹并都打开这个开关，'
+          '进度就能接着看；删掉的记录不会被同步回来。对方设备上的资源这里没有时，'
+          '点记录会在当前资源里按片名搜索。',
+        ),
+      ],
+    );
+  }
+
+  /// The rows revealed under an expanded category: a bulk row followed by one
+  /// line per real item. Every checkbox writes into the export filter.
+  List<Widget> _expandedRows(String key) {
+    final items = _items(key);
+    final allIncluded = items.every((item) => !_excluded.contains(item.key));
+    return [
+      const Divider(height: 1, indent: 16, endIndent: 16, color: LcbColors.cardDivider),
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() {
+          if (allIncluded) {
+            for (final item in items) {
+              _excluded.add(item.key);
+            }
+          } else {
+            _excluded.removeWhere((itemKey) => itemKey.startsWith('$key:'));
+          }
+        }),
+        child: SizedBox(
+          height: 48,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: LText(
+                    allIncluded ? '去掉全部' : '全部保留',
+                    style: const TextStyle(fontSize: 14, color: LcbColors.text),
+                  ),
+                ),
+                const Icon(
+                  CupertinoIcons.chevron_right,
+                  size: 15,
+                  color: LcbColors.settingsQuiet,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      for (final item in items) ...[
+        const Divider(height: 1, indent: 16, endIndent: 16, color: LcbColors.cardDivider),
+        _BackupItemRow(
+          item: item,
+          included: !_excluded.contains(item.key),
+          onTap: () => setState(() {
+            if (!_excluded.add(item.key)) _excluded.remove(item.key);
+          }),
+        ),
+      ],
+    ];
+  }
+}
+
+class _BackupCategoryRow extends StatelessWidget {
+  const _BackupCategoryRow({
+    required this.title,
+    required this.subtitle,
+    required this.enabled,
+    required this.expanded,
+    required this.expandable,
+    required this.onExpand,
+    required this.onChanged,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool enabled;
+  final bool expanded;
+  final bool expandable;
+  final VoidCallback onExpand;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: 56,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: expandable ? onExpand : null,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      LText(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: LcbColors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      LText(
+                        subtitle,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: LcbColors.settingsQuiet,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (expandable)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onExpand,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Icon(
+                      expanded
+                          ? CupertinoIcons.chevron_up
+                          : CupertinoIcons.chevron_down,
+                      size: 15,
+                      color: LcbColors.settingsQuiet,
+                    ),
+                  ),
+                ),
+              GestureDetector(
+                onTap: () => onChanged(!enabled),
+                behavior: HitTestBehavior.opaque,
+                child: _Switch(value: enabled),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
+/// One item under an expanded backup category. The leading circle is a real
+/// checkbox: filled purple with a tick when included, hollow when removed.
+class _BackupItemRow extends StatelessWidget {
+  const _BackupItemRow({
+    required this.item,
+    required this.included,
+    required this.onTap,
+  });
+
+  final BackupItem item;
+  final bool included;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          height: 52,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Icon(
+                    included
+                        ? CupertinoIcons.check_mark_circled_solid
+                        : CupertinoIcons.circle,
+                    size: 20,
+                    color: included
+                        ? LcbColors.primaryDim
+                        : LcbColors.settingsQuiet,
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      LText(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: LcbColors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      LText(
+                        item.detail.isEmpty
+                            ? item.sizeLabel
+                            : '${item.sizeLabel} · ${item.detail}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: LcbColors.settingsQuiet,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
 /// 源图标包 — the originally dead row now opens a real ZIP importer.
 ///
 /// Everything here is local: a pack never talks to the network, and an icon
 /// already applied to a resource is copied out of the pack first, so deleting
 /// a pack cannot break a card (原版「已经设置到资源上的图标已单独保存」).
 class _IconPacksSection extends StatefulWidget {
-  const _IconPacksSection();
+  const _IconPacksSection({super.key});
 
   @override
   State<_IconPacksSection> createState() => _IconPacksSectionState();
@@ -4580,45 +5096,49 @@ class _IconPacksSectionState extends State<_IconPacksSection> {
     await _reload();
   }
 
+  /// 页头「+」先弹 1.1.9 的二选一：本地 ZIP / JSON 链接。
+  Future<void> importPacks() async {
+    final picked = await showLcbChoiceDialog<String>(
+      context: context,
+      title: '导入源图标包',
+      options: const [
+        (value: 'zip', label: '从本地 ZIP 导入', hint: null),
+        (value: 'url', label: '从 JSON 链接导入', hint: null),
+      ],
+      isCurrent: (_) => false,
+    );
+    if (picked == 'zip') {
+      await _import();
+    } else if (picked == 'url') {
+      await _importFromUrl();
+    }
+  }
+
+  Future<void> _importFromUrl() async {
+    final url = await showRemoteDialog<String>(
+      context: context,
+      builder: (_) => const _IconPackUrlDialog(),
+    );
+    if (url == null || url.trim().isEmpty) return;
+    _toast('JSON 链接导入尚未接入');
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.square_stack_3d_down_right,
-              color: LcbColors.sysPurple,
-              title: '导入 ZIP 图标包',
-              subtitle: '导入、命名或删除 ZIP 图标包',
-              value: _busy ? '导入中' : null,
-              onTap: _busy ? null : _import,
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 10),
-          child: Text(
-            '导入的图标包只保存在本机。编辑资源时选“图标包”，即可从这些包中选择。',
-            style: TextStyle(fontSize: 13, color: LcbColors.settingsQuiet),
-          ),
-        ),
-        if (_message != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
-            child: Text(
-              _message!,
-              key: const ValueKey('icon-pack-message'),
-              style: const TextStyle(fontSize: 13, color: LcbColors.sysBlue),
-            ),
-          ),
-        const SizedBox(height: 14),
+        const _GroupLabel('图标包'),
         if (_packs.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 10, vertical: 18),
-            child: Text(
+            child: LText(
               '还没有图标包',
               style: TextStyle(fontSize: 14, color: LcbColors.settingsQuiet),
             ),
@@ -4628,33 +5148,108 @@ class _IconPacksSectionState extends State<_IconPacksSection> {
             rows: [
               _Row(
                 icon: CupertinoIcons.square_stack_3d_down_right,
-                color: LcbColors.sysTeal,
+                color: LcbColors.sysPurple,
                 title: pack.name.isEmpty ? '未命名图标包' : pack.name,
-                subtitle: '${pack.count} 个图标。名称只保存在本机，可以和 ZIP 内的建议名称不同。',
-                value: '${pack.count} 个',
+                subtitle: '${pack.count} 个图标 · 本机',
+                value: _busy ? '导入中' : null,
                 onTap: () => _rename(pack),
-              ),
-              _Row(
-                icon: CupertinoIcons.pencil,
-                color: LcbColors.sysBlue,
-                title: '命名图标包',
-                subtitle: '只改本机显示的名字，不改图标本身',
-                onTap: () => _rename(pack),
-              ),
-              _Row(
-                icon: CupertinoIcons.trash,
-                color: LcbColors.sysRed,
-                title: '删除',
-                subtitle: '已设置到资源上的图标不受影响',
-                onTap: () => _delete(pack),
+                onLongPress: () => _delete(pack),
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
         ],
+        const _Note(
+          'ZIP 图标保存在本机，链接图标按需联网加载，编辑资源时选“图标包”即可使用。',
+        ),
+        if (_message != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 0),
+            child: LText(
+              _message!,
+              key: const ValueKey('icon-pack-message'),
+              style: const TextStyle(fontSize: 13, color: LcbColors.sysBlue),
+            ),
+          ),
       ],
     );
   }
+}
+
+/// 1.1.9「从链接导入图标包」：浅灰链接输入框 + 整条紫色「读取图标包」。
+class _IconPackUrlDialog extends StatefulWidget {
+  const _IconPackUrlDialog();
+
+  @override
+  State<_IconPackUrlDialog> createState() => _IconPackUrlDialogState();
+}
+
+class _IconPackUrlDialogState extends State<_IconPackUrlDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LcbDialogShell(
+        title: '从链接导入图标包',
+        bottomPadding: 20,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 16),
+            Container(
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFEFF2),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: TextField(
+                controller: _controller,
+                autofocus: true,
+                maxLines: 1,
+                decoration: const InputDecoration(
+                  hintText: 'https://.../icons.json',
+                  hintStyle: TextStyle(fontSize: 14, color: Color(0xFF98989D)),
+                  prefixIcon: Icon(
+                    Icons.link,
+                    size: 17,
+                    color: Color(0xFF98989D),
+                  ),
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+                style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 50,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: LcbColors.primaryDim,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: () {
+                  final value = _controller.text.trim();
+                  if (value.isNotEmpty) Navigator.of(context).pop(value);
+                },
+                child: const Text('读取图标包'),
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 class _IconPackNameDialog extends StatefulWidget {

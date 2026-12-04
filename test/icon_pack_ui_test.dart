@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -79,12 +80,17 @@ void main() {
     final store = await AppStore.load();
     await _openIconPacksPage(tester, store);
 
-    expect(find.text('导入 ZIP 图标包'), findsOneWidget);
     expect(find.text('还没有图标包'), findsOneWidget);
     expect(
-      find.text('导入的图标包只保存在本机。编辑资源时选“图标包”，即可从这些包中选择。'),
+      find.text('ZIP 图标保存在本机，链接图标按需联网加载，编辑资源时选“图标包”即可使用。'),
       findsOneWidget,
     );
+    // 1.1.9 把导入收进页头「+」，先弹本地 ZIP / JSON 链接二选一。
+    await tester.tap(find.byIcon(CupertinoIcons.plus));
+    await tester.pumpAndSettle();
+    expect(find.text('导入源图标包'), findsOneWidget);
+    expect(find.text('从本地 ZIP 导入'), findsOneWidget);
+    expect(find.text('从 JSON 链接导入'), findsOneWidget);
   });
 
   testWidgets('源图标包列表能命名，也能删：删除前先说清影响面', (tester) async {
@@ -94,13 +100,9 @@ void main() {
     await _openIconPacksPage(tester, store);
 
     expect(find.text('猫咪'), findsOneWidget);
-    expect(find.text('1 个'), findsOneWidget);
-    expect(
-      find.text('1 个图标。名称只保存在本机，可以和 ZIP 内的建议名称不同。'),
-      findsOneWidget,
-    );
+    expect(find.text('1 个图标 · 本机'), findsOneWidget);
 
-    await tester.tap(find.text('命名图标包'));
+    await tester.tap(find.text('猫咪'));
     await tester.pumpAndSettle();
     expect(find.text('图标包名称'), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, '我的猫');
@@ -110,7 +112,7 @@ void main() {
     expect(find.text('我的猫'), findsOneWidget);
     expect(IconPacks.load().single.name, '我的猫');
 
-    await tester.tap(find.text('删除'));
+    await tester.longPress(find.text('我的猫'));
     await tester.pumpAndSettle();
     expect(find.text('将删除这个图标包的 1 个图标'), findsOneWidget);
     expect(
