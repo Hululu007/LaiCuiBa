@@ -900,10 +900,10 @@ void main() {
     expect(store.settings.playerButtons, 'text');
 
     // 优先字幕弹框：优先外挂真写入。当前值同时出现在行值和弹框里，
-    // 用 AlertDialog 后代限定弹框内的当前项，避免 finder 歧义。
+    // 用 Dialog 后代限定弹框内的当前项，避免 finder 歧义。
     await tester.tap(find.text('优先字幕'));
     await tester.pumpAndSettle();
-    final dialog = find.byType(AlertDialog);
+    final dialog = find.byType(Dialog);
     expect(dialog, findsOneWidget);
     expect(
       find.descendant(of: dialog, matching: find.text('跟随片源')),

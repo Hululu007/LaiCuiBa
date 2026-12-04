@@ -32,6 +32,7 @@ import '../../services/widgets/widget_models.dart' show CustomPage;
 import '../page_header.dart';
 import '../cat_panel_launcher.dart' show openCatPanel;
 import '../widgets/cat_source_picker.dart' show showCatSourcePicker;
+import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
 import 'settings_search_view.dart' show SettingsSearchView, SettingsSearchEntry;
 import '../custom/page_editor.dart'
     show PageEditorContent, PageEditorController;
@@ -3071,7 +3072,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _toast('已清除 $count 条线路的轨道选择');
   }
 
-  /// 单选弹窗：一行主文字 + 一行说明，当前值打勾。
+  /// 单选弹窗：统一走 1.1.9 白色选择框，避免每处临时拼 AlertDialog 后反复返工。
   Future<T?> _choose<T>(
     String title,
     List<({T value, String label, String? hint})> options, {
@@ -3079,78 +3080,13 @@ class _SettingsPageState extends State<SettingsPage> {
     double? contentWidth,
     String? footer,
   }) {
-    return showRemoteDialog<T>(
+    return showLcbChoiceDialog<T>(
       context: context,
-      barrierColor: const Color(0x78000000),
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
-            ),
-            GestureDetector(
-              onTap: () => Navigator.of(ctx).pop(),
-              child: Container(
-                width: 28,
-                height: 28,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFF2F2F7),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.close, size: 16, color: Colors.grey),
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: contentWidth,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final o in options)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: Text(o.label),
-                  subtitle: o.hint == null || o.hint!.isEmpty
-                      ? null
-                      : Text(
-                          o.hint!,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: LcbColors.settingsQuiet,
-                          ),
-                        ),
-                  trailing: isCurrent(o.value)
-                      ? const Icon(
-                          Icons.check,
-                          color: LcbColors.primary,
-                          size: 18,
-                        )
-                      : null,
-                  onTap: () => Navigator.of(ctx).pop(o.value),
-                ),
-              if (footer != null && footer.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Text(
-                    footer,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: LcbColors.settingsQuiet,
-                      height: 1.5,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+      title: title,
+      options: options,
+      isCurrent: isCurrent,
+      footer: footer,
+      width: contentWidth ?? 558,
     );
   }
 
