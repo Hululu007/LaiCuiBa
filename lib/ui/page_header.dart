@@ -22,6 +22,11 @@ class LcbPageHeader extends ChangeNotifier {
   IconData? _extraActionIcon;
   VoidCallback? _onExtraAction;
 
+  /// 1.1.9 的「播放页按钮布局」把「恢复默认」作为标题右侧的文字动作。
+  /// 与右侧图标动作分开，避免为了显示文字硬塞一个图标。
+  String? _inlineActionLabel;
+  VoidCallback? _onInlineAction;
+
   /// Second contextual action on sub-pages with a three-glyph header. The
   /// 1.1.9 组件 page uses it for the trailing "+", alongside search and ✓.
   VoidCallback? _onSecondAction;
@@ -44,6 +49,25 @@ class LcbPageHeader extends ChangeNotifier {
   IconData? get extraActionIcon => _extraActionIcon;
   VoidCallback? get onExtraAction => _onExtraAction;
   VoidCallback? get onSecondAction => _onSecondAction;
+  String? get inlineActionLabel => _inlineActionLabel;
+  VoidCallback? get onInlineAction => _onInlineAction;
+
+  void setInlineAction({
+    required String label,
+    required VoidCallback action,
+  }) {
+    if (_inlineActionLabel == label && _onInlineAction == action) return;
+    _inlineActionLabel = label;
+    _onInlineAction = action;
+    notifyListeners();
+  }
+
+  void clearInlineAction() {
+    if (_inlineActionLabel == null && _onInlineAction == null) return;
+    _inlineActionLabel = null;
+    _onInlineAction = null;
+    notifyListeners();
+  }
 
   void setExtraAction({
     required IconData icon,

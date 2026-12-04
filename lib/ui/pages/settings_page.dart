@@ -34,6 +34,12 @@ import '../page_header.dart';
 import '../cat_panel_launcher.dart' show openCatPanel;
 import '../widgets/cat_source_picker.dart' show showCatSourcePicker;
 import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
+import '../widgets/danmaku_source_dialogs.dart'
+    show
+        DanmakuPluginAction,
+        showDandanSourceDialog,
+        showDanmakuPluginDialog,
+        showLogVarSourceDialog;
 import '../widgets/input_dialog.dart' show showLcbInputDialog;
 import '../widgets/key_capture_dialog.dart' show showLcbKeyCaptureDialog;
 import '../widgets/slider_dialog.dart' show showLcbSliderDialog;
@@ -152,6 +158,7 @@ class _SettingsPageState extends State<SettingsPage> {
     // Don't leave a stale action behind for the next root page's magnifier.
     _headerController?.setTitleAction(null);
     _headerController?.clearSecondAction();
+    _headerController?.clearInlineAction();
     _widgetQuery.dispose();
     _widgetSearchFocus.dispose();
     super.dispose();
@@ -379,7 +386,20 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     header.setTitleAction(_openSettingsSearch);
     header.clearSecondAction();
-    if (sub == '字体与字号') {
+    header.clearInlineAction();
+    if (sub == '播放页按钮布局') {
+      header.setInlineAction(
+        label: '恢复默认',
+        action: _confirmResetPlayerButtonLayout,
+      );
+    }
+    if (sub == '弹幕源') {
+      // 1.1.9 页头「+」直接进三选一，和空态里的「添加弹幕源」同一入口。
+      header.setExtraAction(
+        icon: CupertinoIcons.plus,
+        action: _addDanmakuSource,
+      );
+    } else if (sub == '字体与字号') {
       header.setExtraAction(
         icon: Icons.add,
         action: () => _importFont(StoreScope.of(context)),
@@ -396,12 +416,19 @@ class _SettingsPageState extends State<SettingsPage> {
     final header = LcbPageHeaderScope.of(context);
     header.clearExtraAction();
     header.clearSecondAction();
+    header.clearInlineAction();
     header.setTitleAction(_openSettingsSearch);
     if (parent == null) {
       header.reset(_title, showSearch: false);
     } else {
       header.push(parent, _back, showSearch: false);
       if (parent == '组件') _bindWidgetHeaderActions();
+      if (parent == '弹幕源') {
+        header.setExtraAction(
+          icon: CupertinoIcons.plus,
+          action: _addDanmakuSource,
+        );
+      }
       if (parent == '字体与字号') {
         header.setExtraAction(
           icon: Icons.add,
@@ -648,6 +675,8 @@ class _SettingsPageState extends State<SettingsPage> {
         return _playbackRows(store);
       case '内核设置':
         return _kernelRows(store);
+      case '播放页按钮布局':
+        return _playerButtonLayoutRows();
       case '硬解兼容模式':
         return _codecCompatRows(store);
       case '字幕':
@@ -1004,6 +1033,88 @@ class _SettingsPageState extends State<SettingsPage> {
         '日志只记地址的主机和路径，不记账号、密钥等参数。',
       ),
     ];
+  }
+
+  /// 1.1.9「播放页按钮布局」是子页：顶上一排 / 底下一排 / 不显示三段，
+  /// 每行右侧是拖拽把手，没有进入下一级的箭头。按钮尚未接入播放页排布，
+  /// 这里只对齐形态与文案；点击行给诚实提示，绝不假装已经能拖动生效。
+  List<Widget> _playerButtonLayoutRows() {
+    _Row row(String title, IconData icon, Color color) => _Row(
+          key: Key('lcb_player_button_$title'),
+          icon: icon,
+          color: color,
+          title: title,
+          trailingIcon: Icons.menu,
+          onTap: () => _toast('播放页按钮布局尚未接入'),
+        );
+
+    return [
+      const _GroupLabel('顶上一排'),
+      const _Note('横屏在标题右边；竖屏在标题下面另起一行', topGap: 0),
+      _Group(
+        rows: [
+          row('内核', CupertinoIcons.globe, LcbColors.sysPurple),
+          row('硬解 / 软解', Icons.bolt, LcbColors.sysIndigo),
+          row('片头', Icons.first_page, LcbColors.sysBlue),
+          row('跳过片头片尾', Icons.fast_forward, LcbColors.sysIndigo),
+          row('片尾', Icons.last_page, LcbColors.sysBlue),
+          row('小窗', CupertinoIcons.rectangle_on_rectangle, LcbColors.sysTeal),
+          row('全屏（电脑版）', Icons.fullscreen, LcbColors.sysBlue),
+          row('评论', Icons.chat_bubble, LcbColors.sysPurple),
+        ],
+      ),
+      const SizedBox(height: 20),
+      const _GroupLabel('底下一排'),
+      const _Note('进度条下面；竖屏放不下会自动换行', topGap: 0),
+      _Group(
+        rows: [
+          row('倍速', Icons.speed, LcbColors.sysIndigo),
+          row('画质', Icons.high_quality, LcbColors.sysPurple),
+          row('字幕', Icons.closed_caption, LcbColors.sysIndigo),
+          row('音轨', Icons.graphic_eq, LcbColors.sysBlue),
+          row('视轨', Icons.video_file, LcbColors.sysBlue),
+          row('弹幕', Icons.subtitles_outlined, LcbColors.sysPurple),
+          row('比例', Icons.aspect_ratio, LcbColors.sysTeal),
+          row('画面', Icons.tune, LcbColors.sysIndigo),
+          row('信息', Icons.info_outline, LcbColors.sysBlue),
+          row('投屏', Icons.cast, LcbColors.sysIndigo),
+          row('AirPlay（iOS）', Icons.airplay, LcbColors.sysTeal),
+          row('选集', Icons.list_alt, LcbColors.sysPurple),
+        ],
+      ),
+      const SizedBox(height: 20),
+      const _GroupLabel('不显示'),
+      const _Note('拖到这里的按钮不出现在播放页', topGap: 0),
+      // 原版这里是空的放置区；拖拽尚未接入，保留同款空卡片，不放假按钮。
+      const _Card(child: SizedBox(height: 48)),
+    ];
+  }
+
+  /// 标题右侧「恢复默认」走原版确认弹框。按钮排布尚未接入，确认后只给
+  /// 诚实提示，不写入任何设置——不能让用户以为布局已经复位。
+  Future<void> _confirmResetPlayerButtonLayout() async {
+    final confirmed = await showRemoteDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          '恢复默认布局？',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('恢复默认', style: TextStyle(color: LcbColors.primary)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) _toast('播放页按钮布局尚未接入');
   }
 
   Future<void> _pickMpvBufferMB(AppStore store) async {
@@ -2707,11 +2818,12 @@ class _SettingsPageState extends State<SettingsPage> {
               value: store.settings.playerButtons == 'icon' ? '图标' : '文字',
               onTap: () => _pickButtonStyle(store),
             ),
-            _unavailableRow(
+            _Row(
               icon: CupertinoIcons.rectangle_grid_1x2,
               color: LcbColors.sysTeal,
               title: '播放页按钮布局',
               subtitle: '自己排按钮的顺序，决定放顶上、放底下还是不显示',
+              onTap: () => _open('播放页按钮布局'),
             ),
             _Row(
               icon: CupertinoIcons.globe,
@@ -3058,14 +3170,11 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ];
 
-  /// 弹幕 — 开关、屏蔽区，以及去管弹幕源。
+  /// 弹幕 — 只放显示与屏蔽开关。
   ///
-  /// 匹配走「片名 + 集数」，所以播放页不需要文件哈希也能问到；`实际能拿到多少
-  /// 条` 由播放页底栏报（`弹幕 12`），这一页只负责配置。
+  /// 「弹幕源」入口按 1.1.9 留在「播放 → 播放设置」里，这里不再重复摆一份
+  /// 「弹幕来源」分组；匹配走「片名 + 集数」，这一页只负责开关。
   List<Widget> _danmakuRows(AppStore store) {
-    final sources = store.danmakuSources;
-    final custom = store.customDanmakuSourceCount;
-    final enabledCount = sources.where((s) => s.enabled).length;
     return [
       const _GroupLabel('显示'),
       _Group(
@@ -3106,22 +3215,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
       const SizedBox(height: 23),
-      const _GroupLabel('弹幕来源'),
-      _Group(
-        rows: [
-          _Row(
-            icon: Icons.dns,
-            color: LcbColors.sysBlue,
-            title: '弹幕源',
-            subtitle: custom == 0
-                ? '内置弹弹play；也可以加自己部署的地址'
-                : '内置 1 个 · 自己加的 $custom 个',
-            value: enabledCount == 0 ? '都没启用' : '${sources.length} 个',
-            onTap: () => _open('弹幕源'),
-          ),
-        ],
-      ),
-      const SizedBox(height: 23),
       const _Note(
         '播放时按「片名 + 集数」去问，问不到再拿拼出来的文件名匹配。'
         '一个源给出结果就不再问下一个。',
@@ -3135,26 +3228,27 @@ class _SettingsPageState extends State<SettingsPage> {
     ];
   }
 
-  /// 弹幕源列表：内置那条排第一，能改（填凭据、停用）但删不掉。
+  /// 1.1.9「弹幕源」子页：没有可用源时只给空态和添加入口，不摆一张内置
+  /// 假源；配置过以后才列「已配置」。未填凭据的内置弹弹play 对官方接口
+  /// 本来就发不出有效请求，所以这里按原版当作「还没有弹幕源」。
   List<Widget> _danmakuSourceRows(AppStore store) {
-    final sources = store.danmakuSources;
+    final configured = store.danmakuSources
+        .where((s) => !s.isBuiltin || s.hasCredentials)
+        .toList();
+    if (configured.isEmpty) {
+      return [_DanmakuSourceEmptyState(onAdd: _addDanmakuSource)];
+    }
     return [
       const _GroupLabel('已配置'),
       _Group(
         rows: [
-          for (final s in sources)
+          for (final s in configured)
             _Row(
-              icon: s.isBuiltin
-                  ? Icons.bolt
-                  : Icons.public,
+              icon: s.isBuiltin ? Icons.bolt : Icons.public,
               color: s.isBuiltin ? LcbColors.sysOrange : LcbColors.sysBlue,
               title: s.name,
               subtitle: s.baseUrl,
-              value: !s.enabled
-                  ? '停用'
-                  : s.hasCredentials
-                      ? '有凭据'
-                      : '无需凭据',
+              value: !s.enabled ? '停用' : '已启用',
               onTap: () => _editDanmakuSource(store, s),
             ),
         ],
@@ -3167,7 +3261,7 @@ class _SettingsPageState extends State<SettingsPage> {
             color: LcbColors.sysGreen,
             title: '添加弹幕源',
             subtitle: '一个 dandanplay 兼容的服务地址',
-            onTap: () => _editDanmakuSource(store, null),
+            onTap: _addDanmakuSource,
           ),
         ],
       ),
@@ -3181,30 +3275,55 @@ class _SettingsPageState extends State<SettingsPage> {
     ];
   }
 
-  /// 新增（[source] 为 null）或编辑一条弹幕源。
-  ///
-  /// 内置源也能编辑——填凭据、临时停用——但对话框不给删除按钮：删掉之后
-  /// 播放页就一个可问的地址都没有了，不如让它只能被停用。
-  Future<void> _editDanmakuSource(
-    AppStore store,
-    DanmakuSource? source,
-  ) async {
-    final result = await showRemoteDialog<Object>(
+  /// 空态按钮与页头「+」共用：先按原版三选一，再进对应的表单弹框。
+  Future<void> _addDanmakuSource() async {
+    final picked = await showLcbChoiceDialog<String>(
       context: context,
-      builder: (_) => _DanmakuSourceDialog(source: source),
+      title: '添加弹幕源',
+      options: const [
+        (value: 'logvar', label: 'LogVar 弹幕服务器', hint: null),
+        (value: 'dandan', label: '弹弹play 开放平台', hint: null),
+        (value: 'plugin', label: '本机弹幕插件（JS）', hint: null),
+      ],
+      isCurrent: (_) => false,
     );
-    if (!mounted || result == null) return;
-    if (result == 'delete') {
-      if (source == null) return;
-      await store.removeDanmakuSource(source.id);
-      if (!mounted) return;
-      _toast('已删除「${source.name}」');
+    if (picked == null || !mounted) return;
+
+    if (picked == 'logvar') {
+      final source = await showLogVarSourceDialog(context: context);
+      if (source == null || !mounted) return;
+      await StoreScope.of(context).saveDanmakuSource(source);
+      _toast('已保存「${source.name}」');
       return;
     }
-    if (result is! DanmakuSource) return;
-    await store.saveDanmakuSource(result);
-    if (!mounted) return;
-    _toast(result.isBuiltin ? '已保存弹弹play 的设置' : '已保存「${result.name}」');
+    if (picked == 'dandan') {
+      final source = await showDandanSourceDialog(context: context);
+      if (source == null || !mounted) return;
+      await StoreScope.of(context).saveDanmakuSource(source);
+      _toast('已保存弹弹play 的设置');
+      return;
+    }
+    final action = await showDanmakuPluginDialog(context: context);
+    if (action == null || !mounted) return;
+    _toast(
+      action == DanmakuPluginAction.download
+          ? '本机弹幕插件下载尚未接入'
+          : '从文件导入弹幕插件尚未接入',
+    );
+  }
+
+  /// 编辑已配置的源：官方域名走凭证表单，自建地址走 LogVar 地址表单。
+  Future<void> _editDanmakuSource(
+    AppStore store,
+    DanmakuSource source,
+  ) async {
+    final isOfficial = source.baseUrl == DanmakuSource.officialBase;
+    final updated = isOfficial
+        ? await showDandanSourceDialog(context: context, source: source)
+        : await showLogVarSourceDialog(context: context, source: source);
+    if (updated == null || !mounted) return;
+    await store.saveDanmakuSource(updated);
+    _toast('已保存「${updated.name}」');
   }
 
   /// 选项上那一行字直接用 [SubtitlePref.label]——它和原版逐字一致，别在这里
@@ -4266,162 +4385,72 @@ class _SecondsDialogState extends State<_SecondsDialog> {
   }
 }
 
-/// 弹幕源的编辑弹窗。
-///
-/// 只收三样：名字、地址、凭据。地址必须是 http(s) 开头——填一个 `api.xxx` 会被
-/// 当场拦下，而不是等播放时抛一个 `Uri` 解析错误。凭据留空就表示"这个源不要签名"。
-class _DanmakuSourceDialog extends StatefulWidget {
-  const _DanmakuSourceDialog({this.source});
+/// 1.1.9「弹幕源」空态：图标 + 一句话 + 添加按钮，没有假的内置源列表。
+class _DanmakuSourceEmptyState extends StatelessWidget {
+  const _DanmakuSourceEmptyState({required this.onAdd});
 
-  /// Null means "create a new one".
-  final DanmakuSource? source;
+  final VoidCallback onAdd;
 
   @override
-  State<_DanmakuSourceDialog> createState() => _DanmakuSourceDialogState();
-}
-
-class _DanmakuSourceDialogState extends State<_DanmakuSourceDialog> {
-  late final TextEditingController _name =
-      TextEditingController(text: widget.source?.name ?? '');
-  late final TextEditingController _base = TextEditingController(
-    text: widget.source?.baseUrl ?? DanmakuSource.officialBase,
-  );
-  late final TextEditingController _appId =
-      TextEditingController(text: widget.source?.appId ?? '');
-  late final TextEditingController _secret =
-      TextEditingController(text: widget.source?.appSecret ?? '');
-  late bool _enabled = widget.source?.enabled ?? true;
-  String? _error;
-
-  bool get _isBuiltin => widget.source?.isBuiltin ?? false;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _base.dispose();
-    _appId.dispose();
-    _secret.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    final name = _name.text.trim();
-    final base = _base.text.trim();
-    if (name.isEmpty) {
-      setState(() => _error = '给它起个名字');
-      return;
-    }
-    if (base.isEmpty ||
-        !(base.startsWith('http://') || base.startsWith('https://'))) {
-      setState(() => _error = '地址要以 http:// 或 https:// 开头');
-      return;
-    }
-    final source = DanmakuSource(
-      id: widget.source?.id ??
-          's${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}',
-      name: name,
-      baseUrl: DanmakuSource.stripTrailingSlash(base),
-      appId: _appId.text.trim(),
-      appSecret: _secret.text.trim(),
-      enabled: _enabled,
-    );
-    Navigator.of(context).pop(source);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Text(
-        widget.source == null ? '添加弹幕源' : '编辑弹幕源',
-        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-      ),
-      content: SizedBox(
-        width: 380,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _field(_name, '名称', hint: '例如「自建弹幕」'),
-              const SizedBox(height: 12),
-              _field(
-                _base,
-                '地址',
-                hint: DanmakuSource.officialBase,
-                readOnly: _isBuiltin,
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 84),
+        child: Column(
+          children: [
+            const Icon(
+              Icons.chat_bubble_outline,
+              size: 42,
+              color: Color(0xFF8A8A8F),
+            ),
+            const SizedBox(height: 18),
+            const LText(
+              '还没有弹幕源',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: LcbColors.text,
               ),
-              const SizedBox(height: 12),
-              _field(_appId, 'AppId', hint: '没有就留空'),
-              const SizedBox(height: 12),
-              _field(_secret, 'AppSecret', hint: '没有就留空', obscure: true),
-              const SizedBox(height: 8),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                value: _enabled,
-                onChanged: (v) => setState(() => _enabled = v),
-                title: const Text('启用', style: TextStyle(fontSize: 13.5)),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  _error!,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: LcbColors.sysRed,
-                    height: 1.4,
+            ),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              // 说明按内容区自适应，不写死窄宽度导致宽窗口反复换行。
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 900),
+                child: const LText(
+                  '可以填自己部署的 LogVar 弹幕 API 地址、弹弹play 开放平台的应用凭证，或者下载一个弹幕插件直接在本机运行。播放时会按片名和集数自动匹配弹幕。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.5,
+                    color: LcbColors.settingsQuiet,
                   ),
                 ),
-              ],
-              const SizedBox(height: 6),
-              const Text(
-                '凭据只存在本机，不会进备份。自建的同构服务一般不需要。',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Color(0xFF8A8A8F),
-                  height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              key: const Key('danmaku_source_empty_add'),
+              height: 42,
+              child: ElevatedButton(
+                onPressed: onAdd,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: LcbColors.primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const LText(
+                  '添加弹幕源',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      ),
-      actions: [
-        if (widget.source != null && !_isBuiltin)
-          TextButton(
-            onPressed: () => Navigator.of(context).pop('delete'),
-            child: const Text('删除', style: TextStyle(color: LcbColors.sysRed)),
-          ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        TextButton(onPressed: _save, child: const Text('保存')),
-      ],
-    );
-  }
-
-  Widget _field(
-    TextEditingController controller,
-    String label, {
-    String? hint,
-    bool obscure = false,
-    bool readOnly = false,
-  }) {
-    return TextField(
-      controller: controller,
-      readOnly: readOnly,
-      obscureText: obscure,
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        isDense: true,
-        border: const OutlineInputBorder(),
-      ),
-    );
-  }
+      );
 }
 
 /// 源图标包 — the originally dead row now opens a real ZIP importer.

@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -134,7 +135,9 @@ void main() {
     expect(find.text('已配置'), findsOneWidget);
   });
 
-  testWidgets('播放 → 弹幕 → 弹幕源三级可达，逐级返回不跳级', (tester) async {
+  testWidgets('弹幕子页只留开关；弹幕源从播放设置进入，返回不跳级', (
+    tester,
+  ) async {
     await _pumpApp(tester, height: 2600);
     await _openPlayback(tester);
 
@@ -145,17 +148,19 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('屏蔽顶部弹幕'), findsOneWidget);
+    expect(find.text('弹幕来源'), findsNothing);
+    expect(find.text('弹幕源'), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.text('默认倍速'), findsOneWidget);
+
     await tester.ensureVisible(find.text('弹幕源'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('弹幕源'));
     await tester.pumpAndSettle();
 
     expect(find.text('添加弹幕源'), findsOneWidget);
-
-    await tester.tap(find.byIcon(Icons.arrow_back));
-    await tester.pumpAndSettle();
-    expect(find.text('屏蔽顶部弹幕'), findsOneWidget);
-
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
     expect(find.text('默认倍速'), findsOneWidget);
@@ -875,6 +880,101 @@ void main() {
     await tester.tap(find.text('去除 m3u8 插播广告'));
     await tester.pumpAndSettle();
     expect(store.settings.m3u8AdFilter, isFalse);
+  });
+
+  testWidgets('播放页按钮布局是子页，三组文案与按钮把手按 1.1.9 对齐', (
+    tester,
+  ) async {
+    await _pumpApp(tester, height: 2600);
+    await _openPlayback(tester);
+    await tester.ensureVisible(find.text('播放页按钮布局'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('播放页按钮布局'));
+    await tester.pumpAndSettle();
+
+    // 原版是子页，标题右侧是文字动作「恢复默认」，不是图标按钮。
+    expect(find.text('播放页按钮布局'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-inline-action')), findsOneWidget);
+    expect(find.text('恢复默认'), findsOneWidget);
+
+    for (final text in [
+      '顶上一排',
+      '横屏在标题右边；竖屏在标题下面另起一行',
+      '底下一排',
+      '进度条下面；竖屏放不下会自动换行',
+      '不显示',
+      '拖到这里的按钮不出现在播放页',
+    ]) {
+      expect(find.text(text), findsOneWidget, reason: '按钮布局缺少 $text');
+    }
+
+    final top = [
+      '内核',
+      '硬解 / 软解',
+      '片头',
+      '跳过片头片尾',
+      '片尾',
+      '小窗',
+      '全屏（电脑版）',
+      '评论',
+    ];
+    final bottom = [
+      '倍速',
+      '画质',
+      '字幕',
+      '音轨',
+      '视轨',
+      '弹幕',
+      '比例',
+      '画面',
+      '信息',
+      '投屏',
+      'AirPlay（iOS）',
+      '选集',
+    ];
+    for (final label in [...top, ...bottom]) {
+      expect(
+        find.byKey(Key('lcb_player_button_$label')),
+        findsOneWidget,
+        reason: '按钮布局缺少 $label',
+      );
+    }
+    double yOf(String label) => tester.getTopLeft(
+      find.byKey(Key('lcb_player_button_$label')),
+    ).dy;
+    for (var i = 1; i < top.length; i++) {
+      expect(yOf(top[i]), greaterThan(yOf(top[i - 1])));
+    }
+    for (var i = 1; i < bottom.length; i++) {
+      expect(yOf(bottom[i]), greaterThan(yOf(bottom[i - 1])));
+    }
+    expect(yOf(bottom.first), greaterThan(yOf(top.last)));
+    // 右侧是拖拽把手，不是「还有下一页」的箭头。
+    expect(find.byIcon(Icons.menu), findsNWidgets(top.length + bottom.length));
+    expect(find.byIcon(CupertinoIcons.chevron_forward), findsNothing);
+
+    // 恢复默认是确认弹框；排布尚未接入，确认后不写任何设置。
+    await tester.tap(find.text('恢复默认'));
+    await tester.pumpAndSettle();
+    expect(find.text('恢复默认布局？'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('恢复默认'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('播放页按钮布局尚未接入'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('内核'));
+    await tester.pumpAndSettle();
+    expect(find.text('播放页按钮布局尚未接入'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.text('播放设置'), findsOneWidget);
   });
 
   testWidgets('播放页解码/按钮样式/倍速等是单选弹框且写回真实设置', (

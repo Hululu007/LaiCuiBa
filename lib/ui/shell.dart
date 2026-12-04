@@ -1651,6 +1651,21 @@ class _HeaderContent extends StatelessWidget {
                   ),
               ],
             ),
+            // 1.1.9「播放页按钮布局」标题右边的「恢复默认」是文字动作，
+            // 不是搜索/导入这类图标动作；由页面自己按当前子页绑定。
+            if (header.onBack != null &&
+                header.inlineActionLabel != null &&
+                header.onInlineAction != null) ...[
+              const SizedBox(width: 12),
+              KeyedSubtree(
+                key: const ValueKey('settings-inline-action'),
+                child: _HeaderAction(
+                  label: header.inlineActionLabel!,
+                  color: LcbColors.primary,
+                  onTap: header.onInlineAction!,
+                ),
+              ),
+            ],
             if (header.onBack != null) ...[
               if (header.title == '组件') ...[
                 // 1.1.9 的三枚页头动作：搜索组件、恢复内置组件库、新建页面。
@@ -1690,7 +1705,9 @@ class _HeaderContent extends StatelessWidget {
                   semanticLabel: header.title == '新页面' ||
                           header.title == '编辑页面'
                       ? '保存页面'
-                      : '导入字体文件',
+                      : header.title == '弹幕源'
+                          ? '添加弹幕源'
+                          : '导入字体文件',
                   onTap: header.onExtraAction!,
                 ),
               ],
