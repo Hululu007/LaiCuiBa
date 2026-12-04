@@ -822,7 +822,7 @@ void main() {
       expect(find.text(label), findsOneWidget, reason: '播放内核缺少 $label');
     }
     expect(
-      find.text('各内核的硬解、磁盘缓存、渲染器、播放日志'),
+      find.text('各内核的缓冲、磁盘缓存、渲染器、播放日志'),
       findsOneWidget,
     );
     expect(find.text('系统没有开代理'), findsOneWidget);
@@ -864,6 +864,8 @@ void main() {
         reason: '$key 应是一枚占位开关',
       );
     }
+    // 「自定义 mpv.conf」已搬进内核设置子页，播放主列表不再重复出现。
+    expect(find.text('自定义 mpv.conf'), findsNothing);
     // 两条原版说明。
     expect(find.textContaining('每次打开视频、换集都从默认内核开始'), findsOneWidget);
     expect(find.textContaining('按键按键盘上的位置识别'), findsOneWidget);
@@ -943,5 +945,149 @@ void main() {
     // 1920 宽窗口内容区远大于 760：说明文字应铺满可用宽度。
     // 旧实现写死 maxWidth=760，末尾几个字被挤到第二行，右侧却留大片空白。
     expect(tester.getSize(note).width, greaterThan(760));
+  });
+
+  Future<void> openKernelSettings(WidgetTester tester) async {
+    await _pumpApp(tester, height: 2600);
+    await _openPlayback(tester);
+    await tester.ensureVisible(find.text('内核设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('内核设置'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('内核设置是子页：电脑/MPV/MDK 三组与逐行文案对齐', (tester) async {
+    await openKernelSettings(tester);
+
+    expect(find.text('内核设置'), findsOneWidget);
+    for (final label in [
+      '改动对之后打开的视频生效，正在播放的需要重新打开。',
+      '电脑',
+      '画面直出',
+      'MPV',
+      '最大缓冲大小',
+      '最大缓冲时长',
+      '视频渲染器',
+      '自定义 mpv.conf',
+      '播放日志',
+      '导出播放日志',
+      'MDK',
+    ]) {
+      expect(find.text(label), findsWidgets, reason: '内核设置缺少 $label');
+    }
+    // 原来是弹框，现在整页都是子页内容，不该再有一个 Dialog。
+    expect(find.byType(Dialog), findsNothing);
+  });
+
+  testWidgets('内核设置：画面直出是关闭态占位开关，点击只提示不伪装开启',
+      (tester) async {
+    await openKernelSettings(tester);
+
+    final title = find.text('画面直出');
+    expect(title, findsOneWidget);
+    await tester.ensureVisible(title);
+    await tester.pumpAndSettle();
+
+    // 这一行右侧是 50×30 的自绘开关（不是原来的点击箭头）。
+    final row = find.ancestor(
+      of: title,
+      matching: find.byWidgetPredicate(
+        (w) => w is Row && w.children.any((c) => c is Expanded),
+      ),
+    );
+    final offSwitch = find.descendant(
+      of: row,
+      matching: find.byWidgetPredicate(
+        (w) => w is AnimatedContainer &&
+            w.constraints?.maxWidth == 50 &&
+            w.constraints?.maxHeight == 30,
+      ),
+    );
+    expect(offSwitch, findsOneWidget, reason: '画面直出应是一枚开关');
+
+    // 点击占位开关：弹提示，但开关保持关闭，绝不伪装成已开启。
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('画面直出尚未接入'), findsWidgets);
+    final stillOff = find.descendant(
+      of: row,
+      matching: find.byWidgetPredicate(
+        (w) => w is AnimatedContainer &&
+            w.constraints?.maxWidth == 50 &&
+            w.constraints?.maxHeight == 30,
+      ),
+    );
+    expect(stillOff, findsOneWidget);
+  });
+
+  testWidgets('内核设置：缓冲大小/时长滑块写真设置，渲染器单选诚实提示',
+      (tester) async {
+    await openKernelSettings(tester);
+
+    // 缓冲大小：拉到 1000 MB 终点并保存。
+    await tester.ensureVisible(find.text('最大缓冲大小').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('最大缓冲大小').first);
+    await tester.pumpAndSettle();
+    expect(find.text('最大缓冲大小'), findsWidgets);
+    expect(find.text('50 MB'), findsOneWidget);
+    expect(find.text('1000 MB'), findsOneWidget);
+    expect(
+      find.text('缓冲占用的是内存。内存小的设备（电视盒子等）设得太大可能被系统杀掉后台。'),
+      findsOneWidget,
+    );
+    final slider = find.byKey(const Key('lcb_slider_dialog_slider'));
+    final box = tester.getRect(slider);
+    await tester.tapAt(Offset(box.left + box.width * 0.8, box.center.dy));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('lcb_slider_dialog_confirm')));
+    await tester.pumpAndSettle();
+    expect((await AppStore.load()).settings.mpvMaxBufferMB, greaterThan(400));
+
+    // 缓冲时长：确认写回。
+    await tester.ensureVisible(find.text('最大缓冲时长').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('最大缓冲时长').first);
+    await tester.pumpAndSettle();
+    expect(find.text('缓冲大小和缓冲时长先到哪个就停在哪个。'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('lcb_slider_dialog_confirm')));
+    await tester.pumpAndSettle();
+    expect((await AppStore.load()).settings.mpvMaxBufferSeconds, greaterThanOrEqualTo(10));
+
+    // 渲染器：gpu-next 选中写偏好，并提示 libmpv 未编入。
+    await tester.ensureVisible(find.text('视频渲染器'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('视频渲染器'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('gpu-next'));
+    await tester.pumpAndSettle();
+    expect((await AppStore.load()).settings.mpvRenderer, 'gpu-next');
+    expect(find.textContaining('没有编入 gpu-next'), findsOneWidget);
+  });
+
+  testWidgets('内核设置：mpv.conf 多行弹框与播放日志动作弹框', (tester) async {
+    await openKernelSettings(tester);
+
+    await tester.ensureVisible(find.text('自定义 mpv.conf'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自定义 mpv.conf'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('一行一个，写法同 mpv.conf'), findsOneWidget);
+    expect(find.byKey(const Key('lcb_text_area_dialog_field')), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('lcb_text_area_dialog_field')),
+      'hwdec=no',
+    );
+    await tester.tap(find.byKey(const Key('lcb_text_area_dialog_confirm')));
+    await tester.pumpAndSettle();
+    expect((await AppStore.load()).settings.mpvConfig, 'hwdec=no');
+
+    await tester.ensureVisible(find.text('导出播放日志').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导出播放日志').first);
+    await tester.pumpAndSettle();
+    expect(find.text('MPV 播放日志'), findsOneWidget);
+    expect(find.text('导出全部日志（zip）'), findsOneWidget);
+    expect(find.text('清空日志'), findsOneWidget);
   });
 }

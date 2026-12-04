@@ -160,6 +160,20 @@ class PlaybackLogStore {
     ];
   }
 
+  /// 清空所有留档日志（内核设置「清空日志」动作）。只删 .log，不碰导出的 zip。
+  /// 返回删掉的份数。
+  static int clear({Directory? directory}) {
+    final dir = directory ?? PlaybackLogStore.directory();
+    if (!dir.existsSync()) return 0;
+    var removed = 0;
+    for (final file in dir.listSync().whereType<File>()) {
+      if (p.extension(file.path) != '.log') continue;
+      file.deleteSync();
+      removed++;
+    }
+    return removed;
+  }
+
   /// 导出单个日志，返回目标文件路径（原样 JSON/文本，不加工）。
   static Future<String> exportOne(
     PlaybackLogFile file, {

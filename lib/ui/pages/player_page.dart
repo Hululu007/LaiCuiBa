@@ -190,6 +190,9 @@ class PlayerPage extends StatefulWidget {
     this.onPlaybackStart,
     this.onPlaybackEnd,
     this.mpvConfig = '',
+    this.mpvMaxBufferMB = 400,
+    this.mpvMaxBufferSeconds = 300,
+    this.mpvRenderer = 'gpu',
     this.onDecoderModeChanged,
     this.autoSwitchSource = false,
     this.onAutoSwitchLine,
@@ -361,6 +364,9 @@ class PlayerPage extends StatefulWidget {
   final Future<void> Function(String key)? onPlaybackEnd;
 
   final String mpvConfig;
+  final int mpvMaxBufferMB;
+  final int mpvMaxBufferSeconds;
+  final String mpvRenderer;
   final ValueChanged<String>? onDecoderModeChanged;
   final ValueChanged<Duration>? onIntroEnd;
   final ValueChanged<Duration>? onOutroLength;
@@ -807,6 +813,27 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  /// 1.1.9「内核设置 → MPV」：缓冲大小/时长与渲染器在开播前写成 mpv 属性。
+  /// `demuxer-max-bytes` 按 MB 换算，`demuxer-readahead-secs` 是秒；两者先到
+  /// 哪个就停哪个，和原版说明一致。渲染器写 `vo`，内置 libmpv 若没编入
+  /// gpu-next 会自己忽略并留在 gpu。放在自定义配置之前，让 mpv.conf 覆盖。
+  Future<void> _applyMpvKernelSettings() async {
+    final platform = _player.platform;
+    if (platform is! NativePlayer) return;
+    final props = <String, String>{
+      'demuxer-max-bytes': '${widget.mpvMaxBufferMB * 1024 * 1024}',
+      'demuxer-readahead-secs': '$widget.mpvMaxBufferSeconds',
+      'vo': widget.mpvRenderer,
+    };
+    for (final entry in props.entries) {
+      try {
+        await platform.setProperty(entry.key, entry.value);
+      } on Object {
+        // 属性在当前内核不存在时交给 mpv 忽略，不挡住播放。
+      }
+    }
+  }
+
   /// 1.1.9「自定义 mpv.conf」：在硬解等内置设置之后逐行应用，可覆盖它们。
   /// 每行解析成 mpv 属性；mpv 不认识的属性自己忽略，坏行已在解析时跳过。
   Future<void> _applyMpvConfig() async {
@@ -1001,6 +1028,7 @@ class _PlayerPageState extends State<PlayerPage> {
       // hwdec must be set here, after the native player exists; doing it from
       // initState could hand mpv a property write before its handle is ready.
       await _applyDecoder();
+      await _applyMpvKernelSettings();
       await _player.setVolume(widget.initialVolume.toDouble());
       await _player.setRate(widget.initialRate);
       // 原版明文：自定义配置在其它设置之后应用，可以覆盖它们（含音量/倍速）。

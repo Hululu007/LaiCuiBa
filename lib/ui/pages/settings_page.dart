@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart'
     show XTypeGroup, openFile;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 
 import '../../core/app_info.dart';
 import '../../core/nav.dart' show lcbCatSettingsSub;
@@ -36,6 +37,7 @@ import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
 import '../widgets/input_dialog.dart' show showLcbInputDialog;
 import '../widgets/key_capture_dialog.dart' show showLcbKeyCaptureDialog;
 import '../widgets/slider_dialog.dart' show showLcbSliderDialog;
+import '../widgets/text_area_dialog.dart' show showLcbTextAreaDialog;
 import '../../services/player/shortcut_binding.dart' show ShortcutBinding;
 import 'settings_search_view.dart' show SettingsSearchView, SettingsSearchEntry;
 import '../custom/page_editor.dart'
@@ -644,6 +646,8 @@ class _SettingsPageState extends State<SettingsPage> {
         return _titleCleanRows(store);
       case '播放':
         return _playbackRows(store);
+      case '内核设置':
+        return _kernelRows(store);
       case '硬解兼容模式':
         return _codecCompatRows(store);
       case '字幕':
@@ -881,47 +885,223 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _showKernelDialog() async => showKernelDialog(context);
 
-  Future<void> _showKernelSettings() async {
-    final store = StoreScope.of(context);
-    await showRemoteDialog<void>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('内核设置'),
-        content: SizedBox(
-          width: 380,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'mpv',
-                style: TextStyle(fontSize: 14, color: LcbColors.text),
-              ),
-              const SizedBox(height: 10),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('硬件解码'),
-                subtitle: const Text(
-                  '开：hwdec=auto-safe；关：hwdec=no。花屏或黑屏时关掉再播。',
-                  style: TextStyle(fontSize: 11.5),
-                ),
-                value: store.settings.decoderMode != 'software',
-                onChanged: (value) => store.updateSettings(
-                  store.settings.copyWith(
-                    decoderMode: value ? 'hardware' : 'software',
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('关闭'),
+  /// 1.1.9「内核设置」是子页不是弹框：顶部说明 + 电脑/MPV/MDK 三组。
+  /// MPV 的缓冲大小/时长/渲染器写真设置；mpv.conf 与播放日志复用已有真值。
+  /// 画面直出（原生窗口绘制）与 MDK 内核当前架构做不到，按原版摆出行、给诚实占位。
+  List<Widget> _kernelRows(AppStore store) {
+    final logCount = PlaybackLogStore.list().length;
+    final logValue = logCount == 0 ? '暂无' : '$logCount 份';
+    final s = store.settings;
+    return [
+      const _Note('改动对之后打开的视频生效，正在播放的需要重新打开。', topGap: 0),
+      const _GroupLabel('电脑'),
+      _Group(
+        rows: [
+          _Row(
+            icon: CupertinoIcons.rectangle_on_rectangle,
+            color: LcbColors.sysBlue,
+            title: '画面直出',
+            subtitle: '原生窗口直出尚未接入，当前走 Flutter 纹理',
+            // 原版是一枚开关。功能当前做不到，按硬规则保持关闭态占位，
+            // 点击只提示不落状态，绝不伪装成「已开启」。与「播放失败自动
+            // 切换内核」等占位开关写法一致。
+            toggle: true,
+            toggleValue: false,
+            onToggle: (_) =>
+                _toast('画面直出尚未接入；当前版本画面经 Flutter 纹理输出'),
           ),
         ],
       ),
+      const _Note(
+        '画面直出：视频由 libmpv 直接画到原生窗口，不经过 Flutter 界面。'
+        '4K、60 帧明显更流畅，也更省电。关掉后退回 Flutter 纹理（能用黑边虚化，'
+        '但会掉帧）。改动重启应用后生效。',
+      ),
+      const SizedBox(height: 12),
+      const _GroupLabel('MPV'),
+      _Group(
+        rows: [
+          _Row(
+            icon: CupertinoIcons.circle_grid_3x3,
+            color: LcbColors.sysIndigo,
+            title: '最大缓冲大小',
+            subtitle: '提前读进内存的数据量上限',
+            value: '${s.mpvMaxBufferMB} MB',
+            onTap: () => _pickMpvBufferMB(store),
+          ),
+          _Row(
+            icon: CupertinoIcons.timer,
+            color: LcbColors.sysOrange,
+            title: '最大缓冲时长',
+            subtitle: '最多提前缓冲多久的内容',
+            value: '${s.mpvMaxBufferSeconds} 秒',
+            onTap: () => _pickMpvBufferSeconds(store),
+          ),
+          _Row(
+            icon: CupertinoIcons.sparkles,
+            color: LcbColors.sysPurple,
+            title: '视频渲染器',
+            value: s.mpvRenderer,
+            onTap: () => _pickMpvRenderer(store),
+          ),
+          _Row(
+            icon: CupertinoIcons.doc_text_fill,
+            color: LcbColors.sysGray,
+            title: '自定义 mpv.conf',
+            value: s.mpvConfig.trim().isEmpty ? '未设置' : '已设置',
+            onTap: () => _setMpvConfig(store),
+          ),
+          const _Row(
+            icon: CupertinoIcons.doc_on_doc_fill,
+            color: LcbColors.sysBlue,
+            title: '播放日志',
+            subtitle: '每次播放单独存一个日志文件；播放页的 AI 诊断要用。始终开启',
+            value: '已开启',
+          ),
+          _Row(
+            icon: CupertinoIcons.square_arrow_down,
+            color: LcbColors.sysTeal,
+            title: '导出播放日志',
+            value: logValue,
+            onTap: () => _showKernelLogActions('MPV', store),
+          ),
+        ],
+      ),
+      const _Note(
+        '播放日志最多保留最新 20 个、合计不超过 50 MB，旧的自动删除。'
+        '日志只记地址的主机和路径，不记账号、密钥等参数。',
+      ),
+      const SizedBox(height: 12),
+      const _GroupLabel('MDK'),
+      _Group(
+        rows: [
+          _Row(
+            icon: CupertinoIcons.timer,
+            color: LcbColors.sysOrange,
+            title: '最大缓冲时长',
+            subtitle: '最多提前缓冲多久的内容',
+            value: '30 秒',
+            onTap: () => _toast('当前只有 MPV 一个内核，MDK 的设置尚未接入'),
+          ),
+          const _Row(
+            icon: CupertinoIcons.doc_on_doc_fill,
+            color: LcbColors.sysBlue,
+            title: '播放日志',
+            subtitle: '每次播放单独存一个日志文件；播放页的 AI 诊断要用。始终开启',
+            value: '已开启',
+          ),
+          _Row(
+            icon: CupertinoIcons.square_arrow_down,
+            color: LcbColors.sysTeal,
+            title: '导出播放日志',
+            value: '暂无',
+            onTap: () => _showKernelLogActions('MDK', store),
+          ),
+        ],
+      ),
+      const _Note(
+        '播放日志最多保留最新 20 个、合计不超过 50 MB，旧的自动删除。'
+        '日志只记地址的主机和路径，不记账号、密钥等参数。',
+      ),
+    ];
+  }
+
+  Future<void> _pickMpvBufferMB(AppStore store) async {
+    final picked = await showLcbSliderDialog(
+      context: context,
+      title: '最大缓冲大小',
+      initialValue: store.settings.mpvMaxBufferMB.toDouble(),
+      min: 50,
+      max: 1000,
+      divisions: 950,
+      centeredValue: true,
+      confirmLabel: '完成',
+      valueLabel: (v) => '${v.round()} MB',
+      ticks: [
+        (fraction: 0, label: '50 MB'),
+        (fraction: 1, label: '1000 MB'),
+      ],
+      footer: '缓冲占用的是内存。内存小的设备（电视盒子等）设得太大可能被系统杀掉后台。',
     );
+    if (picked == null) return;
+    await store.updateSettings(
+      store.settings.copyWith(mpvMaxBufferMB: picked.round()),
+    );
+  }
+
+  Future<void> _pickMpvBufferSeconds(AppStore store) async {
+    final picked = await showLcbSliderDialog(
+      context: context,
+      title: '最大缓冲时长',
+      initialValue: store.settings.mpvMaxBufferSeconds.toDouble(),
+      min: 10,
+      max: 1000,
+      divisions: 990,
+      centeredValue: true,
+      confirmLabel: '完成',
+      valueLabel: (v) => '${v.round()} 秒',
+      ticks: [
+        (fraction: 0, label: '10 秒'),
+        (fraction: 1, label: '1000 秒'),
+      ],
+      footer: '缓冲大小和缓冲时长先到哪个就停在哪个。',
+    );
+    if (picked == null) return;
+    await store.updateSettings(
+      store.settings.copyWith(mpvMaxBufferSeconds: picked.round()),
+    );
+  }
+
+  Future<void> _pickMpvRenderer(AppStore store) async {
+    final picked = await showLcbChoiceDialog<String>(
+      context: context,
+      title: '视频渲染器',
+      options: [
+        (value: 'gpu', label: 'gpu', hint: null),
+        (value: 'gpu-next', label: 'gpu-next', hint: null),
+      ],
+      isCurrent: (v) => v == store.settings.mpvRenderer,
+    );
+    if (picked == null || picked == store.settings.mpvRenderer) return;
+    await store.updateSettings(
+      store.settings.copyWith(mpvRenderer: picked),
+    );
+    if (picked == 'gpu-next') {
+      _toast('当前内置的 libmpv 没有编入 gpu-next（libplacebo），仍按 gpu 渲染');
+    }
+  }
+
+  /// 内核设置里的播放日志是「动作」弹框，不是跳子页：导出全部 zip / 清空日志。
+  Future<void> _showKernelLogActions(String kernel, AppStore store) async {
+    if (kernel != 'MPV') {
+      _toast('当前只有 MPV 一个内核，MDK 的播放日志尚未接入');
+      return;
+    }
+    final action = await showLcbChoiceDialog<String>(
+      context: context,
+      title: 'MPV 播放日志',
+      options: [
+        (value: 'export', label: '导出全部日志（zip）', hint: null),
+        (value: 'clear', label: '清空日志', hint: null),
+      ],
+      isCurrent: (_) => false,
+    );
+    if (action == null) return;
+    if (action == 'clear') {
+      final removed = PlaybackLogStore.clear();
+      if (mounted) setState(() {});
+      _toast(removed == 0 ? '没有可清空的播放日志' : '已清空 $removed 份播放日志');
+      return;
+    }
+    final dir = Directory(p.join(PlaybackLogStore.directory().path, 'exports'));
+    if (!dir.existsSync()) await dir.create(recursive: true);
+    final target = p.join(dir.path, 'playback-logs.zip');
+    try {
+      await PlaybackLogStore.exportAllZip(targetPath: target);
+      _toast('日志已导出到 $target');
+    } on Object {
+      _toast('没能导出日志');
+    }
   }
 
   _Row _unavailableRow({
@@ -1164,20 +1344,17 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// 1.1.9「自定义 mpv.conf」：原样存本机，播放时在内置设置之后逐行应用。
+  /// 弹框按原版形态：上方逐行说明 + 多行 key=value 输入 + 保存。
   Future<void> _setMpvConfig(AppStore store) async {
-    final text = await showRemoteDialog<String>(
+    final text = await showLcbTextAreaDialog(
       context: context,
-      builder: (_) => _TextValueDialog(
-        title: '自定义 mpv.conf',
-        label: '一行一个 key=value',
-        current: store.settings.mpvConfig,
-        maxLines: 9,
-        helper: '一行一个，写法同 mpv.conf，例如：\n'
-            'hwdec=mediacodec-copy\n'
-            'video-sync=display-resample\n'
-            '在其它设置之后应用，可以覆盖它们。# 开头的行是注释。\n'
-            '留空即恢复默认；改动对下一集生效，正在播放的需要重新打开。',
-      ),
+      title: '自定义 mpv.conf',
+      helper: '一行一个，写法同 mpv.conf，例如：\n'
+          'hwdec=mediacodec-copy\n'
+          'video-sync=display-resample\n'
+          '在其它设置之后应用，可以覆盖它们。# 开头的行是注释。',
+      hint: 'key=value',
+      current: store.settings.mpvConfig,
     );
     if (text == null) return;
     await store.updateSettings(
@@ -2488,8 +2665,8 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: CupertinoIcons.slider_horizontal_3,
               color: LcbColors.sysBlue,
               title: '内核设置',
-              subtitle: '各内核的硬解、磁盘缓存、渲染器、播放日志',
-              onTap: _showKernelSettings,
+              subtitle: '各内核的缓冲、磁盘缓存、渲染器、播放日志',
+              onTap: () => _open('内核设置'),
             ),
             _Row(
               icon: CupertinoIcons.arrow_2_squarepath,
@@ -2748,14 +2925,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   : '${store.codecCompatEntries.length} 个',
               onTap: () => _open('硬解兼容模式'),
             ),
-            _Row(
-              icon: CupertinoIcons.doc_text_fill,
-              color: LcbColors.sysIndigo,
-              title: '自定义 mpv.conf',
-              subtitle: '一行一个 key=value，在其它设置之后应用，可覆盖它们',
-              value: store.settings.mpvConfig.trim().isEmpty ? '未设置' : '已设置',
-              onTap: () => _setMpvConfig(store),
-            ),
+            // 「自定义 mpv.conf」已搬进「内核设置」子页的 MPV 组，这里不再重复。
             _unavailableRow(
               icon: CupertinoIcons.rectangle_grid_1x2,
               color: LcbColors.sysPurple,
@@ -4792,82 +4962,6 @@ class _UiLanguageDialog extends StatelessWidget {
 }
 
 /// 单行文本设置弹窗，取消返回 null，保存返回输入框内容（允许留空）。
-class _TextValueDialog extends StatefulWidget {
-  const _TextValueDialog({
-    required this.title,
-    required this.label,
-    required this.current,
-    this.maxLines = 1,
-    this.helper,
-  });
-
-  final String title;
-  final String label;
-  final String current;
-  final int maxLines;
-  final String? helper;
-
-  @override
-  State<_TextValueDialog> createState() => _TextValueDialogState();
-}
-
-class _TextValueDialogState extends State<_TextValueDialog> {
-  late final _controller = TextEditingController(text: widget.current);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: SizedBox(
-        width: 480,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              maxLines: widget.maxLines,
-              decoration: InputDecoration(
-                labelText: widget.label,
-                isDense: true,
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            if (widget.helper != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                widget.helper!,
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: LcbColors.textSecondary,
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text),
-          child: const Text('保存'),
-        ),
-      ],
-    );
-  }
-}
-
 class _ApiKeyDialog extends StatefulWidget {
   const _ApiKeyDialog({required this.current});
 

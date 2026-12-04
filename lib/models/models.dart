@@ -880,6 +880,9 @@ class AppSettings {
     this.playerButtons = 'icon',
     this.decoderMode = 'hardware',
     this.mpvConfig = '',
+    this.mpvMaxBufferMB = 400,
+    this.mpvMaxBufferSeconds = 300,
+    this.mpvRenderer = 'gpu',
     this.subtitleSites = const [],
     this.aiBaseUrl = 'https://api.openai.com/v1',
     this.aiModel = 'gpt-4o-mini',
@@ -1086,6 +1089,15 @@ class AppSettings {
   /// 可覆盖它们。只存本机原样文本，解析在应用时做，坏行不阻断播放。
   final String mpvConfig;
 
+  /// 1.1.9「内核设置 → MPV」：最大缓冲大小（MB）与最大缓冲时长（秒），
+  /// 开播前写进 mpv 的 demuxer-max-bytes / demuxer-readahead-secs。
+  final int mpvMaxBufferMB;
+  final int mpvMaxBufferSeconds;
+
+  /// 1.1.9「内核设置 → 视频渲染器」。内置 libmpv 未编入 gpu-next，选它时
+  /// 仍按 gpu 渲染并给诚实提示；这里存的是用户偏好值。
+  final String mpvRenderer;
+
   /// 用户自己配的字幕网站表，保持原始 JSON；语义在 services/subtitle/sites.dart。
   final List<Map<String, dynamic>> subtitleSites;
 
@@ -1185,6 +1197,9 @@ class AppSettings {
     String? playerButtons,
     String? decoderMode,
     String? mpvConfig,
+    int? mpvMaxBufferMB,
+    int? mpvMaxBufferSeconds,
+    String? mpvRenderer,
     List<Map<String, dynamic>>? subtitleSites,
     String? aiBaseUrl,
     String? aiModel,
@@ -1277,6 +1292,9 @@ class AppSettings {
       playerButtons: playerButtons ?? this.playerButtons,
       decoderMode: decoderMode ?? this.decoderMode,
       mpvConfig: mpvConfig ?? this.mpvConfig,
+      mpvMaxBufferMB: mpvMaxBufferMB ?? this.mpvMaxBufferMB,
+      mpvMaxBufferSeconds: mpvMaxBufferSeconds ?? this.mpvMaxBufferSeconds,
+      mpvRenderer: mpvRenderer ?? this.mpvRenderer,
       subtitleSites: subtitleSites ?? this.subtitleSites,
       aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
       aiModel: aiModel ?? this.aiModel,
@@ -1378,6 +1396,9 @@ class AppSettings {
     'playerButtons': playerButtons,
     'decoderMode': decoderMode,
     'mpvConfig': mpvConfig,
+    'mpvMaxBufferMB': mpvMaxBufferMB,
+    'mpvMaxBufferSeconds': mpvMaxBufferSeconds,
+    'mpvRenderer': mpvRenderer,
     'subtitleSites': [
       for (final site in subtitleSites) Map<String, dynamic>.from(site),
     ],
@@ -1506,6 +1527,9 @@ class AppSettings {
       playerButtons: pop('playerButtons', 'icon'),
       decoderMode: pop('decoderMode', 'hardware'),
       mpvConfig: pop('mpvConfig', ''),
+      mpvMaxBufferMB: pop('mpvMaxBufferMB', 400),
+      mpvMaxBufferSeconds: pop('mpvMaxBufferSeconds', 300),
+      mpvRenderer: pop('mpvRenderer', 'gpu'),
       subtitleSites: [
         for (final raw in (extra.remove('subtitleSites') as List?) ?? const [])
           if (raw is Map) Map<String, dynamic>.from(raw),
