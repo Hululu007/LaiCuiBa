@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/models.dart';
+import '../../services/badge_images.dart';
 import '../../services/badge_rule.dart';
 
 /// 同一枚徽章出现在哪里，决定受哪个位置开关管。详情页不是「资源卡片」，
@@ -21,6 +22,7 @@ class MediaBadgeRow extends StatelessWidget {
     this.controlsVisible = true,
     this.playbackOk = true,
     this.onTap,
+    this.useImages = true,
   });
 
   final MediaItem item;
@@ -34,6 +36,9 @@ class MediaBadgeRow extends StatelessWidget {
   /// 没有实际画面，画一枚「HDR」会让人误以为已经在播 HDR。
   final bool playbackOk;
   final VoidCallback? onTap;
+
+  /// 1.1.9 用内置徽章包的 PNG；关掉时回到旧的文字胶囊（测试与降级路径用）。
+  final bool useImages;
 
   /// 识别 + 按设置过滤，供海报角落、详情页与播放器共用同一份取舍。
   static List<MediaBadge> badgesFor(
@@ -79,6 +84,17 @@ class MediaBadgeRow extends StatelessWidget {
     );
     if (badges.isEmpty) return const SizedBox.shrink();
 
+    final presentSlugs = badges.map((b) => b.slug).toSet();
+    final imageUrls = <MediaBadge, String?>{
+      for (final b in badges)
+        b: useImages ? badgeImageUrl(b, presentSlugs: presentSlugs) : null,
+    };
+    final drawn = badges
+        .where((b) => !useImages || imageUrls[b] != null)
+        .toList(growable: false);
+    // 来源/编码类规格在内置包里没有图片，原版预览也不画它们。
+    if (drawn.isEmpty) return const SizedBox.shrink();
+
     return Align(
       alignment: _alignmentFor(settings.badgeSpot),
       child: Padding(
@@ -87,7 +103,11 @@ class MediaBadgeRow extends StatelessWidget {
           spacing: 4,
           runSpacing: 4,
           children: [
-            for (final b in badges) _BadgeChip(badge: b, withText: settings.badgeText),
+            for (final b in drawn)
+              if (useImages)
+                BadgePng(badge: b, url: imageUrls[b]!)
+              else
+                _BadgeChip(badge: b, withText: settings.badgeText),
           ],
         ),
       ),
@@ -109,10 +129,43 @@ class MediaBadgeRow extends StatelessWidget {
   }
 }
 
-/// 一枚规格徽章：小圆角胶囊，带一个主色底 + 白字（或纯图标短标）。
+/// 1.1.9 的规格徽章是一张 PNG：白色图形 + 透明底，宽高比各不相同。
 ///
-/// 原版是 SVG 徽章；这里用文字胶囊复刻同一观感——带文字时显示中文名
-/// （如「杜比视界」），不带时显示短标（如「DV」「4K」）。
+/// 原版先垫一层深灰圆角底再把白图叠上去——取原版截图底色实测为 #3D3D3F。
+/// 直接把白图放在浅灰卡片上会完全看不见（曾经的 bug）。加载失败时回退到
+/// 文字胶囊，不把「图片没刷出来」误显示成规格不存在。
+class BadgePng extends StatelessWidget {
+  const BadgePng({super.key, required this.badge, required this.url});
+
+  final MediaBadge badge;
+  final String url;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: badge.label,
+        child: Container(
+          // 原版白图四周有一圈深灰留白；BetterFormatter 的 PNG 左右透明边
+          // 几乎为零，直接贴底会显得图形顶边。补 6px 水平 / 2px 垂直内边距，
+          // 图高 14，整枚徽章 18px 高——实测这组比例最接近原版。
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: const Color(0xFF3D3D3F),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Image.network(
+            url,
+            key: ValueKey('badge-image-${badge.slug}'),
+            height: 14,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (_, __, ___) =>
+                _BadgeChip(badge: badge, withText: false),
+          ),
+        ),
+      );
+}
+
+/// 降级用的文字胶囊：远程徽章图加载失败时仍按真实识别结果显示规格。
 class _BadgeChip extends StatelessWidget {
   const _BadgeChip({required this.badge, required this.withText});
 

@@ -45,6 +45,35 @@ void main() {
     expect(find.text('杜比视界'), findsOneWidget);
     expect(find.text('杜比全景声'), findsOneWidget);
 
+    // 有图的规格在右侧画真实 PNG（与效果预览同一套），没图的保留短标文字。
+    expect(find.byKey(const ValueKey('badge-image-uhd')), findsOneWidget);
+    expect(find.byKey(const ValueKey('badge-image-dolbyVision')), findsOneWidget);
+    // 「8K」内置包没图：标题 + 右侧短标各一处。
+    expect(find.text('8K'), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('badge-image-q8k')), findsNothing);
+
+    // 徽章底给白图留一圈边距：图高 14 + 上下各 2 = 整枚 18px。
+    final imageFinder = find.byKey(const ValueKey('badge-image-uhd'));
+    final png = tester.widget<Image>(imageFinder);
+    expect(png.height, 14);
+    // 外层深灰底：#3D3D3F、圆角 4、水平 6 / 垂直 2 内边距。
+    final shells = find.byWidgetPredicate(
+      (w) =>
+          w is Container &&
+          w.decoration is BoxDecoration &&
+          (w.decoration as BoxDecoration).color == const Color(0xFF3D3D3F) &&
+          w.padding == const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    );
+    // 子页里有图的规格都该有这种留白外壳（数量随图片加载时序变动，不断定具体值）。
+    expect(shells, findsWidgets);
+    // 测试环境加载不到真实 PNG，errorBuilder 会画文字胶囊，这里只验证
+    // 留白内边距存在且外壳确实包裹住内容。
+    expect(
+      tester.getSize(shells.first).width,
+      greaterThan(tester.getSize(imageFinder).width),
+      reason: '左右 6px 内边距必须让底比白图宽',
+    );
+
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
     expect(find.text('启用媒体徽章'), findsOneWidget);

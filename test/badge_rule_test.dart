@@ -50,6 +50,13 @@ void main() {
       expect(slugs('x.AC3.mkv'), contains('dolbyDigital'));
     });
 
+    test('声道与 Dolby Digital+ 也参与识别', () {
+      final b = BadgeRule.badgesOf('x.Dolby Digital+ Atmos 5.1.mkv');
+      expect(b.map((e) => e.slug), containsAll(['ddp', 'atmos', 'ch51']));
+      expect(BadgeRule.badgesOf('x.7.1.mkv').map((e) => e.slug), contains('ch71'));
+      expect(BadgeRule.badgesOf('x.6.1.mkv').map((e) => e.slug), contains('ch61'));
+    });
+
     test('编码与来源', () {
       expect(slugs('x.HEVC.mkv'), contains('hevc'));
       expect(slugs('x.x265.mkv'), contains('hevc'));

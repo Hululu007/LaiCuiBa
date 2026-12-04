@@ -14,6 +14,7 @@ import '../../models/models.dart' show AppSettings, MediaItem, SourceInfo;
 import '../../services/ai/subtitle_translate.dart' show AiTranslationConfig;
 import '../../services/app_icons.dart' show loadAppIconPackName, loadAppIcons;
 import '../../services/app_update.dart' show AppUpdateChecker;
+import '../../services/badge_images.dart';
 import '../../services/badge_rule.dart';
 import '../../services/custom_fonts.dart';
 import '../../services/danmaku/danmaku_api.dart';
@@ -47,7 +48,8 @@ import '../widgets/danmaku_source_dialogs.dart'
         showLogVarSourceDialog;
 import '../widgets/input_dialog.dart' show showLcbInputDialog;
 import '../widgets/key_capture_dialog.dart' show showLcbKeyCaptureDialog;
-import '../widgets/media_badges.dart' show MediaBadgeLocation, MediaBadgeRow;
+import '../widgets/media_badges.dart'
+    show BadgePng, MediaBadgeLocation, MediaBadgeRow;
 import '../widgets/slider_dialog.dart' show showLcbSliderDialog;
 import '../widgets/text_area_dialog.dart' show showLcbTextAreaDialog;
 import '../widgets/user_agreement_content.dart' show UserAgreementContent;
@@ -3524,21 +3526,21 @@ class _SettingsPageState extends State<SettingsPage> {
         _BadgePreviewCard(
           title: 'WEB-DL',
           subtitle: '28.00 GB · 25.0 Mbps',
-          spec: 'WEB-DL 4K HDR10 DV',
+          spec: 'WEB-DL 4K Dolby Vision Dolby Digital+ Atmos 5.1',
           settings: previewSettings,
         ),
         const SizedBox(height: 12),
         _BadgePreviewCard(
           title: 'WEB-DL',
           subtitle: '1.00 GB · 8.0 Mbps',
-          spec: 'WEB-DL 720p HDR10',
+          spec: 'WEB-DL 720p Dolby Digital+',
           settings: previewSettings,
         ),
         const SizedBox(height: 12),
         _BadgePreviewCard(
           title: 'BluRay Remux',
           subtitle: '76.00 GB · 88.0 Mbps',
-          spec: 'BluRay Remux 4K HDR10 DV',
+          spec: 'BluRay Remux 4K HDR10 Dolby TrueHD Atmos 7.1',
           settings: previewSettings,
         ),
       ];
@@ -3584,7 +3586,26 @@ class _SettingsPageState extends State<SettingsPage> {
                 icon: CupertinoIcons.tag_fill,
                 color: colors[group]!,
                 title: badge.label,
-                value: badge.short,
+                // 内置包里有图的规格画真实 PNG，和效果预览同一套；
+                // 没图的（8K/2160p/HEVC/来源类）保留原版短标文字。
+                valueWidget: () {
+                  final url = badgeImageUrl(
+                    badge,
+                    presentSlugs: {badge.slug},
+                  );
+                  return url == null
+                      ? LText(
+                          badge.short,
+                          style: TextStyle(
+                            fontSize:
+                                shellUsesBottomNav(MediaQuery.sizeOf(context).width)
+                                    ? 12.5
+                                    : 14.5,
+                            color: LcbColors.settingsQuiet,
+                          ),
+                        )
+                      : BadgePng(badge: badge, url: url);
+                }(),
                 toggle: true,
                 toggleValue: store.settings.badgeSpecs[badge.slug] != false,
                 onToggle: (enabled) {
@@ -3870,6 +3891,7 @@ class _Row extends StatefulWidget {
     required this.title,
     this.subtitle,
     this.value,
+    this.valueWidget,
     this.valueDot,
     this.trailingIcon,
     this.toggle,
@@ -3887,6 +3909,9 @@ class _Row extends StatefulWidget {
   final String title;
   final String? subtitle;
   final String? value;
+
+  /// 右侧换成自定义预览（内置徽章子页画 PNG 徽章）；与 [value] 互斥。
+  final Widget? valueWidget;
 
   /// 1.1.9 强调色行右侧显示的是当前色点，不是文字值。
   final Color? valueDot;
@@ -4000,7 +4025,10 @@ class _RowState extends State<_Row> {
                   ],
                 ),
               ),
-              if (widget.value != null) ...[
+              if (widget.valueWidget != null) ...[
+                const SizedBox(width: 12),
+                widget.valueWidget!,
+              ] else if (widget.value != null) ...[
                 const SizedBox(width: 12),
                 LText(
                   widget.value!,

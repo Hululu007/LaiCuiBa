@@ -35,6 +35,22 @@ void main() {
     );
   });
 
+  test('GitHub Pages files are rewritten to the mirrored raw path', () {
+    const page =
+        'https://9mousaa.github.io/BetterFormatter/assets/badges/modern/resolution/4k.png';
+    expect(
+      GitHubMirrors.githubPagesAsset(page),
+      '${GitHubMirrors.primary}https://raw.githubusercontent.com/9mousaa/BetterFormatter/main/assets/badges/modern/resolution/4k.png',
+    );
+    // Already-proxied and non-Pages URLs pass through unchanged.
+    final proxied = GitHubMirrors.githubPagesAsset(page);
+    expect(GitHubMirrors.githubPagesAsset(proxied), proxied);
+    expect(
+      GitHubMirrors.githubPagesAsset(upstream),
+      '${GitHubMirrors.primary}$upstream',
+    );
+  });
+
   test('accelerated rewrites only GitHub hosts and is idempotent', () {
     expect(GitHubMirrors.accelerated(upstream),
         '${GitHubMirrors.primary}$upstream');

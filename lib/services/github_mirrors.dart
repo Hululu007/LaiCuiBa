@@ -70,4 +70,24 @@ class GitHubMirrors {
     }
     return url;
   }
+
+  /// Accelerated URL for a file served from a GitHub Pages site.
+  ///
+  /// Our mirrors cannot proxy `*.github.io` (measured: gh-proxy 404, ghfast
+  /// 403), but Pages publishes the very same bytes from the repository. Rewrite
+  /// `https://user.github.io/repo/path` to that repo's raw URL and accelerate
+  /// it, so single-URL surfaces (e.g. Image.network) get a usable copy.
+  ///
+  /// Non-Pages URLs are only passed through [accelerated], and an already
+  /// proxied URL is left alone.
+  static String githubPagesAsset(String url, {String branch = 'main'}) {
+    if (url.startsWith(primary)) return url;
+    final match = RegExp(
+      r'^https://([A-Za-z0-9-]+)\.github\.io/([^/]+)/(.+)$',
+    ).firstMatch(url);
+    if (match == null) return accelerated(url);
+    final raw =
+        'https://raw.githubusercontent.com/${match.group(1)}/${match.group(2)}/$branch/${match.group(3)}';
+    return accelerated(raw);
+  }
 }

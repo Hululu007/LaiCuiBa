@@ -58,7 +58,7 @@ void main() {
 
   testWidgets('关掉杜比视界后，效果预览也不再画 DV', (tester) async {
     await _openBadgePage(tester);
-    expect(find.text('DV'), findsWidgets);
+    expect(find.byKey(const ValueKey('badge-image-dolbyVision')), findsWidgets);
 
     await tester.ensureVisible(find.text('内置徽章'));
     await tester.pumpAndSettle();
@@ -72,8 +72,8 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
-    expect(find.text('DV'), findsNothing);
-    expect(find.text('4K'), findsWidgets);
+    expect(find.byKey(const ValueKey('badge-image-dolbyVision')), findsNothing);
+    expect(find.byKey(const ValueKey('badge-image-uhd')), findsWidgets);
   });
 
   testWidgets('效果预览是三张卡片，画出规则表真能识别的徽章', (tester) async {
@@ -82,11 +82,11 @@ void main() {
     expect(find.text('28.00 GB · 25.0 Mbps'), findsOneWidget);
     expect(find.text('1.00 GB · 8.0 Mbps'), findsOneWidget);
     expect(find.text('76.00 GB · 88.0 Mbps'), findsOneWidget);
-    // 这四枚短标来自 BadgeRule.all，4:1 之类规则表没有的标记不伪造。
-    expect(find.text('4K'), findsWidgets);
-    expect(find.text('HDR10'), findsWidgets);
-    expect(find.text('DV'), findsWidgets);
-    expect(find.text('720p'), findsOneWidget);
+    // 这些图片来自 BadgeRule.all 真能识别的规格；规则表没有的标记不伪造。
+    expect(find.byKey(const ValueKey('badge-image-uhd')), findsWidgets);
+    expect(find.byKey(const ValueKey('badge-image-hdr10')), findsWidgets);
+    expect(find.byKey(const ValueKey('badge-image-dolbyVision')), findsWidgets);
+    expect(find.byKey(const ValueKey('badge-image-q720')), findsOneWidget);
   });
 
   testWidgets('导入徽章包弹框按原版形态与校验给诚实提示', (tester) async {

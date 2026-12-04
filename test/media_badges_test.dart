@@ -24,10 +24,10 @@ void main() {
       ),
     );
 
-    // 默认纯短标：4K、HDR10、HEVC、BD、Remux。
-    expect(find.text('4K'), findsOneWidget);
-    expect(find.text('HDR10'), findsOneWidget);
-    expect(find.text('HEVC'), findsOneWidget);
+    // 内置图片包只画有图的规格：4K、HDR10；HEVC/来源类没有图片。
+    expect(find.byKey(const ValueKey('badge-image-uhd')), findsOneWidget);
+    expect(find.byKey(const ValueKey('badge-image-hdr10')), findsOneWidget);
+    expect(find.byKey(const ValueKey('badge-image-hevc')), findsNothing);
 
     // 中文片名无规格 → 什么都不画。
     await tester.pumpWidget(
@@ -45,10 +45,10 @@ void main() {
       ),
     );
     expect(find.byType(MediaBadgeRow), findsOneWidget);
-    expect(find.text('4K'), findsNothing);
+    expect(find.byKey(const ValueKey('badge-image-uhd')), findsNothing);
   });
 
-  testWidgets('带文字显示中文名，不带文字显示短标', (tester) async {
+  testWidgets('图片徽章不受文字/短标开关影响', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
@@ -63,9 +63,9 @@ void main() {
         ),
       ),
     );
-    // 带文字：显示「杜比视界」这类中文名而不是「DV」。
-    expect(find.text('4K'), findsOneWidget); // 4K 的短标和中文名相同
-    expect(find.text('HDR10'), findsOneWidget);
+    // 图片本身自带文字，徽章形态不随 badgeText 改变。
+    expect(find.byKey(const ValueKey('badge-image-uhd')), findsOneWidget);
+    expect(find.byKey(const ValueKey('badge-image-hdr10')), findsOneWidget);
   });
 
   testWidgets('总开关关闭就不画任何徽章', (tester) async {
@@ -83,8 +83,8 @@ void main() {
         ),
       ),
     );
-    expect(find.text('4K'), findsNothing);
-    expect(find.text('HDR10'), findsNothing);
+    expect(find.byKey(const ValueKey('badge-image-uhd')), findsNothing);
+    expect(find.byKey(const ValueKey('badge-image-hdr10')), findsNothing);
   });
 
   testWidgets('细开关关掉某类规格', (tester) async {
@@ -106,9 +106,9 @@ void main() {
       ),
     );
     // 4K 和 HEVC 被关掉，HDR10 还在。
-    expect(find.text('4K'), findsNothing);
-    expect(find.text('HEVC'), findsNothing);
-    expect(find.text('HDR10'), findsOneWidget);
+    expect(find.byKey(const ValueKey('badge-image-uhd')), findsNothing);
+    expect(find.byKey(const ValueKey('badge-image-hevc')), findsNothing);
+    expect(find.byKey(const ValueKey('badge-image-hdr10')), findsOneWidget);
   });
 
   group('三个位置开关', () {
@@ -142,11 +142,11 @@ void main() {
       );
 
       await tester.pumpWidget(badge(MediaBadgeLocation.card, settings));
-      expect(find.text('4K'), findsNothing);
+      expect(find.byKey(const ValueKey('badge-image-uhd')), findsNothing);
 
       // 详情页不是「资源卡片」，只跟总开关走。
       await tester.pumpWidget(badge(MediaBadgeLocation.detail, settings));
-      expect(find.text('4K'), findsOneWidget);
+      expect(find.byKey(const ValueKey('badge-image-uhd')), findsOneWidget);
     });
 
     testWidgets('关掉播放器徽章后播放页不再画', (tester) async {
@@ -155,7 +155,7 @@ void main() {
         badgeInPlayer: false,
       );
       await tester.pumpWidget(badge(MediaBadgeLocation.player, settings));
-      expect(find.text('4K'), findsNothing);
+      expect(find.byKey(const ValueKey('badge-image-uhd')), findsNothing);
     });
 
     testWidgets('这一集打不开时不画播放器徽章，卡片和详情不受影响', (tester) async {
@@ -163,24 +163,24 @@ void main() {
       await tester.pumpWidget(
         badge(MediaBadgeLocation.player, settings, playbackOk: false),
       );
-      expect(find.text('4K'), findsNothing);
-      expect(find.text('HDR10'), findsNothing);
+      expect(find.byKey(const ValueKey('badge-image-uhd')), findsNothing);
+      expect(find.byKey(const ValueKey('badge-image-hdr10')), findsNothing);
 
       // 失败只是播放器没有画面，卡片/详情仍按标题里的真实规格画。
       await tester.pumpWidget(
         badge(MediaBadgeLocation.card, settings, playbackOk: false),
       );
-      expect(find.text('4K'), findsOneWidget);
+      expect(find.byKey(const ValueKey('badge-image-uhd')), findsOneWidget);
       await tester.pumpWidget(
         badge(MediaBadgeLocation.detail, settings, playbackOk: false),
       );
-      expect(find.text('4K'), findsOneWidget);
+      expect(find.byKey(const ValueKey('badge-image-uhd')), findsOneWidget);
 
       // 打开成功就恢复画。
       await tester.pumpWidget(
         badge(MediaBadgeLocation.player, settings, playbackOk: true),
       );
-      expect(find.text('4K'), findsOneWidget);
+      expect(find.byKey(const ValueKey('badge-image-uhd')), findsOneWidget);
     });
 
     testWidgets('播放器徽章随控制条显隐，关掉跟随则常驻', (tester) async {
@@ -195,12 +195,12 @@ void main() {
           controlsVisible: false,
         ),
       );
-      expect(find.text('4K'), findsNothing);
+      expect(find.byKey(const ValueKey('badge-image-uhd')), findsNothing);
 
       await tester.pumpWidget(
         badge(MediaBadgeLocation.player, following, controlsVisible: true),
       );
-      expect(find.text('4K'), findsOneWidget);
+      expect(find.byKey(const ValueKey('badge-image-uhd')), findsOneWidget);
 
       const always = AppSettings(
         mediaBadgesEnabled: true,
@@ -209,7 +209,7 @@ void main() {
       await tester.pumpWidget(
         badge(MediaBadgeLocation.player, always, controlsVisible: false),
       );
-      expect(find.text('4K'), findsOneWidget);
+      expect(find.byKey(const ValueKey('badge-image-uhd')), findsOneWidget);
     });
   });
 }
