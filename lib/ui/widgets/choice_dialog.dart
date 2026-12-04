@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'remote_dialog_scope.dart' show showRemoteDialog;
 
 /// 1.1.9 通用单选弹框的一行。
@@ -38,160 +39,103 @@ class LcbChoiceDialog<T> extends StatelessWidget {
   final double width;
 
   @override
-  Widget build(BuildContext context) => Dialog(
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-    child: RepaintBoundary(
-      child: Container(
-        key: shellKey,
-      width: width,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 38),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x33000000),
-            blurRadius: 24,
-            offset: Offset(0, 8),
+  Widget build(BuildContext context) => LcbDialogShell(
+    shellKey: shellKey,
+    closeKey: closeKey,
+    title: title,
+    width: width,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: LcbDialogShell.titleGap),
+        Container(
+          key: optionsKey,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: const Color(0xFFF6F6F8),
+            borderRadius: BorderRadius.circular(16),
           ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: 24,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 7, right: 2),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF1D1D1F),
-                      ),
-                    ),
-                  ),
-                  GestureDetector(
-                    key: closeKey,
-                    onTap: () => Navigator.of(context).pop(),
-                    behavior: HitTestBehavior.opaque,
-                    child: Container(
-                      width: 24,
-                      height: 24,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFEFEFF2),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.close,
-                        size: 14,
-                        color: Color(0xFF6E6E73),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 15),
-          Container(
-            key: optionsKey,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: const Color(0xFFF6F6F8),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < options.length; i++) ...[
-                  SizedBox(
-                    height: _choiceRowHeight(options[i].hint),
-                    child: InkWell(
-                      onTap: () => Navigator.of(context).pop(options[i].value),
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 18, right: 20),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    options[i].label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      color: Color(0xFF1D1D1F),
-                                    ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < options.length; i++) ...[
+                SizedBox(
+                  height: _choiceRowHeight(options[i].hint),
+                  child: InkWell(
+                    onTap: () => Navigator.of(context).pop(options[i].value),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 18, right: 20),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  options[i].label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    color: Color(0xFF1D1D1F),
                                   ),
-                                  if (options[i].hint != null &&
-                                      options[i].hint!.isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 2),
-                                      child: Text(
-                                        options[i].hint!,
-                                        maxLines: 2,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          height: 1.3,
-                                          color: Color(0xFF8E8E93),
-                                        ),
+                                ),
+                                if (options[i].hint != null &&
+                                    options[i].hint!.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Text(
+                                      options[i].hint!,
+                                      maxLines: 2,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        height: 1.3,
+                                        color: Color(0xFF8E8E93),
                                       ),
                                     ),
-                                ],
-                              ),
+                                  ),
+                              ],
                             ),
-                            if (isCurrent(options[i].value))
-                              const Icon(
-                                Icons.check,
-                                size: 18,
-                                color: Color(0xFF9186C2),
-                              ),
-                          ],
-                        ),
+                          ),
+                          if (isCurrent(options[i].value))
+                            const Icon(
+                              Icons.check,
+                              size: 18,
+                              color: Color(0xFF9186C2),
+                            ),
+                        ],
                       ),
                     ),
                   ),
-                  if (i != options.length - 1)
-                    Divider(
-                      key: dividerKey(i),
-                      height: 1,
-                      thickness: 1,
-                      indent: 66,
-                      endIndent: 16,
-                      color: const Color(0xFFEDEDF0),
-                    ),
-                ],
-              ],
-            ),
-          ),
-          if (footer != null && footer!.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(
-                footer!,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Color(0xFF8E8E93),
-                  height: 1.5,
                 ),
+                if (i != options.length - 1)
+                  Divider(
+                    key: dividerKey(i),
+                    height: 1,
+                    thickness: 1,
+                    indent: 66,
+                    endIndent: 16,
+                    color: const Color(0xFFEDEDF0),
+                  ),
+              ],
+            ],
+          ),
+        ),
+        if (footer != null && footer!.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              footer!,
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF8E8E93),
+                height: 1.5,
               ),
             ),
-        ],
-      ),
-      ),
+          ),
+      ],
     ),
   );
 }

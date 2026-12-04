@@ -33,6 +33,10 @@ import '../page_header.dart';
 import '../cat_panel_launcher.dart' show openCatPanel;
 import '../widgets/cat_source_picker.dart' show showCatSourcePicker;
 import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
+import '../widgets/input_dialog.dart' show showLcbInputDialog;
+import '../widgets/key_capture_dialog.dart' show showLcbKeyCaptureDialog;
+import '../widgets/slider_dialog.dart' show showLcbSliderDialog;
+import '../../services/player/shortcut_binding.dart' show ShortcutBinding;
 import 'settings_search_view.dart' show SettingsSearchView, SettingsSearchEntry;
 import '../custom/page_editor.dart'
     show PageEditorContent, PageEditorController;
@@ -1121,15 +1125,36 @@ class _SettingsPageState extends State<SettingsPage> {
     _toast(removed > 0 ? '短剧预载缓存已清理（$removed 个文件）' : '短剧预载缓存已清理');
   }
 
-  /// 浏览器 UA：留空回到平台默认值。改完立刻影响新的抓取/播放请求。
+  /// 浏览器 UA：留空回到内核默认值。原版是「输入 + 四个预设胶囊 + 保存」弹框，
+  /// 预设只把真实 UA 填进输入框，仍要按保存才写入。
   Future<void> _setBrowserUA(AppStore store) async {
-    final ua = await showRemoteDialog<String>(
+    final ua = await showLcbInputDialog(
       context: context,
-      builder: (_) => _TextValueDialog(
-        title: '浏览器 UA',
-        label: 'User-Agent（留空恢复默认）',
-        current: store.settings.browserUA,
-      ),
+      title: '浏览器 UA',
+      hint: '留空 = 内核默认，如 Mozilla/5.0 (...) Chrome/124...',
+      current: store.settings.browserUA,
+      presets: [
+        (
+          label: 'Chrome（电脑）',
+          value:
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+              '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        ),
+        (
+          label: 'Chrome（安卓）',
+          value:
+              'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
+              '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+        ),
+        (
+          label: 'Safari（iPhone）',
+          value:
+              'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) '
+              'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 '
+              'Mobile/15E148 Safari/604.1',
+        ),
+        (label: 'okhttp', value: 'okhttp/4.12.0'),
+      ],
     );
     if (ua == null) return;
     final value = ua.trim();
@@ -1163,16 +1188,18 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// 默认倍速写进 store 而不是只改当前播放；下一次开播由 shell 作为
-  /// initialRate 交给播放页。滑块范围与底栏 RatePanel 一致（0.25x–10x）。
+  /// initialRate 交给播放页。原版是五档单选弹框，不是滑块。
   Future<void> _setDefaultRate(AppStore store) async {
-    final rate = await showRemoteDialog<double>(
-      context: context,
-      builder: (_) => _RateDialog(current: store.settings.playerRate),
+    const rates = [0.75, 1.0, 1.25, 1.5, 2.0];
+    final picked = await _choose<double>(
+      '默认倍速',
+      [for (final r in rates) (value: r, label: _formatRate(r), hint: null)],
+      isCurrent: (v) => v == store.settings.playerRate,
     );
-    if (rate == null) return;
-    await store.updateSettings(store.settings.copyWith(playerRate: rate));
+    if (picked == null) return;
+    await store.updateSettings(store.settings.copyWith(playerRate: picked));
     if (!mounted) return;
-    _toast('默认倍速已设为 ${_formatRate(rate)}');
+    _toast('默认倍速已设为 ${_formatRate(picked)}');
   }
 
   /// 首页顶部平台按钮的文字上限。0 表示整名显示；范围内钳制由模型和这里各做一次。
@@ -2289,10 +2316,10 @@ class _SettingsPageState extends State<SettingsPage> {
         '当前仍用系统输入法');
   }
 
-  /// 1.1.9 默认解码弹框：硬件解码 / 软件解码二选一，当前硬件解码。
+  /// 1.1.9 默认解码弹框：标题「默认解码方式」，硬件解码 / 软件解码二选一。
   Future<void> _pickDecoder(AppStore store) async {
     final picked = await _choose<String>(
-      '默认解码',
+      '默认解码方式',
       [
         (value: 'hardware', label: '硬件解码', hint: null),
         (value: 'software', label: '软件解码', hint: null),
@@ -2319,54 +2346,119 @@ class _SettingsPageState extends State<SettingsPage> {
     await store.updateSettings(store.settings.copyWith(playerButtons: picked));
   }
 
-  /// 1.1.9 长按倍速弹框：2x / 3x / 4x 三选一，写回真实设置。
+  /// 1.1.9 长按倍速弹框：整条滑块 + 五档刻度 + 底部说明，无确认按钮。
+  /// 刻度 0.25x/1x/2x/3x/10x 在轨道上等距，值按段内线性插值。
+  static const _longRateStops = [0.25, 1.0, 2.0, 3.0, 10.0];
+
+  double _longRateAt(int stop) =>
+      _longRateStops[stop.clamp(0, _longRateStops.length - 1)];
+
   Future<void> _pickLongPressRate(AppStore store) async {
     final current = store.settings.longPressRate;
-    final picked = await _choose<double>(
-      '长按倍速',
-      [
-        (value: 2.0, label: '2x', hint: null),
-        (value: 3.0, label: '3x', hint: null),
-        (value: 4.0, label: '4x', hint: null),
+    var stop = 0;
+    for (var i = 1; i < _longRateStops.length; i++) {
+      if ((current - _longRateAt(i)).abs() < (current - _longRateAt(stop)).abs()) {
+        stop = i;
+      }
+    }
+    final picked = await showLcbSliderDialog(
+      context: context,
+      title: '长按倍速',
+      initialValue: stop.toDouble(),
+      min: 0,
+      max: (_longRateStops.length - 1).toDouble(),
+      divisions: _longRateStops.length - 1,
+      valueLabel: (v) => _formatRate(_longRateAt(v.round())),
+      ticks: [
+        for (var i = 0; i < _longRateStops.length; i++)
+          (fraction: i / (_longRateStops.length - 1), label: _formatRate(_longRateAt(i))),
       ],
-      isCurrent: (v) => v == current,
+      footer: '拖动滑块设置。3x 以内调得细，往右是 3x 到 10x。',
     );
     if (picked == null) return;
-    await store.updateSettings(store.settings.copyWith(longPressRate: picked));
+    final rate = _longRateAt(picked.round());
+    await store.updateSettings(store.settings.copyWith(longPressRate: rate));
   }
 
-  /// 1.1.9 优先字幕弹框：跟随片源 / 优先外挂二选一。
+  /// 1.1.9「打开视频时优先选用的字幕」八选一，写回我们真实的字幕轨偏好；
+  /// 「优先外挂」不是原版项，仍留在「字幕」子页的独立开关里。
   Future<void> _pickSubtitlePriority(AppStore store) async {
     final picked = await _choose<String>(
-      '优先字幕',
+      '打开视频时优先选用的字幕',
       [
         (value: 'follow', label: '跟随片源', hint: null),
-        (value: 'external', label: '优先外挂', hint: null),
+        (value: 'zh-hans', label: '简体中文', hint: null),
+        (value: 'zh-hant', label: '繁體中文', hint: null),
+        (value: 'zh', label: '中文（简繁皆可）', hint: null),
+        (value: 'en', label: 'English', hint: null),
+        (value: 'ja', label: '日本語', hint: null),
+        (value: 'ko', label: '한국어', hint: null),
+        (value: 'off', label: '关闭字幕', hint: null),
       ],
-      isCurrent: (v) => v == store.settings.subtitlePriority,
+      isCurrent: (v) => v == store.settings.subtitlePref,
     );
-    if (picked == null || picked == store.settings.subtitlePriority) return;
-    await store.updateSettings(
-      store.settings.copyWith(subtitlePriority: picked),
-    );
+    if (picked == null) return;
+    await store.updateSettings(store.settings.copyWith(subtitlePref: picked));
   }
 
-  /// 1.1.9 预载时长上限弹框：3 / 5 / 10 分钟三选一。
+  /// 1.1.9 预载时长上限弹框：居中大字 + 1..100 短滑块 + 紫色「完成」。
   Future<void> _pickPreloadMinutes(AppStore store) async {
-    final current = store.settings.preloadMaxMinutes;
-    final picked = await _choose<int>(
-      '预载时长上限',
-      [
-        (value: 3, label: '3 分钟', hint: null),
-        (value: 5, label: '5 分钟', hint: null),
-        (value: 10, label: '10 分钟', hint: null),
+    final picked = await showLcbSliderDialog(
+      context: context,
+      title: '预载时长上限',
+      initialValue: store.settings.preloadMaxMinutes.clamp(1, 100).toDouble(),
+      min: 1,
+      max: 100,
+      divisions: 99,
+      valueLabel: (v) => '${v.round()} 分钟',
+      ticks: const [
+        (fraction: 0, label: '1 分钟'),
+        (fraction: 1, label: '100 分钟'),
       ],
-      isCurrent: (v) => v == current,
+      confirmLabel: '完成',
+      stretchSlider: false,
+      centeredValue: true,
     );
     if (picked == null) return;
     await store.updateSettings(
-      store.settings.copyWith(preloadMaxMinutes: picked),
+      store.settings.copyWith(preloadMaxMinutes: picked.round()),
     );
+  }
+
+  /// 1.1.9 电脑快捷键捕获弹框：老板键必须带 Ctrl / Alt / Win 防误触；
+  /// 摸鱼小窗可以是单键，也可以带 Ctrl / Alt / Shift。
+  Future<void> _captureKey(AppStore store, {required bool boss}) async {
+    final picked = await showLcbKeyCaptureDialog(
+      context: context,
+      title: boss ? '设置老板键' : '设置摸鱼小窗快捷键',
+      hint: boss
+          ? '要带 Ctrl、Alt 或 Win 中的一个，例如 Ctrl + Alt + H。按 Esc 取消'
+          : '可以是单个键，也可以带 Ctrl / Alt / Shift。按 Esc 取消',
+      requireModifier: boss,
+    );
+    if (picked == null) return;
+    await store.updateSettings(
+      store.settings.copyWith(
+        bossKey: boss ? picked.storage : store.settings.bossKey,
+        miniWindowKey: boss ? store.settings.miniWindowKey : picked.storage,
+      ),
+    );
+    if (!mounted) return;
+    _toast('${boss ? '老板键' : '摸鱼小窗快捷键'}已设为 ${picked.label}');
+  }
+
+  /// 1.1.9 播放手势位置：左侧音量·右侧亮度 / 左侧亮度·右侧音量。
+  Future<void> _pickGesturePosition(AppStore store) async {
+    final picked = await _choose<String>(
+      '播放手势位置',
+      [
+        (value: 'volumeLeft', label: '左侧音量 · 右侧亮度', hint: null),
+        (value: 'brightnessLeft', label: '左侧亮度 · 右侧音量', hint: null),
+      ],
+      isCurrent: (v) => v == store.settings.gesturePosition,
+    );
+    if (picked == null) return;
+    await store.updateSettings(store.settings.copyWith(gesturePosition: picked));
   }
 
   /// 1.1.9「播放」主界面（三张原版截图逐行对齐）：播放内核 / 播放设置 /
@@ -2483,11 +2575,15 @@ class _SettingsPageState extends State<SettingsPage> {
         const _GroupLabel('播放设置'),
         _Group(
           rows: [
-            _unavailableRow(
+            _Row(
               icon: Icons.swipe,
               color: LcbColors.sysPurple,
               title: '播放手势位置',
               subtitle: '上下滑动调整音量和屏幕亮度',
+              value: store.settings.gesturePosition == 'brightnessLeft'
+                  ? '左侧亮度 · 右侧音量'
+                  : '左侧音量 · 右侧亮度',
+              onTap: () => _pickGesturePosition(store),
             ),
             // 原版这两项是开关；换集手势尚未接入，保持关闭态占位、点击只提示。
             _Row(
@@ -2548,9 +2644,7 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: CupertinoIcons.captions_bubble,
               color: LcbColors.sysOrange,
               title: '优先字幕',
-              value: store.settings.subtitlePriority == 'follow'
-                  ? '跟随片源'
-                  : '优先外挂',
+              value: _subtitleChoiceLabel(store.settings.subtitlePref),
               onTap: () => _pickSubtitlePriority(store),
             ),
             _Row(
@@ -2591,16 +2685,22 @@ class _SettingsPageState extends State<SettingsPage> {
               color: LcbColors.sysGray,
               title: '老板键',
               subtitle: '隐藏窗口并暂停，再按一次放出来接着看',
-              value: 'Ctrl + Alt + H',
-              onTap: () => _toast('播放时按 Ctrl+Alt+H；按键暂不可自定义'),
+              value: ShortcutBinding.parse(
+                store.settings.bossKey,
+                fallback: ShortcutBinding.defaultBoss,
+              ).label,
+              onTap: () => _captureKey(store, boss: true),
             ),
             _Row(
               icon: CupertinoIcons.rectangle_on_rectangle,
               color: LcbColors.sysPurple,
               title: '摸鱼小窗快捷键',
               subtitle: '播放页里切换角落悬浮小窗',
-              value: 'P',
-              onTap: () => _toast('播放时按 P 切换小窗，也可点底栏画中画'),
+              value: ShortcutBinding.parse(
+                store.settings.miniWindowKey,
+                fallback: ShortcutBinding.defaultFish,
+              ).label,
+              onTap: () => _captureKey(store, boss: false),
             ),
           ],
         ),
@@ -3871,83 +3971,22 @@ class _Switch extends StatelessWidget {
   }
 }
 
+/// 播放设置「优先字幕」行的当前值，和八选一弹框用同一套原版标签。
+String _subtitleChoiceLabel(String slug) => switch (slug) {
+  'zh-hans' => '简体中文',
+  'zh-hant' => '繁體中文',
+  'zh' => '中文（简繁皆可）',
+  'en' => 'English',
+  'ja' => '日本語',
+  'ko' => '한국어',
+  'off' => '关闭字幕',
+  _ => '跟随片源',
+};
+
 /// 1x 而不是 1.0x；非整数保留最多两位小数。
 String _formatRate(double rate) {
   if (rate == rate.roundToDouble()) return '${rate.round()}x';
   return '${rate.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '')}x';
-}
-
-/// 与播放页 RatePanel 同一根 0.25x–10x 滑块，但写进设置而不是当前播放。
-class _RateDialog extends StatefulWidget {
-  const _RateDialog({required this.current});
-
-  final double current;
-
-  @override
-  State<_RateDialog> createState() => _RateDialogState();
-}
-
-class _RateDialogState extends State<_RateDialog> {
-  late double _rate = widget.current.clamp(0.25, 10.0);
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Text(
-        '默认倍速',
-        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-      ),
-      content: SizedBox(
-        width: 320,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 2),
-              child: Text(
-                _formatRate(_rate),
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: LcbColors.text,
-                ),
-              ),
-            ),
-            Slider(
-              value: _rate,
-              min: 0.25,
-              max: 10,
-              divisions: 39,
-              onChanged: (value) => setState(() => _rate = value),
-            ),
-            const Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('0.25x', style: TextStyle(fontSize: 10.5)),
-                Text('1x', style: TextStyle(fontSize: 10.5)),
-                Text('2x', style: TextStyle(fontSize: 10.5)),
-                Text('3x', style: TextStyle(fontSize: 10.5)),
-                Text('10x', style: TextStyle(fontSize: 10.5)),
-              ],
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(_rate),
-          child: const Text('保存'),
-        ),
-      ],
-    );
-  }
 }
 
 /// Asks for one duration in seconds. Zero clears it.

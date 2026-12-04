@@ -22,6 +22,7 @@ import '../../services/playback_clock.dart';
 import '../../services/picture.dart';
 import '../../services/player_info.dart';
 import '../../services/player/boss_key.dart';
+import '../../services/player/gesture_position.dart';
 import '../../services/player/keyboard_shortcuts.dart';
 import '../../services/player/mpv_config.dart';
 import '../../services/player/playback_log_store.dart';
@@ -159,6 +160,7 @@ class PlayerPage extends StatefulWidget {
     this.initialVolume = 100,
     this.initialRate = 1.0,
     this.longPressRate = 2.0,
+    this.gesturePosition = 'volumeLeft',
     this.aspectFit = 'fit',
     this.pictureAdjust = PictureAdjust.none,
     this.onAspectFit,
@@ -212,6 +214,8 @@ class PlayerPage extends StatefulWidget {
     this.awake,
     this.bossKey,
     this.onBossKey,
+    this.bossActivator,
+    this.miniWindowKey,
   });
 
   /// Title shown in the top bar.
@@ -285,6 +289,10 @@ class PlayerPage extends StatefulWidget {
   /// Speed held while the viewer presses on the picture, from 设置 > 播放 >
   /// 长按倍速 (2x / 3x). Released speed is restored from mpv, never guessed.
   final double longPressRate;
+
+  /// 1.1.9「播放手势位置」：`volumeLeft` 左音量右亮度，`brightnessLeft` 相反。
+  /// 拖动画面左右半边时由 [gestureTargetFor] 决定调音量还是画面亮度。
+  final String gesturePosition;
 
   /// 画面比例短码（`AspectMode.slug`）。映射成 `BoxFit` 交给 `Video`。
   final String aspectFit;
@@ -431,6 +439,11 @@ class PlayerPage extends StatefulWidget {
   /// while open, so the shell's own shortcut scope cannot see Ctrl+Alt+H; the
   /// player rebinds the same key to this callback to keep the hotkey alive.
   final VoidCallback? onBossKey;
+
+  /// 用户在「设置 → 播放 → 电脑快捷键」里自定义的绑定。默认值和旧常量一致，
+  /// 不传时行为不变（老测试与未接设置的调用方都走这条）。
+  final ShortcutActivator? bossActivator;
+  final String? miniWindowKey;
 
   @override
   State<PlayerPage> createState() => _PlayerPageState();
@@ -1657,6 +1670,28 @@ class _PlayerPageState extends State<PlayerPage> {
     _showNotice(next <= 0 ? '已静音' : '音量 ${next.round()}');
   }
 
+  /// 竖向拖动调亮度：写进画面调节值（mpv brightness 属性）并持久化，
+  /// 和系统屏幕亮度是两回事，和设置页「画面调节」的滑块同源。
+  void _nudgeBrightness(double dy) {
+    final next = dragBrightness(_adjust.brightness, dy);
+    if (next == _adjust.brightness) return;
+    _applyAdjust(_adjust.copyWith(brightness: next));
+    _showNotice('亮度 ${next > 0 ? '+' : ''}$next');
+  }
+
+  /// 画面竖向拖动：左右半边各管什么由设置里的「播放手势位置」决定。
+  void _onVerticalDrag(PictureVerticalDrag drag) {
+    switch (gestureTargetFor(widget.gesturePosition, left: drag.left)) {
+      case PlayerGestureTarget.volume:
+        final next = dragVolume(_volume, drag.dy);
+        if (next == _volume) return;
+        _player.setVolume(next);
+        _showNotice(next <= 0 ? '已静音' : '音量 ${next.round()}');
+      case PlayerGestureTarget.brightness:
+        _nudgeBrightness(drag.dy);
+    }
+  }
+
   void _showNotice(String text) {
     if (!mounted) return;
     _noticeTimer?.cancel();
@@ -1733,13 +1768,16 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Map<ShortcutActivator, VoidCallback> get _shortcutBindings => {
-    for (final entry in playerShortcutBindings.entries)
+    for (final entry in shortcutBindingsFor(
+      miniWindowKey: widget.miniWindowKey,
+    ).entries)
       entry.key: () => _runShortcut(entry.value),
-    // 焦点在播放页时 shell 的老板键绑定收不到 Ctrl+Alt+H，必须在这一层
-    // 也接一份，复用 shell 传下来的同一个回调（fire 暂停 + minimize 藏窗）。
+    // 焦点在播放页时 shell 的老板键绑定收不到热键，必须在这一层也接一份，
+    // 复用 shell 传下来的同一个回调（fire 暂停 + minimize 藏窗）。
     // 播放页存在即持有焦点，两个绑定互斥，不会重复触发。
     if (widget.onBossKey != null)
-      bossKeyActivator: () => widget.onBossKey!.call(),
+      (widget.bossActivator ?? bossKeyActivator): () =>
+          widget.onBossKey!.call(),
   };
 
   void _togglePlay() {
@@ -1982,6 +2020,7 @@ class _PlayerPageState extends State<PlayerPage> {
             child: PictureGestureArea(
               onTap: _toggleControls,
               onScroll: _nudgeVolume,
+              onVerticalDrag: _onVerticalDrag,
               onDoubleTap: _miniWindow ? _toggleMiniWindow : null,
               onLongPressStart: _beginLongPressRate,
               onLongPressEnd: _endLongPressRate,

@@ -1,6 +1,9 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+/// 竖向拖动：`left` 是按下时落在画面左半边，`dy` 为本次移动的纵向位移。
+typedef PictureVerticalDrag = ({bool left, double dy});
+
 /// 播放画面上的整屏手势层：点按切控制条、双击还原小窗、滚轮调音量、
 /// 长按临时倍速。
 ///
@@ -14,6 +17,7 @@ class PictureGestureArea extends StatefulWidget {
     required this.onScroll,
     required this.onLongPressStart,
     required this.onLongPressEnd,
+    this.onVerticalDrag,
     this.onDoubleTap,
   });
 
@@ -21,6 +25,7 @@ class PictureGestureArea extends StatefulWidget {
   final ValueChanged<double> onScroll;
   final VoidCallback onLongPressStart;
   final VoidCallback onLongPressEnd;
+  final ValueChanged<PictureVerticalDrag>? onVerticalDrag;
   final VoidCallback? onDoubleTap;
 
   @override
@@ -29,6 +34,21 @@ class PictureGestureArea extends StatefulWidget {
 
 class _PictureGestureAreaState extends State<PictureGestureArea> {
   bool _longPressed = false;
+  bool? _dragLeft;
+
+  /// 手势跨过中线也不要中途换目标：按下时哪半边就一直管哪半边。
+  bool _isLeft(double localX) => localX < (context.size?.width ?? 1) / 2;
+
+  void _startDrag(DragStartDetails details) {
+    _dragLeft = _isLeft(details.localPosition.dx);
+  }
+
+  void _updateDrag(DragUpdateDetails details) {
+    final left = _dragLeft ?? _isLeft(details.localPosition.dx);
+    widget.onVerticalDrag?.call((left: left, dy: details.delta.dy));
+  }
+
+  void _endDrag() => _dragLeft = null;
 
   void _start() {
     _longPressed = true;
@@ -55,6 +75,14 @@ class _PictureGestureAreaState extends State<PictureGestureArea> {
         onLongPressStart: (_) => _start(),
         onLongPressEnd: (_) => _end(),
         onLongPressCancel: _end,
+        onVerticalDragStart: widget.onVerticalDrag == null ? null : _startDrag,
+        onVerticalDragUpdate: widget.onVerticalDrag == null
+            ? null
+            : _updateDrag,
+        onVerticalDragEnd: widget.onVerticalDrag == null
+            ? null
+            : (_) => _endDrag(),
+        onVerticalDragCancel: widget.onVerticalDrag == null ? null : _endDrag,
       ),
     );
   }

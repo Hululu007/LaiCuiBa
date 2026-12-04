@@ -791,6 +791,10 @@ class _ShellState extends State<Shell> {
             key: ValueKey('player-${player.url}-${player.lineIndex}'),
             bossKey: _bossKey,
             onBossKey: _triggerBossKey,
+            bossActivator: shortcuts.bossActivatorFrom(
+              _store.settings.bossKey,
+            ),
+            miniWindowKey: _store.settings.miniWindowKey,
             title: player.title,
             subtitle: player.subtitle,
             quality: player.item.tag,
@@ -824,6 +828,7 @@ class _ShellState extends State<Shell> {
             initialVolume: _store.settings.playerVolume,
             initialRate: _store.settings.playerRate,
             longPressRate: _store.settings.longPressRate,
+            gesturePosition: _store.settings.gesturePosition,
             aspectFit: _store.aspectFit,
             pictureAdjust: _store.pictureAdjust,
             onAspectFit: _store.saveAspectFit,
@@ -933,7 +938,9 @@ class _ShellState extends State<Shell> {
                         const SingleActivator(LogicalKeyboardKey.escape):
                             _closeSearch,
                         // 原版「老板键」：当前是应用内热键，藏窗后靠点任务栏恢复。
-                        shortcuts.bossKeyActivator: _triggerBossKey,
+                        shortcuts.bossActivatorFrom(
+                          _store.settings.bossKey,
+                        ): _triggerBossKey,
                         // 侧栏 5 项走显式线性序列（上次 TV 自证已通过）。顶栏和
                         // 卡片的 RemoteFocusable 会就地消费方向键并触发自己的
                         // 遍历，不会冒泡到这里被弹回侧栏。

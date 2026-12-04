@@ -11,6 +11,8 @@ library;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart' show ShortcutActivator, SingleActivator;
 
+import 'shortcut_binding.dart' show ShortcutBinding;
+
 enum PlayerShortcut {
   volumeUp,
   volumeDown,
@@ -54,6 +56,36 @@ Map<ShortcutActivator, PlayerShortcut> get playerShortcutBindings =>
 bool isBossKey(LogicalKeyboardKey key, {required bool control, required bool alt}) =>
     key == LogicalKeyboardKey.keyH && control && alt;
 
-/// 老板键的完整绑定，供 shell 的 `CallbackShortcuts` 使用。
+/// 老板键的默认绑定，供 shell 的 `CallbackShortcuts` 使用。
 ShortcutActivator get bossKeyActivator =>
     const SingleActivator(LogicalKeyboardKey.keyH, control: true, alt: true);
+
+/// 从设置里的 `label|keyId` 还原老板键绑定；写坏的值退回 Ctrl+Alt+H。
+ShortcutActivator bossActivatorFrom(String? stored) =>
+    ShortcutBinding.parse(
+      stored,
+      fallback: ShortcutBinding.defaultBoss,
+    ).activator;
+
+/// 播放页快捷键绑定，摸鱼小窗用设置里的自定义键替换默认 P。
+///
+/// 其余键（方向键、空格）保持原样：原版只让老板键和摸鱼小窗可自定义。
+Map<ShortcutActivator, PlayerShortcut> shortcutBindingsFor({
+  required String? miniWindowKey,
+}) {
+  final mini = ShortcutBinding.parse(
+    miniWindowKey,
+    fallback: ShortcutBinding.defaultFish,
+  ).activator;
+  return {
+    const SingleActivator(LogicalKeyboardKey.arrowUp): PlayerShortcut.volumeUp,
+    const SingleActivator(LogicalKeyboardKey.arrowDown):
+        PlayerShortcut.volumeDown,
+    const SingleActivator(LogicalKeyboardKey.arrowLeft):
+        PlayerShortcut.seekBack,
+    const SingleActivator(LogicalKeyboardKey.arrowRight):
+        PlayerShortcut.seekForward,
+    mini: PlayerShortcut.miniWindow,
+    const SingleActivator(LogicalKeyboardKey.space): PlayerShortcut.togglePlay,
+  };
+}

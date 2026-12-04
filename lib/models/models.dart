@@ -841,6 +841,9 @@ class AppSettings {
     this.inheritSystemProxy = false,
     this.longPressRate = 2.0,
     this.subtitlePriority = 'follow',
+    this.gesturePosition = 'volumeLeft',
+    this.bossKey = 'Ctrl + Alt + H|104',
+    this.miniWindowKey = 'P|112',
     this.preloadMaxMinutes = 5,
     this.platformNameLimit = 10,
     this.badgeInPlayer = true,
@@ -919,6 +922,16 @@ class AppSettings {
   final bool inheritSystemProxy;
   final double longPressRate;
   final String subtitlePriority;
+
+  /// 1.1.9「播放手势位置」：`volumeLeft` = 左侧音量·右侧亮度，
+  /// `brightnessLeft` = 左侧亮度·右侧音量。默认与截图一致。
+  final String gesturePosition;
+
+  /// 1.1.9「老板键 / 摸鱼小窗快捷键」：`label|keyId` 的 [ShortcutBinding]
+  /// 存储形式。默认 Ctrl + Alt + H / P，和键盘映射里的旧常量一致。
+  final String bossKey;
+  final String miniWindowKey;
+
   final int preloadMaxMinutes;
   final int platformNameLimit;
   final bool badgeInPlayer;
@@ -1112,6 +1125,9 @@ class AppSettings {
     bool? inheritSystemProxy,
     double? longPressRate,
     String? subtitlePriority,
+    String? gesturePosition,
+    String? bossKey,
+    String? miniWindowKey,
     int? preloadMaxMinutes,
     int? platformNameLimit,
     bool? badgeInPlayer,
@@ -1201,6 +1217,9 @@ class AppSettings {
       inheritSystemProxy: inheritSystemProxy ?? this.inheritSystemProxy,
       longPressRate: longPressRate ?? this.longPressRate,
       subtitlePriority: subtitlePriority ?? this.subtitlePriority,
+      gesturePosition: gesturePosition ?? this.gesturePosition,
+      bossKey: bossKey ?? this.bossKey,
+      miniWindowKey: miniWindowKey ?? this.miniWindowKey,
       preloadMaxMinutes: preloadMaxMinutes ?? this.preloadMaxMinutes,
       platformNameLimit: platformNameLimit ?? this.platformNameLimit,
       badgeInPlayer: badgeInPlayer ?? this.badgeInPlayer,
@@ -1293,6 +1312,9 @@ class AppSettings {
     'inheritSystemProxy': inheritSystemProxy,
     'longPressRate': longPressRate,
     'subtitlePriority': subtitlePriority,
+    'gesturePosition': gesturePosition,
+    'bossKey': bossKey,
+    'miniWindowKey': miniWindowKey,
     'preloadMaxMinutes': preloadMaxMinutes,
     'platformNameLimit': platformNameLimit,
     'badgeInPlayer': badgeInPlayer,
@@ -1413,6 +1435,9 @@ class AppSettings {
       inheritSystemProxy: pop('inheritSystemProxy', false),
       longPressRate: pop('longPressRate', 2.0),
       subtitlePriority: pop('subtitlePriority', 'follow'),
+      gesturePosition: pop('gesturePosition', 'volumeLeft'),
+      bossKey: pop('bossKey', 'Ctrl + Alt + H|104'),
+      miniWindowKey: pop('miniWindowKey', 'P|112'),
       preloadMaxMinutes: pop('preloadMaxMinutes', 5),
       platformNameLimit: _readPlatformNameLimit(extra.remove('platformNameLimit')),
       badgeInPlayer: pop('badgeInPlayer', true),

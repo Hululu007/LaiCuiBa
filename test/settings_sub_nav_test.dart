@@ -882,10 +882,10 @@ void main() {
     await _openPlayback(tester);
     final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
 
-    // 默认解码弹框：软件解码真写入。
+    // 默认解码弹框：标题「默认解码方式」，软件解码真写入。
     await tester.tap(find.text('默认解码'));
     await tester.pumpAndSettle();
-    expect(find.text('默认解码'), findsWidgets);
+    expect(find.text('默认解码方式'), findsOneWidget);
     expect(find.text('软件解码'), findsOneWidget);
     await tester.tap(find.text('软件解码'));
     await tester.pumpAndSettle();
@@ -899,19 +899,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.settings.playerButtons, 'text');
 
-    // 优先字幕弹框：优先外挂真写入。当前值同时出现在行值和弹框里，
-    // 用 Dialog 后代限定弹框内的当前项，避免 finder 歧义。
+    // 优先字幕弹框：原版八项、真写字幕轨偏好。
     await tester.tap(find.text('优先字幕'));
     await tester.pumpAndSettle();
     final dialog = find.byType(Dialog);
     expect(dialog, findsOneWidget);
-    expect(
-      find.descendant(of: dialog, matching: find.text('跟随片源')),
-      findsOneWidget,
+    for (final label in [
+      '跟随片源',
+      '简体中文',
+      '繁體中文',
+      '中文（简繁皆可）',
+      'English',
+      '日本語',
+      '한국어',
+      '关闭字幕',
+    ]) {
+      expect(
+        find.descendant(of: dialog, matching: find.text(label)),
+        findsOneWidget,
+        reason: '字幕弹框缺少 $label',
+      );
+    }
+    await tester.tap(
+      find.descendant(of: dialog, matching: find.text('日本語')),
     );
-    await tester.tap(find.text('优先外挂'));
     await tester.pumpAndSettle();
-    expect(store.settings.subtitlePriority, 'external');
+    expect(store.settings.subtitlePref, 'ja');
   });
 
   testWidgets('播放页说明文字自适应内容区宽度，不被写死的 760 卡住换行',

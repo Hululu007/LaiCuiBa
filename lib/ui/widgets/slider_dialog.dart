@@ -1,0 +1,207 @@
+/// 1.1.9 数值滑块弹框：大字当前值 + 滑块 + 刻度说明，可带底部紫色确认按钮。
+///
+/// 原版 1344×851 截图有两种形态：
+/// - 「长按倍速」558×207：大字靠左、整条滑块、五档刻度、底部拖动说明，无按钮；
+/// - 「预载时长上限」558×259：大字居中、短滑块、两端标签、紫色「完成」按钮。
+/// 两者共用本组件，通过 [stretchSlider] / [confirmLabel] / [footer] 切换。
+library;
+
+import 'package:flutter/material.dart';
+
+import 'lcb_dialog_shell.dart' show LcbDialogShell;
+import 'remote_dialog_scope.dart' show showRemoteDialog;
+
+/// 刻度：`fraction` 是 0..1 的滑块位置，`label` 是该位置下方的文字。
+typedef LcbSliderTick = ({double fraction, String label});
+
+class LcbSliderDialog extends StatefulWidget {
+  const LcbSliderDialog({
+    super.key,
+    required this.title,
+    required this.initialValue,
+    required this.min,
+    required this.max,
+    required this.divisions,
+    required this.valueLabel,
+    required this.ticks,
+    this.footer,
+    this.confirmLabel,
+    this.stretchSlider = true,
+    this.centeredValue = false,
+    this.onChanged,
+  });
+
+  static const valueKey = Key('lcb_slider_dialog_value');
+  static const sliderKey = Key('lcb_slider_dialog_slider');
+  static const confirmKey = Key('lcb_slider_dialog_confirm');
+
+  final String title;
+  final double initialValue;
+  final double min;
+  final double max;
+  final int divisions;
+  final String Function(double value) valueLabel;
+  final List<LcbSliderTick> ticks;
+  final String? footer;
+  final String? confirmLabel;
+  final bool stretchSlider;
+  final bool centeredValue;
+  final ValueChanged<double>? onChanged;
+
+  @override
+  State<LcbSliderDialog> createState() => _LcbSliderDialogState();
+}
+
+class _LcbSliderDialogState extends State<LcbSliderDialog> {
+  late double _value = widget.initialValue.clamp(widget.min, widget.max);
+
+  bool get _hasConfirm =>
+      widget.confirmLabel != null && widget.confirmLabel!.isNotEmpty;
+
+  void _finish() => Navigator.of(context).pop(_value);
+
+  Widget _slider() => Slider(
+    key: LcbSliderDialog.sliderKey,
+    value: _value,
+    min: widget.min,
+    max: widget.max,
+    divisions: widget.divisions,
+    activeColor: const Color(0xFF9186C2),
+    inactiveColor: const Color(0xFFE4E4E6),
+    onChanged: (v) {
+      setState(() => _value = v);
+      // 无确认按钮的原版弹框（长按倍速）边拖边生效，关掉即保留最后值。
+      if (!_hasConfirm) widget.onChanged?.call(v);
+    },
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final buttonText = Theme.of(context).textTheme.labelLarge;
+    final slider = widget.stretchSlider
+        ? _slider()
+        : SizedBox(width: 160, child: _slider());
+
+    return LcbDialogShell(
+      title: widget.title,
+      bottomPadding: 20,
+      onClose: _hasConfirm ? null : _finish,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: widget.centeredValue
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 12),
+          Container(
+            key: LcbSliderDialog.valueKey,
+            alignment: widget.centeredValue
+                ? Alignment.center
+                : Alignment.centerLeft,
+            padding: widget.centeredValue
+                ? EdgeInsets.zero
+                : const EdgeInsets.only(left: 6),
+            child: Text(
+              widget.valueLabel(_value),
+              style: TextStyle(
+                fontSize: widget.centeredValue ? 26 : 30,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF1D1D1F),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Align(alignment: Alignment.center, child: slider),
+          if (widget.ticks.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  for (final t in widget.ticks)
+                    Text(
+                      t.label,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF8E8E93),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          if (widget.footer != null && widget.footer!.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                widget.footer!,
+                style: const TextStyle(fontSize: 12, color: Color(0xFF6E6E73)),
+              ),
+            ),
+          if (_hasConfirm) ...[
+            const SizedBox(height: 22),
+            SizedBox(
+              key: LcbSliderDialog.confirmKey,
+              height: 50,
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF9186C2),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  // 同输入弹框：Material 按钮要显式继承主题字体。
+                  textStyle: TextStyle(
+                    fontFamily: buttonText?.fontFamily,
+                    fontFamilyFallback: buttonText?.fontFamilyFallback,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                onPressed: _finish,
+                child: Text(widget.confirmLabel!),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 打开数值滑块弹框，返回最终值（取消/X 在无确认按钮时返回最后值）。
+Future<double?> showLcbSliderDialog({
+  required BuildContext context,
+  required String title,
+  required double initialValue,
+  required double min,
+  required double max,
+  required int divisions,
+  required String Function(double value) valueLabel,
+  required List<LcbSliderTick> ticks,
+  String? footer,
+  String? confirmLabel,
+  bool stretchSlider = true,
+  bool centeredValue = false,
+  ValueChanged<double>? onChanged,
+}) {
+  return showRemoteDialog<double>(
+    context: context,
+    barrierColor: const Color(0x78000000),
+    builder: (_) => LcbSliderDialog(
+      title: title,
+      initialValue: initialValue,
+      min: min,
+      max: max,
+      divisions: divisions,
+      valueLabel: valueLabel,
+      ticks: ticks,
+      footer: footer,
+      confirmLabel: confirmLabel,
+      stretchSlider: stretchSlider,
+      centeredValue: centeredValue,
+      onChanged: onChanged,
+    ),
+  );
+}
