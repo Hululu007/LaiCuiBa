@@ -12,6 +12,9 @@ class TitleCleanDisplay {
   /// 不持久化——AI 结果随配置/模型变化，下次打开重新整理（对齐原版「下次重新整理」）。
   static final Map<String, List<String>> _episodeCache = {};
 
+  /// 设置页「清除 AI 整理缓存」：丢掉内存里的整理结果，下次打开重新整理。
+  static void clearCache() => _episodeCache.clear();
+
   static bool episodeEnabled(AppSettings s) =>
       s.titleCleanEnabled && s.titleCleanDetail;
 

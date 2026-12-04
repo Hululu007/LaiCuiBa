@@ -28,6 +28,7 @@ import '../../services/store.dart';
 import '../../services/tmdb_cache.dart';
 import '../../services/track_choice.dart';
 import '../../services/widgets/widget_center.dart';
+import '../widgets/ai_model_settings.dart' show AiModelSettingsContent;
 import '../widgets/push_recognition.dart' show PushRecognitionPage;
 import '../widgets/third_party_env.dart'
     show TvBoxEnvRows, thirdPartyEnvRows;
@@ -756,22 +757,9 @@ class _SettingsPageState extends State<SettingsPage> {
         return [ShortDramaSettingsContent(store: store)];
       case 'AI 大模型':
         return [
-          const _GroupLabel('AI 大模型'),
-          _Group(
-            rows: [
-              _Row(
-                icon: CupertinoIcons.sparkles,
-                color: LcbColors.sysViolet,
-                title: '字幕翻译',
-                subtitle: '接口地址、模型、API Key 与目标语言；只保存在本机，不进备份',
-                value: _aiConfigured(store) ? '已配置' : '未配置',
-                onTap: _showAiTranslationSettings,
-              ),
-            ],
-          ),
-          const _Note(
-            '字幕翻译，以及「播放 → 集名与标题净化」里开启的 AI 整理，会调用这份配置；'
-            'Py 源安全检测尚未实现，不调用也不编造结果。',
+          AiModelSettingsContent(
+            store: store,
+            onNotice: _toast,
           ),
         ];
       case 'TV友好功能':

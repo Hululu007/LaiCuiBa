@@ -123,29 +123,42 @@ void main() {
     expect(find.text('已配置'), findsOneWidget);
   });
 
-  testWidgets('AI 大模型打开真实配置弹窗，保存后回显已配置', (tester) async {
-    await _pumpApp(tester);
+  testWidgets('AI 大模型是完整设置子页，四组与五个弹框入口都在', (tester) async {
+    await _pumpApp(tester, height: 2600);
     await tester.tap(find.text('设置').first);
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('AI 大模型'));
     await tester.tap(find.text('AI 大模型'));
     await tester.pumpAndSettle();
 
+    // 1.1.9 四个分组标题与全部设置项。
+    expect(find.text('大模型'), findsOneWidget);
+    expect(find.text('服务商'), findsOneWidget);
+    expect(find.text('OpenAI'), findsOneWidget);
+    expect(find.text('集名与标题净化'), findsOneWidget);
+    expect(find.text('详情页集名净化'), findsOneWidget);
+    expect(find.text('集名乱序自动整理'), findsOneWidget);
+    expect(find.text('显示方式'), findsOneWidget);
+    expect(find.text('保留资源大小'), findsOneWidget);
+    expect(find.text('搜索结果标题净化'), findsOneWidget);
+    expect(find.text('资源安全检测'), findsOneWidget);
+    expect(find.text('检测 Py 源安全性'), findsOneWidget);
     expect(find.text('字幕翻译'), findsOneWidget);
-    expect(find.text('未配置'), findsOneWidget);
+    expect(find.text('原文语言'), findsOneWidget);
+    expect(find.text('翻译成'), findsOneWidget);
+    expect(find.text('双语显示'), findsOneWidget);
+    expect(find.text('清除 AI 整理缓存'), findsOneWidget);
 
-    await tester.tap(find.text('字幕翻译'));
-    await tester.pumpAndSettle();
-    expect(find.text('AI 翻译字幕'), findsOneWidget);
+    // 接口地址 / Key / 模型三个输入框 + 选模型 + 两个按钮。
+    expect(find.byType(TextField), findsNWidgets(3));
+    expect(find.text('选模型'), findsOneWidget);
+    expect(find.text('保存'), findsOneWidget);
+    expect(find.text('保存并测试'), findsOneWidget);
 
-    // 接口地址 / 模型有默认值，补上 Key 才满足真实翻译的 ready 条件。
-    await tester.enterText(find.byType(TextField).at(2), 'sk-test');
-    await tester.tap(find.text('保存'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('已配置'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.arrow_back));
-    await tester.pumpAndSettle();
-    expect(find.text('已配置'), findsOneWidget);
+    // 逐字说明，确认不是旧的单行占位。
+    expect(find.textContaining('网盘资源常常把剧名乱来乱序审核'), findsOneWidget);
+    expect(find.textContaining('代码没变不会重复检测'), findsOneWidget);
+    expect(find.textContaining('费用按服务商的计价'), findsOneWidget);
   });
 
   testWidgets('弹幕开关并入播放设置；弹幕源直达且不重复', (tester) async {
