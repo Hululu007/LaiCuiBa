@@ -29,7 +29,9 @@ Future<void> _openFavorites(WidgetTester tester, AppStore store, Size size) asyn
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(LcbApp(store: store));
   await tester.pump(const Duration(milliseconds: 900));
-  await tester.tap(find.text('收藏').first);
+  await tester.tap(find.text('我的').first);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('收藏').last);
   await tester.pumpAndSettle();
   expect(find.text('测试收藏影片'), findsOneWidget);
 }

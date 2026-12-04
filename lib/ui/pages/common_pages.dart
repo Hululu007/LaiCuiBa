@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/detail_nav.dart';
+import '../../core/nav.dart' show lcbMineTabFollow, lcbMineTabHistory;
 import '../../core/resources_state.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
@@ -778,24 +779,28 @@ class _SourceCard extends StatelessWidget {
   }
 }
 
-/// 收藏页：收藏的影片与追更的剧集。
-///
-/// The 收藏 / 追剧 tabs live in the shell's top bar. The 收藏 body shows a
-/// folder filter row (「全部 N」 + one chip per folder) above a poster grid,
-/// matching the original's `flutter.favorites` + `flutter.favoriteFolders`
-/// structure. 追剧 stays an empty state until its storage semantics are pinned
-/// down.
+/// 1.1.9 把 收藏 / 历史 合并成侧栏「我的」，页头三标签共用同一张壳。
+/// 三个正文都读真实数据：历史来自 `flutter.history`，收藏来自
+/// `flutter.favorites`，追剧走真实 Trakt / Bangumi 账号与短剧追更。
+class MinePage extends StatelessWidget {
+  const MinePage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final tab = StoreScope.of(context).mineTab;
+    if (tab == lcbMineTabHistory) return const HistoryPage();
+    if (tab == lcbMineTabFollow) return const FollowCalendarPage();
+    return const FavoritesPage();
+  }
+}
+
+/// 收藏正文：folder filter row（「全部 N」 + 每个文件夹一枚胶囊）+ 海报网格。
 class FavoritesPage extends StatelessWidget {
   const FavoritesPage({super.key});
 
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
-
-    // 追剧 tab: 真实追更列表与剧集更新日历；未登录时日历页自己给空态与登录入口。
-    if (store.favoritesTab != 0) {
-      return const FollowCalendarPage();
-    }
 
     final folders = store.favoriteFolders;
     final query = store.favoritesQuery.trim();
@@ -1045,11 +1050,9 @@ class _FavoritesGrid extends StatelessWidget {
   }
 }
 
-/// 历史页：观看记录列表。
-///
-/// The header row (title + 清空) lives in the shell's top bar; the body is just
-/// the watch-history list, one thumbnail + title + episode + source line per
-/// entry.
+/// 历史页：观看记录。默认是一行一卡的紧凑列表；页头「网格」按钮切到海报网格，
+/// 两者都读同一份 `flutter.history`，不是两套假数据。批量选择时固定回列表，
+/// 让「已选 N / 全选 / 删除 / 完成」始终有明确的行可点。
 class HistoryPage extends StatelessWidget {
   const HistoryPage({super.key});
 
@@ -1066,6 +1069,38 @@ class HistoryPage extends StatelessWidget {
               icon: CupertinoIcons.clock,
               title: '还没有观看记录',
               subtitle: '看过的影片会自动记在这里',
+            ),
+          );
+        }
+        if (store.historyGrid && !store.historySelecting) {
+          return ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context)
+                .copyWith(scrollbars: false),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final pad = LcbMetrics.pagePaddingFor(constraints.maxWidth);
+                const gutter = LcbMetrics.posterGap;
+                const cellWidth = 121.0;
+                final usable = constraints.maxWidth - pad * 2;
+                // 原版历史网格是固定窄卡，宽窗口只增加列数，不把卡片撑大。
+                final columns = ((usable + gutter) / (cellWidth + gutter))
+                    .floor()
+                    .clamp(2, 12);
+                return GridView.builder(
+                  padding: EdgeInsets.fromLTRB(pad, 17, pad, 40),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    mainAxisSpacing: 24,
+                    crossAxisSpacing: gutter,
+                    mainAxisExtent: cellWidth * 1.5 + 52,
+                  ),
+                  itemCount: entries.length,
+                  itemBuilder: (_, i) => _HistoryGridCard(
+                    entry: entries[i],
+                    width: cellWidth,
+                  ),
+                );
+              },
             ),
           );
         }
@@ -1095,6 +1130,70 @@ class HistoryPage extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// 历史网格态的一张卡：原版在海报下只写剧名与当前集数，不重复进度条。
+class _HistoryGridCard extends StatelessWidget {
+  const _HistoryGridCard({required this.entry, required this.width});
+
+  final HistoryEntry entry;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    void openDetail() => LcbDetailScope.openOf(
+      context,
+      entry.toMediaItem(),
+      episodeIndex: entry.episodeIndex,
+    );
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: RemoteGestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: openDetail,
+        child: SizedBox(
+          width: width,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  width: width,
+                  height: width * 1.5,
+                  child: PosterArt(
+                    seed: entry.title.hashCode,
+                    image: entry.poster,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                entry.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: LcbColors.text,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                entry.episode,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: LcbColors.settingsQuiet,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -258,7 +258,7 @@ class HomeSection {
   final String? typeId;
 }
 
-enum LcbPage { home, resources, favorites, history, settings }
+enum LcbPage { home, resources, favorites, history, mine, settings }
 
 // ---------------------------------------------------------------------------
 // Persistence models (aligned with the original's shared_preferences keys)

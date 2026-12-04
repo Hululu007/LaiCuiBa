@@ -36,6 +36,8 @@ Future<void> _openHistory(WidgetTester tester, AppStore store) async {
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(LcbApp(store: store));
   await tester.pump(const Duration(milliseconds: 900));
+  await tester.tap(find.text('我的').first);
+  await tester.pumpAndSettle();
   await tester.tap(find.text('历史').last);
   await tester.pumpAndSettle();
 }
@@ -63,24 +65,23 @@ void main() {
     expect(find.text('已选 2'), findsOneWidget);
   });
 
-  testWidgets('the header multi-select button enters selection on touch', (
+  testWidgets('long press enters selection and header 完成 exits it', (
     tester,
   ) async {
     final store = await _storeWithHistory();
     await _openHistory(tester, store);
 
-    const button = ValueKey('history-select-button');
-    expect(find.byKey(button), findsOneWidget);
-    await tester.tap(find.byKey(button));
+    // 1.1.9 历史页头只有网格/清空，没有独立多选按钮；触屏靠长按进批量态。
+    await tester.longPress(find.text('测试影片甲'));
     await tester.pumpAndSettle();
 
     expect(store.historySelecting, isTrue);
-    expect(store.selectedHistoryKeys, isEmpty);
-    expect(find.text('已选 0'), findsOneWidget);
+    expect(store.selectedHistoryKeys, {'src|site|1'});
+    expect(find.text('已选 1'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('history-done-button')));
     await tester.pumpAndSettle();
     expect(store.historySelecting, isFalse);
-    expect(find.text('已选 0'), findsNothing);
+    expect(find.text('已选 1'), findsNothing);
   });
 }

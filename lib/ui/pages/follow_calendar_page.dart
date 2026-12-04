@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/detail_nav.dart';
+import '../../core/nav.dart' show lcbFollowCalendarRefresh;
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
@@ -36,6 +37,22 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
   bool _shortChecking = false;
   String? _shortMessage;
   bool _readMarked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 「我的 → 追剧」页头的刷新按钮只发这个信号；真正的重拉取由本页完成，
+    // 不画一个转一圈却什么都没请求的假刷新。
+    lcbFollowCalendarRefresh.addListener(_onRefreshRequested);
+  }
+
+  @override
+  void dispose() {
+    lcbFollowCalendarRefresh.removeListener(_onRefreshRequested);
+    super.dispose();
+  }
+
+  void _onRefreshRequested() => unawaited(_refresh());
 
   @override
   void didChangeDependencies() {

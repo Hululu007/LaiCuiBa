@@ -336,11 +336,11 @@ class _HomePageState extends State<HomePage> {
                           padding: EdgeInsets.symmetric(horizontal: pad),
                           child: SectionHeader(
                             title: '继续观看',
-                            // 原版这一行通向完整的观看记录，不是一个死按钮。
-                            onMore: () => LcbNavScope.openOf(
-                              context,
-                              LcbPage.history,
-                            ),
+                            // 原版这一行通向「我的 → 历史」，不是一个死按钮。
+                            onMore: () {
+                              store.setMineTab(lcbMineTabHistory);
+                              LcbNavScope.openOf(context, LcbPage.mine);
+                            },
                           ),
                         ),
                         const SizedBox(height: 16),

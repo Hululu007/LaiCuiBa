@@ -158,9 +158,17 @@ class AppStore extends ChangeNotifier {
   /// 测试之间不会互相喂片单。
   final HomeFeedCache homeFeed = HomeFeedCache();
 
-  /// Active favourites sub-tab (0 = 收藏, 1 = 追剧). Kept here so the header
-  /// tabs and the body stay in sync without threading a controller through.
-  int favoritesTab = 0;
+  /// Active tab inside 我的 (0 = 历史, 1 = 收藏, 2 = 追剧). Kept here so the
+  /// header tabs and the body stay in sync without threading a controller.
+  int mineTab = 0;
+
+  /// 历史页头「网格」按钮：切到海报网格，列表仍是默认视图。
+  bool historyGrid = false;
+
+  void toggleHistoryView() {
+    historyGrid = !historyGrid;
+    notifyListeners();
+  }
 
   /// Selected favourite folder; null = "全部". Persisted so the filter survives
   /// navigation.
@@ -594,9 +602,11 @@ class AppStore extends ChangeNotifier {
     return _favorites.where((e) => e.folderId == id).toList();
   }
 
-  void setFavoritesTab(int tab) {
-    if (tab == favoritesTab) return;
-    favoritesTab = tab;
+  void setMineTab(int tab) {
+    if (tab == mineTab) return;
+    mineTab = tab;
+    // Leaving history selection behind makes the shared header deterministic.
+    if (historySelecting) exitHistorySelection();
     notifyListeners();
   }
 

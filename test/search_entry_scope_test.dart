@@ -15,6 +15,7 @@ void main() {
       LcbPage.resources,
       LcbPage.favorites,
       LcbPage.history,
+      LcbPage.mine,
       LcbPage.settings,
     ]) {
       expect(shellPageShowsSearch(page), isFalse, reason: page.name);
@@ -38,7 +39,7 @@ void main() {
     const entry = ValueKey('global-search-entry');
     expect(find.byKey(entry), findsOneWidget, reason: 'home keeps it');
 
-    for (final label in ['资源', '收藏', '历史', '设置']) {
+    for (final label in ['资源', '我的', '设置']) {
       await tester.tap(find.text(label).last);
       await tester.pumpAndSettle();
       expect(find.byKey(entry), findsNothing, reason: label);

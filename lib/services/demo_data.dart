@@ -156,12 +156,6 @@ MediaItem detailFor(MediaItem item) =>
 const List<(String, List<(IconData, String, LcbPage)>)> navGroups = [
   ('媒体库', [(CupertinoIcons.home, '首页', LcbPage.home)]),
   ('来源', [(CupertinoIcons.tray_2, '资源', LcbPage.resources)]),
-  (
-    '列表',
-    [
-      (CupertinoIcons.heart, '收藏', LcbPage.favorites),
-      (CupertinoIcons.clock, '历史', LcbPage.history),
-    ]
-  ),
+  ('列表', [(CupertinoIcons.heart, '我的', LcbPage.mine)]),
   ('其他', [(CupertinoIcons.gear, '设置', LcbPage.settings)]),
 ];

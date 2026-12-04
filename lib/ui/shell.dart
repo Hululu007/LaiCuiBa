@@ -54,8 +54,8 @@ String clipPlatformName(String name, int limit) {
   return '${String.fromCharCodes(runes.take(limit))}…';
 }
 
-/// 全局影视搜索只在首页常驻。资源/收藏各有自己的局部搜索，历史/设置没有
-/// 影视搜索场景；Ctrl+K 仍可在任何页唤出搜索，只是不摆常驻入口。
+/// 全局影视搜索只在首页常驻。资源与「我的 → 收藏」各有自己的局部搜索，
+/// 历史/追剧/设置没有影视搜索场景；Ctrl+K 仍可在任何页唤出搜索。
 bool shellPageShowsSearch(LcbPage page) => page == LcbPage.home;
 
 class Shell extends StatefulWidget {
@@ -161,6 +161,7 @@ class _ShellState extends State<Shell> {
     LcbPage.resources: '资源',
     LcbPage.favorites: '收藏',
     LcbPage.history: '历史',
+    LcbPage.mine: '我的',
     LcbPage.settings: '设置',
   };
 
@@ -741,9 +742,9 @@ class _ShellState extends State<Shell> {
       case LcbPage.resources:
         return ResourcesPage(state: _resources);
       case LcbPage.favorites:
-        return const FavoritesPage();
       case LcbPage.history:
-        return const HistoryPage();
+      case LcbPage.mine:
+        return const MinePage();
       case LcbPage.settings:
         return SettingsPage(
           key: ValueKey('settings-$_settingsPageId'),
@@ -1506,87 +1507,13 @@ class _HeaderContent extends StatelessWidget {
           },
         );
       case LcbPage.favorites:
-        return const _FavoritesHeaderTabs();
       case LcbPage.history:
-        return ListenableBuilder(
-          listenable: StoreScope.of(context),
-          builder: (context, _) {
-            final store = StoreScope.of(context);
-            if (store.historySelecting) {
-              return Row(
-                children: [
-                  Text(
-                    '已选 ${store.selectedHistoryKeys.length}',
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                      color: LcbColors.text,
-                    ),
-                  ),
-                  const SizedBox(width: 22),
-                  KeyedSubtree(
-                    key: const ValueKey('history-select-all-button'),
-                    child: _HeaderAction(
-                      label: '全选',
-                      color: LcbColors.primaryDim,
-                      onTap: store.selectAllHistory,
-                    ),
-                  ),
-                  const SizedBox(width: 18),
-                  KeyedSubtree(
-                    key: const ValueKey('history-delete-selected-button'),
-                    child: _HeaderAction(
-                      label: '删除',
-                      color: const Color(0xFFE5484D),
-                      onTap: () => _confirmDeleteSelectedHistory(context),
-                    ),
-                  ),
-                  const SizedBox(width: 18),
-                  KeyedSubtree(
-                    key: const ValueKey('history-done-button'),
-                    child: _HeaderAction(
-                      label: '完成',
-                      color: LcbColors.primaryDim,
-                      onTap: store.exitHistorySelection,
-                    ),
-                  ),
-                ],
-              );
-            }
-            return Row(
-              children: [
-                LText(
-                  header.title,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: LcbColors.text,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                // Touch screens have no right-click. This is the same batch
-                // selection mode the desktop enters with a right-click on a
-                // row; rows additionally accept a long-press.
-                KeyedSubtree(
-                  key: const ValueKey('history-select-button'),
-                  child: _HeaderGlyph(
-                    icon: CupertinoIcons.checkmark_circle,
-                    semanticLabel: '批量选择观看记录',
-                    onTap: store.beginHistorySelection,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                KeyedSubtree(
-                  key: const ValueKey('history-clear-button'),
-                  child: _HeaderGlyph(
-                    icon: CupertinoIcons.delete,
-                    semanticLabel: '清空观看记录',
-                    onTap: () => _confirmClearHistory(context),
-                  ),
-                ),
-              ],
-            );
-          },
+      case LcbPage.mine:
+        return _MineHeaderTabs(
+          onClearHistory: () => _confirmClearHistory(context),
+          onDeleteSelectedHistory: () =>
+              _confirmDeleteSelectedHistory(context),
+          compact: compact,
         );
       case LcbPage.resources:
         return ListenableBuilder(
@@ -2021,24 +1948,31 @@ class _HeaderAction extends StatelessWidget {
   );
 }
 
-/// Favorites' header tabs: plain text with no capsule, matching the original's
-/// title-bar segmented control. The selected tab is dark + semibold, the other
-/// is the settings-quiet grey. The active tab is kept in the store so the body
-/// and the header stay in sync.
-class _FavoritesHeaderTabs extends StatelessWidget {
-  const _FavoritesHeaderTabs();
+/// 1.1.9「我的」页头：历史 / 收藏 / 追剧 三枚纯文字标签，右侧动作随标签切换。
+/// 标签共用 [AppStore.mineTab]，正文与页头不会各记一份状态。
+class _MineHeaderTabs extends StatelessWidget {
+  const _MineHeaderTabs({
+    required this.onClearHistory,
+    required this.onDeleteSelectedHistory,
+    this.compact = false,
+  });
+
+  final VoidCallback onClearHistory;
+  final VoidCallback onDeleteSelectedHistory;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
-    final activeTab = store.favoritesTab;
+    final activeTab = store.mineTab;
+    final gap = compact ? 10.0 : 19.0;
 
     Widget tab(String label, int i, {bool showDot = false}) {
       final selected = i == activeTab;
       return MouseRegion(
         cursor: SystemMouseCursors.click,
         child: RemoteGestureDetector(
-          onTap: () => store.setFavoritesTab(i),
+          onTap: () => store.setMineTab(i),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Row(
@@ -2053,7 +1987,6 @@ class _FavoritesHeaderTabs extends StatelessWidget {
                   ),
                 ),
                 // 1.1.9「发现更新后『我的』显示红点，进入后自动已读」。
-                // 短剧追更发现新集时挂点，进追剧页检查后清掉。
                 if (showDot && store.hasUnreadShortDramaUpdate)
                   Container(
                     width: 6,
@@ -2071,26 +2004,112 @@ class _FavoritesHeaderTabs extends StatelessWidget {
       );
     }
 
+    Widget tabs() => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        tab('历史', lcbMineTabHistory),
+        SizedBox(width: gap),
+        tab('收藏', lcbMineTabFavorites),
+        SizedBox(width: gap),
+        tab('追剧', lcbMineTabFollow, showDot: true),
+      ],
+    );
+
+    if (activeTab == lcbMineTabHistory && store.historySelecting) {
+      return Row(
+        children: [
+          if (!compact) ...[tabs(), const SizedBox(width: 18)],
+          Text(
+            '已选 ${store.selectedHistoryKeys.length}',
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+              color: LcbColors.text,
+            ),
+          ),
+          const SizedBox(width: 22),
+          KeyedSubtree(
+            key: const ValueKey('history-select-all-button'),
+            child: _HeaderAction(
+              label: '全选',
+              color: LcbColors.primaryDim,
+              onTap: store.selectAllHistory,
+            ),
+          ),
+          const SizedBox(width: 18),
+          KeyedSubtree(
+            key: const ValueKey('history-delete-selected-button'),
+            child: _HeaderAction(
+              label: '删除',
+              color: const Color(0xFFE5484D),
+              onTap: onDeleteSelectedHistory,
+            ),
+          ),
+          const SizedBox(width: 18),
+          KeyedSubtree(
+            key: const ValueKey('history-done-button'),
+            child: _HeaderAction(
+              label: '完成',
+              color: LcbColors.primaryDim,
+              onTap: store.exitHistorySelection,
+            ),
+          ),
+        ],
+      );
+    }
+
     return Row(
       children: [
-        tab('收藏', 0),
-        const SizedBox(width: 19),
-        tab('追剧', 1, showDot: true),
+        tabs(),
         const SizedBox(width: 16),
-        _HeaderIconButton(
-          icon: CupertinoIcons.search,
-          onTap: store.toggleFavoritesSearch,
-        ),
-        const SizedBox(width: 8),
-        _HeaderIconButton(
-          icon: CupertinoIcons.folder_badge_plus,
-          onTap: () => showCreateFolderDialog(context),
-        ),
-        const SizedBox(width: 8),
-        _HeaderIconButton(
-          icon: CupertinoIcons.slider_horizontal_3,
-          onTap: () => showManageFoldersSheet(context),
-        ),
+        if (activeTab == lcbMineTabHistory) ...[
+          KeyedSubtree(
+            key: const ValueKey('history-grid-button'),
+            child: _HeaderIconButton(
+              // 1.1.9 历史页头：列表态显示网格按钮，网格态显示列表按钮。
+              icon: store.historyGrid
+                  ? CupertinoIcons.list_bullet
+                  : CupertinoIcons.square_grid_2x2,
+              onTap: store.toggleHistoryView,
+            ),
+          ),
+          const SizedBox(width: 8),
+          KeyedSubtree(
+            key: const ValueKey('history-clear-button'),
+            child: _HeaderIconButton(
+              icon: CupertinoIcons.delete,
+              onTap: onClearHistory,
+            ),
+          ),
+        ],
+        if (activeTab == lcbMineTabFavorites) ...[
+          _HeaderIconButton(
+            icon: CupertinoIcons.search,
+            onTap: store.toggleFavoritesSearch,
+          ),
+          const SizedBox(width: 8),
+          KeyedSubtree(
+            key: const ValueKey('favorites-create-folder-button'),
+            child: _HeaderIconButton(
+              icon: CupertinoIcons.folder_badge_plus,
+              onTap: () => showCreateFolderDialog(context),
+            ),
+          ),
+          const SizedBox(width: 8),
+          _HeaderIconButton(
+            icon: CupertinoIcons.slider_horizontal_3,
+            onTap: () => showManageFoldersSheet(context),
+          ),
+        ],
+        if (activeTab == lcbMineTabFollow)
+          KeyedSubtree(
+            key: const ValueKey('follow-refresh-button'),
+            child: _HeaderIconButton(
+              icon: CupertinoIcons.refresh,
+              onTap: () => lcbFollowCalendarRefresh.value =
+                  lcbFollowCalendarRefresh.value + 1,
+            ),
+          ),
       ],
     );
   }

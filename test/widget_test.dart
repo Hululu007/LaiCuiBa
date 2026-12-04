@@ -134,8 +134,7 @@ void main() {
       '其他',
       '首页',
       '资源',
-      '收藏',
-      '历史',
+      '我的',
       '设置',
     ]) {
       expect(
@@ -202,8 +201,10 @@ void main() {
     await tester.pumpWidget(LcbApp(store: store));
     await tester.pump(const Duration(milliseconds: 900));
 
-    // Navigate to the favourites page via the sidebar.
-    await tester.tap(find.text('收藏').first);
+    // Navigate to 我的 → 收藏 (1.1.9 merged 收藏 into the 我的 rail entry).
+    await tester.tap(find.text('我的').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收藏').last);
     await tester.pumpAndSettle();
 
     // Folder filter chips: 「全部 1」 + 「好看的电影 1」.
@@ -232,7 +233,9 @@ void main() {
     await tester.pumpWidget(LcbApp(store: store));
     await tester.pump(const Duration(milliseconds: 900));
 
-    await tester.tap(find.text('历史').first);
+    await tester.tap(find.text('我的').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('历史').last);
     await tester.pumpAndSettle();
 
     // The seeded history row is 尚公主 第39集; tapping it pushes the detail page.

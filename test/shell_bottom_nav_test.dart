@@ -18,22 +18,20 @@ void main() {
     expect(shellUsesBottomNav(1280), isFalse);
   });
 
-  test('bottom nav exposes the same five pages as the desktop rail', () {
+  test('bottom nav exposes the same four pages as the desktop rail', () {
     expect(
       shellNavItems.map((item) => item.$3).toList(),
       const [
         LcbPage.home,
         LcbPage.resources,
-        LcbPage.favorites,
-        LcbPage.history,
+        LcbPage.mine,
         LcbPage.settings,
       ],
     );
     expect(shellNavItems.map((item) => item.$2).toList(), const [
       '首页',
       '资源',
-      '收藏',
-      '历史',
+      '我的',
       '设置',
     ]);
   });
@@ -43,7 +41,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: ShellBottomNav(
-          current: LcbPage.history,
+          current: LcbPage.mine,
           onSelect: (page) => picked = page,
         ),
       ),
@@ -51,7 +49,7 @@ void main() {
 
     final nav = find.byKey(const ValueKey('shell-bottom-nav'));
     expect(nav, findsOneWidget);
-    expect(tester.widget<NavigationBar>(nav).selectedIndex, 3);
+    expect(tester.widget<NavigationBar>(nav).selectedIndex, 2);
 
     await tester.tap(find.widgetWithText(NavigationDestination, '资源'));
     await tester.pumpAndSettle();
@@ -114,7 +112,7 @@ void main() {
 
     // Walk every destination: each page has its own header controls, and a
     // fixed-width row on any one of them would reintroduce the overflow.
-    for (final label in ['资源', '收藏', '历史', '设置', '首页']) {
+    for (final label in ['资源', '我的', '设置', '首页']) {
       await tester.tap(find.widgetWithText(NavigationDestination, label));
       await tester.pumpAndSettle();
       expect(

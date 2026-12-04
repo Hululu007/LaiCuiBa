@@ -2,6 +2,15 @@ import 'package:flutter/widgets.dart';
 
 import '../models/models.dart';
 
+/// 1.1.9 merged 收藏 / 历史 into one 我的 rail entry with three tabs.
+const int lcbMineTabHistory = 0;
+const int lcbMineTabFavorites = 1;
+const int lcbMineTabFollow = 2;
+
+/// Bumped by 「我的 → 追剧」页头的刷新按钮; FollowCalendarPage listens and
+/// re-fetches from the real account instead of showing a fake refreshed state.
+final ValueNotifier<int> lcbFollowCalendarRefresh = ValueNotifier<int>(0);
+
 /// The settings sub-page that owns the Android Node.js runtime install row.
 /// Shared by the home-page install guide and SettingsPage so the deep link and
 /// the row itself cannot drift apart.
