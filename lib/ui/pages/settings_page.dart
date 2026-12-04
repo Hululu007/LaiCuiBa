@@ -2028,7 +2028,6 @@ class _SettingsPageState extends State<SettingsPage> {
       const _Note(
         '兼容 CapyPlayer / Forward 组件（WidgetMetadata + 数据源函数）。'
         '组件运行在沙箱里，但仍能访问网络，请只安装可信来源的组件。',
-        maxWidth: double.infinity,
       ),
       const SizedBox(height: 18),
       const _GroupLabel('自定义页面'),
@@ -2289,138 +2288,231 @@ class _SettingsPageState extends State<SettingsPage> {
         '当前仍用系统输入法');
   }
 
+  /// 1.1.9 默认解码弹框：硬件解码 / 软件解码二选一，当前硬件解码。
+  Future<void> _pickDecoder(AppStore store) async {
+    final picked = await _choose<String>(
+      '默认解码',
+      [
+        (value: 'hardware', label: '硬件解码', hint: null),
+        (value: 'software', label: '软件解码', hint: null),
+      ],
+      isCurrent: (v) => v == store.settings.decoderMode,
+    );
+    if (picked == null || picked == store.settings.decoderMode) return;
+    await store.updateSettings(
+      store.settings.copyWith(decoderMode: picked),
+    );
+  }
+
+  /// 1.1.9 播放页按钮样式弹框：文字 / 图标二选一。
+  Future<void> _pickButtonStyle(AppStore store) async {
+    final picked = await _choose<String>(
+      '播放页按钮样式',
+      [
+        (value: 'text', label: '文字', hint: null),
+        (value: 'icon', label: '图标', hint: null),
+      ],
+      isCurrent: (v) => v == store.settings.playerButtons,
+    );
+    if (picked == null || picked == store.settings.playerButtons) return;
+    await store.updateSettings(store.settings.copyWith(playerButtons: picked));
+  }
+
+  /// 1.1.9 长按倍速弹框：2x / 3x / 4x 三选一，写回真实设置。
+  Future<void> _pickLongPressRate(AppStore store) async {
+    final current = store.settings.longPressRate;
+    final picked = await _choose<double>(
+      '长按倍速',
+      [
+        (value: 2.0, label: '2x', hint: null),
+        (value: 3.0, label: '3x', hint: null),
+        (value: 4.0, label: '4x', hint: null),
+      ],
+      isCurrent: (v) => v == current,
+    );
+    if (picked == null) return;
+    await store.updateSettings(store.settings.copyWith(longPressRate: picked));
+  }
+
+  /// 1.1.9 优先字幕弹框：跟随片源 / 优先外挂二选一。
+  Future<void> _pickSubtitlePriority(AppStore store) async {
+    final picked = await _choose<String>(
+      '优先字幕',
+      [
+        (value: 'follow', label: '跟随片源', hint: null),
+        (value: 'external', label: '优先外挂', hint: null),
+      ],
+      isCurrent: (v) => v == store.settings.subtitlePriority,
+    );
+    if (picked == null || picked == store.settings.subtitlePriority) return;
+    await store.updateSettings(
+      store.settings.copyWith(subtitlePriority: picked),
+    );
+  }
+
+  /// 1.1.9 预载时长上限弹框：3 / 5 / 10 分钟三选一。
+  Future<void> _pickPreloadMinutes(AppStore store) async {
+    final current = store.settings.preloadMaxMinutes;
+    final picked = await _choose<int>(
+      '预载时长上限',
+      [
+        (value: 3, label: '3 分钟', hint: null),
+        (value: 5, label: '5 分钟', hint: null),
+        (value: 10, label: '10 分钟', hint: null),
+      ],
+      isCurrent: (v) => v == current,
+    );
+    if (picked == null) return;
+    await store.updateSettings(
+      store.settings.copyWith(preloadMaxMinutes: picked),
+    );
+  }
+
+  /// 1.1.9「播放」主界面（三张原版截图逐行对齐）：播放内核 / 播放设置 /
+  /// 电脑快捷键。凡本版有真实设置或能力的行接真值；尚未接入的按原版摆出
+  /// 设置项并给诚实说明；我们自己的真功能行收进末尾「更多」，不丢入口。
   List<Widget> _playbackRows(AppStore store) => [
-        const _GroupLabel('播放器内核'),
+        const _GroupLabel('播放内核'),
         _Group(
           rows: [
             _Row(
               icon: CupertinoIcons.play_rectangle_fill,
               color: LcbColors.sysGreen,
               title: '默认内核',
-              subtitle: 'MPV、IJK、EXO 等播放内核',
               value: 'MPV',
               onTap: _showKernelDialog,
             ),
             _Row(
               icon: CupertinoIcons.person_crop_square_fill,
-              color: LcbColors.sysBlue,
+              color: LcbColors.sysPurple,
               title: '默认解码',
-              subtitle: '当前内核的硬件解码方式',
               value: store.settings.decoderMode == 'software'
                   ? '软件解码'
                   : '硬件解码',
-              onTap: () => store.updateSettings(
-                store.settings.copyWith(
-                  decoderMode: store.settings.decoderMode == 'software'
-                      ? 'hardware'
-                      : 'software',
-                ),
-              ),
-            ),
-            _Row(
-              icon: Icons.memory,
-              color: LcbColors.sysRed,
-              title: '硬解兼容模式',
-              subtitle: '直出硬解异常退出的视频改用拷贝式硬解',
-              value: store.codecCompatEntries.isEmpty
-                  ? '无记录'
-                  : '${store.codecCompatEntries.length} 个',
-              onTap: () => _open('硬解兼容模式'),
+              onTap: () => _pickDecoder(store),
             ),
             _Row(
               icon: CupertinoIcons.slider_horizontal_3,
-              color: LcbColors.sysOrange,
-              title: '内置设置',
-              subtitle: '当前只有 mpv 的硬件解码开关；缓冲、缓存与日志尚未接入',
+              color: LcbColors.sysBlue,
+              title: '内核设置',
+              subtitle: '各内核的硬解、磁盘缓存、渲染器、播放日志',
               onTap: _showKernelSettings,
             ),
             _Row(
-              icon: CupertinoIcons.doc_text_fill,
-              color: LcbColors.sysIndigo,
-              title: '自定义 mpv.conf',
-              subtitle: '一行一个 key=value，在其它设置之后应用，可覆盖它们',
-              value: store.settings.mpvConfig.trim().isEmpty
-                  ? '未设置'
-                  : '已设置',
-              onTap: () => _setMpvConfig(store),
-            ),
-            _unavailableRow(
               icon: CupertinoIcons.arrow_2_squarepath,
-              color: LcbColors.sysTeal,
+              color: LcbColors.sysOrange,
               title: '播放失败自动切换内核',
-              subtitle: '当前只有 MPV 一个内核；换线路/来源仍会自动尝试',
+              subtitle: '打不开时换其他内核重试，下一集仍用默认内核',
+              toggle: true,
+              toggleValue: false,
+              onToggle: (_) => _toast('当前只有 MPV 一个内核，切换内核尚未接入'),
             ),
             _Row(
               icon: CupertinoIcons.arrow_right_arrow_left,
               color: LcbColors.sysGreen,
-              title: '播放失败自动切换线路/来源',
-              subtitle: '视频打不开时按顺序尝试下一个线路或来源',
+              title: '播放失败自动换线路、换源',
+              subtitle: '影视打不开时先换线路，线路都不行再到其它平台找同一部',
               toggle: true,
               toggleValue: store.settings.autoSwitchSource,
               onToggle: (v) => store.updateSettings(
                 store.settings.copyWith(autoSwitchSource: v),
               ),
             ),
-          ],
-        ),
-        const SizedBox(height: 23),
-        const _GroupLabel('播放设置'),
-        _Group(
-          rows: [
             _Row(
-              icon: CupertinoIcons.textformat,
-              color: LcbColors.sysTeal,
-              title: '集名与标题净化',
-              subtitle: '详情页集名、搜索结果标题，本机规则或 AI 整理',
-              value: store.settings.titleCleanEnabled ? '已开启' : '未开启',
-              onTap: () => _open('集名与标题净化'),
+              icon: CupertinoIcons.scissors,
+              color: LcbColors.sysRed,
+              title: '去除 m3u8 插播广告',
+              subtitle: '点播的 m3u8 里插播别的片段（如赌场广告）时自动去掉，去掉了正片可以关掉',
+              toggle: true,
+              toggleValue: store.settings.m3u8AdFilter,
+              onToggle: (v) => store.updateSettings(
+                store.settings.copyWith(m3u8AdFilter: v),
+              ),
+            ),
+            _Row(
+              icon: Icons.swap_horiz,
+              color: LcbColors.sysPurple,
+              title: '播放页按钮样式',
+              subtitle: '倍速、字幕、弹幕、内核这些操作按钮显示文字还是图标',
+              value: store.settings.playerButtons == 'icon' ? '图标' : '文字',
+              onTap: () => _pickButtonStyle(store),
             ),
             _unavailableRow(
               icon: CupertinoIcons.rectangle_grid_1x2,
-              color: LcbColors.sysPurple,
-              title: '直播切换样式',
-              subtitle: '当前构建没有直播频道切换模块，这项不提供切换',
-            ),
-            _unavailableRow(
-              icon: CupertinoIcons.rectangle_on_rectangle,
               color: LcbColors.sysTeal,
-              title: '韩国版视频布局',
-              subtitle: '当前构建只有一套视频布局，这项不提供切换',
+              title: '播放页按钮布局',
+              subtitle: '自己排按钮的顺序，决定放顶上、放底下还是不显示',
             ),
             _Row(
               icon: CupertinoIcons.globe,
               color: LcbColors.sysBlue,
               title: '浏览器 UA',
-              subtitle:
-                  '默认（与运行平台匹配）；有的资源要求特定标识才给视频播放地址',
-              value: store.settings.browserUA.isEmpty
-                  ? '默认（与运行平台匹配）'
-                  : store.settings.browserUA,
+              subtitle: '默认（各内核自带）。有的源要求特定浏览器标识才给视频时再填',
               onTap: () => _setBrowserUA(store),
             ),
-            _unavailableRow(
+            _Row(
               icon: CupertinoIcons.play_circle,
               color: LcbColors.sysGreen,
               title: '后台播放',
-              subtitle: '当前构建没有后台服务与通知栏控制',
+              subtitle: '回到桌面或切到其他应用后继续播放，可在通知栏控制',
+              toggle: true,
+              toggleValue: store.settings.backgroundPlay,
+              onToggle: (v) => store.updateSettings(
+                store.settings.copyWith(backgroundPlay: v),
+              ),
             ),
             _Row(
               icon: CupertinoIcons.settings,
-              color: LcbColors.sysGray,
-              title: '继承显示系统代理',
-              subtitle:
-                  '只对打开更新、配置页面与网页资源生效；自动启动播放打开网页时避免重复设置',
+              color: LcbColors.sysBlue,
+              title: '视频走系统代理',
+              subtitle: '系统没有开代理',
               toggle: true,
               toggleValue: store.settings.inheritSystemProxy,
               onToggle: (v) => store.updateSettings(
                 store.settings.copyWith(inheritSystemProxy: v),
               ),
             ),
+          ],
+        ),
+        const _Note(
+          '每次打开视频、换集都从默认内核开始。播放页临时选的内核只对当前播放有效；'
+          '自动切换只在打开失败时按 MPV → ExoPlayer → MDK 依次尝试这一集。',
+        ),
+        const SizedBox(height: 23),
+        const _GroupLabel('播放设置'),
+        _Group(
+          rows: [
+            _unavailableRow(
+              icon: Icons.swipe,
+              color: LcbColors.sysPurple,
+              title: '播放手势位置',
+              subtitle: '上下滑动调整音量和屏幕亮度',
+            ),
+            // 原版这两项是开关；换集手势尚未接入，保持关闭态占位、点击只提示。
+            _Row(
+              key: const Key('lcb_row_vertical_episode_switch'),
+              icon: CupertinoIcons.arrow_up_arrow_down,
+              color: LcbColors.sysGreen,
+              title: '上下滑动换集',
+              subtitle: '画面中央上滑下一集、下滑上一集',
+              toggle: true,
+              toggleValue: false,
+              onToggle: (_) => _toast('上下滑动换集尚未接入'),
+            ),
+            _Row(
+              key: const Key('lcb_row_two_finger_episode_switch'),
+              icon: CupertinoIcons.arrow_left_right,
+              color: LcbColors.sysOrange,
+              title: '双指滑动换集',
+              subtitle: '防止误触，开启后单指只保留播放手势',
+              toggle: true,
+              toggleValue: false,
+              onToggle: (_) => _toast('双指滑动换集尚未接入'),
+            ),
             _Row(
               icon: CupertinoIcons.chat_bubble_2,
               color: LcbColors.sysTeal,
               title: '弹幕源',
-              subtitle: '内置弹弹play；没有配置自己的源',
               value: store.settings.danmakuSources.isEmpty
                   ? '未配置'
                   : '${store.settings.danmakuSources.length} 个',
@@ -2440,17 +2532,98 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: CupertinoIcons.speedometer,
               color: LcbColors.sysGreen,
               title: '默认倍速',
-              subtitle: '下次打开播放页时生效；播放中仍可在底栏随时调整',
               value: _formatRate(store.settings.playerRate),
               onTap: () => _setDefaultRate(store),
+            ),
+            _Row(
+              icon: CupertinoIcons.play_arrow_solid,
+              color: LcbColors.sysRed,
+              title: '长按倍速',
+              subtitle: '播放时长按画面临时用的倍速，松手恢复',
+              value: _formatRate(store.settings.longPressRate),
+              onTap: () => _pickLongPressRate(store),
+            ),
+            _Row(
+              icon: CupertinoIcons.captions_bubble,
+              color: LcbColors.sysOrange,
+              title: '优先字幕',
+              value: store.settings.subtitlePriority == 'follow'
+                  ? '跟随片源'
+                  : '优先外挂',
+              onTap: () => _pickSubtitlePriority(store),
+            ),
+            _Row(
+              icon: CupertinoIcons.film,
+              color: LcbColors.sysPink,
+              title: '短剧预载',
+              subtitle: '当前集少于 5 分钟时，检测并缓存在下一集',
+              toggle: true,
+              toggleValue: store.settings.shortDramaPreload,
+              onToggle: (v) => store.updateSettings(
+                store.settings.copyWith(shortDramaPreload: v),
+              ),
+            ),
+            _Row(
+              icon: CupertinoIcons.timer,
+              color: LcbColors.sysOrange,
+              title: '预载时长上限',
+              subtitle: '当前集和下一集都短于这个时间',
+              value: '${store.settings.preloadMaxMinutes} 分钟',
+              onTap: () => _pickPreloadMinutes(store),
+            ),
+            _Row(
+              icon: CupertinoIcons.trash,
+              color: LcbColors.sysGray,
+              title: '清理短剧预载缓存',
+              subtitle: '含源的视频临时文件；不会手动下载和内核磁盘缓存',
+              value: _cacheSizeLabel(_preloadStats.bytes),
+              onTap: () => _clearPreloadCache(),
+            ),
+          ],
+        ),
+        const SizedBox(height: 23),
+        const _GroupLabel('电脑快捷键'),
+        _Group(
+          rows: [
+            _Row(
+              icon: CupertinoIcons.eye_slash,
+              color: LcbColors.sysGray,
+              title: '老板键',
+              subtitle: '隐藏窗口并暂停，再按一次放出来接着看',
+              value: 'Ctrl + Alt + H',
+              onTap: () => _toast('播放时按 Ctrl+Alt+H；按键暂不可自定义'),
+            ),
+            _Row(
+              icon: CupertinoIcons.rectangle_on_rectangle,
+              color: LcbColors.sysPurple,
+              title: '摸鱼小窗快捷键',
+              subtitle: '播放页里切换角落悬浮小窗',
+              value: 'P',
+              onTap: () => _toast('播放时按 P 切换小窗，也可点底栏画中画'),
+            ),
+          ],
+        ),
+        const _Note(
+          '按键按键盘上的位置识别，中文输入法开着也能用。老板键在任何程序里都有用（播放页开着时）。',
+        ),
+        const SizedBox(height: 23),
+        const _GroupLabel('更多'),
+        _Group(
+          rows: [
+            _Row(
+              icon: CupertinoIcons.textformat,
+              color: LcbColors.sysTeal,
+              title: '集名与标题净化',
+              subtitle: '详情页集名、搜索结果标题，本机规则或 AI 整理',
+              value: store.settings.titleCleanEnabled ? '已开启' : '未开启',
+              onTap: () => _open('集名与标题净化'),
             ),
             _Row(
               icon: CupertinoIcons.captions_bubble,
               color: LcbColors.sysPink,
               title: '字幕',
               subtitle: '新开一集默认选哪一条、字多大',
-              value:
-                  '${_subtitlePrefLabel(store.settings.subtitlePref)} · '
+              value: '${_subtitlePrefLabel(store.settings.subtitlePref)} · '
                   '${LcbSubtitleStyle.labelOf(store.settings.subtitleSize)}',
               onTap: () => _open('字幕'),
             ),
@@ -2465,109 +2638,36 @@ class _SettingsPageState extends State<SettingsPage> {
               onTap: () => _open('弹幕'),
             ),
             _Row(
-              icon: Icons.swap_horiz,
-              color: LcbColors.sysIndigo,
-              title: '操作按钮',
-              subtitle: '倍速、字幕、弹幕、内核这些操作按钮显示成文字还是图标',
-              value: store.settings.playerButtons == 'icon' ? '图标' : '文字',
-              onTap: () => store.updateSettings(
-                store.settings.copyWith(
-                  playerButtons: store.settings.playerButtons == 'icon'
-                      ? 'text'
-                      : 'icon',
-                ),
-              ),
-            ),
-            _Row(
-              icon: CupertinoIcons.play_arrow_solid,
+              icon: Icons.memory,
               color: LcbColors.sysRed,
-              title: '长按倍速',
-              subtitle: '播放时长按画面临时用的倍速，松手恢复',
-              value: '${store.settings.longPressRate.toStringAsFixed(0)}x',
-              onTap: () => store.updateSettings(
-                store.settings.copyWith(
-                  longPressRate: store.settings.longPressRate == 2 ? 3 : 2,
-                ),
-              ),
+              title: '硬解兼容模式',
+              subtitle: '直出硬解异常退出的视频改用拷贝式硬解',
+              value: store.codecCompatEntries.isEmpty
+                  ? '无记录'
+                  : '${store.codecCompatEntries.length} 个',
+              onTap: () => _open('硬解兼容模式'),
             ),
             _Row(
-              icon: CupertinoIcons.captions_bubble,
-              color: LcbColors.sysOrange,
-              title: '优先字幕',
-              value: store.settings.subtitlePriority == 'follow'
-                  ? '跟随片源'
-                  : '优先外挂',
-              onTap: () => store.updateSettings(
-                store.settings.copyWith(
-                  subtitlePriority: store.settings.subtitlePriority == 'follow'
-                      ? 'external'
-                      : 'follow',
-                ),
-              ),
-            ),
-            _Row(
-              icon: CupertinoIcons.film,
-              color: LcbColors.sysPink,
-              title: '短剧预载',
-              subtitle: '当前集短于上限时缓存下一集视频文件（m3u8 不支持）',
-              toggle: true,
-              toggleValue: store.settings.shortDramaPreload,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(shortDramaPreload: v),
-              ),
-            ),
-            _Row(
-              icon: CupertinoIcons.timer,
-              color: LcbColors.sysOrange,
-              title: '预载时长上限',
-              subtitle: '当前集和下一集都需要短于这个时间',
-              value: '${store.settings.preloadMaxMinutes} 分钟',
-              onTap: () => store.updateSettings(
-                store.settings.copyWith(
-                  preloadMaxMinutes: store.settings.preloadMaxMinutes == 5
-                      ? 10
-                      : 5,
-                ),
-              ),
-            ),
-            _Row(
-              icon: CupertinoIcons.trash,
-              color: LcbColors.sysGray,
-              title: '清理短剧预载缓存',
-              subtitle: '含源的视频临时文件；不会手动下载和内核磁盘缓存',
-              value: _cacheSizeLabel(_preloadStats.bytes),
-              onTap: () => _clearPreloadCache(),
-            ),
-          ],
-        ),
-        const _Note(
-          '小米、OPPO、vivo 等系统还可在系统应用设置中允许自启动、后台运行，并将电池策略设为“不限制”。'
-          '从最近任务中锁定应用可减少被清理。强行停止应用或清理进程后，请重新打开并继续未完成任务。',
-        ),
-        const SizedBox(height: 23),
-        const _GroupLabel('电脑快捷键'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.eye_slash,
-              color: LcbColors.sysGray,
-              title: '老板键',
-              subtitle: '暂停并收起窗口；回到应用后点播放继续',
-              value: 'Ctrl + Alt + H',
-              onTap: () => _toast('播放时按 Ctrl+Alt+H；当前为应用内快捷键'),
-            ),
-            _Row(
-              icon: CupertinoIcons.rectangle_on_rectangle,
+              icon: CupertinoIcons.doc_text_fill,
               color: LcbColors.sysIndigo,
-              title: '摸鱼小窗快捷键',
-              subtitle: '播放页里切换角落悬浮小窗',
-              value: 'P',
-              onTap: () => _toast('播放时按 P 切换小窗，也可点底栏画中画'),
+              title: '自定义 mpv.conf',
+              subtitle: '一行一个 key=value，在其它设置之后应用，可覆盖它们',
+              value: store.settings.mpvConfig.trim().isEmpty ? '未设置' : '已设置',
+              onTap: () => _setMpvConfig(store),
+            ),
+            _unavailableRow(
+              icon: CupertinoIcons.rectangle_grid_1x2,
+              color: LcbColors.sysPurple,
+              title: '直播切换样式',
+              subtitle: '当前构建没有直播频道切换模块，这项不提供切换',
+            ),
+            _unavailableRow(
+              icon: CupertinoIcons.rectangle_on_rectangle,
+              color: LcbColors.sysTeal,
+              title: '韩国版视频布局',
+              subtitle: '当前构建只有一套视频布局，这项不提供切换',
             ),
           ],
-        ),
-        const _Note(
-          '按键按键盘上的位置识别，中文输入法开着也能用。当前构建老板键只在应用有焦点时生效。',
         ),
       ];
 
@@ -3352,7 +3452,6 @@ class _Note extends StatelessWidget {
   const _Note(
     this.text, {
     this.centered = false,
-    this.maxWidth = 760,
     this.topGap = 8,
   });
 
@@ -3360,10 +3459,6 @@ class _Note extends StatelessWidget {
 
   /// 1.1.9「导航栏」子页顶部的说明是居中的，其余说明保持左对齐。
   final bool centered;
-
-  /// 原版说明文字跟内容区同宽；760 是各页的常规阅读宽度，组件页的兼容说明
-  /// 在 1920 窗口下仍是一整行，单独放宽，避免末尾几个字被挤到第二行。
-  final double maxWidth;
 
   /// 卡片底边到说明文字的间距，原版约 8px。页面顶部的说明传 0，
   /// 因为它上面并没有卡片，留出这个间距反而把整段往下推。
@@ -3373,20 +3468,18 @@ class _Note extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.fromLTRB(10, topGap, 10, 8),
-      // 说明文字不跟着卡片拉满一行：760 以内的行宽才读得动，再宽眼睛要来回扫。
+      // 说明文字跟内容区同宽、自适应窗口，宽度够就一整行。以前写死 760，
+      // 宽窗口下右侧明明还有大片空白，末尾几个字却被挤出第二行，反复返工。
       // 外面必须包一层 Align —— ListView 给子节点的是「和视口一样宽」的紧约束，
-      // 直接放 ConstrainedBox 会被那对约束按回去，宽度根本收不窄。
+      // 直接放 LText 会被那对约束按成和视口同宽，居中的说明就没法收窄居中了。
       child: Align(
         alignment: centered ? Alignment.center : Alignment.centerLeft,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
-          child: LText(
-            text,
-            style: const TextStyle(
-              fontSize: 12.5,
-              height: 1.55,
-              color: LcbColors.settingsQuiet,
-            ),
+        child: LText(
+          text,
+          style: const TextStyle(
+            fontSize: 12.5,
+            height: 1.55,
+            color: LcbColors.settingsQuiet,
           ),
         ),
       ),
@@ -3549,6 +3642,7 @@ class _Group extends StatelessWidget {
 
 class _Row extends StatefulWidget {
   const _Row({
+    super.key,
     required this.icon,
     required this.color,
     required this.title,

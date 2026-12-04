@@ -36,7 +36,7 @@ int _switchCount(WidgetTester tester) => find
 
 void main() {
   testWidgets('播放 → 字幕 → 字幕网站三级可达，逐级返回不跳级', (tester) async {
-    await _pumpApp(tester);
+    await _pumpApp(tester, height: 2600);
     await _openPlayback(tester);
 
     // 入口行被 53a6acb 误删后，这两行在播放页完全消失。
@@ -135,7 +135,7 @@ void main() {
   });
 
   testWidgets('播放 → 弹幕 → 弹幕源三级可达，逐级返回不跳级', (tester) async {
-    await _pumpApp(tester);
+    await _pumpApp(tester, height: 2600);
     await _openPlayback(tester);
 
     expect(find.text('弹幕'), findsOneWidget);
@@ -380,7 +380,7 @@ void main() {
   });
 
   testWidgets('播放页四项假开关不再显示状态值', (tester) async {
-    await _pumpApp(tester);
+    await _pumpApp(tester, height: 2600);
     await _openPlayback(tester);
 
     expect(find.text('本版未接入'), findsNothing);
@@ -549,7 +549,7 @@ void main() {
   });
 
   testWidgets('播放 → 硬解兼容模式可达，空态给出清除重试说明', (tester) async {
-    await _pumpApp(tester);
+    await _pumpApp(tester, height: 2600);
     await _openPlayback(tester);
 
     await tester.ensureVisible(find.text('硬解兼容模式'));
@@ -790,5 +790,145 @@ void main() {
       store.settings.copyWith(aggregateSearchMode: 'emby').aggregateSearchMode,
       'emby',
     );
+  });
+
+  testWidgets('播放页三分组与 1.1.9 同序，文案与开关/弹框形态对齐', (
+    tester,
+  ) async {
+    await _pumpApp(tester, height: 2600);
+    await _openPlayback(tester);
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+
+    // 分组标题：播放内核 / 播放设置 / 电脑快捷键 / 更多。
+    expect(find.text('播放内核'), findsOneWidget);
+    expect(find.text('播放设置'), findsOneWidget);
+    expect(find.text('电脑快捷键'), findsOneWidget);
+    expect(find.text('更多'), findsOneWidget);
+
+    // 播放内核组逐行文案（原版副标题一字不差）。
+    for (final label in [
+      '默认内核',
+      '默认解码',
+      '内核设置',
+      '播放失败自动切换内核',
+      '播放失败自动换线路、换源',
+      '去除 m3u8 插播广告',
+      '播放页按钮样式',
+      '播放页按钮布局',
+      '浏览器 UA',
+      '后台播放',
+      '视频走系统代理',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: '播放内核缺少 $label');
+    }
+    expect(
+      find.text('各内核的硬解、磁盘缓存、渲染器、播放日志'),
+      findsOneWidget,
+    );
+    expect(find.text('系统没有开代理'), findsOneWidget);
+
+    // 播放设置组关键行与副标题。
+    for (final label in [
+      '播放手势位置',
+      '上下滑动换集',
+      '双指滑动换集',
+      '弹幕源',
+      '默认显示弹幕',
+      '默认倍速',
+      '长按倍速',
+      '优先字幕',
+      '短剧预载',
+      '预载时长上限',
+      '清理短剧预载缓存',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: '播放设置缺少 $label');
+    }
+    // 电脑快捷键两行。
+    expect(find.text('老板键'), findsOneWidget);
+    expect(find.text('摸鱼小窗快捷键'), findsOneWidget);
+    // 「上下滑动换集」「双指滑动换集」原版是开关；未接入，保持关闭态占位。
+    for (final key in [
+      'lcb_row_vertical_episode_switch',
+      'lcb_row_two_finger_episode_switch',
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byWidgetPredicate(
+            (w) => w is AnimatedContainer &&
+                w.constraints?.maxWidth == 50 &&
+                w.constraints?.maxHeight == 30,
+          ),
+        ),
+        findsOneWidget,
+        reason: '$key 应是一枚占位开关',
+      );
+    }
+    // 两条原版说明。
+    expect(find.textContaining('每次打开视频、换集都从默认内核开始'), findsOneWidget);
+    expect(find.textContaining('按键按键盘上的位置识别'), findsOneWidget);
+
+    // 真开关默认与切换：去除 m3u8 插播广告默认开，点整行写入设置。
+    expect(store.settings.m3u8AdFilter, isTrue);
+    await tester.tap(find.text('去除 m3u8 插播广告'));
+    await tester.pumpAndSettle();
+    expect(store.settings.m3u8AdFilter, isFalse);
+  });
+
+  testWidgets('播放页解码/按钮样式/倍速等是单选弹框且写回真实设置', (
+    tester,
+  ) async {
+    await _pumpApp(tester, height: 2600);
+    await _openPlayback(tester);
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+
+    // 默认解码弹框：软件解码真写入。
+    await tester.tap(find.text('默认解码'));
+    await tester.pumpAndSettle();
+    expect(find.text('默认解码'), findsWidgets);
+    expect(find.text('软件解码'), findsOneWidget);
+    await tester.tap(find.text('软件解码'));
+    await tester.pumpAndSettle();
+    expect(store.settings.decoderMode, 'software');
+
+    // 播放页按钮样式弹框：文字真写入。
+    await tester.tap(find.text('播放页按钮样式'));
+    await tester.pumpAndSettle();
+    expect(find.text('文字'), findsOneWidget);
+    await tester.tap(find.text('文字'));
+    await tester.pumpAndSettle();
+    expect(store.settings.playerButtons, 'text');
+
+    // 优先字幕弹框：优先外挂真写入。当前值同时出现在行值和弹框里，
+    // 用 AlertDialog 后代限定弹框内的当前项，避免 finder 歧义。
+    await tester.tap(find.text('优先字幕'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AlertDialog);
+    expect(dialog, findsOneWidget);
+    expect(
+      find.descendant(of: dialog, matching: find.text('跟随片源')),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('优先外挂'));
+    await tester.pumpAndSettle();
+    expect(store.settings.subtitlePriority, 'external');
+  });
+
+  testWidgets('播放页说明文字自适应内容区宽度，不被写死的 760 卡住换行',
+      (tester) async {
+    await _pumpApp(tester, height: 2600);
+    await _openPlayback(tester);
+
+    final note = find.text(
+      '每次打开视频、换集都从默认内核开始。播放页临时选的内核只对当前播放有效；'
+      '自动切换只在打开失败时按 MPV → ExoPlayer → MDK 依次尝试这一集。',
+    );
+    expect(note, findsOneWidget);
+    await tester.ensureVisible(note);
+    await tester.pumpAndSettle();
+
+    // 1920 宽窗口内容区远大于 760：说明文字应铺满可用宽度。
+    // 旧实现写死 maxWidth=760，末尾几个字被挤到第二行，右侧却留大片空白。
+    expect(tester.getSize(note).width, greaterThan(760));
   });
 }

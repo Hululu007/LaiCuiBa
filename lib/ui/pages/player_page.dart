@@ -980,6 +980,8 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _open() async {
     _openError = null;
     _retrying = true;
+    // 在任何 await 之前读设置，避免跨 async gap 使用 context。
+    final adFilter = StoreScope.of(context).settings.m3u8AdFilter;
     if (mounted) setState(() {});
     try {
       // Both are mpv properties, so they hold across the upcoming load.
@@ -1002,11 +1004,15 @@ class _PlayerPageState extends State<PlayerPage> {
       // one to mpv. Non-HLS URLs are returned unchanged. A preloaded local file
       // needs no cleaner and no HTTP headers.
       final local = widget.preloadFile;
+      // 1.1.9「去除 m3u8 插播广告」：关掉时把原始 HLS 地址直接交给内核，
+      // 只有开着才走本机 loopback 清洗。默认开，对齐原版。
       final url = local ??
-          await HlsCleanProxy.instance.wrap(
-            widget.url,
-            headers: headers,
-          );
+          (adFilter
+              ? await HlsCleanProxy.instance.wrap(
+                  widget.url,
+                  headers: headers,
+                )
+              : widget.url);
       // `start` is only a hint: mpv applies it while loading and drops it for
       // some HLS streams. The clock verifies the landing and re-issues the seek
       // when it did not take, so this stays a fast path rather than the truth.

@@ -833,6 +833,7 @@ class AppSettings {
     this.aggregateSearchMode = 'off',
     this.autoSwitchKernel = false,
     this.autoSwitchSource = false,
+    this.m3u8AdFilter = true,
     this.liveSwitchStyle = 'text',
     this.koreanVideoLayout = false,
     this.browserUA = '',
@@ -908,6 +909,9 @@ class AppSettings {
   final String aggregateSearchMode;
   final bool autoSwitchKernel;
   final bool autoSwitchSource;
+  /// 1.1.9「去除 m3u8 插播广告」：播放时把 HLS 播放列表交给本机 loopback
+  /// 过滤掉插播片段；关掉则把原始地址直接交给内核。默认开，对齐原版。
+  final bool m3u8AdFilter;
   final String liveSwitchStyle;
   final bool koreanVideoLayout;
   final String browserUA;
@@ -1100,6 +1104,7 @@ class AppSettings {
     String? aggregateSearchMode,
     bool? autoSwitchKernel,
     bool? autoSwitchSource,
+    bool? m3u8AdFilter,
     String? liveSwitchStyle,
     bool? koreanVideoLayout,
     String? browserUA,
@@ -1188,6 +1193,7 @@ class AppSettings {
       aggregateSearchMode: aggregateSearchMode ?? this.aggregateSearchMode,
       autoSwitchKernel: autoSwitchKernel ?? this.autoSwitchKernel,
       autoSwitchSource: autoSwitchSource ?? this.autoSwitchSource,
+      m3u8AdFilter: m3u8AdFilter ?? this.m3u8AdFilter,
       liveSwitchStyle: liveSwitchStyle ?? this.liveSwitchStyle,
       koreanVideoLayout: koreanVideoLayout ?? this.koreanVideoLayout,
       browserUA: browserUA ?? this.browserUA,
@@ -1279,6 +1285,7 @@ class AppSettings {
     'aggregateSearchMode': aggregateSearchMode,
     'autoSwitchKernel': autoSwitchKernel,
     'autoSwitchSource': autoSwitchSource,
+    'm3u8AdFilter': m3u8AdFilter,
     'liveSwitchStyle': liveSwitchStyle,
     'koreanVideoLayout': koreanVideoLayout,
     'browserUA': browserUA,
@@ -1398,6 +1405,7 @@ class AppSettings {
       }(),
       autoSwitchKernel: pop('autoSwitchKernel', false),
       autoSwitchSource: pop('autoSwitchSource', false),
+      m3u8AdFilter: pop('m3u8AdFilter', true),
       liveSwitchStyle: pop('liveSwitchStyle', 'text'),
       koreanVideoLayout: pop('koreanVideoLayout', false),
       browserUA: pop('browserUA', ''),
