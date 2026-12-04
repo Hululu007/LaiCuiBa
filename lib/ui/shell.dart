@@ -502,6 +502,10 @@ class _ShellState extends State<Shell> {
         ? lines[lineIndex]
         : '';
     if (lineName.isNotEmpty) _store.savePlayLine(item, lineName);
+    // 「上次异常退出已降级」只在这次启动、这条视频第一次开播时提示一次。
+    // 在开播（而非 build）里消费，避免重建反复弹；切线路/换集不重复提示。
+    final noticeKey = '${item.id}|ep${episodeIndex ?? 0}';
+    final codecNotice = _store.consumeCodecNotice(noticeKey);
     // 换集/切线路是新的播放会话，预载计时与状态全部重置。
     _resetPreload();
     // 上一集预载好的文件直接拿来播；url 仍是源地址，投屏和历史不受影响。
@@ -522,6 +526,7 @@ class _ShellState extends State<Shell> {
         lines: lines,
         trackKey: '${item.id}|$lineName',
         subtitleKey: '${item.id}|ep${episodeIndex ?? 0}',
+        codecNotice: codecNotice,
         resume: resume,
         live: live,
       );
@@ -877,6 +882,7 @@ class _ShellState extends State<Shell> {
             codecKey: player.subtitleKey,
             codecLabel: codecLabel,
             codecDegraded: _store.isCodecCompat(player.subtitleKey),
+            codecDegradedNotice: player.codecNotice,
             onPlaybackStart: _store.beginPlayback,
             onPlaybackEnd: _store.endPlayback,
             onDecoderModeChanged: (mode) => _store.updateSettings(
@@ -1037,6 +1043,7 @@ class _PlayerSession {
     required this.episodes,
     required this.trackKey,
     required this.subtitleKey,
+    this.codecNotice = false,
     this.lines = const [],
     this.subtitle,
     this.headers = const {},
@@ -1080,6 +1087,9 @@ class _PlayerSession {
   /// `'<item id>|ep<集>'` — 外挂字幕挂在「这一集」上，不跟线路走：换线路还是
   /// 同一集，字幕文件当然还该在。
   final String subtitleKey;
+
+  /// 本次启动刚从异常退出恢复，进播放页时提示一次降级；不等于 codecDegraded。
+  final bool codecNotice;
 
   /// Where to seek on open, for 续播, and the total it was recorded against.
   final ResumePoint? resume;

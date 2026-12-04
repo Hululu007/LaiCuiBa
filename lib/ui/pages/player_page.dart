@@ -122,6 +122,25 @@ DanmakuToggleOutcome danmakuToggleOutcome({
       : DanmakuToggleOutcome.turnOff;
 }
 
+/// 开播前写给 mpv 的内核属性。抽成顶层纯函数，是为了在没有 libmpv 的测试
+/// 环境里就能验证每个值都是干净的数字/枚举串——Dart 的 `$x.y` 只插值 x，
+/// `.y` 会变成普通文本（实测把 widget 描述串传给 demuxer-readahead-secs，
+/// mpv 直接报「must be a floating point number」），所以这里先把属性读成局部
+/// 变量再插值，不走 `$widget.x` 这种写法。
+///
+/// 刻意不写 `vo`：media_kit 的 VideoController 用 `vo=libmpv` 把画面画进
+/// Flutter Texture；一旦在此覆盖成 gpu/gpu-next，libmpv 就脱离 texture 自己
+/// 开原生窗口（标题 `package:media_kit`），画面从 App 里飞出去变成独立窗口。
+Map<String, String> mpvKernelProps({
+  required int maxBufferMB,
+  required int maxBufferSeconds,
+}) {
+  return {
+    'demuxer-max-bytes': '${maxBufferMB * 1024 * 1024}',
+    'demuxer-readahead-secs': '$maxBufferSeconds',
+  };
+}
+
 /// 播放页 — 全屏视频播放。
 ///
 /// Renders the video through media_kit's libmpv backend and paints a minimal
@@ -187,6 +206,7 @@ class PlayerPage extends StatefulWidget {
     this.codecKey,
     this.codecLabel,
     this.codecDegraded = false,
+    this.codecDegradedNotice = false,
     this.onPlaybackStart,
     this.onPlaybackEnd,
     this.mpvConfig = '',
@@ -360,6 +380,10 @@ class PlayerPage extends StatefulWidget {
   final String? codecKey;
   final String? codecLabel;
   final bool codecDegraded;
+
+  /// 仅本次启动刚从这条视频的异常退出恢复时为 true：只在这一次进播放页
+  /// 提示降级；codecDegraded（持久兼容名单）只决定解码方式，不弹提示。
+  final bool codecDegradedNotice;
   final Future<void> Function(String key, String label)? onPlaybackStart;
   final Future<void> Function(String key)? onPlaybackEnd;
 
@@ -649,6 +673,11 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _controlsVisible = true;
   Timer? _hideTimer;
 
+  /// _open() reads StoreScope; that inherited widget is only available after
+  /// initState has returned. Guard the one-shot start so hot reload cannot
+  /// restart playback a second time when dependencies are re-resolved.
+  bool _opened = false;
+
   bool get _hasNext =>
       widget.episodes.isNotEmpty && widget.episodeIndex != null;
 
@@ -660,7 +689,7 @@ class _PlayerPageState extends State<PlayerPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _shortcutFocus.requestFocus();
-      if (widget.codecDegraded) {
+      if (widget.codecDegradedNotice) {
         _showNotice('上次播放时应用异常退出，这类视频已改用兼容的硬解方式');
       }
     });
@@ -795,9 +824,16 @@ class _PlayerPageState extends State<PlayerPage> {
     // A viewer who starts an episode and walks away should come back to a
     // playing episode, not a locked screen.
     _awake.hold();
-    _open();
     // 弹幕高亮默认关着：进播放页不发任何弹幕请求。设置里的「显示弹幕」只是
     // 允许，真正开还是关由底栏按钮决定——原版进页面不会先弹一句要 AppId。
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_opened) return;
+    _opened = true;
+    unawaited(_open());
   }
 
   Future<void> _applyDecoder() async {
@@ -813,18 +849,18 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  /// 1.1.9「内核设置 → MPV」：缓冲大小/时长与渲染器在开播前写成 mpv 属性。
+  /// 1.1.9「内核设置 → MPV」：缓冲大小/时长在开播前写成 mpv 属性。
   /// `demuxer-max-bytes` 按 MB 换算，`demuxer-readahead-secs` 是秒；两者先到
-  /// 哪个就停哪个，和原版说明一致。渲染器写 `vo`，内置 libmpv 若没编入
-  /// gpu-next 会自己忽略并留在 gpu。放在自定义配置之前，让 mpv.conf 覆盖。
+  /// 哪个就停哪个，和原版说明一致。放在自定义配置之前，让 mpv.conf 覆盖。
+  /// 渲染器不在这里写：media_kit 靠 `vo=libmpv` 把画面画进 Flutter Texture，
+  /// 覆盖成 gpu 会让 libmpv 自己开原生窗口（详见 [mpvKernelProps]）。
   Future<void> _applyMpvKernelSettings() async {
     final platform = _player.platform;
     if (platform is! NativePlayer) return;
-    final props = <String, String>{
-      'demuxer-max-bytes': '${widget.mpvMaxBufferMB * 1024 * 1024}',
-      'demuxer-readahead-secs': '$widget.mpvMaxBufferSeconds',
-      'vo': widget.mpvRenderer,
-    };
+    final props = mpvKernelProps(
+      maxBufferMB: widget.mpvMaxBufferMB,
+      maxBufferSeconds: widget.mpvMaxBufferSeconds,
+    );
     for (final entry in props.entries) {
       try {
         await platform.setProperty(entry.key, entry.value);

@@ -2695,8 +2695,8 @@ class _SettingsPageState extends State<SettingsPage> {
             _Row(
               icon: CupertinoIcons.arrow_right_arrow_left,
               color: LcbColors.sysGreen,
-              title: '播放失败自动换线路、换源',
-              subtitle: '影视打不开时先换线路，线路都不行再到其它平台找同一部',
+              title: '播放失败自动换线路',
+              subtitle: '影视打不开时自动换一条线路重试，线路都试过就停在提示上',
               toggle: true,
               toggleValue: store.settings.autoSwitchSource,
               onToggle: (v) => store.updateSettings(

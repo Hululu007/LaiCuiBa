@@ -42,6 +42,22 @@ hwdec = auto-safe
       expect(MpvConfig.parse(''), isEmpty);
       expect(MpvConfig.parse('  \n# only comment\n'), isEmpty);
     });
+
+    test('输出目标属性被挡，画面不会被踢出 Flutter Texture', () {
+      // media_kit 靠 vo=libmpv 画进 Texture；自定义配置在其后应用，写 vo=gpu
+      // 会让 libmpv 自开原生窗口（package:media_kit）。属性名大小写不敏感。
+      final parsed = MpvConfig.parse('''
+vo=gpu
+VO=gpu-next
+gpu-api=vulkan
+GPU-Context=win32
+hwdec=mediacodec-copy
+''');
+      expect(parsed, {'hwdec': 'mediacodec-copy'});
+      for (final key in MpvConfig.blockedKeys) {
+        expect(parsed.containsKey(key), isFalse);
+      }
+    });
   });
 
   group('AppSettings.mpvConfig', () {

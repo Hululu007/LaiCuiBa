@@ -67,9 +67,11 @@ class AppStore extends ChangeNotifier {
     this._follows,
     this._shortDramaFollows,
     FollowPlatform selectedFollowPlatform,
-    List<CodecCompatEntry> codecCompat,
-  ) : _selectedFollowPlatform = selectedFollowPlatform,
-      _codecCompat = codecCompat;
+    List<CodecCompatEntry> codecCompat, {
+    Set<String>? codecNoticePending,
+  })  : _selectedFollowPlatform = selectedFollowPlatform,
+        _codecCompat = codecCompat,
+        _codecNoticePending = codecNoticePending ?? const <String>{};
 
   final SharedPreferences _prefs;
 
@@ -83,6 +85,11 @@ class AppStore extends ChangeNotifier {
   /// 直出硬解曾让应用异常退出的视频。只存本机，不进备份：它是设备解码器
   /// 的结论，换设备不该继承。
   List<CodecCompatEntry> _codecCompat;
+
+  /// 本次启动刚从异常退出里恢复、需要提示一次的视频 key。只在进程内存里，
+  /// 消费掉就不再提示——兼容名单是持久的，但「上次异常退出」只发生一次，
+  /// 不能让同一条视频每次进播放页都弹同一句提示。
+  final Set<String> _codecNoticePending;
 
   /// 本机字体索引，首次访问时从 prefs 读。可变字段避免改动构造签名，
   /// 让现有大量 `AppStore.load()` 测试不受影响。
@@ -253,6 +260,7 @@ class AppStore extends ChangeNotifier {
       CodecCompatEntry.fromJson,
     );
     final activeRaw = prefs.getString(_kPlaybackActive);
+    final codecNoticePending = <String>{};
     if (activeRaw != null && activeRaw.isNotEmpty) {
       try {
         final active = CodecCompatEntry.fromJson(_decodeMap(activeRaw));
@@ -269,6 +277,8 @@ class AppStore extends ChangeNotifier {
             _kCodecCompat,
             jsonEncode(codecCompat.map((e) => e.toJson()).toList()),
           );
+          // 这次启动是刚从异常退出恢复的，记下 key 供播放页提示一次。
+          codecNoticePending.add(active.key);
         }
       } on Object {
         // 坏掉的历史标记直接丢弃，不能挡住启动。
@@ -419,6 +429,7 @@ class AppStore extends ChangeNotifier {
       shortDramaFollows,
       selectedFollowPlatform,
       codecCompat,
+      codecNoticePending: codecNoticePending,
     );
   }
 
@@ -712,6 +723,10 @@ class AppStore extends ChangeNotifier {
       List<CodecCompatEntry>.unmodifiable(_codecCompat);
 
   bool isCodecCompat(String key) => _codecCompat.any((e) => e.key == key);
+
+  /// 本次启动是否刚从这条视频的异常退出里恢复。取走后清空，保证同一条视频
+  /// 只提示一次；兼容名单仍在，解码降级不受影响。
+  bool consumeCodecNotice(String key) => _codecNoticePending.remove(key);
 
   /// 进播放写 active 标记。返回 future 让调用方可以在 dispose 里接上，
   /// 但正常路径不必等待——写标记不能挡住开播。
