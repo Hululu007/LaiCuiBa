@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/subtitle/sites.dart';
+import 'lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// 设置里的「字幕网站」子页。原版没有内置可用站点，只有配置入口和一句说明；
@@ -154,6 +155,11 @@ class _SubtitleSitesSettingsState extends State<SubtitleSitesSettings> {
   );
 }
 
+/// 「添加字幕网站」弹框断言锚点。
+const subtitleSiteDialogShellKey = Key('subtitle_site_dialog_shell');
+const subtitleSiteDialogCloseKey = Key('subtitle_site_dialog_close');
+const subtitleSiteDialogConfirmKey = Key('subtitle_site_dialog_confirm');
+
 class _SubtitleSiteDialog extends StatefulWidget {
   const _SubtitleSiteDialog();
 
@@ -172,55 +178,88 @@ class _SubtitleSiteDialogState extends State<_SubtitleSiteDialog> {
     super.dispose();
   }
 
+  Widget _field({
+    required String label,
+    String? hint,
+    required TextEditingController controller,
+  }) =>
+      Container(
+        height: 49,
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEFEFF2),
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: TextField(
+          controller: controller,
+          maxLines: 1,
+          decoration: InputDecoration(
+            labelText: label,
+            hintText: hint,
+            labelStyle: const TextStyle(
+              fontSize: 14,
+              color: Color(0xFF6E6E73),
+            ),
+            border: InputBorder.none,
+            isDense: true,
+            contentPadding: EdgeInsets.zero,
+          ),
+          style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+        ),
+      );
+
+  void _save() {
+    final url = _url.text.trim();
+    final name = _name.text.trim();
+    if (name.isEmpty || !url.startsWith('http')) return;
+    Navigator.of(context).pop(
+      SubtitleSite(
+        id: 'site-${DateTime.now().microsecondsSinceEpoch}',
+        name: name,
+        urlTemplate: url,
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('添加字幕网站'),
-    content: SizedBox(
-      width: 460,
+  Widget build(BuildContext context) {
+    return LcbDialogShell(
+      shellKey: subtitleSiteDialogShellKey,
+      closeKey: subtitleSiteDialogCloseKey,
+      title: '添加字幕网站',
+      bottomPadding: 20,
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
-            controller: _name,
-            decoration: const InputDecoration(
-              labelText: '名称',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
-          ),
+          const SizedBox(height: LcbDialogShell.titleGap),
+          _field(label: '名称', controller: _name),
           const SizedBox(height: 10),
-          TextField(
+          _field(
+            label: '搜索地址',
+            hint: 'https://example.com/api?q={query}',
             controller: _url,
-            decoration: const InputDecoration(
-              labelText: '搜索地址',
-              hintText: 'https://example.com/api?q={query}',
-              isDense: true,
-              border: OutlineInputBorder(),
+          ),
+          const SizedBox(height: 22),
+          SizedBox(
+            key: subtitleSiteDialogConfirmKey,
+            height: 50,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: LcbColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: _save,
+              child: const Text('保存'),
             ),
           ),
         ],
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-      TextButton(
-        onPressed: () {
-          final url = _url.text.trim();
-          final name = _name.text.trim();
-          if (name.isEmpty || !url.startsWith('http')) return;
-          Navigator.of(context).pop(
-            SubtitleSite(
-              id: 'site-${DateTime.now().microsecondsSinceEpoch}',
-              name: name,
-              urlTemplate: url,
-            ),
-          );
-        },
-        child: const Text('保存'),
-      ),
-    ],
-  );
+    );
+  }
 }

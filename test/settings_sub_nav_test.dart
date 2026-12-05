@@ -9,9 +9,19 @@ import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/services/ui_locale.dart';
 import 'package:lai_cui_ba/ui/pages/settings_page.dart'
-    show widgetAddressDialogCloseKey, widgetAddressDialogShellKey;
+    show
+        aiTranslationDialogCloseKey,
+        aiTranslationDialogConfirmKey,
+        aiTranslationDialogShellKey,
+        widgetAddressDialogCloseKey,
+        widgetAddressDialogShellKey;
 import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart'
     show LcbDialogShell;
+import 'package:lai_cui_ba/ui/widgets/subtitle_sites_settings.dart'
+    show
+        subtitleSiteDialogCloseKey,
+        subtitleSiteDialogConfirmKey,
+        subtitleSiteDialogShellKey;
 
 Future<void> _pumpApp(WidgetTester tester, {double height = 1040}) async {
   // 每个用例都从默认简体中文起步，避免前一个用例切到英文污染界面文案。
@@ -84,6 +94,97 @@ void main() {
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
     expect(find.text('默认倍速'), findsOneWidget);
+  });
+
+  testWidgets('播放 → 字幕 → AI 翻译弹框复用共享外壳，保存写回真实配置', (tester) async {
+    await _pumpApp(tester, height: 2600);
+    await _openPlayback(tester);
+    await tester.ensureVisible(find.text('字幕'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('字幕'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('AI 翻译'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('AI 翻译'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(aiTranslationDialogShellKey), findsOneWidget);
+    expect(find.byKey(aiTranslationDialogCloseKey), findsOneWidget);
+    expect(find.byKey(aiTranslationDialogConfirmKey), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(aiTranslationDialogShellKey),
+        matching: find.text('取消'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(aiTranslationDialogShellKey),
+        matching: find.byType(TextField),
+      ),
+      findsNWidgets(4),
+    );
+
+    final keyField = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          (widget.decoration?.labelText ?? '').contains('API Key'),
+    );
+    await tester.enterText(keyField, 'translation-key');
+    await tester.tap(find.byKey(aiTranslationDialogConfirmKey));
+    await tester.pumpAndSettle();
+
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+    expect(store.settings.aiApiKey, 'translation-key');
+    expect(find.byKey(aiTranslationDialogShellKey), findsNothing);
+  });
+
+  testWidgets('字幕网站 → 添加字幕网站弹框复用共享外壳，保存写入真实配置', (tester) async {
+    await _pumpApp(tester, height: 2600);
+    await _openPlayback(tester);
+    await tester.ensureVisible(find.text('字幕'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('字幕'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('字幕网站'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('字幕网站'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('添加字幕网站'), findsOneWidget);
+    await tester.tap(find.text('添加字幕网站'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(subtitleSiteDialogShellKey), findsOneWidget);
+    expect(find.byKey(subtitleSiteDialogCloseKey), findsOneWidget);
+    expect(find.byKey(subtitleSiteDialogConfirmKey), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(subtitleSiteDialogShellKey),
+        matching: find.text('取消'),
+      ),
+      findsNothing,
+    );
+    final nameField = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.decoration?.labelText == '名称',
+    );
+    final urlField = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.decoration?.labelText == '搜索地址',
+    );
+    await tester.enterText(nameField, '测试站');
+    await tester.enterText(urlField, 'https://example.com/api?q={query}');
+    await tester.tap(find.byKey(subtitleSiteDialogConfirmKey));
+    await tester.pumpAndSettle();
+
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+    expect(
+      store.settings.subtitleSites.any((e) => e['name'] == '测试站'),
+      isTrue,
+    );
+    expect(find.byKey(subtitleSiteDialogShellKey), findsNothing);
   });
 
   testWidgets('数据与存储 → 下载管理说明可达，逐级返回', (tester) async {

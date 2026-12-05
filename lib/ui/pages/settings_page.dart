@@ -5478,6 +5478,11 @@ class _UiLanguageDialog extends StatelessWidget {
 }
 
 
+/// 「AI 翻译字幕」弹框断言锚点。
+const aiTranslationDialogShellKey = Key('ai_translation_dialog_shell');
+const aiTranslationDialogCloseKey = Key('ai_translation_dialog_close');
+const aiTranslationDialogConfirmKey = Key('ai_translation_dialog_confirm');
+
 class _AiTranslationDialog extends StatefulWidget {
   const _AiTranslationDialog({required this.store});
 
@@ -5508,83 +5513,103 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
     super.dispose();
   }
 
+  Widget _field({
+    required String label,
+    String? hint,
+    required TextEditingController controller,
+    bool obscure = false,
+  }) =>
+      Container(
+        height: 49,
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEFEFF2),
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: TextField(
+          controller: controller,
+          obscureText: obscure,
+          maxLines: 1,
+          decoration: InputDecoration(
+            labelText: label,
+            hintText: hint,
+            labelStyle: const TextStyle(
+              fontSize: 14,
+              color: Color(0xFF6E6E73),
+            ),
+            border: InputBorder.none,
+            isDense: true,
+            contentPadding: EdgeInsets.zero,
+          ),
+          style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+        ),
+      );
+
+  void _save() {
+    widget.store.updateSettings(
+      widget.store.settings.copyWith(
+        aiBaseUrl: _base.text.trim(),
+        aiModel: _model.text.trim(),
+        aiApiKey: _key.text.trim(),
+        aiTargetLang: _lang.text.trim().isEmpty ? '简体中文' : _lang.text.trim(),
+      ),
+    );
+    Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('AI 翻译字幕'),
-      content: SizedBox(
-        width: 460,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _base,
-              decoration: const InputDecoration(
-                labelText: '接口地址',
-                hintText: 'https://api.openai.com/v1',
-                isDense: true,
-                border: OutlineInputBorder(),
+    return LcbDialogShell(
+      shellKey: aiTranslationDialogShellKey,
+      closeKey: aiTranslationDialogCloseKey,
+      title: 'AI 翻译字幕',
+      bottomPadding: 20,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: LcbDialogShell.titleGap),
+          _field(
+            label: '接口地址',
+            hint: 'https://api.openai.com/v1',
+            controller: _base,
+          ),
+          const SizedBox(height: 10),
+          _field(label: '模型', controller: _model),
+          const SizedBox(height: 10),
+          _field(
+            label: 'API Key（本机保存，翻译需填写）',
+            controller: _key,
+            obscure: true,
+          ),
+          const SizedBox(height: 10),
+          _field(label: '翻译成', controller: _lang),
+          const SizedBox(height: 14),
+          const Text(
+            'Key 只保存在本机，不进备份。内核自己画字幕时拿不到文字，AI 翻译要换成 MPV 或 Exo；本客户端用的就是 MPV。'
+            '图形字幕（PGS、VobSub）是图片，没有文字可翻。内封字幕要等句子出现才翻，会晚一两秒；字幕文字会发给你配置的大模型服务。',
+            style: TextStyle(fontSize: 11.5, color: LcbColors.textSecondary),
+          ),
+          const SizedBox(height: 22),
+          SizedBox(
+            key: aiTranslationDialogConfirmKey,
+            height: 50,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: LcbColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
+              onPressed: _save,
+              child: const Text('保存'),
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _model,
-              decoration: const InputDecoration(
-                labelText: '模型',
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _key,
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'API Key（本机保存，翻译需填写）',
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _lang,
-              decoration: const InputDecoration(
-                labelText: '翻译成',
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'Key 只保存在本机，不进备份。内核自己画字幕时拿不到文字，AI 翻译要换成 MPV 或 Exo；本客户端用的就是 MPV。'
-              '图形字幕（PGS、VobSub）是图片，没有文字可翻。内封字幕要等句子出现才翻，会晚一两秒；字幕文字会发给你配置的大模型服务。',
-              style: TextStyle(fontSize: 11.5, color: LcbColors.textSecondary),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        TextButton(
-          onPressed: () {
-            widget.store.updateSettings(
-              widget.store.settings.copyWith(
-                aiBaseUrl: _base.text.trim(),
-                aiModel: _model.text.trim(),
-                aiApiKey: _key.text.trim(),
-                aiTargetLang: _lang.text.trim().isEmpty
-                    ? '简体中文'
-                    : _lang.text.trim(),
-              ),
-            );
-            Navigator.of(context).pop();
-          },
-          child: const Text('保存'),
-        ),
-      ],
     );
   }
 }
