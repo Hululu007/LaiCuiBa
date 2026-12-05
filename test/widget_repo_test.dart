@@ -26,7 +26,9 @@ import 'package:lai_cui_ba/ui/custom/widget_repo_settings.dart'
         proxyDialogPassKey,
         proxyDialogShellKey,
         proxyDialogUrlKey,
-        proxyDialogUserKey;
+        proxyDialogUserKey,
+        widgetLogsCloseKey,
+        widgetLogsShellKey;
 import 'package:lai_cui_ba/ui/custom/widget_search_dialog.dart';
 import 'package:lai_cui_ba/ui/custom/widgets_settings_page.dart';
 import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart' show LcbDialogShell;
@@ -487,5 +489,65 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(WidgetCenter.proxy(store).url, 'http://127.0.0.1:7890');
+  });
+
+  testWidgets('组件日志走统一外壳，真实日志只读展示', (tester) async {
+    final store = await AppStore.load();
+    store.widgets = _FakeRuntime();
+    await tester.pumpWidget(
+      StoreScope(
+        store: store,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: CustomPagesSettings()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.text('组件日志'));
+    await tester.tap(find.text('组件日志'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(widgetLogsShellKey), findsOneWidget);
+    expect(find.byKey(widgetLogsCloseKey), findsOneWidget);
+    expect(
+      tester.widget<Container>(find.byKey(widgetLogsShellKey))
+          .constraints?.maxWidth,
+      558,
+      reason: '组件日志与 1.1.9 其他弹框同为 558 白卡',
+    );
+    // 设置页入口行 + 弹框标题各一个「组件日志」。
+    expect(find.text('组件日志'), findsNWidgets(2));
+    // 真实日志来自 runtime，不造假。
+    expect(find.textContaining('widget fixture'), findsOneWidget);
+    // 只读展示：没有底部关闭按钮，右上灰圆钮是唯一退出入口。
+    expect(find.widgetWithText(TextButton, '关闭'), findsNothing);
+  });
+
+  testWidgets('组件日志无日志时如实空态', (tester) async {
+    final store = await AppStore.load();
+    // 不设 widgets runtime → recentLogs 为空。
+    await tester.pumpWidget(
+      StoreScope(
+        store: store,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: CustomPagesSettings()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.text('组件日志'));
+    await tester.tap(find.text('组件日志'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(widgetLogsShellKey), findsOneWidget);
+    expect(
+      find.text('本次启动后组件还没有输出日志'),
+      findsOneWidget,
+      reason: '空态文案取自 1.1.9 明文 13953 行',
+    );
   });
 }

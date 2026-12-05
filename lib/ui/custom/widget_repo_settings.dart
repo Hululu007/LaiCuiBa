@@ -10,6 +10,11 @@ import '../widgets/confirm_dialog.dart' show showLcbConfirmDialog;
 import '../widgets/lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
+/// 「组件日志」弹框断言锚点。
+const widgetLogsShellKey = Key('widget_repo_logs_shell');
+const widgetLogsCloseKey = Key('widget_repo_logs_close');
+const widgetLogsContentKey = Key('widget_repo_logs_content');
+
 /// 设置里的「组件仓库」区，对应原版 `widgets_settings_page.dart` 的仓库管理。
 class WidgetRepoSettings extends StatefulWidget {
   const WidgetRepoSettings({super.key});
@@ -127,30 +132,7 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
     if (!mounted) return;
     await showRemoteDialog<void>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('组件日志'),
-        content: SizedBox(
-          width: 520,
-          height: 320,
-          child: lines.isEmpty
-              ? const Text(
-                  '本次启动后组件还没有输出日志',
-                  style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
-                )
-              : SingleChildScrollView(
-                  child: Text(
-                    lines.join('\n'),
-                    style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-                  ),
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('关闭'),
-          ),
-        ],
-      ),
+      builder: (_) => _LogsDialog(lines: lines),
     );
   }
 
@@ -340,6 +322,51 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
           ],
         ),
       ),
+    ),
+  );
+}
+
+/// 1.1.9「组件日志」弹框：真实日志只读展示，右上关闭钮是唯一退出入口。
+/// 空态文案「本次启动后组件还没有输出日志」取自 1.1.9 明文（13953 行）。
+class _LogsDialog extends StatelessWidget {
+  const _LogsDialog({required this.lines});
+
+  final List<String> lines;
+
+  @override
+  Widget build(BuildContext context) => LcbDialogShell(
+    shellKey: widgetLogsShellKey,
+    closeKey: widgetLogsCloseKey,
+    title: '组件日志',
+    bottomPadding: 20,
+    child: Column(
+      key: widgetLogsContentKey,
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: LcbDialogShell.titleGap),
+        Container(
+          height: 320,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF6F6F8),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: lines.isEmpty
+              ? const Center(
+                  child: Text(
+                    '本次启动后组件还没有输出日志',
+                    style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
+                  ),
+                )
+              : SingleChildScrollView(
+                  child: Text(
+                    lines.join('\n'),
+                    style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+                  ),
+                ),
+        ),
+      ],
     ),
   );
 }
