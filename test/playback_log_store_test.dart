@@ -47,12 +47,15 @@ void main() {
 
   test('超过 8MB 后不再写入', () async {
     final w = await PlaybackLogStore.start(title: 'big');
-    final big = 'x' * 1024;
-    for (var i = 0; i < 9 * 1024; i++) {
+    // 32KB 一行、288 次 ≈ 9MB：足够越过 8MB 上限，又不用做近万次落盘，
+    // 避免在全量测试并行时被默认 30 秒超时误伤（实现是逐行 flush 的）。
+    const lineBytes = 32 * 1024;
+    final big = 'x' * lineBytes;
+    for (var i = 0; i < 9 * 32; i++) {
       await PlaybackLogStore.append(w, '$i $big');
     }
     final len = File(w.path).lengthSync();
-    expect(len, lessThanOrEqualTo(PlaybackLogStore.maxFileBytes + 1024));
+    expect(len, lessThanOrEqualTo(PlaybackLogStore.maxFileBytes + lineBytes));
   });
 
   test('只保留最新 20 个日志', () async {
