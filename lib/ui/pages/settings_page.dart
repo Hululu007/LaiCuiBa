@@ -1,7 +1,7 @@
 import 'dart:io' show Directory, Platform, Process;
 
 import 'package:file_selector/file_selector.dart'
-    show XTypeGroup, openFile;
+    show XTypeGroup, getSaveLocation, openFile;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
@@ -4367,6 +4367,14 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
 
   Future<void> _export() async {
     if (_busy) return;
+    // 让用户自己挑落盘位置：原版默认目录藏得太深，导出完根本找不到文件。
+    final location = await getSaveLocation(
+      suggestedName: LcbBackup.suggestedFileName(),
+      acceptedTypeGroups: const [
+        XTypeGroup(label: '备份文件', extensions: ['json']),
+      ],
+    );
+    if (location == null || !mounted) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -4376,9 +4384,13 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
         widget.store,
         categories: _selected,
         excluded: _excluded,
+        path: location.path,
       );
       if (!mounted) return;
-      _toast('已导出 ${file.name}（${file.sizeLabel}）');
+      _toast(
+        '已导出 ${file.name}（${file.sizeLabel}）\n${file.path}',
+        duration: const Duration(seconds: 6),
+      );
     } on Object catch (error) {
       if (!mounted) return;
       setState(() => _error = '备份失败：$error');
@@ -4420,9 +4432,9 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
     }
   }
 
-  void _toast(String message) {
+  void _toast(String message, {Duration duration = const Duration(seconds: 2)}) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+      SnackBar(content: Text(message), duration: duration),
     );
   }
 

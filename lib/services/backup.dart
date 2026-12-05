@@ -363,27 +363,41 @@ class LcbBackup {
     return bundle;
   }
 
+  /// Suggested name for the native save dialog; [write] uses the same stem
+  /// when the user accepts the default backup folder.
+  static String suggestedFileName() => 'lcb-${_stamp(DateTime.now())}.json';
+
   /// Writes a bundle and returns the file it created.
   ///
   /// [categories] mirrors the original's per-category switches and [excluded]
   /// its per-item checkboxes: unticked data is left out of the file, so a
-  /// "large local pack" can be dropped before export.
+  /// "large local pack" can be dropped before export. [path] lets the user
+  /// pick the destination in the native save dialog; without it the file
+  /// lands in the app's own backup folder.
   static Future<BackupFile> write(
     AppStore store, {
     Set<String>? categories,
     Set<String>? excluded,
+    String? path,
   }) async {
-    final dir = directory();
-    if (!dir.existsSync()) dir.createSync(recursive: true);
-
     final now = DateTime.now();
-    final stem = '${dir.path}${Platform.pathSeparator}lcb-${_stamp(now)}';
-    // Two exports inside the same second must not overwrite each other.
-    var file = File('$stem.json');
-    var attempt = 2;
-    while (file.existsSync()) {
-      file = File('$stem-$attempt.json');
-      attempt++;
+    final File file;
+    if (path != null) {
+      file = File(path);
+      final parent = file.parent;
+      if (!parent.existsSync()) parent.createSync(recursive: true);
+    } else {
+      final dir = directory();
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      final stem = '${dir.path}${Platform.pathSeparator}lcb-${_stamp(now)}';
+      // Two exports inside the same second must not overwrite each other.
+      var candidate = File('$stem.json');
+      var attempt = 2;
+      while (candidate.existsSync()) {
+        candidate = File('$stem-$attempt.json');
+        attempt++;
+      }
+      file = candidate;
     }
     final bundle = buildBundle(
       store,

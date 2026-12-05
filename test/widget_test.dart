@@ -17,6 +17,7 @@ import 'package:flutter/material.dart'
         ValueKey,
         Wrap;
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -709,6 +710,19 @@ void main() {
       }
     });
 
+    // 原生保存对话框：先按取消处理，再在真正导出时换成用户挑的路径。
+    final chosen = File(
+      '${scratch.path}${Platform.pathSeparator}chosen-backup.json',
+    );
+    final messenger = TestDefaultBinaryMessengerBinding.instance;
+    const saveChannel = MethodChannel('plugins.flutter.io/file_selector');
+    messenger.defaultBinaryMessenger.setMockMethodCallHandler(
+      saveChannel,
+      (call) async => null,
+    );
+    addTearDown(() => messenger.defaultBinaryMessenger
+        .setMockMethodCallHandler(saveChannel, null));
+
     SharedPreferences.setMockInitialValues({});
     final store = await AppStore.load();
 
@@ -728,8 +742,22 @@ void main() {
     expect(find.text('导出备份'), findsOneWidget);
     expect(find.textContaining('导出到文件 · 约'), findsOneWidget);
 
+    // 先在保存对话框点取消：不能落盘，也不能报备份失败。
+    await tester.runAsync(() async {
+      await tester.tap(find.text('导出备份'));
+      await tester.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpAndSettle();
+    expect(scratch.listSync().whereType<File>(), isEmpty);
+    expect(find.textContaining('备份失败'), findsNothing);
+
     // The export touches the real file system, which only runs inside
     // runAsync; pumpAndSettle alone would leave the future pending.
+    messenger.defaultBinaryMessenger.setMockMethodCallHandler(
+      saveChannel,
+      (call) async => call.method == 'getSavePath' ? chosen.path : null,
+    );
     await tester.runAsync(() async {
       await tester.tap(find.text('导出备份'));
       await tester.pump();
@@ -737,9 +765,10 @@ void main() {
     });
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('已导出 lcb-'), findsOneWidget);
-    // Three places name the file: the toast, the folder hint and the row.
-    expect(find.textContaining('lcb-'), findsWidgets);
+    // 写进用户挑的位置，提示里给出完整路径，否则还是不知道文件去哪了。
+    expect(find.textContaining('已导出 chosen-backup.json'), findsOneWidget);
+    expect(find.textContaining(chosen.path), findsOneWidget);
+    expect(chosen.existsSync(), isTrue);
     expect(scratch.listSync().whereType<File>(), hasLength(1));
   });
 
