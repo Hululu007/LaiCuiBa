@@ -21,7 +21,16 @@ import '../widgets/source_switch_dialog.dart'
     show SourceSwitchTab, showSourceSwitchDialog;
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, this.browseBar, this.inlineContent});
+
+  /// 1.1.9's category filter row, placed *after* the hero banner. The shell
+  /// owns the open/choice state; the home page only gives it a slot so the
+  /// banner stays visible above it, the way the original lays out.
+  final Widget? browseBar;
+
+  /// Replaces the normal rails once a category is picked: the bold category
+  /// heading plus that category's grid. Null while the home feed is showing.
+  final Widget? inlineContent;
 
   /// Desktop rails fit ~7.25 covers across and cap at 196. On a phone that
   /// formula produced 45px slivers; show about three readable covers instead.
@@ -267,7 +276,13 @@ class _HomePageState extends State<HomePage> {
                 items: hero,
                 adaptiveColor: store.settings.adaptiveColor,
               ),
-            if (!asked)
+            // 1.1.9 puts the category row directly under the banner, not above
+            // it. When a category is picked the normal rails give way to the
+            // grid; the banner stays either way.
+            if (widget.browseBar != null) widget.browseBar!,
+            if (widget.inlineContent != null)
+              widget.inlineContent!
+            else if (!asked)
               const HomeNotice(
                 icon: CupertinoIcons.tray,
                 title: '还没有可用的来源',

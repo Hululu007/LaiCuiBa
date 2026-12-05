@@ -22,6 +22,7 @@ class GridPage extends StatefulWidget {
     required this.typeId,
     this.filters = const {},
     this.items,
+    this.inline = false,
   });
 
   /// The rail's title, which is also the category's display name.
@@ -38,6 +39,11 @@ class GridPage extends StatefulWidget {
   /// the grid shows these instead of asking the source for paged categories --
   /// an IPTV group has no site or category id to ask for.
   final List<MediaItem>? items;
+
+  /// Embedded under the home page's category filter row. The outer home
+  /// scroll view owns scrolling; here the grid must not build its own
+  /// CustomScrollView (nested vertical scroll views fight over gestures).
+  final bool inline;
 
   @override
   State<GridPage> createState() => _GridPageState();
@@ -205,7 +211,12 @@ class _GridPageState extends State<GridPage> {
         // window, each 175 wide with an 11 gutter and a 16 content inset. The
         // home rails breathe at 40/18, but this page packs them tighter so the
         // grid reads as a library rather than a shelf.
-        const pad = 16.0;
+        //
+        // Inline under the home banner it is part of the home layout, so it
+        // must share the home rails' gutter instead of hugging the sidebar.
+        final pad = widget.inline
+            ? LcbMetrics.pagePaddingFor(constraints.maxWidth)
+            : 16.0;
         const gap = 11.0;
         const target = 175.0;
         final available = constraints.maxWidth - pad * 2;
@@ -218,6 +229,64 @@ class _GridPageState extends State<GridPage> {
           ((available + gap) / (target + gap)).round(),
         );
         final width = (available - gap * (columns - 1)) / columns;
+        final delegate = SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          crossAxisSpacing: gap,
+          // The original's rows sit 333px apart at this size: a 262.5 cover,
+          // a 30 caption block and 40 of air.
+          mainAxisSpacing: 40,
+          // Poster is 3:2 tall plus its caption.
+          childAspectRatio: width / (width * 3 / 2 + 30),
+        );
+        Widget card(int i) => PosterCard(
+          item: _items[i],
+          width: width,
+          onTap: () => LcbDetailScope.openOf(context, _items[i]),
+        );
+        Widget? footer() => _loading
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: LcbColors.primary,
+                ),
+              )
+            : (!_failed &&
+                  _page >= _pageCount &&
+                  (widget.items != null || _pageCount > 1)
+                ? Text(
+                    widget.items != null
+                        ? '共 ${_items.length} 个频道'
+                        : '共 ${_items.length} 部',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: LcbColors.textTertiary,
+                    ),
+                  )
+                : null);
+
+        if (widget.inline) {
+          // Nested in the home page's scroll view: no controller, no own
+          // scrollable. Paging is triggered by the outer scroll reaching here.
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(pad, 0, pad, 12),
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  primary: false,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: delegate,
+                  itemCount: _items.length,
+                  itemBuilder: (context, i) => card(i),
+                ),
+              ),
+              SizedBox(height: 72, child: Center(child: footer())),
+            ],
+          );
+        }
 
         return ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
@@ -228,56 +297,17 @@ class _GridPageState extends State<GridPage> {
                 // The top inset matches the home page's content inset so the
                 // covers do not sit flush against the header when a rail's
                 // 「查看全部」opens this grid.
-                padding: const EdgeInsets.fromLTRB(pad, 17, pad, 12),
+                padding: EdgeInsets.fromLTRB(pad, 17, pad, 12),
                 sliver: SliverGrid(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    crossAxisSpacing: gap,
-                    // The original's rows sit 333px apart at this size: a
-                    // 262.5 cover, a 30 caption block and 40 of air.
-                    mainAxisSpacing: 40,
-                    // Poster is 3:2 tall plus its caption.
-                    childAspectRatio: width / (width * 3 / 2 + 30),
-                  ),
+                  gridDelegate: delegate,
                   delegate: SliverChildBuilderDelegate(
-                    (context, i) => PosterCard(
-                      item: _items[i],
-                      width: width,
-                      onTap: () =>
-                          LcbDetailScope.openOf(context, _items[i]),
-                    ),
+                    (context, i) => card(i),
                     childCount: _items.length,
                   ),
                 ),
               ),
               SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 72,
-                  child: Center(
-                    child: _loading
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: LcbColors.primary,
-                            ),
-                          )
-                        : (!_failed &&
-                              _page >= _pageCount &&
-                              (widget.items != null || _pageCount > 1)
-                          ? Text(
-                              widget.items != null
-                                  ? '共 ${_items.length} 个频道'
-                                  : '共 ${_items.length} 部',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: LcbColors.textTertiary,
-                              ),
-                            )
-                          : null),
-                  ),
-                ),
+                child: SizedBox(height: 72, child: Center(child: footer())),
               ),
             ],
           ),

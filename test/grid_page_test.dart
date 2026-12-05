@@ -1,10 +1,12 @@
 import 'dart:ui' show Size;
 
-import 'package:flutter/material.dart' show MaterialApp, Widget;
+import 'package:flutter/material.dart'
+    show EdgeInsets, GridView, MaterialApp, Padding, SliverPadding, Widget;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/core/store_scope.dart';
+import 'package:lai_cui_ba/core/theme.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/grid_page.dart';
@@ -96,6 +98,61 @@ void main() {
     expect(find.text('共 5 个频道'), findsOneWidget);
     // IPTV 分组没有站点分类， grid 不该把它的标题当 id 去问源。
     expect(fake.pages, isEmpty);
+  });
+
+  testWidgets('嵌在首页时网格沿首页 gutter，不贴边', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final fake = _PagedHost();
+    final store = await storeWith(fake);
+    const channels = [
+      MediaItem(id: 'pad1', title: '频道1', live: true),
+    ];
+
+    // 内联网格是 Padding→GridView，独立分类页是 SliverPadding→SliverGrid，
+    // 两种结构都要保持各自的左右间距。
+    EdgeInsets gridInset() {
+      final pads = find.byWidgetPredicate(
+        (w) => w is Padding && w.child is GridView,
+      );
+      if (pads.evaluate().isNotEmpty) {
+        return tester.widget<Padding>(pads.first).padding as EdgeInsets;
+      }
+      return tester.widget<SliverPadding>(find.byType(SliverPadding).first).padding
+          as EdgeInsets;
+    }
+
+    await tester.pumpWidget(
+      host(
+        store,
+        const GridPage(
+          title: '首页筛选',
+          typeId: '',
+          items: channels,
+          inline: true,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final inlineInset = gridInset();
+    expect(inlineInset.left, LcbMetrics.pagePaddingFor(1400));
+    expect(inlineInset.right, LcbMetrics.pagePaddingFor(1400));
+
+    await tester.pumpWidget(
+      host(
+        store,
+        const GridPage(title: '分类页', typeId: '', items: channels),
+      ),
+    );
+    await tester.pump();
+
+    final pageInset = gridInset();
+    expect(pageInset.left, 16);
+    expect(pageInset.right, 16);
   });
 
   testWidgets('面板挑的条件原样交给源', (tester) async {

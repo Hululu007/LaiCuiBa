@@ -115,6 +115,12 @@ class _ShellState extends State<Shell> {
   ({String title, String typeId, Map<String, String> filters, List<MediaItem>? items})?
   _grid;
 
+  /// 1.1.9 moved the browse panel inline: the header's ⊞ toggles a category
+  /// filter row above the home content, and a pick shows that grid right there
+  /// instead of pushing a page. Null choice means the home feed is showing.
+  bool _homeBrowseOpen = false;
+  BrowseChoice? _homeBrowseChoice;
+
   /// Non-null while the full-screen player is open on top of the shell.
   _PlayerSession? _player;
 
@@ -323,11 +329,18 @@ class _ShellState extends State<Shell> {
     _header.push(title, _closeGrid, showSearch: false);
   }
 
-  /// The ⊞ button: pick a category and its conditions, then show that grid.
-  Future<void> _openBrowse() async {
-    final choice = await showBrowseDialog(context);
-    if (!mounted || choice == null) return;
-    _openGrid(choice.title, choice.typeId, choice.filters);
+  /// The ⊞ button toggles 1.1.9's inline browse row. Closing it returns to the
+  /// home feed; a pick is reported back by [HomeBrowseBar] and shown inline.
+  void _openBrowse() {
+    setState(() {
+      _homeBrowseOpen = !_homeBrowseOpen;
+      if (!_homeBrowseOpen) _homeBrowseChoice = null;
+    });
+  }
+
+  void _onHomeBrowsePick(BrowseChoice choice) {
+    if (!mounted) return;
+    setState(() => _homeBrowseChoice = choice);
   }
 
   void _closeGrid() {
@@ -741,9 +754,47 @@ class _ShellState extends State<Shell> {
     switch (_page) {
       case LcbPage.home:
         final custom = WidgetCenter.homePage(StoreScope.of(context));
-        return custom == null
-            ? const HomePage()
-            : CustomHomePage(pageId: custom.id);
+        final choice = _homeBrowseChoice;
+        // The custom component page owns its own body; leave it alone. The
+        // stock home gets the filter row below its banner and the inline grid
+        // in place of the rails, matching 1.1.9's layout.
+        if (custom != null) return CustomHomePage(pageId: custom.id);
+        final gutter = LcbMetrics.pagePaddingFor(MediaQuery.sizeOf(context).width);
+        return HomePage(
+          browseBar: _homeBrowseOpen
+              ? HomeBrowseBar(selection: choice, onPick: _onHomeBrowsePick)
+              : null,
+          inlineContent: choice == null
+              ? null
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 1.1.9 keeps the picked category as a bold heading between
+                    // the filter row and the grid even when it answers nothing.
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(gutter, 14, gutter, 8),
+                      child: Text(
+                        choice.title,
+                        key: const ValueKey('home-browse-heading'),
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: LcbColors.text,
+                        ),
+                      ),
+                    ),
+                    GridPage(
+                      key: ValueKey(
+                        'inline-browse-${choice.typeId}-${choice.filters.hashCode}',
+                      ),
+                      title: choice.title,
+                      typeId: choice.typeId,
+                      filters: choice.filters,
+                      inline: true,
+                    ),
+                  ],
+                ),
+        );
       case LcbPage.resources:
         return ResourcesPage(state: _resources);
       case LcbPage.favorites:
@@ -981,6 +1032,7 @@ class _ShellState extends State<Shell> {
                                 onCloseSearch: _closeSearch,
                                 onSelectPage: _select,
                                 onOpenBrowse: _openBrowse,
+                                browseOpen: _homeBrowseOpen,
                                 grid: _grid != null,
                                 resources: _resources,
                                 compact: compact,
@@ -1254,6 +1306,7 @@ class _HeaderContent extends StatelessWidget {
     required this.onCloseSearch,
     required this.onSelectPage,
     required this.onOpenBrowse,
+    this.browseOpen = false,
     this.grid = false,
     required this.resources,
     this.compact = false,
@@ -1283,8 +1336,11 @@ class _HeaderContent extends StatelessWidget {
   /// The home header's source chip jumps to 资源, the way the original's does.
   final ValueChanged<LcbPage> onSelectPage;
 
-  /// The ⊞ button opens the browse panel (分类 + 筛选).
+  /// The ⊞ button toggles the inline browse row (分类 + 筛选).
   final VoidCallback onOpenBrowse;
+
+  /// True while that row is open, so the glyph stays theme-tinted.
+  final bool browseOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -1441,6 +1497,7 @@ class _HeaderContent extends StatelessWidget {
                       child: _IconGhost(
                         icon: CupertinoIcons.square_grid_2x2,
                         onTap: onOpenBrowse,
+                        active: browseOpen,
                       ),
                     ),
                   ],
@@ -1488,6 +1545,7 @@ class _HeaderContent extends StatelessWidget {
                     child: _IconGhost(
                       icon: CupertinoIcons.square_grid_2x2,
                       onTap: onOpenBrowse,
+                      active: browseOpen,
                     ),
                   ),
                 ],
@@ -1831,10 +1889,18 @@ class _SourceChipState extends State<_SourceChip> {
 }
 
 class _IconGhost extends StatefulWidget {
-  const _IconGhost({required this.icon, required this.onTap});
+  const _IconGhost({
+    required this.icon,
+    required this.onTap,
+    this.active = false,
+  });
 
   final IconData icon;
   final VoidCallback onTap;
+
+  /// Tints the glyph with the theme colour while its mode is on, matching the
+  /// resources page's active tool icons.
+  final bool active;
 
   @override
   State<_IconGhost> createState() => _IconGhostState();
@@ -1858,7 +1924,11 @@ class _IconGhostState extends State<_IconGhost> {
             color: _hover ? const Color(0xFFE8E8EC) : LcbColors.searchFill,
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(widget.icon, size: 15, color: LcbColors.text),
+          child: Icon(
+            widget.icon,
+            size: 15,
+            color: widget.active ? LcbColors.primary : LcbColors.text,
+          ),
         ),
       ),
     );

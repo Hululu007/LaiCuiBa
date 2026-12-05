@@ -106,9 +106,9 @@ void main() {
 
     await tester.tap(find.text('喜剧'));
     await tester.pumpAndSettle();
-    expect(find.text('查看筛选项结果'), findsOneWidget);
+    expect(find.text('查看筛选结果'), findsOneWidget);
 
-    await tester.tap(find.text('查看筛选项结果'));
+    await tester.tap(find.text('查看筛选结果'));
     await tester.pumpAndSettle();
 
     expect(choice, isNotNull);
@@ -138,7 +138,7 @@ void main() {
 
     await tester.tap(find.text('喜剧'));
     await tester.pumpAndSettle();
-    expect(find.text('查看筛选项结果'), findsOneWidget);
+    expect(find.text('查看筛选结果'), findsOneWidget);
 
     await tester.tap(find.text('剧集'));
     await tester.pumpAndSettle();
@@ -214,9 +214,9 @@ void main() {
     // back as the chosen filter.
     await tester.tap(find.text('2010'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('查看筛选项结果'));
+    await tester.ensureVisible(find.text('查看筛选结果'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('查看筛选项结果'));
+    await tester.tap(find.text('查看筛选结果'));
     await tester.pumpAndSettle();
     expect(choice!.filters, {'year': '2010'});
   });
