@@ -7,7 +7,7 @@ A from-scratch Flutter reimplementation of BieCuiLe 1.0.6 (Windows), built to
 keep the look and navigation you know while fixing the playback failures the
 original cannot escape.
 
-[![CI](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml/badge.svg)](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml) ![Flutter](https://img.shields.io/badge/Flutter-3.44.9-02569B?logo=flutter) ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android-lightgrey) ![Tests](https://img.shields.io/badge/tests-1252%20passing-brightgreen) ![Version](https://img.shields.io/badge/version-0.4.0-blue) ![License](https://img.shields.io/badge/license-MIT-blue)
+[![CI](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml/badge.svg)](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml) ![Flutter](https://img.shields.io/badge/Flutter-3.44.9-02569B?logo=flutter) ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android-lightgrey) ![Tests](https://img.shields.io/badge/tests-1309%20passing-brightgreen) ![Version](https://img.shields.io/badge/version-0.4.1-blue) ![License](https://img.shields.io/badge/license-MIT-blue)
 
 ![LaiCuiBa home — carousel, continue watching, live categories](docs/screenshots/home.jpg)
 
@@ -142,7 +142,7 @@ flutter pub get
 bash tool/sync_runtime.sh      # assemble Node 18 / Python 3.11 runtime
 flutter run -d windows          # hot reload
 flutter build windows --debug   # build/windows/x64/runner/Debug/LaiCuiBa.exe
-flutter test                    # full suite (1252 tests)
+flutter test                    # full suite (1309 tests)
 ```
 
 ### Release build
