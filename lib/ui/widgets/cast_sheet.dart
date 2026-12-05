@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
 import '../../services/cast/dlna.dart';
+import 'lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// 投屏设备列表。发现是真 SSDP，找不到设备就说原版那句话，不列假设备。
@@ -47,27 +48,17 @@ class _CastSheetState extends State<_CastSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: SizedBox(
-        width: 460,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 18, 18, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                '投屏',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: LcbColors.text,
-                ),
-              ),
-              const SizedBox(height: 14),
-              if (_loading)
+    return LcbDialogShell(
+      title: '投屏',
+      width: 460,
+      bottomPadding: 18,
+      child: Padding(
+        padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_loading)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),
                   child: Center(
@@ -108,18 +99,9 @@ class _CastSheetState extends State<_CastSheet> {
                     },
                   ),
                 ),
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('取消'),
-                ),
-              ),
             ],
           ),
         ),
-      ),
     );
   }
 }

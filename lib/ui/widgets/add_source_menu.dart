@@ -219,12 +219,11 @@ class _ImportGroupFormState extends State<_ImportGroupForm> {
   @override
   Widget build(BuildContext context) {
     return _sheet(
+      title: '放进同一个分组',
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _TitleRow('放进同一个分组'),
-          const SizedBox(height: 12),
           Text(
             '这批 ${widget.count} 个资源可以放进同一个分组，留空则继续按资源类型'
             '自动分组。',
@@ -284,63 +283,24 @@ class _ImportGroupFormState extends State<_ImportGroupForm> {
 
 const _sheetWidth = 520.0;
 
-Widget _sheet({required Widget child}) => Dialog(
-  backgroundColor: Colors.white,
-  insetPadding: EdgeInsets.zero,
-  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+Widget _sheet({required String title, required Widget child}) => LcbDialogShell(
+  title: title,
+  width: _sheetWidth,
+  bottomPadding: 18,
   // 和一级菜单一样限高 + 可滚动：二级表单字段多时（尤其 TV 矮视口）
   // 也不能把末尾的按钮裁掉。
   child: LayoutBuilder(
     builder: (context, constraints) => ConstrainedBox(
       constraints: BoxConstraints(maxHeight: constraints.maxHeight),
       child: SingleChildScrollView(
-        child: SizedBox(
-          width: _sheetWidth,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 18, 16, 18),
-            child: child,
-          ),
+        child: Padding(
+          padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
+          child: child,
         ),
       ),
     ),
   ),
 );
-
-class _TitleRow extends StatelessWidget {
-  const _TitleRow(this.title);
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            height: 1.0,
-            color: LcbColors.text,
-          ),
-        ),
-        const Spacer(),
-        RemoteGestureDetector(
-          onTap: () => Navigator.of(context).pop(),
-          behavior: HitTestBehavior.opaque,
-          child: const Padding(
-            padding: EdgeInsets.all(6),
-            child: Icon(
-              CupertinoIcons.xmark,
-              size: 16,
-              color: LcbColors.textSecondary,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
 
 class _Field extends StatelessWidget {
   const _Field({
@@ -514,12 +474,11 @@ class _UrlFormState extends State<_UrlForm> {
   @override
   Widget build(BuildContext context) {
     return _sheet(
+      title: widget.title,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _TitleRow(widget.title),
-          const SizedBox(height: 16),
           _Field(
             controller: _name,
             hint: widget.nameHint,
@@ -708,12 +667,11 @@ class _ServerFormState extends State<_ServerForm> {
   @override
   Widget build(BuildContext context) {
     return _sheet(
+      title: widget.title,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _TitleRow(widget.title),
-          const SizedBox(height: 16),
           _Field(controller: _name, hint: '名称（可不填）', icon: CupertinoIcons.at),
           const SizedBox(height: 12),
           _Field(

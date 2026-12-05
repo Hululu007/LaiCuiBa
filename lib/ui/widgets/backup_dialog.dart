@@ -5,6 +5,7 @@ import '../../core/theme.dart';
 import '../../services/backup.dart';
 import '../../services/store.dart';
 import 'confirm_dialog.dart' show showLcbConfirmDialog;
+import 'lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 const _width = 558.0;
@@ -107,46 +108,17 @@ class _BackupDialogState extends State<_BackupDialog> {
   @override
   Widget build(BuildContext context) {
     final files = _files;
-    return Dialog(
-      backgroundColor: Colors.white,
-      insetPadding: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      child: SizedBox(
-        width: _width,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 18, 16, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Text(
-                    '备份与恢复',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      height: 1.0,
-                      color: LcbColors.text,
-                    ),
-                  ),
-                  const Spacer(),
-                  GestureDetector(
-                    onTap: () => Navigator.of(context).pop(),
-                    behavior: HitTestBehavior.opaque,
-                    child: const Padding(
-                      padding: EdgeInsets.all(6),
-                      child: Icon(
-                        CupertinoIcons.xmark,
-                        size: 16,
-                        color: LcbColors.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
+    return LcbDialogShell(
+      title: '备份与恢复',
+      width: _width,
+      bottomPadding: 18,
+      child: Padding(
+        padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
                 '备份包含源与站点开关、收藏、观看历史和设置。'
                 '文件保存在 ${LcbBackup.directory().path}',
                 style: const TextStyle(
@@ -238,7 +210,6 @@ class _BackupDialogState extends State<_BackupDialog> {
             ],
           ),
         ),
-      ),
     );
   }
 }
