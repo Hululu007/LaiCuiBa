@@ -10,6 +10,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/app_icons.dart';
 import '../../services/icon_packs.dart';
+import 'lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
 
@@ -110,46 +111,17 @@ class _SourceIconPickerState extends State<_SourceIconPicker> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.white,
-      insetPadding: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      child: SizedBox(
-        width: 520,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 18, 16, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Text(
-                    '更换图标',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      height: 1.0,
-                      color: LcbColors.text,
-                    ),
-                  ),
-                  const Spacer(),
-                  RemoteGestureDetector(
-                    onTap: () => Navigator.of(context).pop(),
-                    behavior: HitTestBehavior.opaque,
-                    child: const Padding(
-                      padding: EdgeInsets.all(6),
-                      child: Icon(
-                        CupertinoIcons.xmark,
-                        size: 16,
-                        color: LcbColors.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              SizedBox(
+    return LcbDialogShell(
+      title: '更换图标',
+      width: 520,
+      bottomPadding: 18,
+      child: Padding(
+        padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
                 height: 36,
                 child: TextField(
                   controller: _search,
@@ -277,7 +249,6 @@ class _SourceIconPickerState extends State<_SourceIconPicker> {
             ],
           ),
         ),
-      ),
     );
   }
 }

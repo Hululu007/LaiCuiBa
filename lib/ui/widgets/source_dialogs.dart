@@ -437,87 +437,21 @@ enum _SourceAction { select, recheck, aiRepair, edit, delete }
 const _dialogWidth = 558.0;
 
 Widget _sheet({
+  required String title,
   required Widget child,
   EdgeInsetsGeometry? padding,
-  double radius = 18,
   Key? cardKey,
 }) {
-  return Dialog(
-    backgroundColor: Colors.white,
-    insetPadding: EdgeInsets.zero,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
-    child: SizedBox(
-      key: cardKey,
-      width: _dialogWidth,
-      child: Padding(
-        padding: padding ?? const EdgeInsets.fromLTRB(22, 18, 16, 18),
-        child: child,
-      ),
+  return LcbDialogShell(
+    title: title,
+    width: _dialogWidth,
+    shellKey: cardKey,
+    bottomPadding: 0,
+    child: Padding(
+      padding: padding ?? const EdgeInsets.fromLTRB(6, LcbDialogShell.titleGap, 0, 18),
+      child: child,
     ),
   );
-}
-
-class _TitleRow extends StatelessWidget {
-  const _TitleRow({
-    required this.title,
-    this.circularClose = false,
-    this.fontSize = 17,
-    this.fontWeight = FontWeight.w700,
-  });
-
-  final String title;
-
-  /// The card `⋯` menu has a 28px grey disc for its close button; the larger
-  /// form sheets use a plain xmark. Both stay opt-in so other sheets are
-  /// untouched.
-  final bool circularClose;
-  final double fontSize;
-  final FontWeight fontWeight;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: fontSize,
-            fontWeight: fontWeight,
-            height: 1.0,
-            color: LcbColors.text,
-          ),
-        ),
-        const Spacer(),
-        RemoteGestureDetector(
-          onTap: () => Navigator.of(context).pop(),
-          behavior: HitTestBehavior.opaque,
-          child: circularClose
-              ? Container(
-                  width: 28,
-                  height: 28,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: LcbColors.searchFill,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(
-                    CupertinoIcons.xmark,
-                    size: 14,
-                    color: LcbColors.textSecondary,
-                  ),
-                )
-              : const Padding(
-                  padding: EdgeInsets.all(6),
-                  child: Icon(
-                    CupertinoIcons.xmark,
-                    size: 16,
-                    color: LcbColors.textSecondary,
-                  ),
-                ),
-        ),
-      ],
-    );
-  }
 }
 
 /// The rounded grey field the original uses for every text input in a sheet.
@@ -686,12 +620,11 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
     final ready = split != null ||
         (result?.ok == true && result!.sites.isNotEmpty);
     return _sheet(
+      title: '添加影视源',
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _TitleRow(title: '添加影视源'),
-          const SizedBox(height: 16),
           _Field(controller: _name, hint: '名称（可不填）', icon: CupertinoIcons.at),
           const SizedBox(height: 12),
           _Field(
@@ -1641,18 +1574,12 @@ class _SourceMenuDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _sheet(
-      padding: const EdgeInsets.fromLTRB(22, 20, 14, 18),
+      title: source.name,
+      padding: const EdgeInsets.fromLTRB(6, LcbDialogShell.titleGap, 0, 18),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _TitleRow(
-            title: source.name,
-            circularClose: true,
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-          ),
-          const SizedBox(height: 14),
           // The original groups the actions in a #F6F6F8 rounded card with
           // inset dividers between rows, not as bare rows on the white sheet.
           Container(
@@ -1794,21 +1721,14 @@ class _DeleteConfirmDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _sheet(
-      radius: 16,
+      title: title,
       cardKey: const ValueKey('delete-confirm-card'),
-      padding: const EdgeInsets.fromLTRB(18, 16, 14, 18),
+      padding: const EdgeInsets.fromLTRB(2, LcbDialogShell.titleGap, 0, 18),
       child: SizedBox(
-        height: 134,
+        height: 95,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _TitleRow(
-              title: title,
-              circularClose: true,
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
-            const SizedBox(height: 13),
             Text(
               message,
               style: const TextStyle(

@@ -1,9 +1,9 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
 import '../../services/player/subtitle_file.dart';
 import '../../services/subtitle/sites.dart';
+import 'lcb_dialog_shell.dart';
 
 /// 播放页「字幕网站」搜索结果。只列用户自己配过的站点；没有配置时明说，
 /// 不塞假字幕。点结果下载完直接交给播放页挂到这一集。
@@ -80,36 +80,16 @@ class _SubtitleSearchDialogState extends State<SubtitleSearchDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: SizedBox(
-        width: 540,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 18, 18, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Text(
-                    '字幕网站',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: LcbColors.text,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(CupertinoIcons.xmark, size: 15),
-                    splashRadius: 16,
-                  ),
-                ],
-              ),
-              const Padding(
+    return LcbDialogShell(
+      title: '字幕网站',
+      width: 540,
+      child: Padding(
+        padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
                 padding: EdgeInsets.only(bottom: 10),
                 child: Text(
                   '字幕来自公开的字幕网站，仅供个人学习使用。下载后记在这一集上，下次播放自动挂上。',
@@ -189,7 +169,6 @@ class _SubtitleSearchDialogState extends State<SubtitleSearchDialog> {
             ],
           ),
         ),
-      ),
     );
   }
 }
