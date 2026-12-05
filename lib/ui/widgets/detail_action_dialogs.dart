@@ -4,9 +4,9 @@ import 'package:flutter/services.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/follow_client.dart';
-import '../../services/short_drama_follow.dart';
 import '../../services/store.dart';
 import '../../services/tmdb.dart';
+import 'follow_calendar_dialog.dart' show showShortDramaFollowDialog;
 import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'notice_dialog.dart' show showLcbNoticeDialog;
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
@@ -312,24 +312,29 @@ class _DownloadDialogState extends State<_DownloadDialog> {
   }
 }
 
-/// 追更：原版会去 Trakt / Bangumi 匹配。
+/// 追更弹框的样式断言锚点。
+const followDialogShellKey = Key('detail_follow_dialog_shell');
+const followDialogCloseKey = Key('detail_follow_dialog_close');
+
+/// 追更主入口：1.1.9 详情页点「追更」先弹短剧追更日历 sheet；
+/// 日历右上角 ⇄ 再进「追更平台」弹框，手动搜索才走 TMDB 匹配。
 ///
-/// 生产由详情页传 [store] 与 TMDB Key，走真实流程：有账号 → 按片名在 TMDB
-/// 搜索并让用户确认匹配 → 通过 [FollowClient] 加入/取消追更。没有账号或没有
-/// TMDB Key 时如实说明，不假装匹配成功。
-///
-/// [store] 为空时（例如没有 StoreScope 的 widget 测试）保持旧的如实空态。
+/// [store] 为空时（例如没有 StoreScope 的 widget 测试）保持如实空态。
 Future<void> showFollowDialog(
   BuildContext context,
   String title, {
   AppStore? store,
   String tmdbApiKey = '',
   MediaItem? item,
+  VoidCallback? onPlay,
 }) {
-  // 1.1.9「在作品详情页点『追更』，选择『短剧』」。短剧追更走原资源，不需要
-  // Trakt/Bangumi 账号；先让用户选哪种，再分别走各自的真实链路。
   if (store != null && item != null) {
-    return _chooseFollowKind(context, title, store, tmdbApiKey, item);
+    return showShortDramaFollowDialog(
+      context,
+      item: item,
+      store: store,
+      onPlay: onPlay,
+    );
   }
   if (store == null || store.followPlatform == FollowPlatform.none) {
     return showLcbNoticeDialog(
@@ -339,127 +344,30 @@ Future<void> showFollowDialog(
           '请先到 设置 → 账号管理 登录后，再把「$title」加入追更。',
     );
   }
-  return showRemoteDialog<void>(
-    context: context,
-    builder: (_) => _FollowDialog(
-      title: title,
-      store: store,
-      tmdbApiKey: tmdbApiKey,
-    ),
+  return showTmdbMatchDialog(
+    context,
+    title,
+    store: store,
+    tmdbApiKey: tmdbApiKey,
   );
 }
 
-/// 追更方式选择。短剧走资源快照，平台走 Trakt/Bangumi 真 API。
-Future<void> _chooseFollowKind(
+/// 「在 X 里手动搜索」子弹框：按片名在 TMDB 搜索，让用户确认匹配后
+/// 通过 [FollowClient] 加入/取消追更。没有 TMDB Key 时如实说明。
+Future<void> showTmdbMatchDialog(
   BuildContext context,
-  String title,
-  AppStore store,
-  String tmdbApiKey,
-  MediaItem item,
-) async {
-  final choice = await showRemoteDialog<String>(
-    context: context,
-    builder: (_) => AlertDialog(
-      title: const Text('追更'),
-      content: SizedBox(
-        width: 380,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '「$title」用哪种方式追更？',
-              style: const TextStyle(fontSize: 13.5),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              '短剧：从原资源跟踪季数和集数，支持整季上新与逐集更新，不需要账号。\n'
-              '平台：登录 Trakt 或 Bangumi 后按账号追更。',
-              style: TextStyle(
-                fontSize: 12,
-                color: LcbColors.textSecondary,
-                height: 1.5,
-              ),
-            ),
-          ],
-        ),
+  String title, {
+  required AppStore store,
+  String tmdbApiKey = '',
+}) =>
+    showRemoteDialog<void>(
+      context: context,
+      builder: (_) => _FollowDialog(
+        title: title,
+        store: store,
+        tmdbApiKey: tmdbApiKey,
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop('short'),
-          child: const Text('短剧'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop('platform'),
-          child: const Text('平台'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-      ],
-    ),
-  );
-  if (!context.mounted) return;
-  if (choice == 'short') {
-    await _toggleShortDramaFollow(context, store, item);
-  } else if (choice == 'platform') {
-    if (store.followPlatform == FollowPlatform.none) {
-      if (context.mounted) {
-        await showLcbNoticeDialog(
-          context: context,
-          title: '追更',
-          message: '还没有登录 Trakt 或 Bangumi 账号。\n\n'
-              '请先到 设置 → 账号管理 登录，再按平台追更。',
-        );
-      }
-      return;
-    }
-    if (context.mounted) {
-      return showRemoteDialog<void>(
-        context: context,
-        builder: (_) => _FollowDialog(
-          title: title,
-          store: store,
-          tmdbApiKey: tmdbApiKey,
-        ),
-      );
-    }
-  }
-}
-
-/// 加入 / 取消短剧追更。没有站点或资源 id 时如实说明，不写一条永远查不了的快照。
-Future<void> _toggleShortDramaFollow(
-  BuildContext context,
-  AppStore store,
-  MediaItem item,
-) async {
-  final key = ShortDramaFollow.keyOf(item);
-  final followed = store.isShortDramaFollowed(key);
-  String message;
-  if (followed) {
-    await store.removeShortDramaFollow(key);
-    message = '已取消短剧追更';
-  } else {
-    if ((item.siteKey ?? '').isEmpty || item.id.isEmpty) {
-      message = '这个作品没有可用的播放资源，不能加入短剧追更';
-    } else {
-      await store.addShortDramaFollow(
-        ShortDramaFollow.fromMedia(
-          item,
-          nowMs: DateTime.now().millisecondsSinceEpoch,
-        ),
-      );
-      message = '已加入短剧追更';
-    }
-  }
-  if (!context.mounted) return;
-  await showLcbNoticeDialog(
-    context: context,
-    title: '短剧追更',
-    message: message,
-  );
-}
+    );
 
 class _FollowDialog extends StatefulWidget {
   const _FollowDialog({
@@ -580,22 +488,23 @@ class _FollowDialogState extends State<_FollowDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Row(
-      children: [
-        const Expanded(child: Text('追更')),
+  Widget build(BuildContext context) {
+    return LcbDialogShell(
+      shellKey: followDialogShellKey,
+      closeKey: followDialogCloseKey,
+      title: '追更',
+      bottomPadding: 20,
+      titleActions: [
         Text(
           widget.store.followPlatform.label,
           style: const TextStyle(fontSize: 12, color: LcbColors.textSecondary),
         ),
       ],
-    ),
-    content: SizedBox(
-      width: 420,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const SizedBox(height: LcbDialogShell.titleGap),
           Text(
             '正在 ${widget.store.followPlatform.label} 里匹配「${widget.title}」',
             style: const TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
@@ -609,27 +518,36 @@ class _FollowDialogState extends State<_FollowDialog> {
           else
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 260),
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: _matches.length,
-                separatorBuilder: (_, __) => const Divider(height: 1),
-                itemBuilder: (_, i) {
-                  final match = _matches[i];
-                  final key = 'follow-${widget.store.followPlatform.storageKey}-'
-                      '${match.id.replaceFirst('tmdb-', '')}';
-                  final followed = widget.store.isFollowed(key);
-                  return ListTile(
-                    dense: true,
-                    title: Text(match.title),
-                    subtitle: match.year == null
-                        ? null
-                        : Text('${match.year}', style: const TextStyle(fontSize: 12)),
-                    trailing: FilledButton.tonal(
-                      onPressed: _acting ? null : () => _toggle(match, followed),
-                      child: Text(followed ? '取消追更' : '加入追更'),
-                    ),
-                  );
-                },
+              // LcbDialogShell 是透明 Dialog 包白 Container，ListTile 的
+              // ink 需要 Material 祖先，否则 Flutter 会断言。
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _matches.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, i) {
+                    final match = _matches[i];
+                    final key =
+                        'follow-${widget.store.followPlatform.storageKey}-'
+                        '${match.id.replaceFirst('tmdb-', '')}';
+                    final followed = widget.store.isFollowed(key);
+                    return ListTile(
+                      dense: true,
+                      title: Text(match.title),
+                      subtitle: match.year == null
+                          ? null
+                          : Text(
+                              '${match.year}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                      trailing: FilledButton.tonal(
+                        onPressed: _acting ? null : () => _toggle(match, followed),
+                        child: Text(followed ? '取消追更' : '加入追更'),
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           if (_message != null) ...[
@@ -641,14 +559,8 @@ class _FollowDialogState extends State<_FollowDialog> {
           ],
         ],
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('关闭'),
-      ),
-    ],
-  );
+    );
+  }
 }
 
 /// 收藏到：原版是收藏夹选择而非直接翻转一个布尔值。
