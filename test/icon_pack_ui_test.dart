@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/models/models.dart';
+import 'package:lai_cui_ba/services/app_icons.dart' show loadAppIcons;
 import 'package:lai_cui_ba/services/icon_packs.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/settings_page.dart'
@@ -164,7 +165,7 @@ void main() {
     expect(find.text('派大星图标包'), findsOneWidget);
   });
 
-  testWidgets('更换图标里有图标包分区、搜索和选择图标文件', (tester) async {
+  testWidgets('编辑资源源图标复用页面图标选择器，只有标题不同', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -178,6 +179,7 @@ void main() {
       name: '甲源',
       url: 'https://example.com',
     );
+    await store.addSource(source);
 
     await tester.pumpWidget(
       StoreScope(
@@ -198,14 +200,30 @@ void main() {
     await tester.pumpAndSettle();
     await _flush(tester);
 
-    expect(find.text('更换图标'), findsOneWidget);
-    expect(find.text('搜索图标名称'), findsOneWidget);
-    expect(find.text('选择图标文件'), findsOneWidget);
-    expect(find.text('内置图标'), findsOneWidget);
-    expect(find.text('猫咪'), findsOneWidget);
+    expect(find.text('自定义源图标'), findsOneWidget);
+    for (final label in ['图标包', '从相册选择', '从文件选择']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    // 原版三项弹框里没有旧的搜索 / 分组 / 默认图标 / 选择文件行。
+    expect(find.text('搜索图标名称'), findsNothing);
+    expect(find.text('内置图标'), findsNothing);
+    expect(find.text('使用默认图标'), findsNothing);
+    expect(find.text('选择图标文件'), findsNothing);
 
-    await tester.enterText(find.byType(TextField).first, 'zzz-无此图标');
+    await tester.tap(find.text('图标包'));
     await tester.pumpAndSettle();
-    expect(find.text('没有找到图标'), findsOneWidget);
+    await _flush(tester);
+
+    expect(find.text('派大星图标包'), findsOneWidget);
+    expect(find.text('搜索图标名称'), findsOneWidget);
+    final icons = await loadAppIcons();
+    expect(icons, isNotEmpty);
+    expect(find.text(icons.first.name), findsOneWidget);
+
+    await tester.tap(find.text(icons.first.name));
+    await _flush(tester);
+    final saved = store.sources.firstWhere((item) => item.id == source.id);
+    expect(saved.iconId, icons.first.id);
+    expect(saved.iconPath, isEmpty);
   });
 }

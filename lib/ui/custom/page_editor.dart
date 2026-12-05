@@ -1,19 +1,19 @@
 import 'dart:io';
 
-import 'package:file_selector/file_selector.dart'
-    show XTypeGroup, openFile;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/app_icons.dart';
-import '../../services/icon_packs.dart';
+import '../../services/icon_packs.dart' show IconPackException;
 import '../../services/spider_client.dart';
 import '../../services/tmdb.dart';
 import '../../services/widgets/widget_center.dart';
 import '../../services/widgets/widget_models.dart';
 import 'section_wizard.dart';
+import '../widgets/icon_picker_dialogs.dart'
+    show pickIconFile, showIconPackDialog, showIconSourceDialog;
 import '../widgets/lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
@@ -130,33 +130,31 @@ class _PageEditorState extends State<PageEditorContent> {
   /// 原版「页面图标」弹框只有三项：图标包 / 从相册选择 / 从文件选择。
   /// 选中内置图标包后进入 6 列网格；相册与文件都落到本机图片，不造图标 id。
   Future<void> _pickIcon() async {
-    final choice = await showRemoteDialog<String>(
-      context: context,
-      builder: (_) => const _IconSourceDialog(),
-    );
+    final choice = await showIconSourceDialog(context, title: '页面图标');
     if (choice == null || !mounted) return;
     if (choice == '图标包') {
       await _pickPackIcon();
       return;
     }
-    await _pickLocalIcon(choice);
+    await _pickLocalIcon();
   }
 
   Future<void> _pickPackIcon() async {
     final icons = await loadAppIcons();
     if (!mounted) return;
-    final picked = await showRemoteDialog<String>(
-      context: context,
-      builder: (_) => _IconPackDialog(icons: icons, current: _iconId),
+    final picked = await showIconPackDialog(
+      context,
+      icons: icons,
+      current: _iconId,
     );
     if (picked != null && mounted) setState(() => _iconId = picked);
   }
 
   /// 「从相册选择」「从文件选择」在桌面端都是选一张本机图片；原版把相册
   /// 与文件分开，桌面没有相册概念，但落盘与持久化走同一条真实路径。
-  Future<void> _pickLocalIcon(String label) async {
+  Future<void> _pickLocalIcon() async {
     try {
-      final path = await pickWidgetPageIcon(context, label);
+      final path = await pickIconFile('widget-page');
       if (path == null || !mounted) return;
       setState(() {
         _iconId = '';
@@ -447,235 +445,6 @@ String _carouselLabel(PageSection? section) {
   };
 }
 
-/// 1.1.9「页面图标」弹框：三项，浅灰圆角分组，右上 × 关闭。
-class _IconSourceDialog extends StatelessWidget {
-  const _IconSourceDialog();
-
-  @override
-  Widget build(BuildContext context) {
-    return LcbDialogShell(
-      title: '页面图标',
-      width: 460,
-      bottomPadding: 20,
-      child: Padding(
-        padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF6F6F8),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    for (final label in const [
-                      '图标包',
-                      '从相册选择',
-                      '从文件选择',
-                    ]) ...[
-                      _SourceChoice(
-                        label: label,
-                        onTap: () => Navigator.of(context).pop(label),
-                      ),
-                      if (label != '从文件选择')
-                        const Divider(
-                          indent: 16,
-                          endIndent: 16,
-                          height: 1,
-                          color: Color(0xFFECECF0),
-                        ),
-                    ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SourceChoice extends StatelessWidget {
-  const _SourceChoice({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 50,
-    child: RemoteGestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 14.5, color: LcbColors.text),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-/// 1.1.9「图标包」弹框：包名下拉 + 搜索 + 6 列图标网格。内置包即 assets 里
-/// 随应用分发的「派大星图标包」，不做一个点开没内容的假下拉。
-class _IconPackDialog extends StatefulWidget {
-  const _IconPackDialog({required this.icons, required this.current});
-
-  final List<AppIcon> icons;
-  final String current;
-
-  @override
-  State<_IconPackDialog> createState() => _IconPackDialogState();
-}
-
-class _IconPackDialogState extends State<_IconPackDialog> {
-  final TextEditingController _search = TextEditingController();
-  String _filter = '';
-
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final icons = widget.icons
-        .where(
-          (icon) =>
-              _filter.isEmpty ||
-              icon.name.toLowerCase().contains(_filter) ||
-              icon.id.toLowerCase().contains(_filter),
-        )
-        .toList();
-    return LcbDialogShell(
-      title: '图标包',
-      width: 560,
-      bottomPadding: 18,
-      child: SizedBox(
-        height: 540,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: LcbDialogShell.titleGap),
-            Container(
-                width: double.infinity,
-                height: 40,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  border: Border.all(color: const Color(0xFFE2E2E6)),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Text(
-                  '派大星图标包',
-                  style: TextStyle(fontSize: 14.5, color: LcbColors.text),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _search,
-                onChanged: (value) =>
-                    setState(() => _filter = value.trim().toLowerCase()),
-                decoration: const InputDecoration(
-                  hintText: '搜索图标名称',
-                  prefixIcon: Icon(Icons.search, size: 17),
-                  filled: true,
-                  fillColor: Color(0xFFF6F6F8),
-                  isDense: true,
-                  border: OutlineInputBorder(
-                    borderSide: BorderSide.none,
-                    borderRadius: BorderRadius.all(Radius.circular(10)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Expanded(
-                child: icons.isEmpty
-                    ? const Center(
-                        child: Text(
-                          '没有找到图标',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: LcbColors.textSecondary,
-                          ),
-                        ),
-                      )
-                    : GridView.builder(
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 6,
-                          mainAxisSpacing: 10,
-                          crossAxisSpacing: 10,
-                          childAspectRatio: 0.82,
-                        ),
-                        itemCount: icons.length,
-                        itemBuilder: (context, index) {
-                          final icon = icons[index];
-                          return _PackIconTile(
-                            icon: icon,
-                            selected: icon.id == widget.current,
-                            onTap: () => Navigator.of(context).pop(icon.id),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          ),
-        ),
-    );
-  }
-}
-
-class _PackIconTile extends StatelessWidget {
-  const _PackIconTile({
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final AppIcon icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: onTap,
-    child: Container(
-      decoration: BoxDecoration(
-        color: selected ? LcbColors.primaryContainer : const Color(0xFFF6F6F8),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Image.asset(icon.assetPath, width: 40, height: 40, fit: BoxFit.contain),
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 3),
-            child: Text(
-              icon.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 10.5,
-                color: LcbColors.textSecondary,
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
 /// 1.1.9「页面名称」弹框的样式断言锚点。
 const pageNameDialogShellKey = Key('page_name_dialog_shell');
 const pageNameDialogFieldKey = Key('page_name_dialog_field');
@@ -807,21 +576,6 @@ class _DefaultIconGlyph extends StatelessWidget {
     size: 16,
     color: LcbColors.settingsQuiet,
   );
-}
-
-/// 「从相册选择 / 从文件选择」共用一条真实落盘路径：复制图片到本机 icons
-/// 目录，返回稳定路径写进页面设置。桌面端没有相册，二者都打开文件选择器。
-Future<String?> pickWidgetPageIcon(BuildContext context, String label) async {
-  final file = await openFile(
-    acceptedTypeGroups: const [
-      XTypeGroup(
-        label: '图片',
-        extensions: ['webp', 'png', 'jpg', 'jpeg', 'gif', 'bmp'],
-      ),
-    ],
-  );
-  if (file == null) return null;
-  return IconPacks.applyFile('widget-page', file.path);
 }
 
 class _SectionLabel extends StatelessWidget {
