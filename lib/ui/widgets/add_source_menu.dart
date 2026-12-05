@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/cupertino.dart';
@@ -11,6 +12,7 @@ import '../../services/emby_client.dart';
 import '../../services/webdav_client.dart';
 import '../../services/script_runtime.dart' show isCatBundleAddress;
 import '../../services/source_import.dart';
+import 'lcb_dialog_shell.dart';
 import 'source_dialogs.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
@@ -763,26 +765,39 @@ class _AddSourceMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.white,
-      insetPadding: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      child: LayoutBuilder(
-        builder: (context, constraints) => ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: constraints.maxHeight),
-          child: const SingleChildScrollView(
-            child: SizedBox(
-              width: 520,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(22, 18, 16, 18),
+    // 1.1.9 原版（1360x859 窗口）量取：白卡 558 宽，标题行 24，标题下 15
+    // 间距，可见内容约 661；九项原版条目后面是本项目保留的 WebDAV 超越项，
+    // 内容超高时在这块区域里滚动，卡片本身不再撑破矮视口。
+    final size = MediaQuery.sizeOf(context);
+    final compact = size.width < 600;
+    final available = size.height -
+        48 - // Dialog 上下各 24
+        16 - // 外壳上内边距
+        LcbDialogShell.titleHeight -
+        12; // 外壳下内边距
+    final contentHeight = math.min(661.0, math.max(180.0, available));
+    return LcbDialogShell(
+      width: compact ? double.maxFinite : 558,
+      shellKey: const ValueKey('add-source-shell'),
+      closeKey: const ValueKey('add-source-close'),
+      title: '添加资源',
+      bottomPadding: 12,
+      child: SizedBox(
+        key: const ValueKey('add-source-content'),
+        height: contentHeight,
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(height: LcbDialogShell.titleGap),
+            Expanded(
+              child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _TitleRow('添加资源'),
-                    SizedBox(height: 14),
-                    _GroupLabel('媒体服务器'),
+                    _GroupLabel('媒体服务器', group: 'media'),
                     _Group(
+                      group: 'media',
                       rows: [
                         _MenuRow(
                           icon: CupertinoIcons.tv,
@@ -798,6 +813,7 @@ class _AddSourceMenu extends StatelessWidget {
                           subtitle: '飞牛 NAS（fnOS）影视与 Jellyfin 服务器',
                           action: AddSourceAction.jellyfin,
                         ),
+                        // 超越项：原版没有网盘源，保留用户已有的 WebDAV 能力。
                         _MenuRow(
                           icon: CupertinoIcons.folder_fill,
                           color: LcbColors.sysIndigo,
@@ -808,14 +824,15 @@ class _AddSourceMenu extends StatelessWidget {
                       ],
                     ),
                     SizedBox(height: 16),
-                    _GroupLabel('影视源'),
+                    _GroupLabel('影视源', group: 'source'),
                     _Group(
+                      group: 'source',
                       rows: [
                         _MenuRow(
                           icon: CupertinoIcons.square_stack_3d_up,
                           color: LcbColors.sysBlueDark,
                           title: 'TVBox 影视源',
-                          subtitle: '填配置地址；电脑版能用其中的采集站与 Python 站点',
+                          subtitle: 'jar、js、Python、采集站与远程接口，兼容环境自动启动',
                           action: AddSourceAction.tvboxUrl,
                         ),
                         _MenuRow(
@@ -829,14 +846,15 @@ class _AddSourceMenu extends StatelessWidget {
                           icon: CupertinoIcons.doc_text,
                           color: LcbColors.sysSky,
                           title: '粘贴站点 / 配置文本',
-                          subtitle: '一两个站点（含 js 源），或整份配置 JSON',
+                          subtitle: '配置里的一个或几个站点（{"key":"...","api":"..."}，含 .js 源），或整份配置 JSON',
                           action: AddSourceAction.pasteText,
                         ),
                       ],
                     ),
                     SizedBox(height: 16),
-                    _GroupLabel('从本地导入'),
+                    _GroupLabel('从本地导入', group: 'local'),
                     _Group(
+                      group: 'local',
                       rows: [
                         _MenuRow(
                           icon: CupertinoIcons.arrow_down_doc_fill,
@@ -872,7 +890,7 @@ class _AddSourceMenu extends StatelessWidget {
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -880,35 +898,55 @@ class _AddSourceMenu extends StatelessWidget {
 }
 
 class _GroupLabel extends StatelessWidget {
-  const _GroupLabel(this.text);
+  const _GroupLabel(this.text, {required this.group});
 
   final String text;
+  final String group;
 
   @override
   Widget build(BuildContext context) {
+    // 1.1.9 量取：分组题注墨迹距白卡左边 25px，外壳内边距 16，再缩进 9。
     return Padding(
-      padding: const EdgeInsets.only(left: 6, bottom: 6),
+      key: ValueKey('add-source-group-$group'),
+      padding: const EdgeInsets.only(left: 9, bottom: 8),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 12, color: LcbColors.textTertiary),
+        style: const TextStyle(fontSize: 12, color: LcbColors.settingsQuiet),
       ),
     );
   }
 }
 
 class _Group extends StatelessWidget {
-  const _Group({required this.rows});
+  const _Group({required this.group, required this.rows});
 
+  final String group;
   final List<Widget> rows;
 
   @override
   Widget build(BuildContext context) {
+    // 原版分组卡是 #F6F6F8、圆角 12，行间 #EDEDF0 细线左右缩进 65/16。
     return DecoratedBox(
       decoration: BoxDecoration(
         color: LcbColors.card,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Column(children: rows),
+      child: Column(
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0)
+              Divider(
+                key: ValueKey('add-source-divider-$group-$i'),
+                height: 1,
+                thickness: 1,
+                indent: 65,
+                endIndent: 16,
+                color: const Color(0xFFEDEDF0),
+              ),
+            rows[i],
+          ],
+        ],
+      ),
     );
   }
 }
@@ -945,7 +983,10 @@ class _MenuRowState extends State<_MenuRow> {
         behavior: HitTestBehavior.opaque,
         onTap: () => Navigator.of(context).pop(widget.action),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          key: ValueKey('add-source-row-${widget.action.name}'),
+          // 1.1.9 量取：图标 36px，左距分组卡 15px，图标到文字 15px，
+          // 单行行高约 68px；副标题折行的「粘贴站点」自然会更高。
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 16),
           decoration: BoxDecoration(
             color: _hover ? Colors.white : null,
             borderRadius: BorderRadius.circular(10),
@@ -953,15 +994,16 @@ class _MenuRowState extends State<_MenuRow> {
           child: Row(
             children: [
               Container(
-                width: 30,
-                height: 30,
+                key: ValueKey('add-source-icon-${widget.action.name}'),
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
                   color: widget.color,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(widget.icon, size: 16, color: Colors.white),
+                child: Icon(widget.icon, size: 18, color: Colors.white),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 15),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -974,13 +1016,13 @@ class _MenuRowState extends State<_MenuRow> {
                         color: LcbColors.text,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
                       widget.subtitle,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         color: LcbColors.settingsQuiet,
                       ),
                     ),
@@ -990,7 +1032,7 @@ class _MenuRowState extends State<_MenuRow> {
               const Icon(
                 CupertinoIcons.chevron_forward,
                 size: 15,
-                color: LcbColors.chevron,
+                color: LcbColors.sidebarLabel,
               ),
             ],
           ),
