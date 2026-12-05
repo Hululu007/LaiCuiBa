@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/ui/widgets/manage_folders_sheet.dart'
+    show folderNameInputKey;
 
 Future<void> _openCreateFolderDialog(WidgetTester tester, AppStore store) async {
   tester.view.physicalSize = const Size(1344, 850);
@@ -42,7 +44,7 @@ void main() {
     // 原版是整条紫色确定按钮，不是 Material 的 取消/确定 文字按钮。
     expect(find.text('取消'), findsNothing);
 
-    final inputFinder = find.byKey(const ValueKey('create-folder-input'));
+    final inputFinder = find.byKey(folderNameInputKey);
     final input = tester.widget<Container>(inputFinder);
     expect(input.constraints?.maxHeight, 48);
     final inputBox = input.decoration! as BoxDecoration;
