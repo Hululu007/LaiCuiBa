@@ -5079,6 +5079,12 @@ class _IconPackUrlDialogState extends State<_IconPackUrlDialog> {
       );
 }
 
+/// 「命名图标包」弹框断言锚点。
+const iconPackNameShellKey = Key('icon_pack_name_shell');
+const iconPackNameCloseKey = Key('icon_pack_name_close');
+const iconPackNameFieldKey = Key('icon_pack_name_field');
+const iconPackNameConfirmKey = Key('icon_pack_name_confirm');
+
 class _IconPackNameDialog extends StatefulWidget {
   const _IconPackNameDialog({required this.current});
 
@@ -5107,25 +5113,69 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('命名图标包'),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        decoration: const InputDecoration(
-          labelText: '图标包名称',
-          isDense: true,
-          border: OutlineInputBorder(),
-        ),
-        onSubmitted: (_) => _save(),
+    return LcbDialogShell(
+      shellKey: iconPackNameShellKey,
+      closeKey: iconPackNameCloseKey,
+      title: '命名图标包',
+      bottomPadding: 20,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: LcbDialogShell.titleGap),
+          Container(
+            key: iconPackNameFieldKey,
+            height: 49,
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFEFF2),
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: TextField(
+              controller: _controller,
+              autofocus: true,
+              maxLines: 1,
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _save(),
+              decoration: InputDecoration(
+                labelText: '图标包名称',
+                labelStyle: const TextStyle(
+                  fontSize: 14,
+                  color: Color(0xFF6E6E73),
+                ),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+                suffixIcon: _controller.text.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.cancel, size: 17, color: Color(0xFF8E8E93)),
+                        onPressed: () => setState(() => _controller.clear()),
+                      ),
+              ),
+              style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+            ),
+          ),
+          const SizedBox(height: 22),
+          SizedBox(
+            key: iconPackNameConfirmKey,
+            height: 50,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: LcbColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: _save,
+              child: const Text('保存'),
+            ),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        TextButton(onPressed: _save, child: const Text('保存')),
-      ],
     );
   }
 }

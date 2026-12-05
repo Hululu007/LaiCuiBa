@@ -12,6 +12,12 @@ import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/icon_packs.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/ui/pages/settings_page.dart'
+    show
+        iconPackNameCloseKey,
+        iconPackNameConfirmKey,
+        iconPackNameFieldKey,
+        iconPackNameShellKey;
 import 'package:lai_cui_ba/ui/widgets/source_icon_picker.dart';
 
 Directory _dir() => Directory.systemTemp.createTempSync('lcb_iconui_');
@@ -124,6 +130,17 @@ void main() {
     await tester.tap(find.text('猫咪'));
     await tester.pumpAndSettle();
     expect(find.text('图标包名称'), findsOneWidget);
+    // 命名弹框走统一外壳：558 白卡 + 右上关闭钮 + 49px 输入框 + 整条 50px 保存。
+    expect(find.byKey(iconPackNameShellKey), findsOneWidget);
+    expect(find.byKey(iconPackNameCloseKey), findsOneWidget);
+    expect(
+      tester.widget<Container>(find.byKey(iconPackNameShellKey))
+          .constraints?.maxWidth,
+      558,
+    );
+    expect(tester.getRect(find.byKey(iconPackNameFieldKey)).height, 49);
+    expect(tester.getRect(find.byKey(iconPackNameConfirmKey)).height, 50);
+    expect(find.widgetWithText(TextButton, '取消'), findsNothing);
     await tester.enterText(find.byType(TextField).last, '我的猫');
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
