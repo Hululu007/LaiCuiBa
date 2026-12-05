@@ -395,26 +395,19 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
                   Row(
                     children: [
                       Expanded(
-                        child: FilledButton(
+                        child: LcbDialogButton(
+                          label: '取消',
                           onPressed: () => Navigator.of(context).pop(),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFFE4E4E7),
-                            foregroundColor: const Color(0xFF1D1D1F),
-                            minimumSize: const Size.fromHeight(50),
-                          ),
-                          child: const Text('取消'),
+                          fill: const Color(0xFFE4E4E7),
+                          foreground: const Color(0xFF1D1D1F),
                         ),
                       ),
                       const SizedBox(width: 13),
                       Expanded(
-                        child: FilledButton(
-                          onPressed: () => _openBrowser(_device!.authorizationUrl),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFF9186C2),
-                            foregroundColor: Colors.white,
-                            minimumSize: const Size.fromHeight(50),
-                          ),
-                          child: const Text('打开授权页'),
+                        child: LcbDialogButton(
+                          label: '打开授权页',
+                          onPressed: () =>
+                              _openBrowser(_device!.authorizationUrl),
                         ),
                       ),
                     ],
@@ -572,26 +565,18 @@ class _BangumiLoginDialogState extends State<_BangumiLoginDialog> {
           Row(
             children: [
               Expanded(
-                child: FilledButton(
+                child: LcbDialogButton(
+                  label: '取消',
                   onPressed: () => Navigator.of(context).pop(),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFE4E4E7),
-                    foregroundColor: const Color(0xFF1D1D1F),
-                    minimumSize: const Size.fromHeight(50),
-                  ),
-                  child: const Text('取消'),
+                  fill: const Color(0xFFE4E4E7),
+                  foreground: const Color(0xFF1D1D1F),
                 ),
               ),
               const SizedBox(width: 13),
               Expanded(
-                child: FilledButton(
+                child: LcbDialogButton(
+                  label: _verifying ? '验证中…' : '登录',
                   onPressed: _verifying ? null : _verify,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF9186C2),
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size.fromHeight(50),
-                  ),
-                  child: Text(_verifying ? '验证中…' : '登录'),
                 ),
               ),
             ],

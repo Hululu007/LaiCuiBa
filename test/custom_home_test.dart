@@ -7,6 +7,8 @@ import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/services/widgets/widget_center.dart';
 import 'package:lai_cui_ba/services/widgets/widget_models.dart';
+import 'package:lai_cui_ba/ui/custom/page_editor.dart'
+    show pageNameDialogFieldKey, pageNameDialogShellKey;
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -131,6 +133,26 @@ void main() {
     expect(find.text('页面名称'), findsOneWidget);
     expect(find.text('确定'), findsOneWidget);
     expect(find.text('完成'), findsNothing);
+    final nameShell = find.byKey(pageNameDialogShellKey);
+    expect(nameShell, findsOneWidget);
+    expect(tester.getRect(nameShell).width, 558);
+    final nameField = find.byKey(pageNameDialogFieldKey);
+    expect(tester.getRect(nameField).height, 49);
+    final nameFieldBox = tester.widget<Container>(nameField);
+    expect(
+      (nameFieldBox.decoration! as BoxDecoration).color,
+      const Color(0xFFEFEFF2),
+    );
+    final nameConfirm = tester.widget<ElevatedButton>(
+      find.ancestor(
+        of: find.text('确定'),
+        matching: find.byType(ElevatedButton),
+      ),
+    );
+    expect(
+      nameConfirm.style!.backgroundColor!.resolve({}),
+      const Color(0xFF9186C2),
+    );
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
 

@@ -412,7 +412,6 @@ class _AddressDialogState extends State<_AddressDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final buttonText = Theme.of(context).textTheme.labelLarge;
     return LcbDialogShell(
       shellKey: addressDialogShellKey,
       closeKey: addressDialogCloseKey,
@@ -458,27 +457,10 @@ class _AddressDialogState extends State<_AddressDialog> {
             ),
           ),
           const SizedBox(height: 22),
-          SizedBox(
+          LcbDialogButton(
             key: addressDialogConfirmKey,
-            height: 50,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: LcbColors.primary,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                textStyle: TextStyle(
-                  fontFamily: buttonText?.fontFamily,
-                  fontFamilyFallback: buttonText?.fontFamilyFallback,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-              child: const Text('导入'),
-            ),
+            label: '导入',
+            onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
           ),
         ],
       ),
@@ -513,7 +495,6 @@ class _GroupDialogState extends State<_GroupDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final buttonText = Theme.of(context).textTheme.labelLarge;
     return LcbDialogShell(
       shellKey: groupDialogShellKey,
       closeKey: groupDialogCloseKey,
@@ -548,27 +529,10 @@ class _GroupDialogState extends State<_GroupDialog> {
             ),
           ),
           const SizedBox(height: 22),
-          SizedBox(
+          LcbDialogButton(
             key: groupDialogConfirmKey,
-            height: 50,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: LcbColors.primary,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                textStyle: TextStyle(
-                  fontFamily: buttonText?.fontFamily,
-                  fontFamilyFallback: buttonText?.fontFamilyFallback,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              onPressed: () => Navigator.of(context).pop(_controller.text),
-              child: const Text('保存'),
-            ),
+            label: '保存',
+            onPressed: () => Navigator.of(context).pop(_controller.text),
           ),
         ],
       ),
@@ -638,7 +602,6 @@ class _ProxyDialogState extends State<_ProxyDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final buttonText = Theme.of(context).textTheme.labelLarge;
     return LcbDialogShell(
       shellKey: proxyDialogShellKey,
       closeKey: proxyDialogCloseKey,
@@ -677,32 +640,15 @@ class _ProxyDialogState extends State<_ProxyDialog> {
             ),
           ),
           const SizedBox(height: 20),
-          SizedBox(
+          LcbDialogButton(
             key: proxyDialogConfirmKey,
-            height: 50,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: LcbColors.primary,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                textStyle: TextStyle(
-                  fontFamily: buttonText?.fontFamily,
-                  fontFamilyFallback: buttonText?.fontFamilyFallback,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
+            label: '保存',
+            onPressed: () => Navigator.of(context).pop(
+              WidgetProxy(
+                url: _url.text.trim(),
+                username: _user.text.trim(),
+                password: _pass.text,
               ),
-              onPressed: () => Navigator.of(context).pop(
-                WidgetProxy(
-                  url: _url.text.trim(),
-                  username: _user.text.trim(),
-                  password: _pass.text,
-                ),
-              ),
-              child: const Text('保存'),
             ),
           ),
         ],

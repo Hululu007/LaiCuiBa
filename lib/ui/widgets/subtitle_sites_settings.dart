@@ -242,21 +242,10 @@ class _SubtitleSiteDialogState extends State<_SubtitleSiteDialog> {
             controller: _url,
           ),
           const SizedBox(height: 22),
-          SizedBox(
+          LcbDialogButton(
             key: subtitleSiteDialogConfirmKey,
-            height: 50,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: LcbColors.primary,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: _save,
-              child: const Text('保存'),
-            ),
+            label: '保存',
+            onPressed: _save,
           ),
         ],
       ),

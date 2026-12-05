@@ -61,7 +61,7 @@ import '../custom/page_editor.dart'
     show PageEditorContent, PageEditorController;
 import '../custom/widgets_settings_page.dart';
 import '../../services/backup.dart' show BackupItem, LcbBackup;
-import '../widgets/lcb_dialog_shell.dart' show LcbDialogShell;
+import '../widgets/lcb_dialog_shell.dart' show LcbDialogButton, LcbDialogShell;
 import '../widgets/account_settings.dart'
     show
         AccountSettingsContent,
@@ -4916,23 +4916,12 @@ class _IconPackUrlDialogState extends State<_IconPackUrlDialog> {
               ),
             ),
             const SizedBox(height: 16),
-            SizedBox(
-              height: 50,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: LcbColors.primaryDim,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: () {
-                  final value = _controller.text.trim();
-                  if (value.isNotEmpty) Navigator.of(context).pop(value);
-                },
-                child: const Text('读取图标包'),
-              ),
+            LcbDialogButton(
+              label: '读取图标包',
+              onPressed: () {
+                final value = _controller.text.trim();
+                if (value.isNotEmpty) Navigator.of(context).pop(value);
+              },
             ),
           ],
         ),
@@ -5018,21 +5007,10 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
             ),
           ),
           const SizedBox(height: 22),
-          SizedBox(
+          LcbDialogButton(
             key: iconPackNameConfirmKey,
-            height: 50,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: LcbColors.primary,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: _save,
-              child: const Text('保存'),
-            ),
+            label: '保存',
+            onPressed: _save,
           ),
         ],
       ),
@@ -5091,18 +5069,9 @@ class _PlatformLimitDialogState extends State<_PlatformLimitDialog> {
               ),
             ),
             const SizedBox(height: 22),
-            SizedBox(
-              height: 50,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: LcbColors.primaryDim,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                onPressed: () => Navigator.of(context).pop(_controller.text),
-                child: const Text('完成'),
-              ),
+            LcbDialogButton(
+              label: '完成',
+              onPressed: () => Navigator.of(context).pop(_controller.text),
             ),
           ],
         ),
@@ -5137,7 +5106,6 @@ class _WidgetAddressDialogState extends State<_WidgetAddressDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final buttonText = Theme.of(context).textTheme.labelLarge;
     return LcbDialogShell(
       shellKey: widgetAddressDialogShellKey,
       closeKey: widgetAddressDialogCloseKey,
@@ -5183,27 +5151,10 @@ class _WidgetAddressDialogState extends State<_WidgetAddressDialog> {
             ),
           ),
           const SizedBox(height: 22),
-          SizedBox(
+          LcbDialogButton(
             key: widgetAddressDialogConfirmKey,
-            height: 50,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: LcbColors.primary,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                textStyle: TextStyle(
-                  fontFamily: buttonText?.fontFamily,
-                  fontFamilyFallback: buttonText?.fontFamilyFallback,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-              child: const Text('安装'),
-            ),
+            label: '安装',
+            onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
           ),
         ],
       ),
@@ -5326,21 +5277,10 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
             style: TextStyle(fontSize: 11.5, color: LcbColors.textSecondary),
           ),
           const SizedBox(height: 22),
-          SizedBox(
+          LcbDialogButton(
             key: aiTranslationDialogConfirmKey,
-            height: 50,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: LcbColors.primary,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: _save,
-              child: const Text('保存'),
-            ),
+            label: '保存',
+            onPressed: _save,
           ),
         ],
       ),

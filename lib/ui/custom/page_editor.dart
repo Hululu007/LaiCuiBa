@@ -47,12 +47,9 @@ Future<bool> showPageEditor(
             children: [
               PageEditorContent(page: page, controller: controller),
               const SizedBox(height: 16),
-              SizedBox(
-                height: 50,
-                child: FilledButton(
-                  onPressed: () => controller.save?.call(),
-                  child: const Text('保存'),
-                ),
+              LcbDialogButton(
+                label: '保存',
+                onPressed: () => controller.save?.call(),
               ),
             ],
           ),
@@ -679,6 +676,10 @@ class _PackIconTile extends StatelessWidget {
   );
 }
 
+/// 1.1.9「页面名称」弹框的样式断言锚点。
+const pageNameDialogShellKey = Key('page_name_dialog_shell');
+const pageNameDialogFieldKey = Key('page_name_dialog_field');
+
 /// 1.1.9「页面名称」弹框：灰底输入框带清除按钮，整条紫色「确定」。
 class _PageNameDialog extends StatefulWidget {
   const _PageNameDialog({required this.initial});
@@ -702,56 +703,63 @@ class _PageNameDialogState extends State<_PageNameDialog> {
   @override
   Widget build(BuildContext context) {
     return LcbDialogShell(
+      shellKey: pageNameDialogShellKey,
       title: '页面名称',
-      width: 460,
+      width: 558,
       bottomPadding: 20,
       child: Padding(
         padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextField(
-                controller: _controller,
-                autofocus: true,
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: const Color(0xFFF6F6F8),
-                  isDense: true,
-                  border: const OutlineInputBorder(
-                    borderSide: BorderSide.none,
-                    borderRadius: BorderRadius.all(Radius.circular(10)),
+            Container(
+              key: pageNameDialogFieldKey,
+              height: 49,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFEFF2),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
                   ),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                  suffixIcon: _controller.text.isEmpty
-                      ? null
-                      : GestureDetector(
-                          onTap: () => setState(() => _controller.clear()),
-                          child: const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: Icon(
-                              Icons.cancel,
-                              size: 16,
-                              color: LcbColors.settingsQuiet,
-                            ),
-                          ),
+                  if (_controller.text.isNotEmpty)
+                    GestureDetector(
+                      onTap: () => setState(() => _controller.clear()),
+                      behavior: HitTestBehavior.opaque,
+                      child: const Padding(
+                        padding: EdgeInsets.all(6),
+                        child: Icon(
+                          Icons.cancel,
+                          size: 16,
+                          color: LcbColors.settingsQuiet,
                         ),
-                ),
-                onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                ],
               ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () =>
-                      Navigator.of(context).pop(_controller.text.trim()),
-                  child: const Text('确定'),
-                ),
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 16),
+            LcbDialogButton(
+              label: '确定',
+              onPressed: () =>
+                  Navigator.of(context).pop(_controller.text.trim()),
+            ),
+          ],
         ),
+      ),
     );
   }
 }

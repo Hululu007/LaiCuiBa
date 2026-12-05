@@ -7,6 +7,8 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
+
 class LcbDialogShell extends StatelessWidget {
   const LcbDialogShell({
     super.key,
@@ -142,4 +144,59 @@ class LcbDialogShell extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// 1.1.9 弹框底部整条按钮的统一实现。
+///
+/// 原版量取：高 50、圆角 12、填充 `#9186C2`、白色 16 粗体。之前各弹框
+/// 直接写 `FilledButton`/`ElevatedButton`，有的落到主题默认 `#7B68EE` 和
+/// 胶囊圆角，有的高 40，和原版对不上；统一走这里后只保留文案差异。
+class LcbDialogButton extends StatelessWidget {
+  const LcbDialogButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.height = 50,
+    this.fill = LcbColors.primaryDim,
+    this.foreground = Colors.white,
+    this.radius = 12,
+    this.fontSize = 16,
+    this.fontWeight = FontWeight.w700,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final double height;
+  final Color fill;
+  final Color foreground;
+  final double radius;
+  final double fontSize;
+  final FontWeight fontWeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = DefaultTextStyle.of(context).style;
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      child: ElevatedButton(
+        onPressed: onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: fill,
+          foregroundColor: foreground,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(radius),
+          ),
+          textStyle: TextStyle(
+            fontFamily: base.fontFamily,
+            fontFamilyFallback: base.fontFamilyFallback,
+            fontSize: fontSize,
+            fontWeight: fontWeight,
+          ),
+        ),
+        child: Text(label),
+      ),
+    );
+  }
 }
