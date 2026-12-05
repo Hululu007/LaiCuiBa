@@ -14,6 +14,7 @@ import '../../services/tmdb.dart';
 import '../../services/widgets/widget_center.dart';
 import '../../services/widgets/widget_models.dart';
 import 'section_wizard.dart';
+import '../widgets/lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
 
@@ -34,24 +35,28 @@ Future<bool> showPageEditor(
     barrierColor: const Color(0x60000000),
     builder: (ctx) {
       controller.onSaved = () => Navigator.of(ctx).pop(true);
-      return AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text(page == null ? '新建页面' : '编辑页面'),
-        content: SizedBox(
-          width: 620,
-          child: PageEditorContent(page: page, controller: controller),
+      return LcbDialogShell(
+        title: page == null ? '新建页面' : '编辑页面',
+        width: 620,
+        bottomPadding: 20,
+        child: Padding(
+          padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PageEditorContent(page: page, controller: controller),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 50,
+                child: FilledButton(
+                  onPressed: () => controller.save?.call(),
+                  child: const Text('保存'),
+                ),
+              ),
+            ],
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => controller.save?.call(),
-            child: const Text('保存'),
-          ),
-        ],
       );
     },
   );
@@ -451,34 +456,17 @@ class _IconSourceDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.white,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      child: SizedBox(
-        width: 460,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 18, 20, 22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Text(
-                    '页面图标',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: LcbColors.text,
-                    ),
-                  ),
-                  const Spacer(),
-                  _DialogClose(onTap: () => Navigator.of(context).pop()),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Container(
+    return LcbDialogShell(
+      title: '页面图标',
+      width: 460,
+      bottomPadding: 20,
+      child: Padding(
+        padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
                 decoration: BoxDecoration(
                   color: const Color(0xFFF6F6F8),
                   borderRadius: BorderRadius.circular(14),
@@ -503,11 +491,10 @@ class _IconSourceDialog extends StatelessWidget {
                           color: Color(0xFFECECF0),
                         ),
                     ],
-                  ],
-                ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -535,30 +522,6 @@ class _SourceChoice extends StatelessWidget {
             style: const TextStyle(fontSize: 14.5, color: LcbColors.text),
           ),
         ),
-      ),
-    ),
-  );
-}
-
-class _DialogClose extends StatelessWidget {
-  const _DialogClose({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: onTap,
-    child: Container(
-      width: 28,
-      height: 28,
-      decoration: const BoxDecoration(
-        color: Color(0xFFF1F1F4),
-        shape: BoxShape.circle,
-      ),
-      child: const Icon(
-        Icons.close,
-        size: 15,
-        color: LcbColors.settingsQuiet,
       ),
     ),
   );
@@ -596,34 +559,17 @@ class _IconPackDialogState extends State<_IconPackDialog> {
               icon.id.toLowerCase().contains(_filter),
         )
         .toList();
-    return Dialog(
-      backgroundColor: Colors.white,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+    return LcbDialogShell(
+      title: '图标包',
+      width: 560,
+      bottomPadding: 18,
       child: SizedBox(
-        width: 560,
         height: 540,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 18, 18, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Text(
-                    '图标包',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: LcbColors.text,
-                    ),
-                  ),
-                  const Spacer(),
-                  _DialogClose(onTap: () => Navigator.of(context).pop()),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Container(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: LcbDialogShell.titleGap),
+            Container(
                 width: double.infinity,
                 height: 40,
                 alignment: Alignment.center,
@@ -687,7 +633,6 @@ class _IconPackDialogState extends State<_IconPackDialog> {
             ],
           ),
         ),
-      ),
     );
   }
 }
@@ -756,34 +701,17 @@ class _PageNameDialogState extends State<_PageNameDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.white,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      child: SizedBox(
-        width: 460,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 18, 20, 22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Text(
-                    '页面名称',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: LcbColors.text,
-                    ),
-                  ),
-                  const Spacer(),
-                  _DialogClose(onTap: () => Navigator.of(context).pop()),
-                ],
-              ),
-              const SizedBox(height: 16),
-              TextField(
+    return LcbDialogShell(
+      title: '页面名称',
+      width: 460,
+      bottomPadding: 20,
+      child: Padding(
+        padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
                 controller: _controller,
                 autofocus: true,
                 decoration: InputDecoration(
@@ -824,7 +752,6 @@ class _PageNameDialogState extends State<_PageNameDialog> {
             ],
           ),
         ),
-      ),
     );
   }
 }
