@@ -265,6 +265,15 @@ void main() {
     );
     await tester.tap(find.text('打开搜索'));
     await tester.pumpAndSettle();
+    // 统一外壳：1.1.9「搜索作品」标题 + 24px 灰圆关闭钮在最右。
+    expect(find.byKey(WidgetSearchDialog.shellKey), findsOneWidget);
+    expect(find.text('搜索作品 · 测试组件'), findsOneWidget);
+    expect(find.byKey(WidgetSearchDialog.closeKey), findsOneWidget);
+    final shell = tester.getRect(find.byKey(WidgetSearchDialog.shellKey));
+    final close = tester.getRect(find.byKey(WidgetSearchDialog.closeKey));
+    expect(shell.width, 558);
+    expect(close.right, lessThan(shell.right));
+    expect(shell.right - close.right, lessThan(24));
     expect(find.text('关键词'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).first, '海');

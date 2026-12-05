@@ -1,14 +1,17 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/detail_nav.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/widgets/widget_models.dart';
+import '../widgets/lcb_dialog_shell.dart';
 import 'section_data.dart';
 
 /// 组件自带的搜索：参数表单直接来自 `WidgetMetadata.modules[].params`，
 /// 不替组件发明搜索协议。空结果和报错都原样显示，不塞假片单。
+///
+/// 1.1.9 明文用「搜索作品」作这类弹框的标题；外壳、浅灰表单、整条紫按钮
+/// 全部走 [LcbDialogShell] 的通用样式，不再单独拼裸 Dialog。
 class WidgetSearchDialog extends StatefulWidget {
   const WidgetSearchDialog({
     super.key,
@@ -16,6 +19,10 @@ class WidgetSearchDialog extends StatefulWidget {
     required this.widget,
     required this.module,
   });
+
+  static const shellKey = Key('widget_search_dialog_shell');
+  static const closeKey = Key('widget_search_dialog_close');
+  static const confirmKey = Key('widget_search_dialog_confirm');
 
   final PageSection section;
   final WidgetInfo widget;
@@ -55,40 +62,72 @@ class _WidgetSearchDialogState extends State<WidgetSearchDialog> {
     final name = '${param['name'] ?? ''}';
     final type = '${param['type'] ?? 'string'}';
     final label = '${param['label'] ?? param['title'] ?? name}';
+    final input = InputDecoration(
+      hintText: label,
+      hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF98989D)),
+      border: InputBorder.none,
+      isDense: true,
+      contentPadding: EdgeInsets.zero,
+    );
     if (type == 'boolean') {
-      return SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: Text(label, style: const TextStyle(fontSize: 13)),
-        value: _values[name] == true,
-        onChanged: (value) => setState(() => _values[name] = value),
+      return SizedBox(
+        height: 44,
+        child: Row(
+          children: [
+            Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
+            Switch(
+              value: _values[name] == true,
+              onChanged: (value) => setState(() => _values[name] = value),
+            ),
+          ],
+        ),
       );
     }
     if (type == 'enum' || type == 'enumeration') {
       final options = (param['enumOptions'] ?? param['enumValues'] ?? [])
           as List<dynamic>;
-      return DropdownButtonFormField<String>(
-        initialValue: '${_values[name] ?? ''}',
-        isDense: true,
-        decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
-        items: [
-          for (final option in options)
-            DropdownMenuItem<String>(
-              value: '${option is Map ? option['value'] : option}',
-              child: Text('${option is Map ? option['title'] ?? option['value'] : option}'),
-            ),
-        ],
-        onChanged: (value) => setState(() => _values[name] = value),
+      return Container(
+        height: 44,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEFEFF2),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: DropdownButton<String>(
+          value: '${_values[name] ?? ''}',
+          isExpanded: true,
+          underline: const SizedBox(),
+          icon: const Icon(Icons.arrow_drop_down, size: 18),
+          items: [
+            for (final option in options)
+              DropdownMenuItem<String>(
+                value: '${option is Map ? option['value'] : option}',
+                child: Text(
+                  '${option is Map ? option['title'] ?? option['value'] : option}',
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+          ],
+          onChanged: (value) => setState(() => _values[name] = value),
+        ),
       );
     }
-    return TextField(
-      controller: _controllers[name],
-      keyboardType: type == 'number' ? TextInputType.number : TextInputType.text,
-      decoration: InputDecoration(
-        labelText: label,
-        isDense: true,
-        border: const OutlineInputBorder(),
+    return Container(
+      height: 44,
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEFEFF2),
+        borderRadius: BorderRadius.circular(12),
       ),
-      onChanged: (value) => setState(() => _values[name] = value),
+      child: TextField(
+        controller: _controllers[name],
+        keyboardType:
+            type == 'number' ? TextInputType.number : TextInputType.text,
+        decoration: input,
+        style: const TextStyle(fontSize: 13, color: Color(0xFF1D1D1F)),
+        onChanged: (value) => setState(() => _values[name] = value),
+      ),
     );
   }
 
@@ -117,101 +156,103 @@ class _WidgetSearchDialogState extends State<WidgetSearchDialog> {
           type == 'boolean' ||
           type == 'language';
     }).toList();
-    return Dialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: SizedBox(
-        width: 560,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 18, 18, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${widget.widget.displayName} · ${widget.module.title}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: LcbColors.text,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(CupertinoIcons.xmark, size: 15),
-                    splashRadius: 16,
-                  ),
-                ],
+    final buttonText = Theme.of(context).textTheme.labelLarge;
+    return LcbDialogShell(
+      shellKey: WidgetSearchDialog.shellKey,
+      closeKey: WidgetSearchDialog.closeKey,
+      title: '搜索作品 · ${widget.widget.displayName}',
+      bottomPadding: 20,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: LcbDialogShell.titleGap),
+          if (visible.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                '这个数据源没有可填写的搜索参数',
+                style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
               ),
-              const SizedBox(height: 10),
-              if (visible.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    '这个数据源没有可填写的搜索参数',
-                    style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
-                  ),
+            ),
+          for (final param in visible) ...[
+            _field(param),
+            const SizedBox(height: 10),
+          ],
+          const SizedBox(height: 6),
+          SizedBox(
+            key: WidgetSearchDialog.confirmKey,
+            height: 50,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: LcbColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
-              for (final param in visible) ...[
-                _field(param),
-                const SizedBox(height: 10),
-              ],
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: _busy ? null : _search,
-                  child: Text(_busy ? '搜索中' : '搜索'),
+                textStyle: TextStyle(
+                  fontFamily: buttonText?.fontFamily,
+                  fontFamilyFallback: buttonText?.fontFamilyFallback,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-              if (_answer != null) ...[
-                const SizedBox(height: 14),
-                const Divider(height: 1),
-                const SizedBox(height: 8),
-                if (_answer!.failed)
-                  Text(
-                    _answer!.error ?? '',
-                    style: const TextStyle(fontSize: 13, color: LcbColors.sysRed),
-                  )
-                else if (_answer!.items.isEmpty)
-                  const Text(
-                    '没有找到相关内容',
-                    style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
-                  )
-                else
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 320),
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: _answer!.items.length,
-                      itemBuilder: (_, index) {
-                        final item = _answer!.items[index];
-                        return ListTile(
-                          dense: true,
-                          title: Text(item.title, style: const TextStyle(fontSize: 13.5)),
-                          subtitle: item.subtitle == null
-                              ? null
-                              : Text(
-                                  item.subtitle!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 11.5),
-                                ),
-                          onTap: () {
-                            Navigator.of(context).pop();
-                            LcbDetailScope.openOf(context, item);
-                          },
-                        );
-                      },
-                    ),
-                  ),
-              ],
-            ],
+              onPressed: _busy ? null : _search,
+              child: Text(_busy ? '搜索中' : '搜索'),
+            ),
           ),
-        ),
+          if (_answer != null) ...[
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 8),
+            if (_answer!.failed)
+              Text(
+                _answer!.error ?? '',
+                style: const TextStyle(fontSize: 13, color: LcbColors.sysRed),
+              )
+            else if (_answer!.items.isEmpty)
+              const Text(
+                '没有找到相关内容',
+                style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
+              )
+            else
+              // 外壳是透明 Dialog + 白 Container，ListTile 需要自己的
+              // Material，否则点击水波被白底盖住（Flutter 会直接断言）。
+              Material(
+                color: Colors.transparent,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 240),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: _answer!.items.length,
+                    itemBuilder: (_, index) {
+                      final item = _answer!.items[index];
+                      return ListTile(
+                        dense: true,
+                        title: Text(
+                          item.title,
+                          style: const TextStyle(fontSize: 13.5),
+                        ),
+                        subtitle: item.subtitle == null
+                            ? null
+                            : Text(
+                                item.subtitle!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          LcbDetailScope.openOf(context, item);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ),
+          ],
+        ],
       ),
     );
   }
