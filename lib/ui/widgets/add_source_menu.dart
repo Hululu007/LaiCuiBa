@@ -230,7 +230,7 @@ class _ImportGroupFormState extends State<_ImportGroupForm> {
             style: _noteStyle.copyWith(fontSize: 13, height: 1.6),
           ),
           const SizedBox(height: 14),
-          _Field(
+          LcbDialogField(
             controller: _group,
             hint: '分组名称（留空按类型自动分组）',
             icon: CupertinoIcons.folder,
@@ -267,9 +267,9 @@ class _ImportGroupFormState extends State<_ImportGroupForm> {
             ),
           ],
           const SizedBox(height: 14),
-          _PrimaryButton(
+          LcbDialogButton(
             label: '导入 ${widget.count} 个资源',
-            onTap: () => Navigator.of(context).pop(_group.text.trim()),
+            onPressed: () => Navigator.of(context).pop(_group.text.trim()),
           ),
         ],
       ),
@@ -281,7 +281,7 @@ class _ImportGroupFormState extends State<_ImportGroupForm> {
 // Forms
 // ---------------------------------------------------------------------------
 
-const _sheetWidth = 520.0;
+const _sheetWidth = 558.0;
 
 Widget _sheet({required String title, required Widget child}) => LcbDialogShell(
   title: title,
@@ -294,7 +294,13 @@ Widget _sheet({required String title, required Widget child}) => LcbDialogShell(
       constraints: BoxConstraints(maxHeight: constraints.maxHeight),
       child: SingleChildScrollView(
         child: Padding(
-          padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
+          // 原版灰底输入行距白卡左右各 20：外壳已占 16，这里再补 4。
+          padding: const EdgeInsets.fromLTRB(
+            4,
+            LcbDialogShell.titleGap,
+            4,
+            0,
+          ),
           child: child,
         ),
       ),
@@ -302,91 +308,10 @@ Widget _sheet({required String title, required Widget child}) => LcbDialogShell(
   ),
 );
 
-class _Field extends StatelessWidget {
-  const _Field({
-    required this.controller,
-    required this.hint,
-    this.icon,
-    this.obscure = false,
-    this.onChanged,
-  });
-
-  final TextEditingController controller;
-  final String hint;
-  final IconData? icon;
-  final bool obscure;
-
-  /// The primary button's enabled state is derived from the fields, so editing
-  /// one has to rebuild the sheet.
-  final ValueChanged<String>? onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      obscureText: obscure,
-      onChanged: onChanged,
-      cursorColor: LcbColors.primary,
-      style: const TextStyle(fontSize: 14, height: 1.3, color: LcbColors.text),
-      decoration: InputDecoration(
-        isDense: true,
-        filled: true,
-        fillColor: LcbColors.searchFill,
-        hintText: hint,
-        hintStyle: const TextStyle(fontSize: 14, color: LcbColors.textTertiary),
-        prefixIcon: icon == null
-            ? null
-            : Icon(icon, size: 16, color: LcbColors.textTertiary),
-        prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 0),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide.none,
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 11,
-        ),
-      ),
-    );
-  }
-}
-
-class _PrimaryButton extends StatelessWidget {
-  const _PrimaryButton({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    return RemoteGestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        height: 42,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: enabled ? LcbColors.primary : LcbColors.primaryContainer,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: enabled ? Colors.white : LcbColors.primaryDim,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 const _noteStyle = TextStyle(
   fontSize: 11.5,
   height: 1.5,
-  color: LcbColors.textTertiary,
+  color: LcbColors.settingsQuiet,
 );
 
 /// A name + address form. Used by TVBox 地址 and 直播频道, where all this build
@@ -442,12 +367,11 @@ class _UrlFormState extends State<_UrlForm> {
     super.dispose();
   }
 
-  bool get _ready => _url.text.trim().isNotEmpty;
-
   Future<void> _save() async {
     final store = StoreScope.of(context);
     final url = _url.text.trim();
     final name = _name.text.trim();
+    if (url.isEmpty) return;
     // 影视源表单也收猫源订阅：地址是 .md5 / index.js 时落 cat，身份当场说真话，
     // 不必等检测或迁移再来纠正。其余表单（直播/挂载）的 type 原样保留。
     final type = widget.type == 'tvbox' && isCatBundleAddress(url)
@@ -479,22 +403,22 @@ class _UrlFormState extends State<_UrlForm> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _Field(
+          LcbDialogField(
             controller: _name,
             hint: widget.nameHint,
             icon: CupertinoIcons.at,
           ),
           const SizedBox(height: 12),
-          _Field(
+          LcbDialogField(
             controller: _url,
             hint: widget.urlHint,
             icon: CupertinoIcons.link,
             onChanged: (_) => setState(() {}),
           ),
-          const SizedBox(height: 10),
-          Text(widget.note, style: _noteStyle),
           const SizedBox(height: 12),
-          _PrimaryButton(label: '添加', onTap: _ready ? _save : null),
+          LcbDialogButton(label: '添加', onPressed: _save),
+          const SizedBox(height: 10),
+          LcbDialogNote(text: widget.note),
         ],
       ),
     );
@@ -546,7 +470,6 @@ class _ServerFormState extends State<_ServerForm> {
     super.dispose();
   }
 
-  bool get _ready => _url.text.trim().isNotEmpty && !_busy;
   bool _busy = false;
   String? _error;
 
@@ -564,6 +487,11 @@ class _ServerFormState extends State<_ServerForm> {
     final user = _user.text.trim();
     final password = _password.text;
 
+    if (_busy) return;
+    if (url.isEmpty) {
+      setState(() => _error = '要填服务器地址');
+      return;
+    }
     if (widget.type != 'webdav' && (user.isEmpty || password.isEmpty)) {
       setState(() => _error = '要填账号和密码才能登录，密码不会被保存');
       return;
@@ -672,42 +600,48 @@ class _ServerFormState extends State<_ServerForm> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _Field(controller: _name, hint: '名称（可不填）', icon: CupertinoIcons.at),
+          LcbDialogField(
+            controller: _name,
+            hint: '名称（可不填）',
+            icon: CupertinoIcons.at,
+          ),
           const SizedBox(height: 12),
-          _Field(
+          LcbDialogField(
             controller: _url,
             hint: '服务器地址，例如 ${widget.hint}',
             icon: CupertinoIcons.link,
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 12),
-          _Field(
+          LcbDialogField(
             controller: _user,
             hint: '用户名（可不填）',
             icon: CupertinoIcons.person,
           ),
           const SizedBox(height: 12),
-          _Field(
+          LcbDialogField(
             controller: _password,
             hint: widget.type == 'webdav' ? '密码（保存在本机配置里，用于每次访问）' : '密码（不保存）',
             icon: CupertinoIcons.lock,
-            obscure: true,
+            obscureText: true,
+          ),
+          const SizedBox(height: 12),
+          LcbDialogButton(
+            label: _busy ? (widget.type == 'webdav' ? '正在连接…' : '正在登录…') : '添加',
+            onPressed: _save,
           ),
           const SizedBox(height: 10),
-          const Text('点「添加」时会真正登录一次；成功后只保存登录令牌，密码不写入本机。', style: _noteStyle),
+          const LcbDialogNote(
+            text: '点「添加」时会真正登录一次；成功后只保存登录令牌，密码不写入本机。',
+          ),
           if (_error != null) ...[
             const SizedBox(height: 8),
-            Text(
-              _error!,
+            LcbDialogNote(
               key: const ValueKey('server-form-error'),
-              style: _noteStyle.copyWith(color: LcbColors.sysRed),
+              text: _error!,
+              color: LcbColors.sysRed,
             ),
           ],
-          const SizedBox(height: 12),
-          _PrimaryButton(
-            label: _busy ? (widget.type == 'webdav' ? '正在连接…' : '正在登录…') : '添加',
-            onTap: _ready ? _save : null,
-          ),
         ],
       ),
     );

@@ -200,3 +200,94 @@ class LcbDialogButton extends StatelessWidget {
     );
   }
 }
+
+/// 1.1.9 弹框里的灰底输入行：49px 高、`#EFEFF2` 底、13px 圆角。
+///
+/// 底色由外层 Container 兜住：直接给 TextField 设 `filled` + `isDense` 时
+/// 真正画出来的底色只有文字那一行，量出来远不到 49px。TextField 透明叠加
+/// 在外层容器里，图标与文字还在原来的 12/40 缩进上。
+class LcbDialogField extends StatelessWidget {
+  const LcbDialogField({
+    super.key,
+    required this.controller,
+    required this.hint,
+    this.icon,
+    this.obscureText = false,
+    this.maxLines = 1,
+    this.height = 49,
+    this.autofocus = false,
+    this.onChanged,
+  });
+
+  final TextEditingController controller;
+  final String hint;
+  final IconData? icon;
+  final bool obscureText;
+  final int maxLines;
+  final double height;
+  final bool autofocus;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: height,
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: LcbColors.searchFill,
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: TextField(
+        controller: controller,
+        obscureText: obscureText,
+        maxLines: obscureText ? 1 : maxLines,
+        autofocus: autofocus,
+        onChanged: onChanged,
+        cursorColor: LcbColors.primary,
+        style: const TextStyle(fontSize: 14, height: 1.3, color: LcbColors.text),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: hint,
+          hintStyle: const TextStyle(
+            fontSize: 14,
+            color: LcbColors.textTertiary,
+          ),
+          prefixIcon: icon == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Icon(icon, size: 16, color: LcbColors.textTertiary),
+                ),
+          prefixIconConstraints:
+              const BoxConstraints(minWidth: 28, minHeight: 0),
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: EdgeInsets.zero,
+          filled: false,
+        ),
+      ),
+    );
+  }
+}
+
+/// 1.1.9 表单按钮下方的两行说明：11.5px、`#6E6E73`、居中。
+/// 原版把说明放在按钮下面而不是上面，文字本身也是 settings 行注的颜色。
+class LcbDialogNote extends StatelessWidget {
+  const LcbDialogNote({
+    super.key,
+    required this.text,
+    this.color = LcbColors.settingsQuiet,
+  });
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    textAlign: TextAlign.center,
+    style: TextStyle(fontSize: 11.5, height: 1.5, color: color),
+  );
+}

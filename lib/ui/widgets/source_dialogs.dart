@@ -448,95 +448,10 @@ Widget _sheet({
     shellKey: cardKey,
     bottomPadding: 0,
     child: Padding(
-      padding: padding ?? const EdgeInsets.fromLTRB(6, LcbDialogShell.titleGap, 0, 18),
+      padding: padding ?? const EdgeInsets.fromLTRB(4, LcbDialogShell.titleGap, 4, 18),
       child: child,
     ),
   );
-}
-
-/// The rounded grey field the original uses for every text input in a sheet.
-class _Field extends StatelessWidget {
-  const _Field({
-    required this.controller,
-    required this.hint,
-    this.icon,
-    this.maxLines = 1,
-    this.height,
-    this.onChanged,
-    this.autofocus = false,
-  });
-
-  final TextEditingController controller;
-  final String hint;
-  final IconData? icon;
-  final int maxLines;
-  final double? height;
-  final ValueChanged<String>? onChanged;
-  final bool autofocus;
-
-  @override
-  Widget build(BuildContext context) {
-    final field = TextField(
-      controller: controller,
-      maxLines: maxLines,
-      autofocus: autofocus,
-      onChanged: onChanged,
-      cursorColor: LcbColors.primary,
-      style: const TextStyle(fontSize: 14, height: 1.3, color: LcbColors.text),
-      decoration: InputDecoration(
-        isDense: true,
-        filled: true,
-        fillColor: LcbColors.searchFill,
-        hintText: hint,
-        hintStyle: const TextStyle(fontSize: 14, color: LcbColors.textTertiary),
-        prefixIcon: icon == null
-            ? null
-            : Icon(icon, size: 16, color: LcbColors.textTertiary),
-        prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 0),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide.none,
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 11,
-        ),
-      ),
-    );
-    if (height == null) return field;
-    return SizedBox(height: height, child: field);
-  }
-}
-
-class _PrimaryButton extends StatelessWidget {
-  const _PrimaryButton({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    return RemoteGestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 42,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: enabled ? LcbColors.primary : LcbColors.primaryContainer,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: enabled ? Colors.white : LcbColors.primaryDim,
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 const _hintStyle = TextStyle(
@@ -616,18 +531,19 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
   @override
   Widget build(BuildContext context) {
     final result = _result;
-    final split = _split;
-    final ready = split != null ||
-        (result?.ok == true && result!.sites.isNotEmpty);
     return _sheet(
       title: '添加影视源',
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _Field(controller: _name, hint: '名称（可不填）', icon: CupertinoIcons.at),
+          LcbDialogField(
+            controller: _name,
+            hint: '名称（可不填）',
+            icon: CupertinoIcons.at,
+          ),
           const SizedBox(height: 12),
-          _Field(
+          LcbDialogField(
             controller: _text,
             hint: '粘贴配置内容：{"sites":[…] }、站点数组，或每行一个「名称\$地址」',
             maxLines: 8,
@@ -638,12 +554,11 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
           const SizedBox(height: 10),
           _ParsePreview(result: result, split: _split),
           const SizedBox(height: 12),
-          _PrimaryButton(label: '添加', onTap: ready ? _add : null),
+          LcbDialogButton(label: '添加', onPressed: _add),
           const SizedBox(height: 10),
-          const Text(
-            '配置在本地解析，不联网。解析出的站点会进入搜索与首页，'
-            '可在资源页的「编辑」里逐个关掉。',
-            style: _hintStyle,
+          const LcbDialogNote(
+            text: '配置在本地解析，不联网。解析出的站点会进入搜索与首页，'
+                '可在资源页的「编辑」里逐个关掉。',
           ),
         ],
       ),
