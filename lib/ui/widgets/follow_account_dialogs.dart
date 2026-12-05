@@ -12,6 +12,8 @@ import 'remote_dialog_scope.dart';
 
 const traktLoginShellKey = Key('trakt-login-shell');
 const traktLoginCloseKey = Key('trakt-login-close');
+const bangumiLoginShellKey = Key('bangumi-login-shell');
+const bangumiLoginCloseKey = Key('bangumi-login-close');
 
 /// 浏览器打开的可替换 seam：测试与无浏览器环境下不会真的唤起外部应用。
 void Function(String url)? followOpenBrowserOverride;
@@ -384,48 +386,86 @@ class _BangumiLoginDialogState extends State<_BangumiLoginDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('登录 Bangumi'),
-    content: SizedBox(
-      width: 400,
+  Widget build(BuildContext context) => LcbDialogShell(
+    title: '登录 Bangumi',
+    shellKey: bangumiLoginShellKey,
+    closeKey: bangumiLoginCloseKey,
+    bottomPadding: 20,
+    child: Padding(
+      padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
-            '在 bangumi.tv 网页登录后，到设置页创建一个个人令牌（Access Token），'
+            '在 bangumi.tv 网页登录后创建一个个人令牌（Access Token），'
             '粘贴到下面。令牌只保存在本机，不进备份。',
-            style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
+            style: TextStyle(fontSize: 13, color: Color(0xFF6E6E73)),
           ),
           const SizedBox(height: 16),
-          TextField(
-            controller: _controller,
-            obscureText: true,
-            decoration: const InputDecoration(
-              labelText: 'Access Token',
-              isDense: true,
-              border: OutlineInputBorder(),
+          // 输入框底色用外层 49px 容器兜住，TextField 透明叠加，
+          // 避免 InputDecorator 在 dense 布局下只画 20px 底色。
+          Container(
+            height: 49,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFEFF2),
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: TextField(
+              controller: _controller,
+              obscureText: true,
+              onSubmitted: (_) => _verify(),
+              decoration: const InputDecoration(
+                hintText: '粘贴 Access Token',
+                hintStyle: TextStyle(
+                  fontSize: 14,
+                  color: Color(0xFF98989D),
+                ),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+              style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
             ),
           ),
           if (_error != null) ...[
             const SizedBox(height: 10),
             Text(
               _error!,
-              style: const TextStyle(fontSize: 12.5, color: Colors.redAccent),
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFFFF3B30)),
             ),
           ],
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFE4E4E7),
+                    foregroundColor: const Color(0xFF1D1D1F),
+                    minimumSize: const Size.fromHeight(50),
+                  ),
+                  child: const Text('取消'),
+                ),
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _verifying ? null : _verify,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF9186C2),
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(50),
+                  ),
+                  child: Text(_verifying ? '验证中…' : '登录'),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        onPressed: _verifying ? null : _verify,
-        child: Text(_verifying ? '验证中…' : '登录'),
-      ),
-    ],
   );
 }
