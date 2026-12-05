@@ -8,6 +8,8 @@ import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/services/ui_locale.dart';
+import 'package:lai_cui_ba/ui/pages/settings_page.dart'
+    show widgetAddressDialogCloseKey, widgetAddressDialogShellKey;
 import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart'
     show LcbDialogShell;
 
@@ -769,9 +771,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('组件仓库尚未接入，暂不能查看内部数据源'), findsOneWidget);
 
-    // 地址导入是弹框，不是子页。
+    // 地址导入是弹框，不是子页；走与其它设置弹框一致的 LcbDialogShell。
     await tester.tap(find.text('从地址导入'));
     await tester.pumpAndSettle();
+    expect(find.byKey(widgetAddressDialogShellKey), findsOneWidget);
     expect(find.text('安装'), findsOneWidget);
     expect(
       find.text(
@@ -780,13 +783,13 @@ void main() {
       ),
       findsOneWidget,
     );
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.byIcon(Icons.close),
-      ),
-    );
+    final addrShell = tester.getRect(find.byKey(widgetAddressDialogShellKey));
+    final addrClose = tester.getRect(find.byKey(widgetAddressDialogCloseKey));
+    expect(addrShell.width, 558);
+    expect(addrShell.right - addrClose.right, lessThan(24));
+    await tester.tap(find.byKey(widgetAddressDialogCloseKey));
     await tester.pumpAndSettle();
+    expect(find.byKey(widgetAddressDialogShellKey), findsNothing);
 
     // 新建页面是设置子页，右上 ✓ 保存。
     await tester.tap(find.text('新建页面'));

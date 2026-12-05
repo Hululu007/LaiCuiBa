@@ -5221,7 +5221,14 @@ class _PlatformLimitDialogState extends State<_PlatformLimitDialog> {
   }
 }
 
+/// 组件「从地址导入」弹框的样式断言锚点。
+const widgetAddressDialogShellKey = Key('widget_address_dialog_shell');
+const widgetAddressDialogCloseKey = Key('widget_address_dialog_close');
+const widgetAddressDialogConfirmKey = Key('widget_address_dialog_confirm');
+const widgetAddressDialogFieldKey = Key('widget_address_dialog_field');
+
 /// 1.1.9「组件 → 从地址导入」弹框：说明 + 带链接图标的输入框 + 整条「安装」。
+/// 与自定义页面里的「导入组件仓库」共用 [LcbDialogShell] 统一外壳，不再单拼裸 Dialog。
 class _WidgetAddressDialog extends StatefulWidget {
   const _WidgetAddressDialog();
 
@@ -5239,92 +5246,79 @@ class _WidgetAddressDialogState extends State<_WidgetAddressDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: Colors.white,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-    titlePadding: const EdgeInsets.fromLTRB(24, 20, 18, 10),
-    title: Row(
-      children: [
-        const Expanded(
-          child: Text(
-            '从地址导入',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: LcbColors.text,
-            ),
-          ),
-        ),
-        GestureDetector(
-          onTap: () => Navigator.of(context).pop(),
-          child: Container(
-            width: 28,
-            height: 28,
-            decoration: const BoxDecoration(
-              color: Color(0xFFF2F2F7),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.close,
-              size: 14,
-              color: LcbColors.settingsQuiet,
-            ),
-          ),
-        ),
-      ],
-    ),
-    contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-    content: SizedBox(
-      width: 480,
+  Widget build(BuildContext context) {
+    final buttonText = Theme.of(context).textTheme.labelLarge;
+    return LcbDialogShell(
+      shellKey: widgetAddressDialogShellKey,
+      closeKey: widgetAddressDialogCloseKey,
+      title: '从地址导入',
+      bottomPadding: 20,
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const SizedBox(height: LcbDialogShell.titleGap),
           const Text(
             '填写组件脚本（.js / .rex）的地址，也可以是列出多个组件地址的 JSON 仓库索引。'
             'REXENC 模块会提交到 Rex 解密服务自动处理。只安装来源可信的组件：组件可以访问网络。',
             style: TextStyle(
               fontSize: 12.5,
               height: 1.45,
-              color: LcbColors.settingsQuiet,
+              color: LcbColors.textSecondary,
             ),
           ),
           const SizedBox(height: 14),
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            decoration: const InputDecoration(
-              filled: true,
-              fillColor: Color(0xFFF2F2F7),
-              hintText: 'https://example.com/widgets/demo.js',
-              prefixIcon: Icon(Icons.link, size: 17, color: Colors.grey),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.all(Radius.circular(10)),
-                borderSide: BorderSide.none,
+          Container(
+            key: widgetAddressDialogFieldKey,
+            height: 48,
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFEFF2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: TextField(
+              controller: _controller,
+              autofocus: true,
+              maxLines: 1,
+              decoration: const InputDecoration(
+                hintText: 'https://example.com/widgets/demo.js',
+                hintStyle: TextStyle(fontSize: 14, color: Color(0xFF98989D)),
+                icon: Icon(Icons.link, size: 17, color: Color(0xFF8E8E93)),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
               ),
-              isDense: true,
+              style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+            ),
+          ),
+          const SizedBox(height: 22),
+          SizedBox(
+            key: widgetAddressDialogConfirmKey,
+            height: 50,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: LcbColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                textStyle: TextStyle(
+                  fontFamily: buttonText?.fontFamily,
+                  fontFamilyFallback: buttonText?.fontFamilyFallback,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+              child: const Text('安装'),
             ),
           ),
         ],
       ),
-    ),
-    actionsPadding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
-    actions: [
-      SizedBox(
-        width: double.infinity,
-        child: FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: LcbColors.primaryDim,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-          child: const Text('安装'),
-        ),
-      ),
-    ],
-  );
+    );
+  }
 }
 
 /// 1.1.9「外观 → 语言」专用弹框。尺寸、圆角和分隔线缩进按原版截图取样：
