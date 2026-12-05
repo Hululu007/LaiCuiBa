@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/follow_client.dart';
+import '../../services/store.dart';
 import '../../services/system_browser.dart';
 import 'lcb_dialog_shell.dart';
 import 'remote_dialog_scope.dart';
@@ -15,8 +16,139 @@ const traktLoginCloseKey = Key('trakt-login-close');
 const bangumiLoginShellKey = Key('bangumi-login-shell');
 const bangumiLoginCloseKey = Key('bangumi-login-close');
 
+/// 追剧页空态「去登录」的平台选择弹框断言锚点。
+const loginPlatformShellKey = Key('login-platform-shell');
+const loginPlatformCloseKey = Key('login-platform-close');
+const loginPlatformTraktKey = Key('login-platform-trakt');
+const loginPlatformBangumiKey = Key('login-platform-bangumi');
+
 /// 浏览器打开的可替换 seam：测试与无浏览器环境下不会真的唤起外部应用。
 void Function(String url)? followOpenBrowserOverride;
+
+/// 追剧页空态「去登录」的平台选择弹框。
+///
+/// 1.1.9「选择平台」弹框（明文 46785 行）与详情页「追更平台」三卡片弹框同一
+/// 视觉语言：558 白卡 + 灰卡片分组 + 平台图标 + 真实登录状态 + 右箭头。这里
+/// 只放 Trakt / Bangumi 两张卡——此处没有作品上下文，不塞「手动搜索 / 短剧」
+/// 行。点整张卡返回对应平台，由调用方走真授权 / 真令牌校验；右上关闭钮是
+/// 唯一取消入口。状态全部读真实 store，不造假。
+Future<FollowPlatform?> showLoginPlatformDialog(
+  BuildContext context, {
+  required AppStore store,
+}) => showRemoteDialog<FollowPlatform>(
+  context: context,
+  builder: (_) => _LoginPlatformDialog(store: store),
+);
+
+class _LoginPlatformDialog extends StatelessWidget {
+  const _LoginPlatformDialog({required this.store});
+
+  final AppStore store;
+
+  String _status(FollowPlatform platform) {
+    final account = store.followAccount(platform);
+    if (account == null) return '还没有登录（设置 → 账号管理）';
+    return '已登录 ${account.username} · 追更 ${store.follows.where((f) => f.platform == platform).length} 部';
+  }
+
+  Widget _card({
+    required BuildContext context,
+    required Key key,
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBackground,
+    required String name,
+    required FollowPlatform platform,
+  }) {
+    final status = _status(platform);
+    return Container(
+      key: key,
+      decoration: BoxDecoration(
+        color: const Color(0xFFF6F6F8),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => Navigator.of(context).pop(platform),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 16,
+                backgroundColor: iconBackground,
+                child: Icon(icon, size: 17, color: iconColor),
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1D1D1F),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      status,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFF6E6E73),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right,
+                size: 18,
+                color: Color(0xFF8E8E93),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => LcbDialogShell(
+    shellKey: loginPlatformShellKey,
+    closeKey: loginPlatformCloseKey,
+    title: '选择平台',
+    bottomPadding: 20,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: LcbDialogShell.titleGap),
+        _card(
+          context: context,
+          key: loginPlatformTraktKey,
+          icon: Icons.check,
+          iconColor: Colors.white,
+          iconBackground: const Color(0xFFFF3B30),
+          name: 'Trakt',
+          platform: FollowPlatform.trakt,
+        ),
+        const SizedBox(height: 12),
+        _card(
+          context: context,
+          key: loginPlatformBangumiKey,
+          icon: Icons.tv,
+          iconColor: const Color(0xFFFF6B6B),
+          iconBackground: const Color(0xFFFFE5E5),
+          name: 'Bangumi',
+          platform: FollowPlatform.bangumi,
+        ),
+      ],
+    ),
+  );
+}
 
 /// Trakt 设备码登录弹窗。
 ///

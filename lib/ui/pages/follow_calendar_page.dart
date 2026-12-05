@@ -12,7 +12,6 @@ import '../../services/follow_client.dart';
 import '../../services/short_drama_follow.dart';
 import '../../services/store.dart';
 import '../widgets/follow_account_dialogs.dart';
-import '../widgets/remote_dialog_scope.dart';
 
 /// 追剧页：追更列表与剧集更新日历。
 ///
@@ -198,34 +197,7 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
 
   /// 空态的登录按钮：让用户选平台，走真授权/真令牌校验，结果写进 store。
   Future<void> _chooseLogin(BuildContext context, AppStore store) async {
-    final platform = await showRemoteDialog<FollowPlatform>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('选择追更平台'),
-        content: const SizedBox(
-          width: 320,
-          child: Text(
-            'Trakt 用设备码在浏览器授权，Bangumi 用个人令牌。'
-            '凭据只保存在本机，不进备份。',
-            style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(FollowPlatform.trakt),
-            child: const Text('Trakt'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(FollowPlatform.bangumi),
-            child: const Text('Bangumi'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-        ],
-      ),
-    );
+    final platform = await showLoginPlatformDialog(context, store: store);
     if (platform == null || !context.mounted) return;
     FollowAccount? account;
     if (platform == FollowPlatform.trakt) {
