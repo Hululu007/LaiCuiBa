@@ -31,7 +31,12 @@ class RemoteNavFocus {
 
   int get index => _nav.index;
 
-  /// CallbackShortcuts 绑定表：上下左右移动、确认键激活当前项。
+  /// CallbackShortcuts 绑定表：只保留上下左右移动。
+  ///
+  /// 确认键不放在这里：CallbackShortcuts 挂在整棵 shell 之上，会把输入框里
+  /// 的回车/空格/k 也当成「激活当前导航项」，于是搜索框里一按回车就切回首页。
+  /// 导航项自己的 [wrap] 已经用 onKeyEvent 处理确认键，焦点不在导航项时不该
+  /// 由全局快捷键代按。
   Map<ShortcutActivator, VoidCallback> get bindings => {
     const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
         _move(FocusMove.previous),
@@ -41,18 +46,12 @@ class RemoteNavFocus {
         _move(FocusMove.next),
     const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
         _move(FocusMove.next),
-    const SingleActivator(LogicalKeyboardKey.select): _activate,
-    const SingleActivator(LogicalKeyboardKey.enter): _activate,
-    const SingleActivator(LogicalKeyboardKey.space): _activate,
-    const SingleActivator(LogicalKeyboardKey.keyK): _activate,
   };
 
   void _move(FocusMove direction) {
     final next = _nav.move(direction);
     nodes[next].requestFocus();
   }
-
-  void _activate() => onActivate(_nav.index);
 
   /// 外部点击/选中某项时同步内部索引，使方向键从那项继续，而不总从第 0 项起。
   void select(int value) {
