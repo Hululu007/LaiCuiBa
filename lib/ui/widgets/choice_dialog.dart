@@ -24,6 +24,8 @@ class LcbChoiceDialog<T> extends StatelessWidget {
     required this.isCurrent,
     this.footer,
     this.width = 558,
+    this.showCheck = true,
+    this.onPicked,
   });
 
   static const shellKey = Key('lcb_choice_dialog_shell');
@@ -37,6 +39,14 @@ class LcbChoiceDialog<T> extends StatelessWidget {
   final bool Function(T value) isCurrent;
   final String? footer;
   final double width;
+
+  /// 原版「导出 / 分享这个源」用同一套外壳，但两行只是动作、没有当前值勾选。
+  /// 默认 true，其他单选弹框完全不受影响。
+  final bool showCheck;
+
+  /// 动作型弹框用：点击选项后先 pop，再把这个值交给调用方执行副作用。
+  /// 空则沿用原样，只把值作为 Navigator.pop 的返回值。
+  final void Function(T value)? onPicked;
 
   @override
   Widget build(BuildContext context) => LcbDialogShell(
@@ -63,7 +73,10 @@ class LcbChoiceDialog<T> extends StatelessWidget {
                 SizedBox(
                   height: _choiceRowHeight(options[i].hint),
                   child: InkWell(
-                    onTap: () => Navigator.of(context).pop(options[i].value),
+                    onTap: () {
+                      Navigator.of(context).pop(options[i].value);
+                      onPicked?.call(options[i].value);
+                    },
                     child: Padding(
                       padding: const EdgeInsets.only(left: 18, right: 20),
                       child: Row(
@@ -99,7 +112,7 @@ class LcbChoiceDialog<T> extends StatelessWidget {
                               ],
                             ),
                           ),
-                          if (isCurrent(options[i].value))
+                          if (showCheck && isCurrent(options[i].value))
                             const Icon(
                               Icons.check,
                               size: 18,
@@ -148,6 +161,7 @@ Future<T?> showLcbChoiceDialog<T>({
   required bool Function(T value) isCurrent,
   String? footer,
   double width = 558,
+  bool showCheck = true,
 }) {
   return showRemoteDialog<T>(
     context: context,
@@ -158,6 +172,7 @@ Future<T?> showLcbChoiceDialog<T>({
       isCurrent: isCurrent,
       footer: footer,
       width: width,
+      showCheck: showCheck,
     ),
   );
 }

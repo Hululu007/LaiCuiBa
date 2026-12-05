@@ -17,6 +17,7 @@ import '../../services/source_probe.dart';
 import '../../services/store.dart';
 import '../../services/uz_video_split.dart';
 import '../pages/ai_repair_page.dart';
+import 'choice_dialog.dart';
 import 'lcb_dialog_shell.dart';
 import 'progress_snackbar.dart';
 import 'source_icon_picker.dart';
@@ -1552,6 +1553,9 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
 /// 导出 / 分享这个源: the two actions the 1.1.9 sheet actually offers.
 /// `.lcb` is our name for the envelope the original calls `.bcl`; a save
 /// dialog can pick either and import accepts both.
+///
+/// 1.1.9 用通用白色选择框的外壳（558×191 / 圆角16 / 浅灰选项区 / 分隔线
+/// 66-16），但两行只是动作，没有当前值勾选。复用 LcbChoiceDialog 并关掉勾选。
 class _SourceExportDialog extends StatelessWidget {
   const _SourceExportDialog({required this.source});
 
@@ -1590,43 +1594,26 @@ class _SourceExportDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _sheet(
-      padding: const EdgeInsets.fromLTRB(22, 18, 16, 18),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _TitleRow(
-            title: '导出「${source.name}」',
-            circularClose: true,
-            fontSize: 15.5,
-            fontWeight: FontWeight.w600,
-          ),
-          const SizedBox(height: 14),
-          Container(
-            decoration: BoxDecoration(
-              color: LcbColors.card,
-              borderRadius:
-                  BorderRadius.circular(LcbMetrics.settingsCardRadius),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _MenuRow(
-                  label: '保存资源包',
-                  onTap: () => _savePackage(context),
-                ),
-                _MenuRow(
-                  label: '复制地址',
-                  showDivider: false,
-                  onTap: () => _copyAddress(context),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    // LcbChoiceDialog 的 pop 值只用来分派动作；壳本身不保留选中态。
+    return LcbChoiceDialog<String>(
+      title: '导出「${source.name}」',
+      options: const [
+        (
+          value: 'package',
+          label: '保存资源包',
+          hint: null,
+        ),
+        (value: 'copy', label: '复制地址', hint: null),
+      ],
+      isCurrent: (_) => false,
+      showCheck: false,
+      onPicked: (value) {
+        if (value == 'package') {
+          _savePackage(context);
+        } else if (value == 'copy') {
+          _copyAddress(context);
+        }
+      },
     );
   }
 }

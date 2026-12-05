@@ -7,6 +7,7 @@ import 'package:flutter/material.dart'
     show
         Builder,
         Center,
+        Icons,
         MaterialApp,
         Row,
         Scaffold,
@@ -20,6 +21,8 @@ import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/site_probe.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/ui/widgets/choice_dialog.dart'
+    show LcbChoiceDialog;
 import 'package:lai_cui_ba/ui/widgets/source_dialogs.dart';
 
 /// 编辑资源弹框：改名称/地址要保存，但绝不能把下面站点开关的结果覆盖回去。
@@ -315,10 +318,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('导出「豆儿猫源」'), findsOneWidget);
-    expect(
-      find.text('保存资源包'),
-      findsOneWidget,
-    );
+    // 选项只留动作名：括号里的 .bcl 说明整段去掉。
+    expect(find.text('保存资源包'), findsOneWidget);
     expect(find.text('复制地址'), findsOneWidget);
+    // 复用通用白色选择框外壳：浅灰选项区 + 分隔线，但两行没有当前值勾选。
+    expect(find.byKey(LcbChoiceDialog.shellKey), findsOneWidget);
+    expect(find.byKey(LcbChoiceDialog.optionsKey), findsOneWidget);
+    expect(find.byKey(LcbChoiceDialog.dividerKey(0)), findsOneWidget);
+    expect(find.byIcon(Icons.check), findsNothing);
   });
 }
