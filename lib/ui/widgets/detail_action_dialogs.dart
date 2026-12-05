@@ -7,6 +7,7 @@ import '../../services/follow_client.dart';
 import '../../services/short_drama_follow.dart';
 import '../../services/store.dart';
 import '../../services/tmdb.dart';
+import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'notice_dialog.dart' show showLcbNoticeDialog;
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
@@ -25,6 +26,10 @@ Future<void> showPlatformDialog(BuildContext context, String title) =>
       title: '换平台 · $title',
       message: '正在搜索其他平台…\n\n当前没有可用的跨源搜索结果。可以在「资源」页切换有这个作品的站点。',
     );
+
+/// 下载弹框的样式断言锚点。
+const downloadDialogShellKey = Key('detail_download_dialog_shell');
+const downloadDialogCloseKey = Key('detail_download_dialog_close');
 
 /// 一集可交给下载工具的地址。
 ///
@@ -176,83 +181,73 @@ class _DownloadDialogState extends State<_DownloadDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
-      title: Row(
+    return LcbDialogShell(
+      shellKey: downloadDialogShellKey,
+      closeKey: downloadDialogCloseKey,
+      title: '下载',
+      bottomPadding: 20,
+      titleActions: [
+        Text(
+          '共 ${widget.episodes.length} 集',
+          style: const TextStyle(fontSize: 12, color: LcbColors.textSecondary),
+        ),
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Expanded(
-            child: Text(
-              '下载',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: LcbColors.text,
+          const SizedBox(height: LcbDialogShell.titleGap),
+          Container(
+            height: 56,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: LcbColors.card,
+              borderRadius: BorderRadius.circular(
+                LcbMetrics.settingsCardRadius,
               ),
             ),
-          ),
-          Text(
-            '共 ${widget.episodes.length} 集',
-            style: const TextStyle(
-              fontSize: 12,
-              color: LcbColors.textSecondary,
-            ),
-          ),
-        ],
-      ),
-      contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              height: 56,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: LcbColors.card,
-                borderRadius: BorderRadius.circular(
-                  LcbMetrics.settingsCardRadius,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                const Expanded(
+                  child: Text(
+                    '复制播放地址，交给下载工具',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: LcbColors.textSecondary,
+                    ),
+                  ),
                 ),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  const Expanded(
-                    child: Text(
-                      '复制播放地址，交给下载工具',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: LcbColors.textSecondary,
-                      ),
+                const SizedBox(width: 12),
+                FilledButton.icon(
+                  onPressed: _copying ? null : _copyAll,
+                  icon: Icon(
+                    _copying ? Icons.hourglass_top : Icons.copy_all,
+                    size: 15,
+                  ),
+                  label: Text(_copying ? '正在解析…' : '复制全部'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: LcbColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    minimumSize: const Size(0, 40),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  FilledButton.icon(
-                    onPressed: _copying ? null : _copyAll,
-                    icon: Icon(
-                      _copying ? Icons.hourglass_top : Icons.copy_all,
-                      size: 15,
-                    ),
-                    label: Text(_copying ? '正在解析…' : '复制全部'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: LcbColors.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      minimumSize: const Size(0, 40),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            ConstrainedBox(
+          ),
+          const SizedBox(height: 12),
+          // 外壳是透明 Dialog + 白 Container，ListTile 需要自己的 Material，
+          // 否则点击水波被白底盖住（Flutter 会直接断言）。
+          Material(
+            color: Colors.transparent,
+            child: ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 280),
               child: DecoratedBox(
                 decoration: BoxDecoration(
@@ -310,16 +305,9 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
-      actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 18),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
-        ),
-      ],
     );
   }
 }

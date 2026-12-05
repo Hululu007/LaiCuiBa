@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/ui/widgets/detail_action_dialogs.dart';
+import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart'
+    show LcbDialogShell;
 
 Widget _host(VoidCallback onTap) => MaterialApp(
   home: Scaffold(
@@ -31,7 +33,15 @@ void main() {
         ['第1集', '第2集'],
       ),
     );
+    // 统一外壳：558 宽白卡、标题「下载」、共 N 集在标题右侧、关闭钮贴最右。
+    expect(find.byType(LcbDialogShell), findsOneWidget);
+    expect(find.byKey(downloadDialogShellKey), findsOneWidget);
     expect(find.text('下载'), findsOneWidget);
+    expect(find.text('共 2 集'), findsOneWidget);
+    final shell = tester.getRect(find.byKey(downloadDialogShellKey));
+    final close = tester.getRect(find.byKey(downloadDialogCloseKey));
+    expect(shell.width, 558);
+    expect(shell.right - close.right, lessThan(24));
     expect(find.textContaining('复制播放地址，交给下载工具'), findsOneWidget);
     expect(find.text('1. 第1集'), findsOneWidget);
     expect(find.text('复制全部'), findsOneWidget);
