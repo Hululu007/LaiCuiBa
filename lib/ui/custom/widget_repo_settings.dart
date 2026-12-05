@@ -459,6 +459,13 @@ class _AddressDialogState extends State<_AddressDialog> {
   }
 }
 
+/// 组件分组弹框的样式断言锚点。
+const groupDialogShellKey = Key('widget_repo_group_shell');
+const groupDialogCloseKey = Key('widget_repo_group_close');
+const groupDialogConfirmKey = Key('widget_repo_group_confirm');
+const groupDialogFieldKey = Key('widget_repo_group_field');
+
+/// 1.1.9「组件分组」输入弹框：浅灰输入框 + 整条紫按钮，走统一外壳。
 class _GroupDialog extends StatefulWidget {
   const _GroupDialog({required this.current});
 
@@ -478,28 +485,68 @@ class _GroupDialogState extends State<_GroupDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('组件分组'),
-    content: TextField(
-      controller: _controller,
-      autofocus: true,
-      decoration: const InputDecoration(
-        labelText: '分组名称',
-        isDense: true,
-        border: OutlineInputBorder(),
+  Widget build(BuildContext context) {
+    final buttonText = Theme.of(context).textTheme.labelLarge;
+    return LcbDialogShell(
+      shellKey: groupDialogShellKey,
+      closeKey: groupDialogCloseKey,
+      title: '组件分组',
+      bottomPadding: 20,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: LcbDialogShell.titleGap),
+          Container(
+            key: groupDialogFieldKey,
+            height: 48,
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFEFF2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: TextField(
+              controller: _controller,
+              autofocus: true,
+              maxLines: 1,
+              decoration: const InputDecoration(
+                hintText: '分组名称',
+                hintStyle: TextStyle(fontSize: 14, color: Color(0xFF98989D)),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+              style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+            ),
+          ),
+          const SizedBox(height: 22),
+          SizedBox(
+            key: groupDialogConfirmKey,
+            height: 50,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: LcbColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                textStyle: TextStyle(
+                  fontFamily: buttonText?.fontFamily,
+                  fontFamilyFallback: buttonText?.fontFamilyFallback,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onPressed: () => Navigator.of(context).pop(_controller.text),
+              child: const Text('保存'),
+            ),
+          ),
+        ],
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(_controller.text),
-        child: const Text('保存'),
-      ),
-    ],
-  );
+    );
+  }
 }
 
 class _ProxyDialog extends StatefulWidget {

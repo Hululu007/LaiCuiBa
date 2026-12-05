@@ -16,7 +16,11 @@ import 'package:lai_cui_ba/ui/custom/widget_repo_settings.dart'
         addressDialogCloseKey,
         addressDialogConfirmKey,
         addressDialogFieldKey,
-        addressDialogShellKey;
+        addressDialogShellKey,
+        groupDialogCloseKey,
+        groupDialogConfirmKey,
+        groupDialogFieldKey,
+        groupDialogShellKey;
 import 'package:lai_cui_ba/ui/custom/widget_search_dialog.dart';
 import 'package:lai_cui_ba/ui/custom/widgets_settings_page.dart';
 import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart' show LcbDialogShell;
@@ -354,5 +358,70 @@ void main() {
     await tester.tap(find.text('导入'));
     await tester.pumpAndSettle();
     expect(find.byType(LcbDialogShell), findsNothing);
+  });
+
+  testWidgets('组件分组弹框走统一外壳', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    store.widgets = _FakeRuntime();
+    await tester.runAsync(
+      () => WidgetCenter.importAddress(
+        store,
+        'test/fixtures/widget_sample.js',
+      ),
+    );
+
+    await tester.pumpWidget(
+      StoreScope(
+        store: store,
+        child: MaterialApp(
+          theme: ThemeData(fontFamily: 'SimHei'),
+          home: const Scaffold(
+            body: SingleChildScrollView(child: CustomPagesSettings()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // 组件行的「分组」打开弹框。
+    await tester.ensureVisible(find.text('分组'));
+    await tester.tap(find.text('分组'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LcbDialogShell), findsOneWidget);
+    expect(find.byKey(groupDialogShellKey), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(groupDialogShellKey),
+        matching: find.text('组件分组'),
+      ),
+      findsOneWidget,
+    );
+    final shell = tester.getRect(find.byKey(groupDialogShellKey));
+    final close = tester.getRect(find.byKey(groupDialogCloseKey));
+    expect(shell.width, 558);
+    expect(close.right, lessThan(shell.right));
+    expect(shell.right - close.right, lessThan(24));
+
+    // 浅灰 48 输入框预填当前分组，整条 50 紫「保存」按钮。
+    expect(tester.getRect(find.byKey(groupDialogFieldKey)).height, 48);
+    expect(tester.getRect(find.byKey(groupDialogConfirmKey)).height, 50);
+    expect(find.text('保存'), findsOneWidget);
+
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(groupDialogShellKey),
+        matching: find.byType(TextField),
+      ),
+      '影视分组',
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(WidgetCenter.widgets(store).single.group, '影视分组');
   });
 }
