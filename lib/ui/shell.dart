@@ -35,7 +35,6 @@ import 'pages/settings_page.dart';
 import 'page_header.dart';
 import 'widgets/l10n_text.dart';
 import 'widgets/manage_folders_sheet.dart';
-import 'widgets/search_sources_dialog.dart';
 import 'widgets/browse_dialog.dart';
 import 'widgets/shell_header.dart';
 import 'widgets/shell_bottom_nav.dart';
@@ -2370,7 +2369,7 @@ class _SearchHeader extends StatelessWidget {
           const SizedBox(width: 12),
           _StrictPill(search: search),
           const SizedBox(width: 21),
-          const _SourcePickerButton(),
+          const _SearchViewToggle(),
           const SizedBox(width: 20),
           _CancelButton(onTap: onClose),
         ],
@@ -2489,20 +2488,27 @@ class _StrictPill extends StatelessWidget {
   }
 }
 
-/// 搜索哪些资源 -- the same picker the bottom-right corner button opens.
-class _SourcePickerButton extends StatelessWidget {
-  const _SourcePickerButton();
+/// 顶栏田字按钮：在海报宫格与紧凑列表之间切换搜索结果。
+///
+/// 它和右下角的圆形悬浮按钮长得像，但职责不同：悬浮按钮打开「搜索哪些
+/// 资源」，这里只切结果视图。原版按田字时结果排成海报墙，再按一次回到列表。
+class _SearchViewToggle extends StatelessWidget {
+  const _SearchViewToggle();
 
   @override
   Widget build(BuildContext context) {
+    final search = LcbSearchScope.of(context);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: RemoteGestureDetector(
-        onTap: () => showSearchSourcesSheet(context),
-        child: const Padding(
-          padding: EdgeInsets.all(4),
+        onTap: search.toggleGrid,
+        child: Padding(
+          padding: const EdgeInsets.all(4),
           child: Icon(
-            CupertinoIcons.square_grid_2x2,
+            // 图标跟随当前视图：宫格模式显示田字，列表模式显示列表线。
+            search.grid
+                ? CupertinoIcons.square_grid_2x2
+                : CupertinoIcons.list_bullet,
             size: 16,
             color: LcbColors.text,
           ),

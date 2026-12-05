@@ -56,6 +56,9 @@ class LcbSearch extends ChangeNotifier {
   bool _loading = false;
   String? _site;
   bool _expanded = false;
+
+  /// 结果默认用海报宫格（原版截图），顶栏田字按钮可在宫格与列表之间切换。
+  bool _grid = true;
   SearchOutcome _outcome = const SearchOutcome(hits: [], sites: []);
 
   /// Guards against a stale response overwriting a newer query: each submit
@@ -75,6 +78,9 @@ class LcbSearch extends ChangeNotifier {
   /// Whether the site chip row is expanded to show every site instead of the
   /// first [searchSitesShown] with the rest collapsed into 还有 N 个站点.
   bool get expanded => _expanded;
+
+  /// Whether results render as a poster grid (true) or the compact list (false).
+  bool get grid => _grid;
 
   /// Non-null when one site's chip is selected; null means 全部.
   String? get site => _site;
@@ -266,6 +272,12 @@ class LcbSearch extends ChangeNotifier {
   /// + 还有 N 个站点) and expanded (every site shown).
   void toggleExpanded() {
     _expanded = !_expanded;
+    notifyListeners();
+  }
+
+  /// 顶栏田字按钮：在海报宫格与紧凑列表之间切换结果视图。
+  void toggleGrid() {
+    _grid = !_grid;
     notifyListeners();
   }
 

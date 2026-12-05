@@ -39,6 +39,7 @@ import 'package:lai_cui_ba/ui/pages/grid_page.dart';
 import 'package:lai_cui_ba/ui/shell.dart';
 import 'package:lai_cui_ba/ui/widgets/add_source_menu.dart';
 import 'package:lai_cui_ba/ui/widgets/hero_banner.dart';
+import 'package:lai_cui_ba/ui/widgets/media_card.dart';
 
 import 'support/fake_py_host.dart';
 
@@ -331,13 +332,14 @@ void main() {
     // Site chips and result tags both render the names the source reports,
     // prefix included -- the UI no longer invents a 「盘」 of its own.
     expect(find.textContaining('「盘」'), findsWidgets);
-    expect(find.text('第40集(全)'), findsWidgets);
+    // Results default to the poster grid (the original's search view).
+    expect(find.byType(PosterCard), findsWidgets);
 
     // Re-enabling 严格 drops the inexact match again.
     await tester.tap(find.text('严格'));
     await tester.pumpAndSettle();
     expect(find.text('没有找到相关影视'), findsOneWidget);
-    expect(find.text('第40集(全)'), findsNothing);
+    expect(find.byType(PosterCard), findsNothing);
   });
 
   testWidgets('the site expand button reveals the sites folded into 还有 N 个站点', (
@@ -366,23 +368,24 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
-    // Collapsed: the tail reports how many sites are hidden, and the chip row
-    // scrolls horizontally (no Wrap).
-    expect(find.textContaining('还有'), findsOneWidget);
+    // Collapsed: the tail reports how many sites are hidden. Both collapsed and
+    // expanded use a Wrap, so the chips fill each row by available width.
+    expect(find.text('还有 4 个站点'), findsOneWidget);
+    expect(find.byType(Wrap), findsOneWidget);
 
-    // Tap the expand chevron to reveal every site on wrapped rows.
+    // Tap the expand chevron to reveal every site.
     await tester.tap(find.byIcon(CupertinoIcons.chevron_down));
     await tester.pumpAndSettle();
     expect(find.textContaining('还有'), findsNothing);
-    // The chip row switched to a wrapping layout, so all sites are now on
-    // screen rather than hidden behind a horizontal scroll.
+    // The chip row still wraps, now with every site on screen rather than
+    // hidden behind a fold.
     expect(find.byType(Wrap), findsOneWidget);
 
     // And it collapses back.
     await tester.tap(find.byIcon(CupertinoIcons.chevron_up));
     await tester.pumpAndSettle();
-    expect(find.textContaining('还有'), findsOneWidget);
-    expect(find.byType(Wrap), findsNothing);
+    expect(find.text('还有 4 个站点'), findsOneWidget);
+    expect(find.byType(Wrap), findsOneWidget);
   });
 
   testWidgets('tapping a search result opens the detail page and back returns', (

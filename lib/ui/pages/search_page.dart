@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -8,6 +10,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/ai/title_clean_display.dart';
 import '../../services/search.dart';
+import '../widgets/media_card.dart';
 import '../widgets/search_sources_dialog.dart';
 
 /// The 搜索 page rendered into the content column while [LcbSearch.open] holds.
@@ -351,14 +354,112 @@ class _Results extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         Expanded(
-          child: ListView.separated(
-            padding: const EdgeInsets.only(left: 16, right: 17, bottom: 24),
-            itemCount: hits.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (context, i) => _ResultCard(hit: hits[i]),
-          ),
+          child: search.grid
+              ? _ResultGrid(hits: hits)
+              : ListView.separated(
+                  padding: const EdgeInsets.only(
+                    left: 16,
+                    right: 17,
+                    bottom: 24,
+                  ),
+                  itemCount: hits.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, i) => _ResultCard(hit: hits[i]),
+                ),
         ),
       ],
+    );
+  }
+}
+
+/// 搜索结果的海报宫格。
+///
+/// 列数按可用宽度算：桌面一行排满，手机自动收成两列。卡片沿用首页/分类页的
+/// [PosterCard]，只在海报底部叠一个站点标签——搜索结果是跨站点混排的，不标
+/// 来源就分不清哪张来自哪个站点。
+class _ResultGrid extends StatelessWidget {
+  const _ResultGrid({required this.hits});
+
+  final List<SearchHit> hits;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 与分类页同一套量法：175 宽海报、11 间距、左右 16/17 内边距。
+        const left = 16.0;
+        const right = 17.0;
+        const gap = 11.0;
+        const target = 175.0;
+        final available = constraints.maxWidth - left - right;
+        final columns = math.max(
+          2,
+          ((available + gap) / (target + gap)).round(),
+        );
+        final width = (available - gap * (columns - 1)) / columns;
+        return GridView.builder(
+          padding: const EdgeInsets.fromLTRB(left, 0, right, 24),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            crossAxisSpacing: gap,
+            mainAxisSpacing: 24,
+            // 3:2 海报 + 标题槽，和 PosterCard 的实际高度一致。
+            childAspectRatio: width / (width * 3 / 2 + 30),
+          ),
+          itemCount: hits.length,
+          itemBuilder: (context, i) {
+            final hit = hits[i];
+            return PosterCard(
+              item: hit.item,
+              width: width,
+              onTap: () => LcbDetailScope.openOf(context, hit.item),
+              overlay: _SearchSiteOverlay(site: hit.site),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// 海报底部的站点小标签，压一层渐变保证白字在亮海报上也读得清。
+class _SearchSiteOverlay extends StatelessWidget {
+  const _SearchSiteOverlay({required this.site});
+
+  final String site;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(6, 18, 6, 6),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x00000000), Color(0xB3000000)],
+        ),
+      ),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          decoration: BoxDecoration(
+            color: const Color(0x99000000),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            site,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 11,
+              height: 1.0,
+              fontWeight: FontWeight.w500,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -374,8 +475,8 @@ class _SiteChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final allSites = outcome.sites;
-    // 单列布局本身就是纵向滚动，不需要「还有 N 个站点」折叠；顶部横排才按
-    // searchSitesShown 截断，展开后换成 Wrap。
+    // 单列布局本身就是纵向滚动，不需要「还有 N 个站点」折叠；顶部横排按
+    // searchSitesShown 截断后交给 Wrap 按宽度换行，展开再显示全部。
     final single =
         StoreScope.of(context).settings.platformListLayout == 'single';
     final showAll = single || search.expanded;
@@ -407,8 +508,9 @@ class _SiteChips extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          // Expanded wraps so every site is visible without horizontal
-          // scrolling; collapsed stays a single scrollable row.
+          // 顶部横排按可用宽度自动换行：桌面一行放得下多少就放多少，手机上
+          // 自动折成两三列。不用横向滚动，否则窄屏只剩一两个 chip 可见、
+          // 宽屏又白留一大片。左侧竖排（single）仍保持原版的单列。
           child: single
               ? ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 220),
@@ -426,22 +528,14 @@ class _SiteChips extends StatelessWidget {
                     ),
                   ),
                 )
-              : search.expanded
-              ? Wrap(spacing: 9, runSpacing: 8, children: chips)
-              : SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < chips.length; i++) ...[
-                        if (i > 0) const SizedBox(width: 9),
-                        chips[i],
-                      ],
-                      if (hidden > 0) ...[
-                        const SizedBox(width: 16),
-                        _OverflowLabel(hidden: hidden),
-                      ],
-                    ],
-                  ),
+              : Wrap(
+                  spacing: 9,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ...chips,
+                    if (hidden > 0) _OverflowLabel(hidden: hidden),
+                  ],
                 ),
         ),
         const SizedBox(width: 12),

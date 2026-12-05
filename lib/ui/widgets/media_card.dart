@@ -239,12 +239,16 @@ class PosterCard extends StatefulWidget {
     this.onTap,
     this.onMore,
     this.showYear = false,
+    this.overlay,
   });
 
   final MediaItem item;
   final double width;
   final VoidCallback? onTap;
   final ValueChanged<Offset>? onMore;
+
+  /// 叠在海报底部的一层内容（搜索结果用它挂站点标签）。不传就完全不画。
+  final Widget? overlay;
 
   /// 自定义组件区域「视图调整 → 显示年份」：在标题尾部拼出年份，
   /// 不加第二行，避免破坏 rail 预留的 20px 标题槽。
@@ -308,6 +312,13 @@ class _PosterCardState extends State<PosterCard> {
                           item: widget.item,
                           settings: StoreScope.of(context).settings,
                         ),
+                        if (widget.overlay != null)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: widget.overlay!,
+                          ),
                         // Touch screens have no hover, so on a phone the
                         // more button (e.g. 取消收藏 on the favourites grid)
                         // must stay visible; desktop keeps the hover-only

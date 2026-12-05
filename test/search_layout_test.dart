@@ -9,7 +9,8 @@ import 'package:lai_cui_ba/services/spider_session.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/search_page.dart';
 
-/// 平台列表布局：顶部横排（默认）折叠 8 个之后的站点，单列则全部列出。
+/// 平台列表布局：顶部横排（默认）按可用宽度自动换行并折叠 8 个之后的站点，
+/// 单列则全部列出。
 void main() {
   Future<AppStore> storeWithLayout(String layout) async {
     SharedPreferences.setMockInitialValues({});
@@ -53,6 +54,46 @@ void main() {
 
     expect(find.text('还有 2 个站点'), findsOneWidget);
     expect(find.text('站点9'), findsNothing);
+  });
+
+  testWidgets('preset2 fits as many chips per row as the width allows', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final store = await storeWithLayout('preset2');
+    final search = tenSites();
+
+    Future<void> pumpAt(Size size) async {
+      tester.view.physicalSize = size;
+      await tester.pumpWidget(host(store, search));
+      await tester.pumpAndSettle();
+    }
+
+    await pumpAt(const Size(1500, 1040));
+    final chipWrap = find.byType(Wrap);
+    final wideFirst = tester.getTopLeft(
+      find.descendant(of: chipWrap, matching: find.text('站点0')),
+    );
+    final wideLast = tester.getTopLeft(
+      find.descendant(of: chipWrap, matching: find.text('站点7')),
+    );
+    expect(wideLast.dy, wideFirst.dy, reason: '宽屏一行放得下八个站点');
+
+    await pumpAt(const Size(360, 800));
+    final narrowFirst = tester.getTopLeft(
+      find.descendant(of: chipWrap, matching: find.text('站点0')),
+    );
+    final narrowLast = tester.getTopLeft(
+      find.descendant(of: chipWrap, matching: find.text('站点7')),
+    );
+    expect(
+      narrowLast.dy,
+      greaterThan(narrowFirst.dy),
+      reason: '窄屏按宽度折行，而不是横向滚动',
+    );
   });
 
   testWidgets('single lists every site without folding', (tester) async {
