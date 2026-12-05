@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +17,7 @@ import '../../services/source_probe.dart';
 import '../../services/store.dart';
 import '../../services/uz_video_split.dart';
 import '../pages/ai_repair_page.dart';
+import 'lcb_dialog_shell.dart';
 import 'progress_snackbar.dart';
 import 'source_icon_picker.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
@@ -807,6 +810,77 @@ class _ParsePreview extends StatelessWidget {
 // 编辑资源
 // ---------------------------------------------------------------------------
 
+/// 1.1.9's 49px rounded input: #EFEFF2 fill, 16px leading glyph, grey clear
+/// disc on the right when the field already holds a value.
+class _EditField extends StatelessWidget {
+  const _EditField({
+    super.key,
+    required this.controller,
+    required this.hint,
+    this.icon,
+    this.onClear,
+  });
+
+  final TextEditingController controller;
+  final String hint;
+  final IconData? icon;
+  final VoidCallback? onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    // 1.1.9 量取：输入框高 49、圆角 13、底色 #EFEFF2。底色必须由外层
+    // Container 兜住——把 filled 交给 TextField 时 isDense + minHeight:0
+    // 会让底色只画到内容高度（实测 20px），SizedBox 的 49 只是假象。
+    return Container(
+      height: 49,
+      decoration: BoxDecoration(
+        color: LcbColors.searchFill,
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (icon != null)
+            SizedBox(
+              width: 38,
+              child: Icon(icon, size: 17, color: const Color(0xFF6E6E73)),
+            ),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              cursorColor: LcbColors.primary,
+              style: const TextStyle(fontSize: 14, color: LcbColors.text),
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                hintText: hint,
+                // 1.1.9 量取分组占位 #98989D。
+                hintStyle:
+                    const TextStyle(fontSize: 14, color: Color(0xFF98989D)),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ),
+          if (onClear != null)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onClear,
+              child: const Padding(
+                padding: EdgeInsets.only(right: 12),
+                child: Icon(
+                  CupertinoIcons.xmark_circle_fill,
+                  size: 16,
+                  // 1.1.9 量取 #BFBFC2。
+                  color: Color(0xFFBFBFC2),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _EditSourceDialog extends StatefulWidget {
   const _EditSourceDialog({required this.source});
 
@@ -818,11 +892,13 @@ class _EditSourceDialog extends StatefulWidget {
 
 class _EditSourceDialogState extends State<_EditSourceDialog> {
   late final _name = TextEditingController(text: widget.source.name);
+  late final _group = TextEditingController(text: widget.source.groupName);
   late final _url = TextEditingController(text: widget.source.url);
   final _siteFilter = TextEditingController();
   final _siteResults = <String, SiteProbeReport>{};
   final _probing = <String>{};
-  bool _showSites = false;
+  // 用户口径：编辑资源弹框默认展开平台列表，不必再点一次摘要。
+  bool _showSites = true;
   bool _probingAll = false;
   int _probedCount = 0;
   int _probeTotal = 0;
@@ -831,6 +907,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
   @override
   void dispose() {
     _name.dispose();
+    _group.dispose();
     _url.dispose();
     _siteFilter.dispose();
     super.dispose();
@@ -855,6 +932,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
       current.copyWith(
         name: name,
         url: url,
+        groupName: _group.text.trim(),
         sites: addressChanged ? const <SiteInfo>[] : null,
         homeSite: addressChanged ? '' : null,
         checkedAt: addressChanged ? 0 : null,
@@ -1005,29 +1083,130 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
         ? sites
         : sites.where((site) => site.name.contains(needle)).toList();
     final summary = sites.isEmpty
-        ? '还没有站点'
+        ? '还没有平台'
         : searching == sites.length
-        ? '站点 ${sites.length} 个'
-        : '站点 ${sites.length} 个 · $searching 个参与搜索';
+        ? '平台 ${sites.length} 个'
+        : '平台 ${sites.length} 个 · $searching 个参与搜索';
+
+    final size = MediaQuery.sizeOf(context);
+    final compact = size.width < 600;
+    final available = size.height -
+        48 -
+        16 -
+        LcbDialogShell.titleHeight -
+        12; // shell bottom padding
+    final contentHeight = math.min(661.0, math.max(180.0, available));
 
     return Stack(
       children: [
-        _sheet(
-          child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const _TitleRow(title: '编辑资源'),
-          const SizedBox(height: 16),
-          _Field(controller: _name, hint: '名称', icon: CupertinoIcons.at),
-          const SizedBox(height: 12),
-          _Field(
-            controller: _url,
-            hint: '配置地址（可留空，粘贴添加的源没有地址）',
-            icon: CupertinoIcons.link,
-          ),
-          const SizedBox(height: 14),
+        LcbDialogShell(
+          width: compact ? double.maxFinite : 558,
+          shellKey: const ValueKey('edit-source-shell'),
+          closeKey: const ValueKey('edit-source-close'),
+          title: '编辑资源',
+          bottomPadding: 12,
+          child: ConstrainedBox(
+            key: const ValueKey('edit-source-content'),
+            // 卡片随内容伸缩：折叠态收缩到内容自然高度（去掉原 661 固定
+            // 高度留下的大片空白），展开态最多长到视口上限，超出的部分
+            // 由上面的滚动区消化，导出 / 保存 / 说明始终钉在底部。
+            constraints: BoxConstraints(maxHeight: contentHeight),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: LcbDialogShell.titleGap),
+                Flexible(
+                  child: Padding(
+                    // 1.1.9: inputs sit 20px inside the 558px card, 4px
+                    // further in than the 16px shell padding.
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _EditField(
+                            key: const ValueKey('edit-source-name'),
+                            controller: _name,
+                            hint: '名称',
+                            icon: CupertinoIcons.tag,
+                            onClear: _name.clear,
+                          ),
+                          const SizedBox(height: 12),
+                          RemoteGestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            debugLabel: '源图标',
+                            onTap: () => showSourceIconPicker(context, source),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 36,
+                                    height: 36,
+                                    decoration: BoxDecoration(
+                                      color: LcbColors.searchFill,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Icon(
+                                      CupertinoIcons.photo,
+                                      size: 18,
+                                      // 1.1.9 量取：方块内图标近黑 #1D1D1F。
+                                      color: Color(0xFF1D1D1F),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  const Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '源图标',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: LcbColors.text,
+                                          ),
+                                        ),
+                                        SizedBox(height: 3),
+                                        Text(
+                                          '使用源自带图标；没有时显示默认图标',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            // 1.1.9 量取 #6E6E73。
+                                            color: Color(0xFF6E6E73),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Icon(
+                                    CupertinoIcons.chevron_forward,
+                                    size: 15,
+                                    color: LcbColors.chevron,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          _EditField(
+                            key: const ValueKey('edit-source-group'),
+                            controller: _group,
+                            hint: '分组（不填按类型自动分组）',
+                            icon: CupertinoIcons.folder,
+                          ),
+                          const SizedBox(height: 12),
+                          _EditField(
+                            key: const ValueKey('edit-source-url'),
+                            controller: _url,
+                            hint: '配置地址（可留空，粘贴添加的源没有地址）',
+                            icon: CupertinoIcons.link,
+                            onClear: _url.clear,
+                          ),
+                          // 超越项：1.1.9 编辑资源没有站点检测，保留项目能力。
+                          const SizedBox(height: 12),
           RemoteGestureDetector(
             onTap: sites.isEmpty
                 ? null
@@ -1043,6 +1222,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                 const SizedBox(width: 8),
                 Text(
                   summary,
+                  key: const ValueKey('edit-source-site-summary'),
                   style: const TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
@@ -1087,11 +1267,13 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
           if (_showSites && sites.isNotEmpty) ...[
             const SizedBox(height: 10),
             Container(
-              height: 32,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              key: const ValueKey('edit-source-site-search'),
+              // 与上方输入框同高 44、同圆角 13。
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
                 color: LcbColors.searchFill,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(13),
               ),
               child: Row(
                 children: [
@@ -1110,7 +1292,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                       decoration: const InputDecoration(
                         isDense: true,
                         border: InputBorder.none,
-                        hintText: '搜索站点',
+                        hintText: '搜索平台',
                         hintStyle: TextStyle(
                           fontSize: 13,
                           color: LcbColors.textTertiary,
@@ -1138,7 +1320,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
               child: listed.isEmpty
                   ? const Center(
                       child: Text(
-                        '没有匹配的站点',
+                        '没有匹配的平台',
                         style: TextStyle(
                           fontSize: 12.5,
                           color: LcbColors.textTertiary,
@@ -1151,99 +1333,165 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                       itemBuilder: (_, index) {
                         final site = listed[index];
                         return SizedBox(
+                          // 与输入框同高 44。
                           height: 44,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    site.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: site.enabled
-                                          ? LcbColors.text
-                                          : LcbColors.textTertiary,
-                                    ),
+                          child: Column(
+                            children: [
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          site.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: site.enabled
+                                                ? LcbColors.text
+                                                : LcbColors.textTertiary,
+                                          ),
+                                        ),
+                                      ),
+                                      _buildSiteProbeButton(store, source, site),
+                                      const SizedBox(width: 4),
+                                      Transform.scale(
+                                        scale: 0.8,
+                                        child: CupertinoSwitch(
+                                          value: site.enabled,
+                                          onChanged: (_) => store.toggleSite(
+                                            source.id,
+                                            site.key,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                _buildSiteProbeButton(store, source, site),
-                                const SizedBox(width: 4),
-                                Transform.scale(
-                                  scale: 0.8,
-                                  child: CupertinoSwitch(
-                                    value: site.enabled,
-                                    onChanged: (_) =>
-                                        store.toggleSite(source.id, site.key),
-                                  ),
+                              ),
+                              // 分隔线必须与卡片底色 #F6F6F8 有肉眼可辨的
+                              // 对比度：cardDivider(#F0F0F3) 只差 6 个色阶，
+                              // 实测截图里完全看不见；用项目已有的 divider。
+                              if (index < listed.length - 1)
+                                const Divider(
+                                  height: 1,
+                                  indent: 26,
+                                  endIndent: 16,
+                                  color: LcbColors.divider,
                                 ),
-                              ],
-                            ),
+                            ],
                           ),
                         );
                       },
                     ),
             ),
             const SizedBox(height: 8),
-            const Text('关掉的站点不会参与搜索，也不会出现在结果的站点标签里。', style: _hintStyle),
+            const Text('关掉的平台不会参与搜索，也不会出现在结果的平台标签里。', style: _hintStyle),
           ],
-          const SizedBox(height: 10),
-          RemoteGestureDetector(
-            behavior: HitTestBehavior.opaque,
-            debugLabel: '导出 / 分享这个源',
-            onTap: () => showSourceExportDialog(context, source),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: const BoxDecoration(
-                color: LcbColors.card,
-                borderRadius: BorderRadius.all(Radius.circular(10)),
-              ),
-              child: const Row(
-                children: [
-                  Icon(
-                    CupertinoIcons.share,
-                    size: 16,
-                    color: LcbColors.sysBlue,
-                  ),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '导出 / 分享这个源',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: LcbColors.text,
-                          ),
-                        ),
-                        SizedBox(height: 3),
-                        Text(
-                          '打包成资源包发给别人或留作备份；从文件导入的源也能导出源文件',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: LcbColors.textTertiary,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                  Icon(
-                    CupertinoIcons.chevron_forward,
-                    size: 14,
-                    color: LcbColors.textTertiary,
-                  ),
-                ],
-              ),
+                ),
+                // 固定底栏：展开平台列表时导出 / 保存 / 说明始终可见。
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                          const SizedBox(height: 12),
+                          RemoteGestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            debugLabel: '导出 / 分享这个源',
+                            onTap: () => showSourceExportDialog(context, source),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 36,
+                                    height: 36,
+                                    decoration: const BoxDecoration(
+                                      color: LcbColors.sysBlue,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      CupertinoIcons.share,
+                                      size: 18,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  const Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '导出 / 分享这个源',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: LcbColors.text,
+                                          ),
+                                        ),
+                                        SizedBox(height: 3),
+                                        Text(
+                                          '打包成资源包发给别人或留作备份；从文件导入的源也能导出源文件',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: LcbColors.textTertiary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Icon(
+                                    CupertinoIcons.chevron_forward,
+                                    size: 15,
+                                    color: LcbColors.chevron,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 38,
+                            child: RemoteGestureDetector(
+                              onTap: _save,
+                              child: Container(
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: LcbColors.primary,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Text(
+                                  '保存',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            '保存前会拉取一次配置。支持明文 JSON 与图片伪装的配置，目前可用的是 jar 爬虫类平台。',
+                            style: _hintStyle,
+                          ),
+                        ],
+                      ),
+                    ),
+              ],
             ),
-          ),
-          const SizedBox(height: 14),
-              _PrimaryButton(label: '保存', onTap: _save),
-            ],
-          ),
           ),
         ),
         if (_probingAll)
@@ -1283,7 +1531,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        '正在检测 $_probedCount / $_probeTotal 个站点',
+                        '正在检测 $_probedCount / $_probeTotal 个平台',
                         style: const TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
@@ -1292,7 +1540,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                       ),
                       const SizedBox(height: 6),
                       const Text(
-                        '检测完成后会自动关闭失效站点',
+                        '检测完成后会自动关闭失效平台',
                         style: TextStyle(
                           fontSize: 11.5,
                           color: LcbColors.textTertiary,
@@ -1322,7 +1570,7 @@ class _SourceExportDialog extends StatelessWidget {
       suggestedName: '${_safeFileName(source.name)}.${SourcePackage.defaultExtension}',
       acceptedTypeGroups: const [
         XTypeGroup(
-          label: '资源包（.lcb，兼容 .bcl）',
+          label: '资源包',
           extensions: SourcePackage.extensions,
         ),
       ],
@@ -1374,7 +1622,7 @@ class _SourceExportDialog extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _MenuRow(
-                  label: '保存资源包（.lcb，对方用来催吧导入即可添加，兼容别催了 .bcl）',
+                  label: '保存资源包',
                   onTap: () => _savePackage(context),
                 ),
                 _MenuRow(

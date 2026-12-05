@@ -74,10 +74,9 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    // Expand the site list, then switch off Emby by its row (not switch index,
-    // since a parsed source can declare more sites than the two we seeded).
-    await tester.tap(find.textContaining('站点'));
-    await tester.pumpAndSettle();
+    // 平台列表默认展开，直接按行关掉 Emby（不用 switch index：解析出来的源
+    // 平台数可能比这里塞的两条多）。
+    expect(find.text('搜索平台'), findsOneWidget);
     final embySwitch = find.descendant(
       of: find.ancestor(
         of: find.text('Emby'),
@@ -96,6 +95,10 @@ void main() {
     await tester.enterText(nameField, '改名后的源');
     await tester.pumpAndSettle();
 
+    // The sheet now has the 1.1.9 fixed height, so the expanded site list
+    // pushes 保存 below the scroll fold, exactly like the original sheet.
+    await tester.ensureVisible(find.text('保存'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
 
@@ -163,6 +166,9 @@ void main() {
     expect(urlField, findsOneWidget);
     await tester.enterText(urlField, 'https://example.com/new.json');
     await tester.pumpAndSettle();
+    // 平台列表默认展开，保存按钮落在内容滚动区下方。
+    await tester.ensureVisible(find.text('保存'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
 
@@ -185,6 +191,8 @@ void main() {
     );
     await tester.enterText(nameField, '只是改名');
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('保存'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
 
@@ -199,8 +207,7 @@ void main() {
     await openEdit(tester, store);
 
     expect(find.text('一键检测'), findsOneWidget);
-    await tester.tap(find.textContaining('站点'));
-    await tester.pumpAndSettle();
+    // 平台列表默认展开，无需再点摘要。
     expect(probeButtonOf('Emby'), findsOneWidget);
     expect(probeButtonOf('Alist'), findsOneWidget);
   });
@@ -211,9 +218,10 @@ void main() {
         ? SiteProbeReport.failure('请求超时', latencyMs: 1200)
         : SiteProbeReport.success(latencyMs: 80, count: 3);
     await openEdit(tester, store);
-    await tester.tap(find.textContaining('站点'));
-    await tester.pumpAndSettle();
 
+    // 展开态上部内容超出滚动区，检测按钮要先滚进可视区再点。
+    await tester.ensureVisible(probeButtonOf('Emby'));
+    await tester.pumpAndSettle();
     await tester.tap(probeButtonOf('Emby'));
     await tester.pumpAndSettle();
 
@@ -273,14 +281,17 @@ void main() {
         ? gate.future
         : SiteProbeReport.success(latencyMs: 20, count: 1);
     await openEdit(tester, store);
-    await tester.tap(find.textContaining('站点'));
-    await tester.pumpAndSettle();
 
+    await tester.ensureVisible(probeButtonOf('Emby'));
+    await tester.pumpAndSettle();
     await tester.tap(probeButtonOf('Emby'));
     await tester.pump();
     expect(find.byType(CupertinoActivityIndicator), findsOneWidget);
 
-    // Emby is still in flight, but Alist's own button must answer.
+    // Emby is still in flight (its spinner animates forever, so no
+    // pumpAndSettle here), but Alist's own button must answer.
+    await tester.ensureVisible(probeButtonOf('Alist'));
+    await tester.pump();
     await tester.tap(probeButtonOf('Alist'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
@@ -298,12 +309,14 @@ void main() {
     await openEdit(tester, store);
 
     expect(find.text('导出 / 分享这个源'), findsOneWidget);
+    await tester.ensureVisible(find.text('导出 / 分享这个源'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('导出 / 分享这个源'));
     await tester.pumpAndSettle();
 
     expect(find.text('导出「豆儿猫源」'), findsOneWidget);
     expect(
-      find.text('保存资源包（.lcb，对方用来催吧导入即可添加，兼容别催了 .bcl）'),
+      find.text('保存资源包'),
       findsOneWidget,
     );
     expect(find.text('复制地址'), findsOneWidget);

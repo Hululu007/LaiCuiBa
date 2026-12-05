@@ -492,16 +492,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
-    expect(find.text('站点 59 个'), findsOneWidget);
-
-    await tester.tap(find.text('站点 59 个'));
-    await tester.pumpAndSettle();
+    // 平台列表默认展开，摘要与筛选框叫法统一成「平台」。
+    expect(find.text('平台 59 个'), findsOneWidget);
 
     // Flip the first site off; the summary has to say so, otherwise the user
     // has no way to tell what actually reaches search.
     await tester.tap(find.byType(CupertinoSwitch).first);
     await tester.pumpAndSettle();
-    expect(find.text('站点 59 个 · 58 个参与搜索'), findsOneWidget);
+    expect(find.text('平台 59 个 · 58 个参与搜索'), findsOneWidget);
     expect(store.activeSites, hasLength(58));
 
     // 59 rows is a scroll without a filter; the box narrows the list and shows
@@ -509,7 +507,7 @@ void main() {
     await tester.enterText(
       find.byWidgetPredicate(
         (widget) =>
-            widget is TextField && widget.decoration?.hintText == '搜索站点',
+            widget is TextField && widget.decoration?.hintText == '搜索平台',
       ),
       '夸克',
     );
