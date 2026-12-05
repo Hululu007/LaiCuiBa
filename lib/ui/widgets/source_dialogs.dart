@@ -435,12 +435,18 @@ enum _SourceAction { select, recheck, aiRepair, edit, delete }
 
 const _dialogWidth = 558.0;
 
-Widget _sheet({required Widget child, EdgeInsetsGeometry? padding}) {
+Widget _sheet({
+  required Widget child,
+  EdgeInsetsGeometry? padding,
+  double radius = 18,
+  Key? cardKey,
+}) {
   return Dialog(
     backgroundColor: Colors.white,
     insetPadding: EdgeInsets.zero,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
     child: SizedBox(
+      key: cardKey,
       width: _dialogWidth,
       child: Padding(
         padding: padding ?? const EdgeInsets.fromLTRB(22, 18, 16, 18),
@@ -1783,6 +1789,114 @@ class _MenuRowState extends State<_MenuRow> {
   }
 }
 
+/// 1.1.9 的单个/批量删除确认是同一张 558x168 小卡：问句标题 + 一行说明 +
+/// 取消/删除双按钮。单删和批删只换标题里的对象（资源名 / 选中数量）。
+const _deleteCancelFill = Color(0xFFECECED);
+
+class _DeleteConfirmDialog extends StatelessWidget {
+  const _DeleteConfirmDialog({
+    required this.title,
+    required this.message,
+    required this.onConfirm,
+  });
+
+  final String title;
+  final String message;
+  final Future<void> Function() onConfirm;
+
+  @override
+  Widget build(BuildContext context) {
+    return _sheet(
+      radius: 16,
+      cardKey: const ValueKey('delete-confirm-card'),
+      padding: const EdgeInsets.fromLTRB(18, 16, 14, 18),
+      child: SizedBox(
+        height: 134,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _TitleRow(
+              title: title,
+              circularClose: true,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+            const SizedBox(height: 13),
+            Text(
+              message,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.5,
+                color: LcbColors.settingsQuiet,
+              ),
+            ),
+            const Spacer(),
+            Row(
+              children: [
+                Expanded(
+                  child: _DeleteButton(
+                    label: '取消',
+                    fill: _deleteCancelFill,
+                    textColor: LcbColors.text,
+                    onTap: () => Navigator.of(context).pop(),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _DeleteButton(
+                    label: '删除',
+                    fill: LcbColors.sysRed,
+                    textColor: Colors.white,
+                    onTap: () async => onConfirm(),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DeleteButton extends StatelessWidget {
+  const _DeleteButton({
+    required this.label,
+    required this.fill,
+    required this.textColor,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color fill;
+  final Color textColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return RemoteGestureDetector(
+      debugLabel: label,
+      onTap: onTap,
+      child: Container(
+        height: 50,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: textColor,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _DeleteSourceDialog extends StatelessWidget {
   const _DeleteSourceDialog({required this.source});
 
@@ -1791,53 +1905,19 @@ class _DeleteSourceDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
-    return _sheet(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const _TitleRow(title: '删除资源'),
-          const SizedBox(height: 16),
-          Text(
-            '删除「${source.name}」后，它下面的 ${source.sites.length} 个站点'
-            '会一起从搜索里消失。收藏和历史不受影响。',
-            style: const TextStyle(
-              fontSize: 13,
-              height: 1.6,
-              color: LcbColors.settingsQuiet,
-            ),
-          ),
-          const SizedBox(height: 18),
-          RemoteGestureDetector(
-            onTap: () async {
-              await store.removeSource(source.id);
-              if (!context.mounted) return;
-              Navigator.of(context).pop();
-            },
-            child: Container(
-              height: 42,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: LcbColors.sysRed,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Text(
-                '删除',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+    return _DeleteConfirmDialog(
+      title: '删除“${source.name}”？',
+      message: '只会移除这条配置，不影响服务器上的内容。',
+      onConfirm: () async {
+        await store.removeSource(source.id);
+        if (!context.mounted) return;
+        Navigator.of(context).pop();
+      },
     );
   }
 }
 
-/// 批量删除确认：说清删几个、连带多少站点，再让人按那个红按钮。
+/// 批量删除确认：原版说「删除选中的 N 个资源？」并给同样的双按钮。
 class _DeleteSourcesDialog extends StatelessWidget {
   const _DeleteSourcesDialog({required this.ids});
 
@@ -1850,45 +1930,10 @@ class _DeleteSourcesDialog extends StatelessWidget {
       for (final source in store.sources)
         if (ids.contains(source.id)) source,
     ];
-    final sites = picked.fold<int>(0, (sum, s) => sum + s.sites.length);
-    return _sheet(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _TitleRow(title: '删除 ${picked.length} 个资源'),
-          const SizedBox(height: 16),
-          Text(
-            '删除后，这 ${picked.length} 个资源下的 $sites 个站点会一起从搜索里'
-            '消失。收藏和历史不受影响。',
-            style: const TextStyle(
-              fontSize: 13,
-              height: 1.6,
-              color: LcbColors.settingsQuiet,
-            ),
-          ),
-          const SizedBox(height: 18),
-          RemoteGestureDetector(
-            onTap: () => Navigator.of(context).pop(true),
-            child: Container(
-              height: 42,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: LcbColors.sysRed,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '删除 ${picked.length} 个',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+    return _DeleteConfirmDialog(
+      title: '删除选中的 ${picked.length} 个资源？',
+      message: '只会移除这些配置，不影响服务器上的内容。',
+      onConfirm: () async => Navigator.of(context).pop(true),
     );
   }
 }

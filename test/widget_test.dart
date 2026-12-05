@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons, CupertinoSwitch;
 import 'package:flutter/material.dart'
     show CircularProgressIndicator,
         Center,
+        Dialog,
         GestureDetector,
         Icons,
         MaterialApp,
@@ -970,8 +971,10 @@ void main() {
     // 删除 → 确认对话框 → 真删。
     await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();
-    expect(find.text('删除 1 个资源'), findsOneWidget);
-    await tester.tap(find.text('删除 1 个'));
+    expect(find.text('删除选中的 1 个资源？'), findsOneWidget);
+    await tester.tap(
+      find.descendant(of: find.byType(Dialog), matching: find.text('删除')),
+    );
     await tester.pumpAndSettle();
 
     expect(store.sources, isEmpty);
