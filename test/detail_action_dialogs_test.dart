@@ -168,7 +168,34 @@ void main() {
     expect(shell.right - close.right, lessThan(24));
   });
 
-  testWidgets('收藏到可以选择已有收藏夹', (tester) async {
+  testWidgets('收藏到走统一外壳并显示真实收藏夹作品数', (tester) async {
+    FavoritePick? picked;
+    await _open(
+      tester,
+      () async => picked = await showFavoriteFolderDialog(
+        tester.element(find.byType(Scaffold)),
+        const [FavoriteFolder(id: 'f1', name: '好看的电影')],
+        counts: const {'f1': 1},
+      ),
+    );
+    // 1.1.9 白色选择框：558 宽、标题「收藏到」、右上灰圆关闭钮贴最右。
+    expect(find.byType(LcbDialogShell), findsOneWidget);
+    expect(find.byKey(favoriteFolderShellKey), findsOneWidget);
+    expect(find.text('收藏到'), findsOneWidget);
+    final shell = tester.getRect(find.byKey(favoriteFolderShellKey));
+    final close = tester.getRect(find.byKey(favoriteFolderCloseKey));
+    expect(shell.width, 558);
+    expect(shell.right - close.right, lessThan(24));
+    // 真实计数来自 store，没有传就不显示数字。
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('再点一次已选的收藏夹就是不收藏。'), findsOneWidget);
+    await tester.tap(find.text('好看的电影'));
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(picked?.folderId, 'f1');
+  });
+
+  testWidgets('收藏到点已选收藏夹再确定就是不收藏（回到无选择）', (tester) async {
     FavoritePick? picked;
     await _open(
       tester,
@@ -177,10 +204,37 @@ void main() {
         const [FavoriteFolder(id: 'f1', name: '好看的电影')],
       ),
     );
-    expect(find.text('收藏到'), findsOneWidget);
     await tester.tap(find.text('好看的电影'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('好看的电影'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
-    expect(picked?.folderId, 'f1');
+    expect(picked?.folderId, isNull);
+    expect(picked?.newFolderName, isNull);
+  });
+
+  testWidgets('收藏到可以新建收藏夹', (tester) async {
+    FavoritePick? picked;
+    await _open(
+      tester,
+      () async => picked = await showFavoriteFolderDialog(
+        tester.element(find.byType(Scaffold)),
+        const [FavoriteFolder(id: 'f1', name: '好看的电影')],
+      ),
+    );
+    await tester.tap(find.byKey(favoriteFolderNewKey));
+    await tester.pumpAndSettle();
+    expect(find.byKey(favoriteFolderNameKey), findsOneWidget);
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(favoriteFolderNameKey),
+        matching: find.byType(TextField),
+      ),
+      '新片单',
+    );
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(picked?.newFolderName, '新片单');
   });
 }

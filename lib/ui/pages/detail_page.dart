@@ -132,7 +132,15 @@ class _DetailPageState extends State<DetailPage> {
       await store.toggleFavorite(existing.first);
       return;
     }
-    final pick = await showFavoriteFolderDialog(context, store.favoriteFolders);
+    final folderCounts = <String, int>{
+      for (final folder in store.favoriteFolders)
+        folder.id: store.favorites.where((e) => e.folderId == folder.id).length,
+    };
+    final pick = await showFavoriteFolderDialog(
+      context,
+      store.favoriteFolders,
+      counts: folderCounts,
+    );
     if (pick == null) return;
     var folderId = pick.folderId;
     if (pick.newFolderName != null) {

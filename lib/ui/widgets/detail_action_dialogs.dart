@@ -563,19 +563,35 @@ class _FollowDialogState extends State<_FollowDialog> {
   }
 }
 
-/// 收藏到：原版是收藏夹选择而非直接翻转一个布尔值。
+/// 收藏到弹框的样式断言锚点。
+const favoriteFolderShellKey = Key('detail_favorite_folder_shell');
+const favoriteFolderCloseKey = Key('detail_favorite_folder_close');
+const favoriteFolderNewKey = Key('detail_favorite_folder_new');
+const favoriteFolderNameKey = Key('detail_favorite_folder_name');
+
+/// 收藏到：1.1.9 是一个白色选择框——灰色选项组里每个收藏夹一行（蓝色文件夹
+/// 方块 + 名称 + 真实作品数），末行绿色「新建收藏夹」带右箭头；组下说明「再点
+/// 一次已选的收藏夹就是不收藏。」，底部整条紫「确定」。
+///
+/// [counts] 传各收藏夹的真实作品数（`favorites.where(folderId == id).length`）；
+/// 不传时右侧不显示数字，绝不编造。
 Future<FavoritePick?> showFavoriteFolderDialog(
   BuildContext context,
-  List<FavoriteFolder> folders,
-) => showRemoteDialog<FavoritePick>(
+  List<FavoriteFolder> folders, {
+  Map<String, int>? counts,
+}) => showRemoteDialog<FavoritePick>(
   context: context,
-  builder: (_) => _FavoriteFolderDialog(folders: folders),
+  builder: (_) => _FavoriteFolderDialog(folders: folders, counts: counts),
 );
 
 class _FavoriteFolderDialog extends StatefulWidget {
-  const _FavoriteFolderDialog({required this.folders});
+  const _FavoriteFolderDialog({
+    required this.folders,
+    required this.counts,
+  });
 
   final List<FavoriteFolder> folders;
+  final Map<String, int>? counts;
 
   @override
   State<_FavoriteFolderDialog> createState() => _FavoriteFolderDialogState();
@@ -592,69 +608,192 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
     super.dispose();
   }
 
+  void _confirm() {
+    if (_creating) {
+      final name = _controller.text.trim();
+      if (name.isEmpty) return;
+      Navigator.of(context).pop(FavoritePick(newFolderName: name));
+    } else if (_selected == null) {
+      // 原版「再点一次已选的收藏夹就是不收藏」：取消选择后确定 = 不收藏。
+      Navigator.of(context).pop();
+    } else {
+      Navigator.of(context).pop(FavoritePick(folderId: _selected));
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('收藏到'),
-    content: SizedBox(
-      width: 380,
+  Widget build(BuildContext context) {
+    final counts = widget.counts;
+    return LcbDialogShell(
+      shellKey: favoriteFolderShellKey,
+      closeKey: favoriteFolderCloseKey,
+      title: '收藏到',
+      bottomPadding: 20,
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final folder in widget.folders)
-            ListTile(
-              dense: true,
-              leading: Icon(
-                _selected == folder.id
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked,
-                size: 18,
-                color: _selected == folder.id
-                    ? LcbColors.primary
-                    : LcbColors.textSecondary,
-              ),
-              title: Text(folder.name),
-              onTap: () => setState(() {
-                _selected = folder.id;
-                _creating = false;
-              }),
+          const SizedBox(height: LcbDialogShell.titleGap),
+          // 灰色选项组：收藏夹行 + 新建收藏夹行，1px 分隔线缩进 65/16。
+          // 用自定义行而非 ListTile：桌面端 ListTile 的 hover/splash 会给行
+          // 画一层深灰底，原版没有，必须用透明 GestureDetector 自己控制。
+          Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFFF6F6F8),
+              borderRadius: BorderRadius.circular(14),
             ),
-          ListTile(
-            dense: true,
-            leading: const Icon(Icons.create_new_folder, size: 18),
-            title: const Text('新建收藏夹'),
-            selected: _creating,
-            onTap: () => setState(() => _creating = true),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final folder in widget.folders) ...[
+                  _folderRow(folder, counts),
+                  const Divider(
+                    height: 1,
+                    thickness: 1,
+                    indent: 65,
+                    endIndent: 16,
+                    color: LcbColors.cardDivider,
+                  ),
+                ],
+                _row(
+                  key: favoriteFolderNewKey,
+                  boxColor: const Color(0xFF34C759),
+                  icon: Icons.add,
+                  label: '新建收藏夹',
+                  trailing: const Icon(
+                    Icons.chevron_right,
+                    size: 18,
+                    color: LcbColors.textSecondary,
+                  ),
+                  onTap: () => setState(() => _creating = true),
+                ),
+              ],
+            ),
           ),
-          if (_creating)
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: '收藏夹名称',
-                isDense: true,
-                border: OutlineInputBorder(),
+          if (_creating) ...[
+            const SizedBox(height: 12),
+            Container(
+              key: favoriteFolderNameKey,
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFEFF2),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.folder_outlined,
+                    size: 17,
+                    color: LcbColors.textSecondary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        hintText: '收藏夹名称',
+                        border: InputBorder.none,
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
+          ],
+          const SizedBox(height: 12),
+          const Text(
+            '再点一次已选的收藏夹就是不收藏。',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: LcbColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            height: 50,
+            child: FilledButton(
+              onPressed: _confirm,
+              style: FilledButton.styleFrom(
+                backgroundColor: LcbColors.primary,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: const Text('确定'),
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  /// 选项组里的一行：36px 彩色圆角方块图标 + 名称 + 右侧附件。
+  /// 用 GestureDetector 而非 ListTile，避免桌面端 hover/splash 深灰底。
+  Widget _row({
+    Key? key,
+    required Color boxColor,
+    required IconData icon,
+    required String label,
+    Widget? trailing,
+    required VoidCallback onTap,
+  }) => GestureDetector(
+    key: key,
+    behavior: HitTestBehavior.opaque,
+    onTap: onTap,
+    child: SizedBox(
+      height: 56,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: boxColor,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 20, color: Colors.white),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(fontSize: 14, color: LcbColors.text),
+              ),
+            ),
+            if (trailing != null) trailing,
+          ],
+        ),
+      ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-      TextButton(
-        onPressed: () {
-          if (_creating) {
-            final name = _controller.text.trim();
-            if (name.isEmpty) return;
-            Navigator.of(context).pop(FavoritePick(newFolderName: name));
-          } else {
-            Navigator.of(context).pop(FavoritePick(folderId: _selected));
-          }
-        },
-        child: const Text('确定'),
-      ),
-    ],
   );
+
+  Widget _folderRow(FavoriteFolder folder, Map<String, int>? counts) {
+    final selected = _selected == folder.id;
+    final count = counts?[folder.id];
+    return _row(
+      boxColor: const Color(0xFF007AFF),
+      icon: Icons.folder,
+      label: folder.name,
+      trailing: count == null
+          ? null
+          : Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 13,
+                color: selected ? LcbColors.primary : LcbColors.textSecondary,
+              ),
+            ),
+      onTap: () => setState(() {
+        _selected = selected ? null : folder.id;
+        _creating = false;
+      }),
+    );
+  }
 }
