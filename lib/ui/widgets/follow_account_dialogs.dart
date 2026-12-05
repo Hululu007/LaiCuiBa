@@ -7,7 +7,11 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/follow_client.dart';
 import '../../services/system_browser.dart';
+import 'lcb_dialog_shell.dart';
 import 'remote_dialog_scope.dart';
+
+const traktLoginShellKey = Key('trakt-login-shell');
+const traktLoginCloseKey = Key('trakt-login-close');
 
 /// 浏览器打开的可替换 seam：测试与无浏览器环境下不会真的唤起外部应用。
 void Function(String url)? followOpenBrowserOverride;
@@ -183,10 +187,13 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Trakt 追更'),
-    content: SizedBox(
-      width: 400,
+  Widget build(BuildContext context) => LcbDialogShell(
+    title: 'Trakt 追更',
+    shellKey: traktLoginShellKey,
+    closeKey: traktLoginCloseKey,
+    bottomPadding: 20,
+    child: Padding(
+      padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -201,7 +208,7 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
             Container(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
               decoration: BoxDecoration(
-                color: LcbColors.card,
+                color: const Color(0xFFF6F6F8),
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Column(
@@ -210,21 +217,21 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
                     '在浏览器中授权',
                     style: TextStyle(
                       fontSize: 13,
-                      color: LcbColors.textSecondary,
+                      color: Color(0xFF6E6E73),
                     ),
                   ),
                   const SizedBox(height: 12),
                   // 原版点验证码即复制（明文「已复制验证码」），不额外占按钮。
-                  InkWell(
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
                     onTap: _copyCode,
-                    borderRadius: BorderRadius.circular(6),
                     child: Text(
                       _device!.userCode,
                       style: const TextStyle(
                         fontSize: 34,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 2,
-                        color: LcbColors.text,
+                        color: Color(0xFF1D1D1F),
                       ),
                     ),
                   ),
@@ -242,11 +249,14 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
                         '等待授权 剩余 $_countdownLabel',
                         style: const TextStyle(
                           fontSize: 12.5,
-                          color: LcbColors.textSecondary,
+                          color: Color(0xFF6E6E73),
                         ),
                       ),
                     ],
                   ),
+                  // 1.1.9 实拍（154022.png）：双按钮在灰卡片内并排，各 238×50，
+                  // 间距 13；取消 #E4E4E7 / 打开授权页 #9186C2。原版明确有
+                  // 「取消」，故这里保留，右上关闭钮同时存在。
                   const SizedBox(height: 20),
                   Row(
                     children: [
@@ -254,19 +264,21 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
                         child: FilledButton(
                           onPressed: () => Navigator.of(context).pop(),
                           style: FilledButton.styleFrom(
-                            backgroundColor: LcbColors.primaryContainer,
-                            foregroundColor: LcbColors.onPrimaryContainer,
+                            backgroundColor: const Color(0xFFE4E4E7),
+                            foregroundColor: const Color(0xFF1D1D1F),
+                            minimumSize: const Size.fromHeight(50),
                           ),
                           child: const Text('取消'),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 13),
                       Expanded(
                         child: FilledButton(
                           onPressed: () => _openBrowser(_device!.authorizationUrl),
                           style: FilledButton.styleFrom(
-                            backgroundColor: LcbColors.primary,
+                            backgroundColor: const Color(0xFF9186C2),
                             foregroundColor: Colors.white,
+                            minimumSize: const Size.fromHeight(50),
                           ),
                           child: const Text('打开授权页'),
                         ),
@@ -287,16 +299,21 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
             const SizedBox(height: 12),
             Text(
               _error!,
-              style: const TextStyle(fontSize: 12.5, color: Colors.redAccent),
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFFFF3B30)),
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: _start,
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF9186C2),
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('重试'),
             ),
           ],
         ],
       ),
     ),
-    actions: [
-      if (_error != null)
-        TextButton(onPressed: _start, child: const Text('重试')),
-    ],
   );
 
   void _openBrowser(String url) {

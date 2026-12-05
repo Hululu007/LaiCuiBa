@@ -93,8 +93,18 @@ void main() {
       ),
     );
 
+    expect(find.byKey(traktLoginShellKey), findsOneWidget);
+    expect(find.byKey(traktLoginCloseKey), findsOneWidget);
+    expect(
+      tester.widget<Container>(find.byKey(traktLoginShellKey))
+          .constraints?.maxWidth,
+      558,
+      reason: '1.1.9 设备码弹窗是标准 558 白卡',
+    );
     expect(find.textContaining('等待授权 剩余 10:00'), findsOneWidget);
     expect(find.text('打开授权页'), findsOneWidget);
+    // 1.1.9 实拍（154022.png）双按钮在灰卡片内，取消按钮不能省。
+    expect(find.text('取消'), findsOneWidget);
     expect(find.text('在浏览器中授权'), findsOneWidget);
 
     String? opened;
