@@ -1,10 +1,19 @@
+/// 1.1.9 顶栏「评论」抽屉。
+///
+/// Bangumi / 豆瓣 评论接口目前都没有配置，按硬规则只显示真实空态，
+/// 不写死评论、不回落演示数据。外壳与文案取自 1.1.9 app.so UTF-16 明文：
+/// 「还没有人评论」「没有找到这部作品的评论」「读取评论不需要登录。」
+/// 以及「热度按已加载的排序」「用于查看按时间排序的最新短评。」
+library;
+
 import 'package:flutter/material.dart';
 
-import '../../core/theme.dart';
+import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
-/// 原版顶栏的「评论」抽屉。Bangumi / 豆瓣 两个来源目前都没有真实接口，
-/// 所以只摆出原版的外壳和空态，不写死评论、不回落演示数据。
+const commentsDialogShellKey = Key('comments-dialog-shell');
+const commentsDialogCloseKey = Key('comments-dialog-close');
+
 Future<void> showCommentsDialog(BuildContext context) => showRemoteDialog<void>(
   context: context,
   builder: (_) => const _CommentsDialog(),
@@ -18,99 +27,93 @@ class _CommentsDialog extends StatefulWidget {
 }
 
 class _CommentsDialogState extends State<_CommentsDialog> {
-  int _tab = 0;
+  int _source = 0;
+  int _sort = 0;
 
   @override
-  Widget build(BuildContext context) => Dialog(
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    child: SizedBox(
-      width: 420,
-      height: 560,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                // Match the other detail dialogs' AlertDialog title: they use
-                // the theme's titleLarge (18/600), while this plain Dialog used
-                // to hard-code 15/400 and read visibly smaller.
-                Text(
-                  '评论',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const Spacer(),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close, size: 17),
-                  color: LcbColors.textSecondary,
-                  splashRadius: 18,
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                _Tab(
-                  label: 'Bangumi',
-                  selected: _tab == 0,
-                  onTap: () => setState(() => _tab = 0),
-                ),
-                const SizedBox(width: 8),
-                _Tab(
-                  label: '豆瓣',
-                  selected: _tab == 1,
-                  onTap: () => setState(() => _tab = 1),
-                ),
-                const Spacer(),
-                const Text(
-                  '热度',
-                  style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
-                ),
-                const SizedBox(width: 8),
-                const Text(
-                  '时间',
-                  style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: LcbColors.searchFill,
-                borderRadius: BorderRadius.circular(8),
+  Widget build(BuildContext context) => LcbDialogShell(
+    title: '评论',
+    shellKey: commentsDialogShellKey,
+    closeKey: commentsDialogCloseKey,
+    bottomPadding: 20,
+    child: Padding(
+      padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              _Chip(
+                label: 'Bangumi',
+                selected: _source == 0,
+                onTap: () => setState(() => _source = 0),
               ),
-              child: Text(
-                '正在 ${_tab == 0 ? 'Bangumi' : '豆瓣'} 查找作品...',
-                style: const TextStyle(fontSize: 12, color: LcbColors.textSecondary),
+              const SizedBox(width: 8),
+              _Chip(
+                label: '豆瓣',
+                selected: _source == 1,
+                onTap: () => setState(() => _source = 1),
               ),
+              const Spacer(),
+              _SortChip(
+                label: '热度',
+                selected: _sort == 0,
+                onTap: () => setState(() => _sort = 0),
+              ),
+              const SizedBox(width: 8),
+              _SortChip(
+                label: '时间',
+                selected: _sort == 1,
+                onTap: () => setState(() => _sort = 1),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            height: 300,
+            decoration: BoxDecoration(
+              color: const Color(0xFFF6F6F8),
+              borderRadius: BorderRadius.circular(14),
             ),
-            const Spacer(),
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text(
-                  '${_tab == 0 ? 'Bangumi' : '豆瓣'} 评论需要接入对应接口；当前没有配置，不显示未经核实的内容。',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: LcbColors.textSecondary,
+            child: const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.chat_bubble_outline,
+                    size: 36,
+                    color: Color(0xFF98989D),
                   ),
-                ),
+                  SizedBox(height: 12),
+                  Text(
+                    '还没有人评论',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Color(0xFF6E6E73),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const Spacer(),
-          ],
-        ),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            '读取评论不需要登录。登录后可用于以后的收藏、进度同步等功能。',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              color: Color(0xFF6E6E73),
+            ),
+          ),
+        ],
       ),
     ),
   );
 }
 
-class _Tab extends StatelessWidget {
-  const _Tab({
+/// 来源切换胶囊。用透明 GestureDetector 而非 InkWell，避免桌面 hover 灰块。
+class _Chip extends StatelessWidget {
+  const _Chip({
     required this.label,
     required this.selected,
     required this.onTap,
@@ -122,19 +125,48 @@ class _Tab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
     onTap: onTap,
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       decoration: BoxDecoration(
-        color: selected ? const Color(0xFFC8B6FF) : const Color(0x22FFFFFF),
+        color: selected ? const Color(0xFF9186C2) : const Color(0xFFEFEFF2),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Text(
         label,
         style: TextStyle(
           fontSize: 12,
-          color: selected ? Colors.black : LcbColors.textSecondary,
+          color: selected ? Colors.white : const Color(0xFF6E6E73),
         ),
+      ),
+    ),
+  );
+}
+
+class _SortChip extends StatelessWidget {
+  const _SortChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: onTap,
+    child: Text(
+      label,
+      style: TextStyle(
+        fontSize: 12,
+        color: selected
+            ? const Color(0xFF9186C2)
+            : const Color(0xFF98989D),
+        fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
       ),
     ),
   );

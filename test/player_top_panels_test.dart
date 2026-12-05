@@ -39,8 +39,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('评论'), findsOneWidget);
+    expect(find.byKey(commentsDialogShellKey), findsOneWidget);
+    expect(find.byKey(commentsDialogCloseKey), findsOneWidget);
     expect(find.text('Bangumi'), findsOneWidget);
     expect(find.text('豆瓣'), findsOneWidget);
-    expect(find.textContaining('不显示未经核实的内容'), findsOneWidget);
+    expect(find.text('热度'), findsOneWidget);
+    expect(find.text('时间'), findsOneWidget);
+    expect(find.text('还没有人评论'), findsOneWidget);
+    expect(find.textContaining('读取评论不需要登录。'), findsOneWidget);
+    expect(find.textContaining('查找作品'), findsNothing);
+    expect(find.textContaining('不显示未经核实的内容'), findsNothing);
   });
 }

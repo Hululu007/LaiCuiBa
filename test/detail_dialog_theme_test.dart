@@ -98,22 +98,24 @@ void main() {
     await openDialog(tester, showCommentsDialog);
     expectThemedSurface(tester);
 
+    // 评论弹框已迁入 LcbDialogShell：标题用外壳统一的 16/600 深灰，
+    // 不再是裸 Dialog 跟随 theme.titleLarge 的 18/600。
     final title = tester.widget<Text>(find.text('评论'));
-    expect(title.style?.color, LcbColors.text,
+    expect(title.style?.color, const Color(0xFF1D1D1F),
         reason: '标题不能是白字，否则在浅色弹框上看不见');
-    final titleLarge = Theme.of(tester.element(find.byType(Dialog)))
-        .textTheme.titleLarge!;
-    expect(title.style?.fontSize, titleLarge.fontSize,
-        reason: '评论标题应和其他详情页弹框的 AlertDialog 标题一样大');
-    expect(title.style?.fontWeight, titleLarge.fontWeight);
+    expect(title.style?.fontSize, 16);
+    expect(title.style?.fontWeight, FontWeight.w600);
 
-    final hintBox = find.ancestor(
-      of: find.textContaining('查找作品'),
-      matching: find.byType(Container),
-    ).first;
-    final decoration = tester.widget<Container>(hintBox).decoration
-        as BoxDecoration;
-    expect(decoration.color, LcbColors.searchFill,
-        reason: '查找提示的底色应是浅灰，而不是原黑底上的半透明白');
+    final empty = tester.widget<Text>(find.text('还没有人评论'));
+    expect(empty.style?.color, const Color(0xFF6E6E73),
+        reason: '空态文字在浅灰卡片上要可读');
+    final card = tester.widget<Container>(
+      find.ancestor(
+        of: find.text('还没有人评论'),
+        matching: find.byType(Container),
+      ).first,
+    );
+    expect((card.decoration as BoxDecoration).color,
+        const Color(0xFFF6F6F8));
   });
 }
