@@ -669,6 +669,22 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Moves a folder to a new position. Mirrors 1.1.9's drag handle in the
+  /// 管理收藏夹 sheet; the reordered list is persisted and listeners notified.
+  Future<void> reorderFavoriteFolder(int oldIndex, int newIndex) async {
+    if (oldIndex < 0 ||
+        oldIndex >= _favoriteFolders.length ||
+        newIndex < 0 ||
+        newIndex >= _favoriteFolders.length ||
+        oldIndex == newIndex) {
+      return;
+    }
+    final folder = _favoriteFolders.removeAt(oldIndex);
+    _favoriteFolders.insert(newIndex, folder);
+    await _persistFolders();
+    notifyListeners();
+  }
+
   /// Renames a folder in place. No-op if the id is unknown.
   Future<void> renameFavoriteFolder(String id, String name) async {
     final i = _favoriteFolders.indexWhere((f) => f.id == id);

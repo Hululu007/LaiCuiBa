@@ -5,8 +5,18 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/store.dart';
+import 'confirm_dialog.dart' show showLcbConfirmDialog;
 import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+
+/// 管理收藏夹弹框的样式断言锚点。
+const manageFoldersShellKey = Key('manage_folders_shell');
+const manageFoldersCloseKey = Key('manage_folders_close');
+const manageFoldersRenameKey = Key('manage_folders_rename');
+const manageFoldersDeleteKey = Key('manage_folders_delete');
+const manageFoldersCountKey = Key('manage_folders_count');
+const folderNameInputKey = Key('folder_name_input');
+const folderNameClearKey = Key('folder_name_clear');
 
 /// 管理收藏夹 dialog: lists the folders with rename / delete, and a "新建收藏夹"
 /// action that prompts for a name. Wired to the folder glyph on the favourites
@@ -31,12 +41,19 @@ Future<void> showCreateFolderDialog(BuildContext context) async {
 }
 
 class _CreateFolderDialog extends StatefulWidget {
-  const _CreateFolderDialog();
+  const _CreateFolderDialog({
+    this.title = '新建收藏夹',
+    this.initialName = '',
+  });
 
   static const shellKey = ValueKey('create-folder-dialog');
   static const closeKey = ValueKey('create-folder-close');
-  static const inputKey = ValueKey('create-folder-input');
+  static const inputKey = folderNameInputKey;
   static const confirmKey = ValueKey('create-folder-confirm');
+  static const clearKey = folderNameClearKey;
+
+  final String title;
+  final String initialName;
 
   @override
   State<_CreateFolderDialog> createState() => _CreateFolderDialogState();
@@ -44,6 +61,12 @@ class _CreateFolderDialog extends StatefulWidget {
 
 class _CreateFolderDialogState extends State<_CreateFolderDialog> {
   final _controller = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.text = widget.initialName;
+  }
 
   @override
   void dispose() {
@@ -61,7 +84,7 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
   Widget build(BuildContext context) {
     final buttonText = Theme.of(context).textTheme.labelLarge;
     return LcbDialogShell(
-      title: '新建收藏夹',
+      title: widget.title,
       width: 558,
       bottomPadding: 18,
       shellKey: _CreateFolderDialog.shellKey,
@@ -80,22 +103,43 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
               color: const Color(0xFFEFEFF2),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: TextField(
-              controller: _controller,
-              autofocus: true,
-              maxLines: 1,
-              onSubmitted: (_) => _submit(context),
-              decoration: const InputDecoration(
-                hintText: '收藏夹名称',
-                hintStyle: TextStyle(
-                  fontSize: 14,
-                  color: Color(0xFF98989D),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    autofocus: true,
+                    maxLines: 1,
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) => _submit(context),
+                    decoration: const InputDecoration(
+                      hintText: '收藏夹名称',
+                      hintStyle: TextStyle(
+                        fontSize: 14,
+                        color: Color(0xFF98989D),
+                      ),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: Color(0xFF1D1D1F),
+                    ),
+                  ),
                 ),
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-              style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+                if (_controller.text.isNotEmpty)
+                  GestureDetector(
+                    key: _CreateFolderDialog.clearKey,
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => _controller.clear()),
+                    child: const Icon(
+                      Icons.cancel,
+                      size: 18,
+                      color: Color(0xFF98989D),
+                    ),
+                  ),
+              ],
             ),
           ),
           const SizedBox(height: 17),
@@ -139,161 +183,174 @@ class _ManageFoldersDialogState extends State<_ManageFoldersDialog> {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final folders = store.favoriteFolders;
+    final counts = <String, int>{
+      for (final f in folders)
+        f.id: store.favorites.where((e) => e.folderId == f.id).length,
+    };
 
-    return AlertDialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-      contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-      actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-      title: const Text(
-        '管理收藏夹',
-        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-      ),
-      content: SizedBox(
-        width: 360,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final folder in folders)
-              _FolderRow(
-                folder: folder,
-                onRename: () => _rename(store, folder),
-                onDelete: () => store.deleteFavoriteFolder(folder.id),
+    return LcbDialogShell(
+      title: '管理收藏夹',
+      shellKey: manageFoldersShellKey,
+      closeKey: manageFoldersCloseKey,
+      bottomPadding: 20,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: LcbDialogShell.titleGap),
+          if (folders.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Text(
+                '还没有收藏夹',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: LcbColors.settingsQuiet),
               ),
-            if (folders.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text(
-                  '还没有收藏夹',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: LcbColors.settingsQuiet),
-                ),
+            )
+          else
+            Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF6F6F8),
+                borderRadius: BorderRadius.circular(14),
               ),
-          ],
-        ),
+              child: ReorderableListView.builder(
+                shrinkWrap: true,
+                buildDefaultDragHandles: false,
+                padding: EdgeInsets.zero,
+                itemCount: folders.length,
+                onReorderItem: store.reorderFavoriteFolder,
+                itemBuilder: (_, i) {
+                  final folder = folders[i];
+                  return _FolderRow(
+                    key: ValueKey(folder.id),
+                    index: i,
+                    folder: folder,
+                    count: counts[folder.id] ?? 0,
+                    onRename: () => _rename(store, folder),
+                    onDelete: () => _delete(store, folder, counts[folder.id] ?? 0),
+                  );
+                },
+              ),
+            ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text(
-            '完成',
-            style: TextStyle(color: LcbColors.textSecondary),
-          ),
-        ),
-      ],
     );
   }
 
   Future<void> _rename(AppStore store, FavoriteFolder folder) async {
-    final name = await _promptName(
-      context,
-      title: '重命名',
-      initial: folder.name,
+    final name = await showRemoteDialog<String>(
+      context: context,
+      barrierColor: const Color(0x78000000),
+      builder: (_) => _CreateFolderDialog(
+        title: '重命名',
+        initialName: folder.name,
+      ),
     );
-    if (name == null || name.isEmpty) return;
-    await store.renameFavoriteFolder(folder.id, name);
+    if (name == null || name.isEmpty || !context.mounted) return;
+    await store.renameFavoriteFolder(folder.id, name.trim());
+  }
+
+  Future<void> _delete(
+    AppStore store,
+    FavoriteFolder folder,
+    int count,
+  ) async {
+    final ok = await showLcbConfirmDialog(
+      context: context,
+      title: '删除“${folder.name}”?',
+      message: '里面的 $count 部收藏会一起移除。',
+      confirmLabel: '删除',
+    );
+    if (ok != true || !context.mounted) return;
+    await store.deleteFavoriteFolder(folder.id);
   }
 }
 
-/// A single folder row: name on the left, rename + delete glyphs on the right.
+/// 1.1.9 管理收藏夹的一行：灰色拖拽手柄 + 名称 + 真实作品数 + 铅笔 + 红垃圾桶。
+/// 拖拽手柄走 ReorderableListView.dragHandle，真能改顺序并持久化。
 class _FolderRow extends StatelessWidget {
   const _FolderRow({
+    super.key,
+    required this.index,
     required this.folder,
+    required this.count,
     required this.onRename,
     required this.onDelete,
   });
 
+  final int index;
   final FavoriteFolder folder;
+  final int count;
   final VoidCallback onRename;
   final VoidCallback onDelete;
 
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        const Icon(
-          CupertinoIcons.folder,
-          size: 16,
-          color: LcbColors.textSecondary,
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            folder.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 14, color: LcbColors.text),
+  Widget build(BuildContext context) => SizedBox(
+    height: 50,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          ReorderableDragStartListener(
+            index: index,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 4),
+              child: Icon(
+                CupertinoIcons.line_horizontal_3,
+                size: 16,
+                color: Color(0xFF98989D),
+              ),
+            ),
           ),
-        ),
-        IconButton(
-          onPressed: onRename,
-          icon: const Icon(
-            CupertinoIcons.pencil,
-            size: 16,
-            color: LcbColors.textSecondary,
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              folder.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: LcbColors.text,
+              ),
+            ),
           ),
-          tooltip: '重命名',
-        ),
-        IconButton(
-          onPressed: onDelete,
-          icon: const Icon(
-            CupertinoIcons.trash,
-            size: 16,
-            color: LcbColors.sysRed,
+          const SizedBox(width: 8),
+          Text(
+            '$count',
+            key: manageFoldersCountKey,
+            style: const TextStyle(fontSize: 13, color: LcbColors.textSecondary),
           ),
-          tooltip: '删除',
-        ),
-      ],
-    );
-  }
-}
-
-/// Prompts for a folder name via a small text dialog. Returns null on cancel.
-Future<String?> _promptName(
-  BuildContext context, {
-  required String title,
-  String initial = '',
-}) async {
-  final controller = TextEditingController(text: initial);
-  final result = await showRemoteDialog<String>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      title: Text(
-        title,
-        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+          const SizedBox(width: 8),
+          GestureDetector(
+            key: manageFoldersRenameKey,
+            behavior: HitTestBehavior.opaque,
+            onTap: onRename,
+            child: const Padding(
+              padding: EdgeInsets.all(4),
+              child: Icon(
+                CupertinoIcons.pencil,
+                size: 16,
+                color: LcbColors.textSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          GestureDetector(
+            key: manageFoldersDeleteKey,
+            behavior: HitTestBehavior.opaque,
+            onTap: onDelete,
+            child: const Padding(
+              padding: EdgeInsets.all(4),
+              child: Icon(
+                CupertinoIcons.trash,
+                size: 16,
+                color: LcbColors.sysRed,
+              ),
+            ),
+          ),
+        ],
       ),
-      content: TextField(
-        controller: controller,
-        autofocus: true,
-        style: const TextStyle(fontSize: 14, color: LcbColors.text),
-        decoration: const InputDecoration(
-          hintText: '收藏夹名称',
-          isDense: true,
-        ),
-        onSubmitted: (v) => Navigator.of(ctx).pop(v),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: const Text(
-            '取消',
-            style: TextStyle(color: LcbColors.textSecondary),
-          ),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(controller.text),
-          child: const Text(
-            '确定',
-            style: TextStyle(color: LcbColors.primaryDim),
-          ),
-        ),
-      ],
     ),
   );
-  controller.dispose();
-  return result;
 }
