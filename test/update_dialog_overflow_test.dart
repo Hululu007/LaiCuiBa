@@ -10,7 +10,7 @@ import 'package:lai_cui_ba/ui/widgets/update_dialog.dart';
 void main() {
   final longNotes = List.generate(
     80,
-    (i) => '## 第 $i 段\n' +
+    (i) => '## 第 $i 段\n'
         '这是一段很长的更新说明文字，用来证明发布说明再长也不会把弹框撑出屏幕。'
         '原版 CHANGELOG 会原样进入更新日志，因此必须保证它能在卡片内部滚动。',
   ).join('\n\n');
