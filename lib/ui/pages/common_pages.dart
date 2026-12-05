@@ -76,15 +76,18 @@ class ResourcesPage extends StatelessWidget {
 
         // 平铺视图才让拖动改顺序：分组视图里卡片的邻居是别的组，拖过去没有
         // 唯一含义；多选时整张卡片要点来勾选，拖动手势会和它抢。
+        //
+        // 1.1.9 的多选底栏钉在窗口最底部，不随列表内容多少上下移动。所以列表
+        // 只负责滚动，footer 从列表里拿出来，作为 Column 的最后一段固定显示。
+        late final Widget list;
         if (!state.grouped && !state.selecting && visible.isNotEmpty) {
-          return ScrollConfiguration(
+          list = ScrollConfiguration(
             behavior: ScrollConfiguration.of(
               context,
             ).copyWith(scrollbars: false),
             child: ReorderableListView(
               padding: padding,
               header: searchBar,
-              footer: footer,
               // Flutter's desktop default stacks an Icons.drag_handle (the
               // two bars in the screenshot) on every item's trailing edge.
               // The original has no handle: wrap the whole card in a delayed
@@ -105,22 +108,28 @@ class ResourcesPage extends StatelessWidget {
               ],
             ),
           );
+        } else {
+          final children = <Widget>[
+            if (searchBar != null) searchBar,
+            if (visible.isEmpty)
+              _NoMatchHint(query: state.query)
+            else if (state.grouped)
+              ..._grouped(context, visible, current)
+            else
+              for (final source in visible) _card(context, source, current),
+          ];
+          list = ScrollConfiguration(
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(scrollbars: false),
+            child: ListView(padding: padding, children: children),
+          );
         }
 
-        final children = <Widget>[
-          if (searchBar != null) searchBar,
-          if (visible.isEmpty)
-            _NoMatchHint(query: state.query)
-          else if (state.grouped)
-            ..._grouped(context, visible, current)
-          else
-            for (final source in visible) _card(context, source, current),
-          if (footer != null) footer,
-        ];
-
-        return ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-          child: ListView(padding: padding, children: children),
+        if (footer == null) return list;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [Expanded(child: list), footer],
         );
       },
     );
@@ -377,48 +386,63 @@ class _SelectFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final count = state.selectedCount;
     final allPicked = visibleIds.isNotEmpty && count >= visibleIds.length;
+    // 1.1.9 的多选底栏是一条浅灰圆角条，左右留 20、底部留 8，钉在窗口底边。
+    // 由外层 Column 保证它不随列表内容多少上下移动。
     return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Row(
-        children: [
-          TextButton(
-            onPressed: () =>
-                allPicked ? state.clearSelected() : state.selectAll(visibleIds),
-            style: TextButton.styleFrom(
-              padding: EdgeInsets.zero,
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: Text(
-              allPicked ? '取消全选' : '全选',
-              style: const TextStyle(fontSize: 13.5, color: LcbColors.primary),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Text(
-            '已选 $count 个',
-            style: const TextStyle(
-              fontSize: 13,
-              color: LcbColors.textSecondary,
-            ),
-          ),
-          const Spacer(),
-          TextButton(
-            onPressed: count == 0 ? null : () => _confirmDelete(context),
-            style: TextButton.styleFrom(
-              padding: EdgeInsets.zero,
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: Text(
-              '删除',
-              style: TextStyle(
-                fontSize: 13.5,
-                color: count == 0 ? LcbColors.textTertiary : LcbColors.sysRed,
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+      child: Container(
+        key: const ValueKey('resource-select-footer'),
+        height: 50,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(
+          color: LcbColors.card,
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: Row(
+          children: [
+            TextButton(
+              onPressed: () => allPicked
+                  ? state.clearSelected()
+                  : state.selectAll(visibleIds),
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                allPicked ? '取消全选' : '全选',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  color: LcbColors.primary,
+                ),
               ),
             ),
-          ),
-        ],
+            const SizedBox(width: 16),
+            Text(
+              '已选 $count 个',
+              style: const TextStyle(
+                fontSize: 13,
+                color: LcbColors.textSecondary,
+              ),
+            ),
+            const Spacer(),
+            TextButton(
+              onPressed: count == 0 ? null : () => _confirmDelete(context),
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                '删除',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: count == 0 ? LcbColors.textTertiary : LcbColors.sysRed,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
