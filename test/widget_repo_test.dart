@@ -20,7 +20,13 @@ import 'package:lai_cui_ba/ui/custom/widget_repo_settings.dart'
         groupDialogCloseKey,
         groupDialogConfirmKey,
         groupDialogFieldKey,
-        groupDialogShellKey;
+        groupDialogShellKey,
+        proxyDialogCloseKey,
+        proxyDialogConfirmKey,
+        proxyDialogPassKey,
+        proxyDialogShellKey,
+        proxyDialogUrlKey,
+        proxyDialogUserKey;
 import 'package:lai_cui_ba/ui/custom/widget_search_dialog.dart';
 import 'package:lai_cui_ba/ui/custom/widgets_settings_page.dart';
 import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart' show LcbDialogShell;
@@ -423,5 +429,63 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(WidgetCenter.widgets(store).single.group, '影视分组');
+  });
+
+  testWidgets('组件代理弹框走统一外壳', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    await tester.pumpWidget(
+      StoreScope(
+        store: store,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: CustomPagesSettings()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.ensureVisible(find.text('组件代理'));
+    await tester.tap(find.text('组件代理'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LcbDialogShell), findsOneWidget);
+    expect(find.byKey(proxyDialogShellKey), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(proxyDialogShellKey),
+        matching: find.text('组件代理'),
+      ),
+      findsOneWidget,
+    );
+    final shell = tester.getRect(find.byKey(proxyDialogShellKey));
+    final close = tester.getRect(find.byKey(proxyDialogCloseKey));
+    expect(shell.width, 558);
+    expect(close.right, lessThan(shell.right));
+    expect(shell.right - close.right, lessThan(24));
+
+    // 三个浅灰 48 输入框 + 说明 + 整条 50 紫按钮。
+    expect(tester.getRect(find.byKey(proxyDialogUrlKey)).height, 48);
+    expect(tester.getRect(find.byKey(proxyDialogUserKey)).height, 48);
+    expect(tester.getRect(find.byKey(proxyDialogPassKey)).height, 48);
+    expect(tester.getRect(find.byKey(proxyDialogConfirmKey)).height, 50);
+    expect(find.textContaining('只代理这个组件脚本发出的请求'), findsOneWidget);
+    expect(find.text('保存'), findsOneWidget);
+
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(proxyDialogUrlKey),
+        matching: find.byType(TextField),
+      ),
+      'http://127.0.0.1:7890',
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(WidgetCenter.proxy(store).url, 'http://127.0.0.1:7890');
   });
 }

@@ -549,6 +549,15 @@ class _GroupDialogState extends State<_GroupDialog> {
   }
 }
 
+/// 组件代理弹框的样式断言锚点。
+const proxyDialogShellKey = Key('widget_repo_proxy_shell');
+const proxyDialogCloseKey = Key('widget_repo_proxy_close');
+const proxyDialogConfirmKey = Key('widget_repo_proxy_confirm');
+const proxyDialogUrlKey = Key('widget_repo_proxy_url');
+const proxyDialogUserKey = Key('widget_repo_proxy_user');
+const proxyDialogPassKey = Key('widget_repo_proxy_pass');
+
+/// 1.1.9「组件代理」输入弹框：三个浅灰输入框 + 说明 + 整条紫按钮，走统一外壳。
 class _ProxyDialog extends StatefulWidget {
   const _ProxyDialog({required this.current});
 
@@ -571,65 +580,106 @@ class _ProxyDialogState extends State<_ProxyDialog> {
     super.dispose();
   }
 
+  Widget _field({
+    required Key key,
+    required TextEditingController controller,
+    required String hint,
+    bool obscure = false,
+  }) => Container(
+    key: key,
+    height: 48,
+    alignment: Alignment.centerLeft,
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    decoration: BoxDecoration(
+      color: const Color(0xFFEFEFF2),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: TextField(
+      controller: controller,
+      obscureText: obscure,
+      maxLines: 1,
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: const TextStyle(fontSize: 14, color: Color(0xFF98989D)),
+        border: InputBorder.none,
+        isDense: true,
+        contentPadding: EdgeInsets.zero,
+      ),
+      style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+    ),
+  );
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('组件代理'),
-    content: SizedBox(
-      width: 460,
+  Widget build(BuildContext context) {
+    final buttonText = Theme.of(context).textTheme.labelLarge;
+    return LcbDialogShell(
+      shellKey: proxyDialogShellKey,
+      closeKey: proxyDialogCloseKey,
+      title: '组件代理',
+      bottomPadding: 20,
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
+          const SizedBox(height: LcbDialogShell.titleGap),
+          _field(
+            key: proxyDialogUrlKey,
             controller: _url,
-            decoration: const InputDecoration(
-              labelText: '代理地址',
-              hintText: 'http://127.0.0.1:7890',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
+            hint: '代理地址 · http://127.0.0.1:7890',
           ),
           const SizedBox(height: 10),
-          TextField(
+          _field(
+            key: proxyDialogUserKey,
             controller: _user,
-            decoration: const InputDecoration(
-              labelText: '账号（可不填）',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
+            hint: '账号（可不填）',
           ),
           const SizedBox(height: 10),
-          TextField(
+          _field(
+            key: proxyDialogPassKey,
             controller: _pass,
-            obscureText: true,
-            decoration: const InputDecoration(
-              labelText: '密码（可不填）',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
+            hint: '密码（可不填）',
+            obscure: true,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 14),
           const Text(
             '只代理这个组件脚本发出的请求；支持 HTTP、HTTPS、SOCKS5 和账号密码。配置只保存在本机，不随备份或同步传输。\n电脑版的组件代理暂不支持 SOCKS5，请改用 HTTP 代理。',
-            style: TextStyle(fontSize: 11.5, color: LcbColors.textSecondary),
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.4,
+              color: LcbColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            key: proxyDialogConfirmKey,
+            height: 50,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: LcbColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                textStyle: TextStyle(
+                  fontFamily: buttonText?.fontFamily,
+                  fontFamilyFallback: buttonText?.fontFamilyFallback,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onPressed: () => Navigator.of(context).pop(
+                WidgetProxy(
+                  url: _url.text.trim(),
+                  username: _user.text.trim(),
+                  password: _pass.text,
+                ),
+              ),
+              child: const Text('保存'),
+            ),
           ),
         ],
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(
-          WidgetProxy(
-            url: _url.text.trim(),
-            username: _user.text.trim(),
-            password: _pass.text,
-          ),
-        ),
-        child: const Text('保存'),
-      ),
-    ],
-  );
+    );
+  }
 }
