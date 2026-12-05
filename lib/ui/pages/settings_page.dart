@@ -1952,33 +1952,11 @@ class _SettingsPageState extends State<SettingsPage> {
     await showRemoteDialog<void>(
       context: context,
       barrierColor: const Color(0x78000000),
-      builder: (_) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            const Expanded(
-              child: Text(
-                '首页布局',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
-            ),
-            GestureDetector(
-              onTap: () => Navigator.of(context).pop(),
-              child: Container(
-                width: 28,
-                height: 28,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFF2F2F7),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.close, size: 16, color: Colors.grey),
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 480,
+      builder: (_) => LcbDialogShell(
+        title: '首页布局',
+        width: 480,
+        child: Padding(
+          padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
           child: ListenableBuilder(
             listenable: store,
             builder: (context, _) => Column(
@@ -3297,33 +3275,11 @@ class _SettingsPageState extends State<SettingsPage> {
     final picked = await showRemoteDialog<bool>(
       context: context,
       barrierColor: const Color(0x78000000),
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            const Expanded(
-              child: Text(
-                '强调色',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
-            ),
-            GestureDetector(
-              onTap: () => Navigator.of(ctx).pop(false),
-              child: Container(
-                width: 28,
-                height: 28,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFF2F2F7),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.close, size: 16, color: Colors.grey),
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 320,
+      builder: (ctx) => LcbDialogShell(
+        title: '强调色',
+        width: 320,
+        child: Padding(
+          padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
           child: Wrap(
             spacing: 14,
             runSpacing: 14,
@@ -5204,69 +5160,49 @@ class _PlatformLimitDialogState extends State<_PlatformLimitDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Row(
-        children: [
-          const Expanded(
-            child: Text(
-              '首页平台字数限制',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-            ),
-          ),
-          GestureDetector(
-            onTap: () => Navigator.of(context).pop(),
-            child: Container(
-              width: 28,
-              height: 28,
-              decoration: const BoxDecoration(
-                color: Color(0xFFF2F2F7),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.close, size: 16, color: Colors.grey),
-            ),
-          ),
-        ],
-      ),
-      content: SizedBox(
-        width: 480,
-        child: TextField(
-          controller: _controller,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            filled: true,
-            fillColor: const Color(0xFFF2F2F7),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide.none,
-            ),
-            suffixIcon: IconButton(
-              icon: const Icon(Icons.cancel, size: 17, color: Colors.grey),
-              onPressed: () => _controller.clear(),
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: LcbColors.primaryDim,
-                shape: RoundedRectangleBorder(
+    return LcbDialogShell(
+      title: '首页平台字数限制',
+      width: 480,
+      child: Padding(
+        padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: const Color(0xFFF2F2F7),
+                border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide.none,
+                ),
+                suffixIcon: IconButton(
+                  icon: const Icon(Icons.cancel, size: 17, color: Colors.grey),
+                  onPressed: () => _controller.clear(),
                 ),
               ),
-              onPressed: () => Navigator.of(context).pop(_controller.text),
-              child: const Text('完成'),
             ),
-          ),
+            const SizedBox(height: 22),
+            SizedBox(
+              height: 50,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: LcbColors.primaryDim,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: () => Navigator.of(context).pop(_controller.text),
+                child: const Text('完成'),
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
