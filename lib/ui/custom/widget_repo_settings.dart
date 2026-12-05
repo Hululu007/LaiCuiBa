@@ -7,6 +7,7 @@ import '../../core/theme.dart';
 import '../../services/widgets/widget_center.dart';
 import '../../services/widgets/widget_models.dart';
 import '../widgets/confirm_dialog.dart' show showLcbConfirmDialog;
+import '../widgets/lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 /// 设置里的「组件仓库」区，对应原版 `widgets_settings_page.dart` 的仓库管理。
@@ -358,6 +359,14 @@ class _Heading extends StatelessWidget {
   );
 }
 
+/// 1.1.9「组件 → 从地址导入」弹框的样式断言锚点。
+const addressDialogShellKey = Key('widget_repo_address_shell');
+const addressDialogCloseKey = Key('widget_repo_address_close');
+const addressDialogConfirmKey = Key('widget_repo_address_confirm');
+const addressDialogFieldKey = Key('widget_repo_address_field');
+
+/// 1.1.9「组件 → 从地址导入」同款：说明 + 浅灰输入框 + 整条紫按钮。
+/// 外壳、关闭钮、标题间距、按钮样式全部走 [LcbDialogShell]，不再单拼裸 Dialog。
 class _AddressDialog extends StatefulWidget {
   const _AddressDialog();
 
@@ -375,42 +384,79 @@ class _AddressDialogState extends State<_AddressDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('导入组件仓库'),
-    content: SizedBox(
-      width: 460,
+  Widget build(BuildContext context) {
+    final buttonText = Theme.of(context).textTheme.labelLarge;
+    return LcbDialogShell(
+      shellKey: addressDialogShellKey,
+      closeKey: addressDialogCloseKey,
+      title: '导入组件仓库',
+      bottomPadding: 20,
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: '组件地址',
-              hintText: 'https://…/widget.js 或 widget.rex，也可填仓库索引.json',
-              border: OutlineInputBorder(),
-              isDense: true,
+          const SizedBox(height: LcbDialogShell.titleGap),
+          const Text(
+            '填写组件脚本（.js / .rex）的地址，也可以是列出多个组件地址的 JSON 仓库索引。'
+            'REXENC 模块会提交到 Rex 解密服务自动处理。只安装来源可信的组件：组件可以访问网络。',
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.45,
+              color: LcbColors.textSecondary,
             ),
           ),
-          const SizedBox(height: 10),
-          const Text(
-            'REXENC 模块会提交到 Rex 解密服务自动处理。只安装来源可信的组件：组件可以访问网络。',
-            style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
+          const SizedBox(height: 14),
+          Container(
+            key: addressDialogFieldKey,
+            height: 48,
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFEFF2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: TextField(
+              controller: _controller,
+              autofocus: true,
+              maxLines: 1,
+              decoration: const InputDecoration(
+                hintText: 'https://example.com/widgets/demo.js',
+                hintStyle: TextStyle(fontSize: 14, color: Color(0xFF98989D)),
+                icon: Icon(Icons.link, size: 17, color: Color(0xFF8E8E93)),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+              style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+            ),
+          ),
+          const SizedBox(height: 22),
+          SizedBox(
+            key: addressDialogConfirmKey,
+            height: 50,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: LcbColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                textStyle: TextStyle(
+                  fontFamily: buttonText?.fontFamily,
+                  fontFamilyFallback: buttonText?.fontFamilyFallback,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+              child: const Text('导入'),
+            ),
           ),
         ],
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-        child: const Text('导入'),
-      ),
-    ],
-  );
+    );
+  }
 }
 
 class _GroupDialog extends StatefulWidget {

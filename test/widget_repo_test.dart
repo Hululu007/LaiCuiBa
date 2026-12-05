@@ -11,8 +11,15 @@ import 'package:lai_cui_ba/services/widgets/widget_center.dart';
 import 'package:lai_cui_ba/services/widgets/widget_models.dart';
 import 'package:lai_cui_ba/services/widgets/widget_runtime.dart';
 import 'package:lai_cui_ba/ui/custom/section_data.dart';
+import 'package:lai_cui_ba/ui/custom/widget_repo_settings.dart'
+    show
+        addressDialogCloseKey,
+        addressDialogConfirmKey,
+        addressDialogFieldKey,
+        addressDialogShellKey;
 import 'package:lai_cui_ba/ui/custom/widget_search_dialog.dart';
 import 'package:lai_cui_ba/ui/custom/widgets_settings_page.dart';
+import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart' show LcbDialogShell;
 
 class _FakeRuntime implements WidgetRuntimeApi {
   Map<String, dynamic>? lastParams;
@@ -281,5 +288,71 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('夹具影片一'), findsOneWidget);
     expect(find.text('夹具影片二'), findsOneWidget);
+  });
+
+  testWidgets('组件仓库地址弹框走统一外壳', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    await tester.pumpWidget(
+      StoreScope(
+        store: store,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: CustomPagesSettings()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('导入组件仓库'));
+    await tester.pumpAndSettle();
+
+    // 统一外壳：558 宽白卡、灰圆关闭钮贴最右、标题与内容 15px 间距。
+    expect(find.byType(LcbDialogShell), findsOneWidget);
+    expect(find.byKey(addressDialogShellKey), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(addressDialogShellKey),
+        matching: find.text('导入组件仓库'),
+      ),
+      findsOneWidget,
+    );
+    final shell = tester.getRect(find.byKey(addressDialogShellKey));
+    final close = tester.getRect(find.byKey(addressDialogCloseKey));
+    expect(shell.width, 558);
+    expect(close.right, lessThan(shell.right));
+    expect(shell.right - close.right, lessThan(24));
+
+    // 1.1.9 的说明 + 浅灰 48 输入框 + 整条 50 紫按钮。
+    expect(
+      find.descendant(
+        of: find.byKey(addressDialogShellKey),
+        matching: find.textContaining('填写组件脚本'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(addressDialogShellKey),
+        matching: find.textContaining('REXENC 模块会提交'),
+      ),
+      findsOneWidget,
+    );
+    final field = find.byKey(addressDialogFieldKey);
+    expect(tester.getRect(field).height, 48);
+    final confirm = find.byKey(addressDialogConfirmKey);
+    expect(tester.getRect(confirm).height, 50);
+    expect(find.text('导入'), findsOneWidget);
+
+    // 取消不改变内容；填入地址后按钮把 trim 过的字符串返回给调用方。
+    await tester.enterText(find.byType(TextField), '  https://x/y.js  ');
+    await tester.tap(find.text('导入'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LcbDialogShell), findsNothing);
   });
 }
