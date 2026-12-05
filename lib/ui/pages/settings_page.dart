@@ -1639,12 +1639,18 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 界面语言弹窗：1.1.9「外观 → 语言」的七选一，标题照原版 Language / 语言。
   /// 与资料语言分开——这里只换 App 自己画的文案，不改资料请求参数。
   Future<void> _pickUiLanguage(AppStore store) async {
-    final picked = await showRemoteDialog<String>(
+    // 1.1.9 crop_language_full.png 量的就是标准 558 单选弹框：
+    // 白卡圆角16 / 右上24灰圆关闭 / 浅灰选项组 / 紫色勾选。直接复用共享组件，
+    // 不再用自拼的 526 宽圆角22变体。
+    final current = UiLocale.normalize(store.settings.uiLanguage);
+    final picked = await showLcbChoiceDialog<String>(
       context: context,
-      barrierColor: const Color(0x78000000),
-      builder: (_) => _UiLanguageDialog(
-        current: UiLocale.normalize(store.settings.uiLanguage),
-      ),
+      title: 'Language / 语言',
+      options: [
+        for (final option in UiLocale.options)
+          (value: option.value, label: option.label, hint: null),
+      ],
+      isCurrent: (value) => value == current,
     );
     if (picked == null) return;
     await store.updateSettings(
@@ -5207,112 +5213,6 @@ class _WidgetAddressDialogState extends State<_WidgetAddressDialog> {
 
 /// 1.1.9「外观 → 语言」专用弹框。尺寸、圆角和分隔线缩进按原版截图取样：
 /// 白色外壳 560 宽、浅灰分组列表 526 宽、七行各 50 高，选中勾用原版的淡紫。
-/// 通用 [_choose] 弹框服务于其他设置项，不能为了语言页改动它的紧凑布局。
-class _UiLanguageDialog extends StatelessWidget {
-  const _UiLanguageDialog({required this.current});
-
-  /// 已经是 [UiLocale.normalize] 过的当前语言代码。
-  final String current;
-
-  @override
-  Widget build(BuildContext context) {
-    const rowHeight = 50.0;
-    return AlertDialog(
-      backgroundColor: Colors.white,
-      elevation: 0,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      titlePadding: const EdgeInsets.fromLTRB(26, 18, 17, 12),
-      title: Row(
-        children: [
-          const Expanded(
-            child: Text(
-              'Language / 语言',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: LcbColors.text,
-              ),
-            ),
-          ),
-          GestureDetector(
-            onTap: () => Navigator.of(context).pop(),
-            child: Container(
-              width: 28,
-              height: 28,
-              decoration: const BoxDecoration(
-                color: Color(0xFFF2F2F7),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.close,
-                size: 14,
-                color: LcbColors.settingsQuiet,
-              ),
-            ),
-          ),
-        ],
-      ),
-      contentPadding: const EdgeInsets.fromLTRB(17, 0, 17, 38),
-      content: SizedBox(
-        width: 526,
-        child: Material(
-          // InkWell 的悬停/水波纹画在最近的 Material 上。只有让分组本身就是
-          // 那块 Material 并裁到圆角，矩形墨迹才不会在首行顶边两端露出三角。
-          color: LcbColors.card,
-          borderRadius: BorderRadius.circular(14),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < UiLocale.options.length; i++) ...[
-                SizedBox(
-                  height: rowHeight,
-                  child: InkWell(
-                    onTap: () =>
-                        Navigator.of(context).pop(UiLocale.options[i].value),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 17),
-                      child: Row(
-                        children: [
-                          Text(
-                            UiLocale.options[i].label,
-                            style: const TextStyle(
-                              fontSize: 17,
-                              color: LcbColors.text,
-                            ),
-                          ),
-                          const Spacer(),
-                          if (current == UiLocale.options[i].value)
-                            const Icon(
-                              Icons.check,
-                              size: 18,
-                              color: LcbColors.primaryDim,
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                if (i != UiLocale.options.length - 1)
-                  const Divider(
-                    height: 1,
-                    thickness: 1,
-                    indent: 66,
-                    endIndent: 16,
-                    color: LcbColors.cardDivider,
-                  ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-
-/// 「AI 翻译字幕」弹框断言锚点。
 const aiTranslationDialogShellKey = Key('ai_translation_dialog_shell');
 const aiTranslationDialogCloseKey = Key('ai_translation_dialog_close');
 const aiTranslationDialogConfirmKey = Key('ai_translation_dialog_confirm');

@@ -15,6 +15,8 @@ import 'package:lai_cui_ba/ui/pages/settings_page.dart'
         aiTranslationDialogShellKey,
         widgetAddressDialogCloseKey,
         widgetAddressDialogShellKey;
+import 'package:lai_cui_ba/ui/widgets/choice_dialog.dart'
+    show LcbChoiceDialog;
 import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart'
     show LcbDialogShell;
 import 'package:lai_cui_ba/ui/widgets/subtitle_sites_settings.dart'
@@ -548,28 +550,20 @@ void main() {
 
     // 标题照原版 Language / 语言；七个选项是界面语言，不是资料语言。
     expect(find.text('Language / 语言'), findsOneWidget);
-    final dialog = find.byType(AlertDialog);
-    // 原版语言弹框是宽大的白色外壳 + 浅灰分组列表，不是其他设置项的紧凑弹框。
-    final alert = tester.widget<AlertDialog>(dialog);
-    expect((alert.content! as SizedBox).width, 526);
-    expect(alert.contentPadding, const EdgeInsets.fromLTRB(17, 0, 17, 38));
-    expect(alert.titlePadding, const EdgeInsets.fromLTRB(26, 18, 17, 12));
-    // 墨迹画在最近的 Material 上：分组本身就是那块裁剪过的 Material，
-    // 首行顶边两端才不会露出三角。只裁剪 DecoratedBox/Container 没用。
-    expect(
-      find.ancestor(
-        of: find.descendant(of: dialog, matching: find.text('简体中文')),
-        matching: find.byWidgetPredicate(
-          (w) =>
-              w is Material &&
-              w.color == const Color(0xFFF6F6F8) &&
-              w.borderRadius == BorderRadius.circular(14) &&
-              w.clipBehavior == Clip.antiAlias,
-        ),
-      ),
-      findsOneWidget,
-      reason: '语言弹框浅灰组不是裁剪过的 Material，悬停时会露出灰色三角',
-    );
+    // 原版 crop_language_full.png 量的就是标准 558 单选弹框：白卡圆角16、
+    // 右上24灰圆关闭、浅灰选项组、紫色勾选。直接走共享组件，不再自拼变体。
+    final shell = find.byKey(LcbChoiceDialog.shellKey);
+    final dialog = find.byKey(LcbChoiceDialog.optionsKey);
+    expect(shell, findsOneWidget);
+    expect(tester.getSize(shell).width, 558);
+    expect(find.byKey(LcbChoiceDialog.closeKey), findsOneWidget);
+    expect(tester.getSize(find.byKey(LcbChoiceDialog.closeKey)),
+        const Size(24, 24));
+    expect(dialog, findsOneWidget);
+    final optionsBox = tester.widget<Container>(dialog).decoration
+        as BoxDecoration;
+    expect(optionsBox.color, const Color(0xFFF6F6F8));
+    expect(optionsBox.borderRadius, BorderRadius.circular(16));
     expect(
       find.descendant(
         of: dialog,
