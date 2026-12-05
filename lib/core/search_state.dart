@@ -88,6 +88,14 @@ class LcbSearch extends ChangeNotifier {
 
   bool isSourceSelected(String id) => _sources?.contains(id) ?? true;
 
+  /// Whether every source is ticked. Drives the mutually exclusive pill label:
+  /// 取消全部 when all are on, 选择全部 when only some are.
+  bool allSourcesSelected(Iterable<String> all) =>
+      _sources == null || _sources!.containsAll(all);
+
+  /// True while the search fan-out still has something to hit. User edits never
+  /// empty the selection: 取消全部 keeps the first source and the last
+  /// remaining tick cannot be removed (1.1.9: 至少要搜索一个资源，保留了).
   bool get anySource => _sources == null || _sources!.isNotEmpty;
 
   /// Whether a query can reach a source at all. False when the app is running
@@ -261,20 +269,28 @@ class LcbSearch extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Adds or removes one source from the fan-out.
+  /// Adds or removes one source from the fan-out, but never removes the last
+  /// one: search needs at least one source to hit.
   ///
   /// [all] is passed in rather than held here because the source list lives in
   /// the store and can change while the page is open.
   void toggleSource(String id, Iterable<String> all) {
     final next = _sources == null ? all.toSet() : Set<String>.from(_sources!);
-    if (!next.remove(id)) next.add(id);
+    if (next.contains(id)) {
+      if (next.length == 1) return;
+      next.remove(id);
+    } else {
+      next.add(id);
+    }
     _sources = next;
     notifyListeners();
   }
 
-  /// 取消选择"全部" -- keeps the list but empties the selection.
-  void clearSources() {
-    _sources = <String>{};
+  /// 取消全部 -- search must keep one source, so this leaves the first
+  /// one ticked instead of emptying the selection. The pill then flips to
+  /// 选择全部, which calls [selectAllSources] to restore all of them.
+  void clearSources(Iterable<String> all) {
+    _sources = all.isEmpty ? <String>{} : <String>{all.first};
     notifyListeners();
   }
 

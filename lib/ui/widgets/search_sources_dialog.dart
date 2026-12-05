@@ -14,7 +14,7 @@ import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
 ///
 /// Measured at 1920x1040: a 558x561 sheet whose centre lands on the content
 /// column (1072) rather than the window (960), so the left inset reserves the
-/// sidebar. Title ink 25 from the top edge, a 30px pill, then 58px source rows
+/// sidebar. Title ink 25 from the top edge, a 30px pill, then 68px source rows
 /// with the one-line hint right under the last one.
 Future<void> showSearchSourcesSheet(BuildContext context) {
   final search = LcbSearchScope.of(context);
@@ -36,6 +36,7 @@ class _SearchSourcesDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
+    final allIds = sources.map((s) => s.id).toList(growable: false);
     return Dialog(
       backgroundColor: Colors.white,
       // Centring happens inside the inset box, so reserving the sidebar on the
@@ -50,45 +51,56 @@ class _SearchSourcesDialog extends StatelessWidget {
             ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: SizedBox(
+        key: const ValueKey('search-sources-sheet'),
         width: compact ? double.maxFinite : 558,
         height: 561,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),
+          // 1.1.9: pill 与资源行都距卡片 16px；标题另加 6 => 22px。
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.only(left: 2),
+                padding: const EdgeInsets.only(left: 6),
                 child: _TitleBar(onClose: () => Navigator.of(context).pop()),
               ),
               const SizedBox(height: 17),
+              // LcbSearchScope is a ChangeNotifier, but this sheet is pushed
+              // through the root navigator, so its context is not below the
+              // scope and InheritedNotifier cannot rebuild it. Subscribe
+              // explicitly: toggleSource/clearSources call notifyListeners,
+              // and without this the tick marks never change on screen.
               Expanded(
-                child: ListView(
-                  padding: EdgeInsets.zero,
-                  children: [
-                    _ClearAllPill(onTap: search.clearSources),
-                    const SizedBox(height: 20),
-                    for (final source in sources) ...[
-                      _SourceRow(
-                        source: source,
-                        selected: search.isSourceSelected(source.id),
-                        onTap: () => search.toggleSource(
-                          source.id,
-                          sources.map((s) => s.id),
+                child: ListenableBuilder(
+                  listenable: search,
+                  builder: (context, _) => ListView(
+                    padding: EdgeInsets.zero,
+                    children: [
+                      _ClearAllPill(
+                        allSelected: search.allSourcesSelected(allIds),
+                        onClear: () => search.clearSources(allIds),
+                        onSelectAll: search.selectAllSources,
+                      ),
+                      const SizedBox(height: 20),
+                      for (final source in sources) ...[
+                        _SourceRow(
+                          source: source,
+                          selected: search.isSourceSelected(source.id),
+                          onTap: () => search.toggleSource(source.id, allIds),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      const SizedBox(height: 2),
+                      const Text(
+                        '点资源加入或取消，可同时选多个，也可以整组全选；直播、网络挂载只能单独搜索。',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: LcbColors.settingsQuiet,
                         ),
                       ),
-                      const SizedBox(height: 10),
                     ],
-                    const SizedBox(height: 2),
-                    const Text(
-                      '点资源加入或取消，可同时选多个，也可以整组全选；直播、网络挂载只能单独搜索。',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.4,
-                        color: LcbColors.settingsQuiet,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ],
@@ -115,21 +127,6 @@ class _TitleBar extends StatelessWidget {
             fontWeight: FontWeight.w600,
             height: 1.0,
             color: LcbColors.text,
-          ),
-        ),
-        const SizedBox(width: 10),
-        // Placeholder for the original's per-source filter field.
-        Container(
-          width: 28,
-          height: 28,
-          decoration: const BoxDecoration(
-            color: LcbColors.card,
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(
-            CupertinoIcons.search,
-            size: 14,
-            color: LcbColors.settingsQuiet,
           ),
         ),
         const Spacer(),
@@ -165,17 +162,25 @@ class _CircleButton extends StatelessWidget {
   }
 }
 
+/// Mutually exclusive pill: 取消全部 while every source is ticked, 选择全部
+/// once any of them is off. The minus/checkmark icon flips with it.
 class _ClearAllPill extends StatelessWidget {
-  const _ClearAllPill({required this.onTap});
+  const _ClearAllPill({
+    required this.allSelected,
+    required this.onClear,
+    required this.onSelectAll,
+  });
 
-  final VoidCallback onTap;
+  final bool allSelected;
+  final VoidCallback onClear;
+  final VoidCallback onSelectAll;
 
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: RemoteGestureDetector(
-        onTap: onTap,
+        onTap: allSelected ? onClear : onSelectAll,
         child: Container(
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -183,18 +188,20 @@ class _ClearAllPill extends StatelessWidget {
             color: LcbColors.card,
             borderRadius: BorderRadius.circular(15),
           ),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                CupertinoIcons.minus_circle,
+                allSelected
+                    ? CupertinoIcons.minus_circle
+                    : CupertinoIcons.check_mark_circled,
                 size: 15,
                 color: LcbColors.primaryDim,
               ),
-              SizedBox(width: 7),
+              const SizedBox(width: 7),
               Text(
-                '取消选择“全部”',
-                style: TextStyle(
+                allSelected ? '取消全部' : '选择全部',
+                style: const TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
                   height: 1.0,
@@ -234,7 +241,8 @@ class _SourceRow extends StatelessWidget {
       child: RemoteGestureDetector(
         onTap: onTap,
         child: Container(
-          height: 58,
+          key: const ValueKey('search-source-row'),
+          height: 68,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: LcbColors.card,
@@ -243,8 +251,9 @@ class _SourceRow extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 34,
-                height: 34,
+                key: const ValueKey('search-source-icon'),
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(9),
@@ -255,7 +264,7 @@ class _SourceRow extends StatelessWidget {
                     'cat' => CupertinoIcons.square_grid_2x2,
                     _ => CupertinoIcons.tray_2,
                   },
-                  size: 16,
+                  size: 17,
                   color: LcbColors.text,
                 ),
               ),

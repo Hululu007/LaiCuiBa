@@ -61,6 +61,7 @@ class _SourceFab extends StatelessWidget {
       child: GestureDetector(
         onTap: () => showSearchSourcesSheet(context),
         child: Container(
+          key: const ValueKey('search-sources-fab'),
           width: 56,
           height: 56,
           decoration: const BoxDecoration(
