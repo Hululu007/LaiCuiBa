@@ -18,6 +18,8 @@ class LcbDialogShell extends StatelessWidget {
     this.closeKey,
     this.onClose,
     this.titleActions = const [],
+    this.expand = false,
+    this.flexibleChild = false,
   });
 
   /// 标题与关闭圆钮之间那一行的固定高度。
@@ -43,15 +45,26 @@ class LcbDialogShell extends StatelessWidget {
   /// / search controls. Empty for ordinary settings sheets.
   final List<Widget> titleActions;
 
+  /// 手机窄屏下让白卡撑满 insetPadding 区域、[width] 作为最大宽度上限。
+  /// 默认 false，保持所有已有弹框的固定宽度行为不变。
+  final bool expand;
+
+  /// 长内容弹框（版本更新说明等）需要把 child 放进 Flexible，让里面的
+  /// SingleChildScrollView 拿到有界高度才能滚动；默认 false 保持所有
+  /// 固定高度弹框的像素不变。
+  final bool flexibleChild;
+
   @override
   Widget build(BuildContext context) => Dialog(
     backgroundColor: Colors.transparent,
     elevation: 0,
     insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
     child: RepaintBoundary(
-      child: Container(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: width),
+        child: Container(
         key: shellKey,
-        width: width,
+        width: expand ? double.maxFinite : width,
         padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPadding),
         decoration: BoxDecoration(
           color: Colors.white,
@@ -119,8 +132,12 @@ class LcbDialogShell extends StatelessWidget {
                 ),
               ),
             ),
-            child,
+            if (flexibleChild)
+              Flexible(child: child)
+            else
+              child,
           ],
+        ),
         ),
       ),
     ),

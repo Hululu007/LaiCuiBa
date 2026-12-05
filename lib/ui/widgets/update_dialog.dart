@@ -9,6 +9,7 @@ import '../../core/app_info.dart';
 import '../../core/theme.dart';
 import '../../services/app_update.dart';
 import '../../services/github_mirrors.dart';
+import 'lcb_dialog_shell.dart';
 import '../../services/system_browser.dart' show openInSystemBrowser;
 import 'notice_dialog.dart' show showLcbNoticeDialog;
 import 'remote_dialog_scope.dart';
@@ -201,73 +202,77 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     // Match the browse panel's dialog width: 12px gutters and the full
     // remaining width on a phone, a fixed 591px card on desktop.
     final compact = updateDialogIsCompact(MediaQuery.sizeOf(context).width);
-    return AlertDialog(
-      backgroundColor: Colors.white,
-      insetPadding: compact
-          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 24)
-          : null,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Text(
-        title,
-        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-      ),
-      content: SizedBox(
-        // Match the browse panel: full width on a phone, 591px on desktop.
-        width: compact ? double.maxFinite : 591,
-        // Cap the phone dialog's height; the long release notes scroll inside
-        // instead of pushing the title and buttons off a short screen. Desktop
-        // keeps the content-sized card.
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: compact ? 320 : double.infinity,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // The interpolated version string cannot be const.
-                // ignore: prefer_const_constructors
-                Text(
-                  '当前 ${LcbAppInfo.version}（${LcbAppInfo.build}）',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: LcbColors.settingsVersion,
+    return LcbDialogShell(
+      title: title,
+      width: compact ? double.maxFinite : 591,
+      expand: compact,
+      // The release notes can be very long. Without Flexible the shell's
+      // Column hands the scroll view unbounded height and it overflows the
+      // dialog (yellow/black stripes); Flexible gives it the remaining space.
+      flexibleChild: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: LcbDialogShell.titleGap),
+          // Cap the phone dialog's height; the long release notes scroll inside
+          // instead of pushing the title and buttons off a short screen. Desktop
+          // keeps the content-sized card, bounded by the shell's max height.
+          Flexible(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: compact ? 320 : double.infinity,
+              ),
+              child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // The interpolated version string cannot be const.
+                  // ignore: prefer_const_constructors
+                  Text(
+                    '当前 ${LcbAppInfo.version}（${LcbAppInfo.build}）',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: LcbColors.settingsVersion,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                if (release.notes.isNotEmpty)
-                  releaseNotesView(release.notes),
-                if (newer) ...[
-                  const SizedBox(height: 8),
-                  const Text(
-                    '「下载更新」按当前平台选安装包并走加速代理；「复制官方下载地址」给的是原链接。',
-                    style:
-                        TextStyle(fontSize: 12, color: LcbColors.settingsQuiet),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      const Icon(Icons.notifications_off_outlined, size: 16),
-                      const SizedBox(width: 6),
-                      const Text('不再提示这个版本',
-                          style: TextStyle(fontSize: 12)),
-                      const Spacer(),
-                      Checkbox(
-                        value: _silence,
-                        onChanged: (value) {
-                          setState(() => _silence = value ?? false);
-                        },
-                      ),
-                    ],
-                  ),
+                  const SizedBox(height: 10),
+                  if (release.notes.isNotEmpty)
+                    releaseNotesView(release.notes),
+                  if (newer) ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      '「下载更新」按当前平台选安装包并走加速代理；「复制官方下载地址」给的是原链接。',
+                      style: TextStyle(
+                          fontSize: 12, color: LcbColors.settingsQuiet),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        const Icon(Icons.notifications_off_outlined, size: 16),
+                        const SizedBox(width: 6),
+                        const Text('不再提示这个版本',
+                            style: TextStyle(fontSize: 12)),
+                        const Spacer(),
+                        Checkbox(
+                          value: _silence,
+                          onChanged: (value) {
+                            setState(() => _silence = value ?? false);
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
-              ],
+                ),
+              ),
             ),
           ),
-        ),
+          const SizedBox(height: 16),
+          ..._buildActions(release, newer, asset, compact),
+        ],
       ),
-      actions: _buildActions(release, newer, asset, compact),
     );
   }
 }
