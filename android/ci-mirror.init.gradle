@@ -1,0 +1,28 @@
+// Maven Central rate-limits GitHub Actions' shared egress IP and answers 429
+// for Kotlin artifacts. The failing resolution in CI is the Flutter SDK's
+// included build ':gradle', which resolves kotlin-stdlib and the kotlin-dsl
+// plugin with its own repositories and inherits nothing from the main build.
+//
+// An init script is the only place that reaches both the main build and the
+// included build. beforeSettings prepends the Aliyun mirror ahead of the
+// upstream repositories so throttled artifacts are fetched from the mirror
+// first. The upstream repositories MUST be declared explicitly here:
+// configuring pluginManagement.repositories replaces Gradle's implicit
+// gradlePluginPortal(), and the kotlin-dsl 6.2.0 plugin marker exists only on
+// the Plugin Portal (Aliyun's public mirror returns 404). Relying on an
+// implicit fallback makes every Flutter build fail with
+// "Plugin [id: 'org.gradle.kotlin.kotlin-dsl', version: '6.2.0'] was not found".
+def mirrorUrl = 'https://maven.aliyun.com/repository/public'
+gradle.beforeSettings { settings ->
+    settings.pluginManagement.repositories {
+        maven { url = mirrorUrl }
+        gradlePluginPortal()
+        google()
+        mavenCentral()
+    }
+    settings.dependencyResolutionManagement.repositories {
+        maven { url = mirrorUrl }
+        google()
+        mavenCentral()
+    }
+}
