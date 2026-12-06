@@ -58,6 +58,21 @@ String clipPlatformName(String name, int limit) {
 /// 历史/追剧/设置没有影视搜索场景；Ctrl+K 仍可在任何页唤出搜索。
 bool shellPageShowsSearch(LcbPage page) => page == LcbPage.home;
 
+/// 播放结束写历史后，详情页「继续」应该显示的集数。
+///
+/// 详情页的 episodeIndex 是打开时的一次性快照，不随 store 变；播完返回
+/// 必须显式同步。只同步当前仍打开着的同一部作品，别的详情/从首页直接
+/// 播放都不动，避免把别片的集数串到当前详情上。
+int? resumeEpisodeAfterPlayback({
+  required MediaItem? openDetail,
+  required MediaItem played,
+  required int? current,
+  required int? playedEpisode,
+}) {
+  if (openDetail == null || openDetail.id != played.id) return current;
+  return playedEpisode;
+}
+
 class Shell extends StatefulWidget {
   const Shell({super.key});
 
@@ -287,7 +302,10 @@ class _ShellState extends State<Shell> {
     setState(() {
       _detailRaw = raw;
       _detail = resolved;
-      _detailEpisode = episodeIndex;
+      // 普通海报/搜索结果进来都不带集数。此时从历史取上次那一集，
+      // 否则详情页「继续」永远停在「第01集」，要回首页继续观看轨道
+      // 再点进来才对。显式传值（轨道卡片、历史行）仍然优先。
+      _detailEpisode = episodeIndex ?? _store.startEpisodeFor(raw);
     });
     _header.push(resolved.title, _closeDetail, showSearch: false);
 
@@ -755,6 +773,20 @@ class _ShellState extends State<Shell> {
       durationMs: duration.inMilliseconds,
       lineName: lineName,
     );
+
+    // 播放页 dispose 时才写历史，返回时详情页还挂在 shell 里。它的
+    // 「继续」读的是打开那刻的快照，不跟着 store 变，所以播完第18集
+    // 直接返回仍显示「第01集」，要先回首页再进才刷新。这里在写入后
+    // 同步成刚播的集数，只对同一部作品生效，避免串到别的详情。
+    final next = resumeEpisodeAfterPlayback(
+      openDetail: _detail,
+      played: detail,
+      current: _detailEpisode,
+      playedEpisode: session.episodeIndex,
+    );
+    if (mounted && next != _detailEpisode) {
+      setState(() => _detailEpisode = next);
+    }
   }
 
   Widget _body() {

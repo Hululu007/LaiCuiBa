@@ -12,6 +12,7 @@ import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/common_pages.dart';
 import 'package:lai_cui_ba/ui/pages/home_page.dart';
+import 'package:lai_cui_ba/ui/shell.dart';
 
 /// 「接着看」这条路：卡片上写着第39集，点进去就得是第39集。
 ///
@@ -182,5 +183,83 @@ void main() {
     expect(row.media.siteKey, 'nodejs_jianpian');
     expect(row.episodeIndex, 38);
     expect(row.episodeLabel, '第39集');
+  });
+
+  testWidgets('普通入口不带集数进详情，也停在历史那一集', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final store = await seededStore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StoreScope(store: store, child: const Shell()),
+      ),
+    );
+    await tester.pump();
+
+    // 海报卡片/搜索结果打开详情时都不带 episodeIndex。以前 shell 把
+    // null 原样交给详情页，「继续」永远显示第01集，要先回首页从「继续
+    // 观看」轨道再点进去才对。这里走真实 scope，验证兜底。
+    final scope = tester.widget<LcbDetailScope>(find.byType(LcbDetailScope));
+    scope.open(
+      MediaItem(
+        id: '575857',
+        title: '尚公主',
+        siteKey: 'nodejs_jianpian',
+        episodes: [for (var i = 1; i <= 40; i++) '第$i集'],
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('继续 第39集'), findsOneWidget);
+  });
+
+  test('播完返回只同步当前同一部作品的详情集数', () {
+    const played = MediaItem(id: '575857', title: '尚公主');
+    const detail = MediaItem(id: '575857', title: '尚公主');
+    const other = MediaItem(id: 'tv2', title: '另一部');
+
+    // 同一部：刷新成刚播的集数（第18集 = index 17）。
+    expect(
+      resumeEpisodeAfterPlayback(
+        openDetail: detail,
+        played: played,
+        current: 0,
+        playedEpisode: 17,
+      ),
+      17,
+    );
+    // 从首页直接播（无详情）：不动当前状态。
+    expect(
+      resumeEpisodeAfterPlayback(
+        openDetail: null,
+        played: played,
+        current: 3,
+        playedEpisode: 17,
+      ),
+      3,
+    );
+    // 播放中切到别的详情：不把别片的集数串进来。
+    expect(
+      resumeEpisodeAfterPlayback(
+        openDetail: other,
+        played: played,
+        current: 3,
+        playedEpisode: 17,
+      ),
+      3,
+    );
+    // 电影（无集数）：明确置回 null，详情页回到「播放」。
+    expect(
+      resumeEpisodeAfterPlayback(
+        openDetail: detail,
+        played: played,
+        current: 0,
+        playedEpisode: null,
+      ),
+      isNull,
+    );
   });
 }
