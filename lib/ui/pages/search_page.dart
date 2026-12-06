@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/detail_nav.dart';
+import '../../core/platform_info.dart';
 import '../../core/search_state.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
@@ -477,7 +478,8 @@ class _SiteChips extends StatelessWidget {
     final allSites = outcome.sites;
     // 单列布局本身就是纵向滚动，不需要「还有 N 个站点」折叠；顶部横排按
     // searchSitesShown 截断后交给 Wrap 按宽度换行，展开再显示全部。
-    final single =
+    // 手机上没有左侧栏，历史设置里的 single 也不再生效，始终用顶部横排。
+    final single = !lcbIsMobilePlatform &&
         StoreScope.of(context).settings.platformListLayout == 'single';
     final showAll = single || search.expanded;
     final shown = showAll

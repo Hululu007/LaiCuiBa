@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import '../../core/app_info.dart';
 import '../../core/nav.dart' show lcbCatSettingsSub;
+import '../../core/platform_info.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart' show AppSettings, MediaItem, SourceInfo;
@@ -934,22 +935,23 @@ class _SettingsPageState extends State<SettingsPage> {
     final s = store.settings;
     return [
       const _Note('改动对之后打开的视频生效，正在播放的需要重新打开。', topGap: 0),
-      const _GroupLabel('电脑'),
+      _GroupLabel(lcbIsMobilePlatform ? '兼容' : '电脑'),
       _Group(
         rows: [
-          _Row(
-            icon: CupertinoIcons.rectangle_on_rectangle,
-            color: LcbColors.sysBlue,
-            title: '画面直出',
-            subtitle: '原生窗口直出尚未接入，当前走 Flutter 纹理',
-            // 原版是一枚开关。功能当前做不到，按硬规则保持关闭态占位，
-            // 点击只提示不落状态，绝不伪装成「已开启」。与「播放失败自动
-            // 切换内核」等占位开关写法一致。
-            toggle: true,
-            toggleValue: false,
-            onToggle: (_) =>
-                _toast('画面直出尚未接入；当前版本画面经 Flutter 纹理输出'),
-          ),
+          if (!lcbIsMobilePlatform)
+            _Row(
+              icon: CupertinoIcons.rectangle_on_rectangle,
+              color: LcbColors.sysBlue,
+              title: '画面直出',
+              subtitle: '原生窗口直出尚未接入，当前走 Flutter 纹理',
+              // 原版是一枚开关。功能当前做不到，按硬规则保持关闭态占位，
+              // 点击只提示不落状态，绝不伪装成「已开启」。与「播放失败自动
+              // 切换内核」等占位开关写法一致。
+              toggle: true,
+              toggleValue: false,
+              onToggle: (_) =>
+                  _toast('画面直出尚未接入；当前版本画面经 Flutter 纹理输出'),
+            ),
           // 解码兼容记录按设备结论收藏，和内核/画面直出同属一组；1.1.9 内核
           // 设置截图没有这一行，属于我们自己的超越项，不再放在「更多」里。
           _Row(
@@ -964,11 +966,12 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
-      const _Note(
-        '画面直出：视频由 libmpv 直接画到原生窗口，不经过 Flutter 界面。'
-        '4K、60 帧明显更流畅，也更省电。关掉后退回 Flutter 纹理（能用黑边虚化，'
-        '但会掉帧）。改动重启应用后生效。',
-      ),
+      if (!lcbIsMobilePlatform)
+        const _Note(
+          '画面直出：视频由 libmpv 直接画到原生窗口，不经过 Flutter 界面。'
+          '4K、60 帧明显更流畅，也更省电。关掉后退回 Flutter 纹理（能用黑边虚化，'
+          '但会掉帧）。改动重启应用后生效。',
+        ),
       const SizedBox(height: 12),
       const _GroupLabel('MPV'),
       _Group(
@@ -1082,7 +1085,8 @@ class _SettingsPageState extends State<SettingsPage> {
           row('跳过片头片尾', Icons.fast_forward, LcbColors.sysIndigo),
           row('片尾', Icons.last_page, LcbColors.sysBlue),
           row('小窗', CupertinoIcons.rectangle_on_rectangle, LcbColors.sysTeal),
-          row('全屏（电脑版）', Icons.fullscreen, LcbColors.sysBlue),
+          if (!lcbIsMobilePlatform)
+            row('全屏（电脑版）', Icons.fullscreen, LcbColors.sysBlue),
           row('评论', Icons.chat_bubble, LcbColors.sysPurple),
         ],
       ),
@@ -1101,7 +1105,8 @@ class _SettingsPageState extends State<SettingsPage> {
           row('画面', Icons.tune, LcbColors.sysIndigo),
           row('信息', Icons.info_outline, LcbColors.sysBlue),
           row('投屏', Icons.cast, LcbColors.sysIndigo),
-          row('AirPlay（iOS）', Icons.airplay, LcbColors.sysTeal),
+          if (!lcbIsMobilePlatform)
+            row('AirPlay（iOS）', Icons.airplay, LcbColors.sysTeal),
           row('选集', Icons.list_alt, LcbColors.sysPurple),
         ],
       ),
@@ -1848,13 +1853,14 @@ class _SettingsPageState extends State<SettingsPage> {
               valueDot: LcbColors.primary,
               onTap: _pickAccentColor,
             ),
-            _Row(
-              icon: Icons.image_outlined,
-              color: LcbColors.sysGreen,
-              title: '自定义背景',
-              value: '未设置',
-              onTap: () => _open('自定义背景'),
-            ),
+            if (!lcbIsMobilePlatform)
+              _Row(
+                icon: Icons.image_outlined,
+                color: LcbColors.sysGreen,
+                title: '自定义背景',
+                value: '未设置',
+                onTap: () => _open('自定义背景'),
+              ),
             _Row(
               icon: Icons.translate,
               color: LcbColors.sysBlue,
@@ -2345,16 +2351,17 @@ class _SettingsPageState extends State<SettingsPage> {
         const _GroupLabel('搜索'),
         _Group(
           rows: [
-            _Row(
-              icon: CupertinoIcons.rectangle_grid_2x2,
-              color: LcbColors.sysBlue,
-              title: '平台列表布局',
-              subtitle: '搜索结果按平台分组时的展示方式',
-              value: store.settings.platformListLayout == 'preset2'
-                  ? '顶部横排'
-                  : '左侧竖排',
-              onTap: () => _pickPlatformLayout(store),
-            ),
+            if (!lcbIsMobilePlatform)
+              _Row(
+                icon: CupertinoIcons.rectangle_grid_2x2,
+                color: LcbColors.sysBlue,
+                title: '平台列表布局',
+                subtitle: '搜索结果按平台分组时的展示方式',
+                value: store.settings.platformListLayout == 'preset2'
+                    ? '顶部横排'
+                    : '左侧竖排',
+                onTap: () => _pickPlatformLayout(store),
+              ),
             _Row(
               icon: CupertinoIcons.square_stack_3d_down_right,
               color: LcbColors.sysGreen,
@@ -2689,17 +2696,18 @@ class _SettingsPageState extends State<SettingsPage> {
                 store.settings.copyWith(backgroundPlay: v),
               ),
             ),
-            _Row(
-              icon: CupertinoIcons.settings,
-              color: LcbColors.sysBlue,
-              title: '视频走系统代理',
-              subtitle: '系统没有开代理',
-              toggle: true,
-              toggleValue: store.settings.inheritSystemProxy,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(inheritSystemProxy: v),
+            if (!lcbIsMobilePlatform)
+              _Row(
+                icon: CupertinoIcons.settings,
+                color: LcbColors.sysBlue,
+                title: '视频走系统代理',
+                subtitle: '系统没有开代理',
+                toggle: true,
+                toggleValue: store.settings.inheritSystemProxy,
+                onToggle: (v) => store.updateSettings(
+                  store.settings.copyWith(inheritSystemProxy: v),
+                ),
               ),
-            ),
           ],
         ),
         const _Note(
@@ -2835,37 +2843,39 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
-        const SizedBox(height: 23),
-        const _GroupLabel('电脑快捷键'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.eye_slash,
-              color: LcbColors.sysGray,
-              title: '老板键',
-              subtitle: '隐藏窗口并暂停，再按一次放出来接着看',
-              value: ShortcutBinding.parse(
-                store.settings.bossKey,
-                fallback: ShortcutBinding.defaultBoss,
-              ).label,
-              onTap: () => _captureKey(store, boss: true),
-            ),
-            _Row(
-              icon: CupertinoIcons.rectangle_on_rectangle,
-              color: LcbColors.sysPurple,
-              title: '摸鱼小窗快捷键',
-              subtitle: '播放页里切换角落悬浮小窗',
-              value: ShortcutBinding.parse(
-                store.settings.miniWindowKey,
-                fallback: ShortcutBinding.defaultFish,
-              ).label,
-              onTap: () => _captureKey(store, boss: false),
-            ),
-          ],
-        ),
-        const _Note(
-          '按键按键盘上的位置识别，中文输入法开着也能用。老板键在任何程序里都有用（播放页开着时）。',
-        ),
+        if (!lcbIsMobilePlatform) ...[
+          const SizedBox(height: 23),
+          const _GroupLabel('电脑快捷键'),
+          _Group(
+            rows: [
+              _Row(
+                icon: CupertinoIcons.eye_slash,
+                color: LcbColors.sysGray,
+                title: '老板键',
+                subtitle: '隐藏窗口并暂停，再按一次放出来接着看',
+                value: ShortcutBinding.parse(
+                  store.settings.bossKey,
+                  fallback: ShortcutBinding.defaultBoss,
+                ).label,
+                onTap: () => _captureKey(store, boss: true),
+              ),
+              _Row(
+                icon: CupertinoIcons.rectangle_on_rectangle,
+                color: LcbColors.sysPurple,
+                title: '摸鱼小窗快捷键',
+                subtitle: '播放页里切换角落悬浮小窗',
+                value: ShortcutBinding.parse(
+                  store.settings.miniWindowKey,
+                  fallback: ShortcutBinding.defaultFish,
+                ).label,
+                onTap: () => _captureKey(store, boss: false),
+              ),
+            ],
+          ),
+          const _Note(
+            '按键按键盘上的位置识别，中文输入法开着也能用。老板键在任何程序里都有用（播放页开着时）。',
+          ),
+        ],
         const SizedBox(height: 23),
         // 1.1.9 没有「更多」分组：下面两项都是我们自己的真功能（超越项），
         // 只做汇总入口，不冒充原版项。

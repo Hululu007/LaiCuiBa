@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:lai_cui_ba/core/platform_info.dart';
 import 'package:lai_cui_ba/core/search_state.dart';
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/models/models.dart';
@@ -103,5 +104,20 @@ void main() {
 
     expect(find.text('还有 2 个站点'), findsNothing);
     expect(find.text('站点9'), findsOneWidget);
+  });
+
+  testWidgets('手机端忽略左侧竖排，始终顶部横排按宽度换行', (tester) async {
+    debugMobilePlatformOverride = true;
+    addTearDown(() => debugMobilePlatformOverride = null);
+
+    // 即便历史设置里存的是左侧竖排，手机上也没有侧栏可放，必须回到
+    // 顶部横排 + 折叠前八个，否则 chip 会拉成一整列。
+    final store = await storeWithLayout('single');
+    await tester.pumpWidget(host(store, tenSites()));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Wrap), findsOneWidget);
+    expect(find.text('还有 2 个站点'), findsOneWidget);
+    expect(find.text('站点9'), findsNothing);
   });
 }
