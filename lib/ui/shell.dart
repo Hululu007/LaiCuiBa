@@ -34,6 +34,7 @@ import 'pages/search_page.dart';
 import 'pages/settings_page.dart';
 import 'page_header.dart';
 import 'widgets/l10n_text.dart';
+import 'widgets/manual_scrape_dialog.dart';
 import 'widgets/manage_folders_sheet.dart';
 import 'widgets/browse_dialog.dart';
 import 'widgets/shell_header.dart';
@@ -102,6 +103,10 @@ class _ShellState extends State<Shell> {
 
   /// Non-null while the detail page is open in the content column.
   MediaItem? _detail;
+
+  /// 未叠加手动刮削资料的详情原件。清除 TMDB 关联后从它重建，
+  /// 否则旧海报/简介会残留在 [_detail] 里。
+  MediaItem? _detailRaw;
   int? _detailEpisode;
 
   /// Non-null while a home rail's 「查看全部」 grid is open. The detail page
@@ -231,6 +236,7 @@ class _ShellState extends State<Shell> {
       _page = page;
       _settingsInitialSub = page == LcbPage.settings ? settingsSub : null;
       _detail = null;
+      _detailRaw = null;
       _detailEpisode = null;
       _grid = null;
     });
@@ -251,6 +257,7 @@ class _ShellState extends State<Shell> {
     }
     setState(() {
       _detail = null;
+      _detailRaw = null;
       _detailEpisode = null;
     });
     _search.open();
@@ -266,11 +273,19 @@ class _ShellState extends State<Shell> {
     _header.reset(_titles[_page]!, showSearch: shellPageShowsSearch(_page));
   }
 
+  /// 手动刮削记下的 TMDB 海报/简介叠加到详情；没刮削过原样返回。
+  MediaItem _withManualTmdb(MediaItem item) {
+    final match = _store.manualTmdbFor(item.title);
+    return match == null ? item : item.withTmdbMeta(match);
+  }
+
   /// Pushes the detail page into the content column; the sidebar keeps its
   /// selection so the back arrow returns exactly where the user came from.
   void _openDetail(MediaItem item, {int? episodeIndex}) {
-    final resolved = _store.detailOf(item);
+    final raw = _store.detailOf(item);
+    final resolved = _withManualTmdb(raw);
     setState(() {
+      _detailRaw = raw;
       _detail = resolved;
       _detailEpisode = episodeIndex;
     });
@@ -282,8 +297,20 @@ class _ShellState extends State<Shell> {
       if (!mounted) return;
       if (full == null) return;
       if (_detail?.id != resolved.id) return; // user navigated away already
-      setState(() => _detail = full.withPosterFrom(resolved));
+      final rawFull = full.withPosterFrom(resolved);
+      if (!mounted) return;
+      setState(() {
+        _detailRaw = rawFull;
+        _detail = _withManualTmdb(rawFull);
+      });
     });
+  }
+
+  /// 手动刮削保存/清除后，用原件重建详情的 TMDB 叠加，立即反映结果。
+  Future<void> _refreshAfterScrape() async {
+    final raw = _detailRaw;
+    if (raw == null) return;
+    setState(() => _detail = _withManualTmdb(raw));
   }
 
   void _closeDetail() {
@@ -291,6 +318,7 @@ class _ShellState extends State<Shell> {
     final grid = _grid;
     setState(() {
       _detail = null;
+      _detailRaw = null;
       _detailEpisode = null;
     });
     if (grid != null) {
@@ -306,6 +334,7 @@ class _ShellState extends State<Shell> {
   void _openGrid(String title, String typeId, Map<String, String> filters) {
     setState(() {
       _detail = null;
+      _detailRaw = null;
       _detailEpisode = null;
       _grid = (title: title, typeId: typeId, filters: filters, items: null);
     });
@@ -317,6 +346,7 @@ class _ShellState extends State<Shell> {
   void _openLocalGrid(String title, List<MediaItem> items) {
     setState(() {
       _detail = null;
+      _detailRaw = null;
       _detailEpisode = null;
       _grid = (
         title: title,
@@ -1035,6 +1065,7 @@ class _ShellState extends State<Shell> {
                                 grid: _grid != null,
                                 resources: _resources,
                                 compact: compact,
+                                onScraped: _refreshAfterScrape,
                               ),
                             ),
                             Expanded(
@@ -1309,7 +1340,11 @@ class _HeaderContent extends StatelessWidget {
     this.grid = false,
     required this.resources,
     this.compact = false,
+    this.onScraped,
   });
+
+  /// 手动刮削保存/清除后由 shell 重建详情叠加；无操作时为 null。
+  final Future<void> Function()? onScraped;
 
   final LcbPage page;
 
@@ -1356,14 +1391,34 @@ class _HeaderContent extends StatelessWidget {
           children: [
             _BackButton(onTap: onBack, circle: 36, iconSize: 19),
             const SizedBox(width: 15),
-            LText(
-              header.title,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: LcbColors.text,
+            Flexible(
+              flex: 0,
+              child: LText(
+                header.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: LcbColors.text,
+                ),
               ),
             ),
+            // 1.1.9 详情页标题右侧的 TMDB 胶囊：点开手动刮削，真实搜索并落库。
+            // 分类网格沿用「← 分类名」，没有这个按钮。
+            if (detail && !grid) ...[
+              const SizedBox(width: 10),
+              _TmdbHeaderButton(
+                onTap: () async {
+                  final changed = await showManualScrapeDialog(
+                    context,
+                    header.title,
+                    store: StoreScope.of(context),
+                  );
+                  if (changed) await onScraped?.call();
+                },
+              ),
+            ],
             const Expanded(child: HeaderDragGap()),
           ],
         ),
@@ -1714,6 +1769,38 @@ class _HeaderContent extends StatelessWidget {
     }
   }
 
+}
+
+/// 1.1.9 详情页标题右侧的浅灰 TMDB 胶囊。原版量取：约 50×28、`#F6F6F8`
+/// 底、13px 圆角、灰色 11px 字，点开「手动刮削」。
+class _TmdbHeaderButton extends StatelessWidget {
+  const _TmdbHeaderButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => RemoteGestureDetector(
+    key: const ValueKey('detail-tmdb-button'),
+    onTap: onTap,
+    child: Container(
+      height: 28,
+      padding: const EdgeInsets.symmetric(horizontal: 13),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF6F6F8),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: const Center(
+        child: Text(
+          'TMDB',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: LcbColors.settingsQuiet,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _BackButton extends StatefulWidget {

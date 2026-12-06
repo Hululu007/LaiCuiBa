@@ -154,9 +154,38 @@ class MediaItem {
     sourceName: sourceName,
     live: live,
   );
+
+  /// Same record with manually scraped TMDB artwork/meta applied. Only the
+  /// display fields change; episodes, play lines and site identity stay put so
+  /// a scrape can never break playback. [match] holds TMDB's real fields.
+  MediaItem withTmdbMeta(Map<String, String> match) => MediaItem(
+    id: id,
+    title: title,
+    subtitle: subtitle,
+    score: score,
+    tag: tag,
+    year: match['year'] == null ? year : int.tryParse(match['year']!) ?? year,
+    overview: (match['overview'] == null || match['overview']!.isEmpty)
+        ? overview
+        : match['overview'],
+    posterSeed: posterSeed,
+    image: (match['image'] == null || match['image']!.isEmpty)
+        ? image
+        : match['image'],
+    latest: latest,
+    area: area,
+    categories: categories,
+    actors: actors,
+    episodes: episodes,
+    playLines: playLines,
+    siteKey: siteKey,
+    sourceName: sourceName,
+    live: live,
+  );
+
 }
 
-/// One playable line (线路) of a title, e.g. 「直」蓝光 / 「盘」夸克. A source
+  /// One playable line (线路) of a title, e.g. 「直」蓝光 / 「盘」夸克. A source
 /// detail payload lists every line in `vod_play_from` (separated by `$$$`) and
 /// each line's episodes in the parallel `vod_play_url` field.
 class PlayLine {

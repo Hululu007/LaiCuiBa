@@ -217,6 +217,7 @@ class LcbDialogField extends StatelessWidget {
     this.height = 49,
     this.autofocus = false,
     this.onChanged,
+    this.suffix,
   });
 
   final TextEditingController controller;
@@ -227,6 +228,9 @@ class LcbDialogField extends StatelessWidget {
   final double height;
   final bool autofocus;
   final ValueChanged<String>? onChanged;
+
+  /// Optional trailing widget, e.g. the 1.1.9 clear glyph in a search field.
+  final Widget? suffix;
 
   @override
   Widget build(BuildContext context) {
@@ -261,6 +265,9 @@ class LcbDialogField extends StatelessWidget {
                 ),
           prefixIconConstraints:
               const BoxConstraints(minWidth: 28, minHeight: 0),
+          suffixIcon: suffix,
+          suffixIconConstraints:
+              suffix == null ? null : const BoxConstraints(minWidth: 40, minHeight: 0),
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,

@@ -1018,6 +1018,53 @@ class AppStore extends ChangeNotifier {
     await updateSettings(_settings.copyWith(externalSubtitles: const {}));
   }
 
+  /// 手动刮削记下的 TMDB 匹配，键同样是作品名（换线路仍认得同一部剧）。
+  /// 值是一份 TMDB 真的答上来的条目：id / 片名 / 海报 / 简介，没有占位。
+  Map<String, Map<String, String>> get manualTmdb =>
+      Map<String, Map<String, String>>.from(
+        (_settings.extra['manualTmdb'] as Map?)?.map(
+              (key, value) => MapEntry(
+                key.toString(),
+                (value as Map).map(
+                  (k, v) => MapEntry(k.toString(), v?.toString() ?? ''),
+                ),
+              ),
+            ) ??
+        const {},
+      );
+
+  /// 这部作品手动刮削出的 TMDB 条目；没刮削过返回 null。
+  Map<String, String>? manualTmdbFor(String title) {
+    final value = manualTmdb[title.trim()];
+    if (value == null || value.isEmpty) return null;
+    return value;
+  }
+
+  /// 保存手动刮削结果；传 null 表示这部作品「不使用 TMDB」。
+  Future<void> saveManualTmdb(String title, Map<String, String>? match) async {
+    final key = title.trim();
+    if (key.isEmpty) return;
+    final next = manualTmdb;
+    if (match == null || match.isEmpty) {
+      if (!next.containsKey(key)) return;
+      next.remove(key);
+    } else {
+      if (next[key] != null && _sameManualTmdb(next[key]!, match)) return;
+      next[key] = match;
+    }
+    final extra = Map<String, dynamic>.from(_settings.extra)
+      ..['manualTmdb'] = next;
+    await updateSettings(_settings.copyWith(extra: extra));
+  }
+
+  static bool _sameManualTmdb(Map<String, String> a, Map<String, String> b) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (b[entry.key] != entry.value) return false;
+    }
+    return true;
+  }
+
   /// 把所有记住的轨道选择清掉，全部回到各线路的默认轨道。
   Future<void> clearTrackPrefs() async {
     if (_settings.trackPrefs.isEmpty) return;
