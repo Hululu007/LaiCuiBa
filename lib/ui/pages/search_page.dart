@@ -465,6 +465,42 @@ class _SearchSiteOverlay extends StatelessWidget {
   }
 }
 
+/// 折叠态一行最多能显示几个站点 chip（不含「全部」）。
+///
+/// [chipWidths] 第一个是「全部」的宽度，其后是每个站点 chip 的宽度；
+/// [tailWidth] 按隐藏个数算出「还有 N 个站点」的宽度。逐个试从全部显示
+/// 到一个不显示，取第一个连尾标一起塞得进 [maxWidth] 的方案。站点数很少，
+/// O(n²) 无所谓，但每个候选都自洽（尾标宽度跟着 hidden 变），不会像
+/// 先定死 8 个那样在最宽的屏幕上也留半行空白、在窄屏又挤出第二行。
+int fitSiteChipsInRow({
+  required double maxWidth,
+  required List<double> chipWidths,
+  required int siteCount,
+  required double Function(int hidden) tailWidth,
+}) {
+  const gap = 9.0;
+  if (chipWidths.isEmpty) return 0;
+  for (var shown = siteCount; shown >= 0; shown--) {
+    final hidden = siteCount - shown;
+    var used = chipWidths.first; // 「全部」永远显示
+    for (var i = 0; i < shown && i + 1 < chipWidths.length; i++) {
+      used += gap + chipWidths[i + 1];
+    }
+    if (hidden > 0) used += gap + tailWidth(hidden);
+    if (used <= maxWidth) return shown;
+  }
+  return 0;
+}
+
+/// 按 [style] 量一段文字的渲染宽度，用于算出一行放得下几个 chip。
+double measureTextWidth(String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  return painter.width;
+}
+
 /// 全部 N, then one chip per site, then the 还有 N 个站点 tail and the expand
 /// button on the right.
 class _SiteChips extends StatelessWidget {
@@ -476,83 +512,134 @@ class _SiteChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final allSites = outcome.sites;
-    // 单列布局本身就是纵向滚动，不需要「还有 N 个站点」折叠；顶部横排按
-    // searchSitesShown 截断后交给 Wrap 按宽度换行，展开再显示全部。
+    // 单列布局本身就是纵向滚动，不需要折叠；顶部横排默认严格一行，按宽度
+    // 算能放几个，其余收进「还有 N 个站点」。展开才换行显示全部。
     // 手机上没有左侧栏，历史设置里的 single 也不再生效，始终用顶部横排。
     final single = !lcbIsMobilePlatform &&
         StoreScope.of(context).settings.platformListLayout == 'single';
-    final showAll = single || search.expanded;
-    final shown = showAll
-        ? allSites
-        : allSites.take(searchSitesShown).toList(growable: false);
-    final hidden = showAll ? 0 : outcome.overflow(searchSitesShown);
-    // The expand toggle is only meaningful when there is more than one row of
-    // sites to reveal; hide it when everything already fits.
-    final canExpand = !single && allSites.length > searchSitesShown;
 
-    final chips = <Widget>[
-      _Chip(
-        label: '全部',
-        count: outcome.total,
-        selected: search.site == null,
-        onTap: () => search.selectSite(null),
-      ),
-      for (final site in shown)
-        _Chip(
-          label: site.site,
-          count: site.count,
-          selected: search.site == site.site,
-          onTap: () => search.selectSite(site.site),
-        ),
-    ];
+    // 测量样式和 _Chip / _OverflowLabel 的渲染保持一致：
+    // chip 宽 = 左右 padding 32 + 标签 + 间隔 5 + 数字；尾标 = 图标 13 + 间隔 8 + 文字。
+    const chipStyle = TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      height: 1.0,
+    );
+    const tailStyle = TextStyle(fontSize: 13, height: 1.0);
+    double chipWidth(String label, int count) =>
+        32 +
+        measureTextWidth(label, chipStyle) +
+        5 +
+        measureTextWidth('$count', chipStyle);
+    double tailWidth(int hidden) =>
+        13 + 8 + measureTextWidth('还有 $hidden 个站点', tailStyle);
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          // 顶部横排按可用宽度自动换行：桌面一行放得下多少就放多少，手机上
-          // 自动折成两三列。不用横向滚动，否则窄屏只剩一两个 chip 可见、
-          // 宽屏又白留一大片。左侧竖排（single）仍保持原版的单列。
-          child: single
-              ? ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 220),
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.zero,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final chip in chips)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 7),
-                            child: chip,
-                          ),
-                      ],
-                    ),
-                  ),
-                )
-              : Wrap(
-                  spacing: 9,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    ...chips,
-                    if (hidden > 0) _OverflowLabel(hidden: hidden),
-                  ],
-                ),
-        ),
-        const SizedBox(width: 12),
-        if (canExpand)
-          _ExpandButton(
-            expanded: search.expanded,
-            onTap: search.toggleExpanded,
-          ),
-      ],
+    Widget chip(SearchSiteSummary? site) => _Chip(
+          key: ValueKey('site-chip-${site?.site ?? 'all'}'),
+          label: site?.site ?? '全部',
+          count: site?.count ?? outcome.total,
+          selected: site == null ? search.site == null : search.site == site.site,
+          onTap: () => search.selectSite(site?.site),
+        );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 右侧展开按钮 36 + 间距 12 也算进这一行，chips 区可用宽度要扣掉。
+        const expandWidth = 36.0;
+        const expandGap = 12.0;
+        final showExpandAffordance = !single && allSites.isNotEmpty;
+        // 留 24px 安全余量：中文字形在 TextPainter 与真实 Text 之间有
+        // 每 chip 约 0.5px 的度量差，站点多时会累积成 10px+ 溢出条纹。
+        // 24px 最多少显示一个 chip，视觉无感，但能稳定杜绝溢出。
+        const safety = 24.0;
+        final chipsMaxWidth = constraints.maxWidth -
+            (showExpandAffordance ? expandWidth + expandGap : 0) -
+            safety;
+
+        final chipWidths = [
+          chipWidth('全部', outcome.total),
+          for (final site in allSites) chipWidth(site.site, site.count),
+        ];
+        final shownCount = fitSiteChipsInRow(
+          maxWidth: chipsMaxWidth,
+          chipWidths: chipWidths,
+          siteCount: allSites.length,
+          tailWidth: tailWidth,
+        );
+        final hidden = allSites.length - shownCount;
+        final folded = !single && !search.expanded;
+
+        final chips = <Widget>[chip(null)];
+        if (single || search.expanded) {
+          for (final site in allSites) {
+            chips.add(chip(site));
+          }
+        } else {
+          for (final site in allSites.take(shownCount)) {
+            chips.add(chip(site));
+          }
+        }
+
+        Widget chipsArea;
+        if (single) {
+          chipsArea = ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 220),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final c in chips)
+                    Padding(padding: const EdgeInsets.only(bottom: 7), child: c),
+                ],
+              ),
+            ),
+          );
+        } else if (search.expanded) {
+          chipsArea = Wrap(
+            spacing: 9,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: chips,
+          );
+        } else {
+          // 折叠态：严格一行，超出的收进尾标，绝不折行或横向滚动。
+          chipsArea = Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              for (var i = 0; i < chips.length; i++) ...[
+                if (i > 0) const SizedBox(width: 9),
+                chips[i],
+              ],
+              if (hidden > 0) ...[
+                const SizedBox(width: 9),
+                _OverflowLabel(hidden: hidden),
+              ],
+            ],
+          );
+        }
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: chipsArea),
+            const SizedBox(width: 12),
+            if (showExpandAffordance && (folded ? hidden > 0 : true))
+              _ExpandButton(
+                key: const ValueKey('site-expand-toggle'),
+                expanded: search.expanded,
+                onTap: search.toggleExpanded,
+              ),
+          ],
+        );
+      },
     );
   }
 }
 
 class _Chip extends StatelessWidget {
   const _Chip({
+    super.key,
     required this.label,
     required this.count,
     required this.selected,
@@ -647,7 +734,7 @@ class _OverflowLabel extends StatelessWidget {
 /// between the collapsed (first 8 sites + 还有 N 个站点) and expanded (all
 /// sites) layout.
 class _ExpandButton extends StatelessWidget {
-  const _ExpandButton({required this.expanded, required this.onTap});
+  const _ExpandButton({super.key, required this.expanded, required this.onTap});
 
   final bool expanded;
   final VoidCallback onTap;

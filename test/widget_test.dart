@@ -352,9 +352,9 @@ void main() {
 
     SharedPreferences.setMockInitialValues({});
     final store = await AppStore.load();
-    // Twelve sites answer, so the chip row has a tail to fold.
+    // Twenty sites answer, so even a 1920px-wide row has to fold some.
     store.searchStub = fakeSearch([
-      for (final site in store.sources.first.sites.take(12)) site.name,
+      for (var i = 0; i < 20; i++) '「盘」站点$i',
     ]);
 
     await tester.pumpWidget(LcbApp(store: store));
@@ -368,24 +368,21 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
-    // Collapsed: the tail reports how many sites are hidden. Both collapsed and
-    // expanded use a Wrap, so the chips fill each row by available width.
-    expect(find.text('还有 4 个站点'), findsOneWidget);
-    expect(find.byType(Wrap), findsOneWidget);
+    // Collapsed: one strict row, with a tail for the sites that did not fit.
+    expect(find.textContaining('还有 '), findsOneWidget);
+    expect(find.byType(Wrap), findsNothing, reason: '折叠态严格一行不折行');
 
-    // Tap the expand chevron to reveal every site.
+    // Tap the expand chevron to reveal every site on wrapped rows.
     await tester.tap(find.byIcon(CupertinoIcons.chevron_down));
     await tester.pumpAndSettle();
     expect(find.textContaining('还有'), findsNothing);
-    // The chip row still wraps, now with every site on screen rather than
-    // hidden behind a fold.
     expect(find.byType(Wrap), findsOneWidget);
 
-    // And it collapses back.
+    // And it collapses back to one row.
     await tester.tap(find.byIcon(CupertinoIcons.chevron_up));
     await tester.pumpAndSettle();
-    expect(find.text('还有 4 个站点'), findsOneWidget);
-    expect(find.byType(Wrap), findsOneWidget);
+    expect(find.textContaining('还有 '), findsOneWidget);
+    expect(find.byType(Wrap), findsNothing);
   });
 
   testWidgets('tapping a search result opens the detail page and back returns', (
