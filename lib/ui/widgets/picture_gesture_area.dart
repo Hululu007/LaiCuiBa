@@ -19,6 +19,8 @@ class PictureGestureArea extends StatefulWidget {
     required this.onLongPressEnd,
     this.onVerticalDrag,
     this.onDoubleTap,
+    this.desktop = false,
+    this.onPanStart,
   });
 
   final VoidCallback onTap;
@@ -27,6 +29,11 @@ class PictureGestureArea extends StatefulWidget {
   final VoidCallback onLongPressEnd;
   final ValueChanged<PictureVerticalDrag>? onVerticalDrag;
   final VoidCallback? onDoubleTap;
+
+  /// 桌面端（无边框窗口）画面拖拽是「移动窗口」，不是移动端那套调参手势：
+  /// 关掉纵向拖和长按倍速，改走 [onPanStart]。滚轮调音量两端都保留。
+  final bool desktop;
+  final VoidCallback? onPanStart;
 
   @override
   State<PictureGestureArea> createState() => _PictureGestureAreaState();
@@ -63,6 +70,11 @@ class _PictureGestureAreaState extends State<PictureGestureArea> {
 
   @override
   Widget build(BuildContext context) {
+    // 桌面端把画面当成窗口的拖动把手：纵向调参和长按倍速必须整个关掉，
+    // 否则同一次按压会在手势竞技场里既触发 startDragging 又改音量/倍速。
+    // 滚轮（onPointerSignal）不属于拖拽，两端都留给调音量。
+    final mobileGestures = !widget.desktop;
+    final vertical = mobileGestures && widget.onVerticalDrag != null;
     return Listener(
       onPointerSignal: (event) {
         if (event is PointerScrollEvent) widget.onScroll(event.scrollDelta.dy);
@@ -70,19 +82,17 @@ class _PictureGestureAreaState extends State<PictureGestureArea> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
-        // 原版小窗是双击画面还原；这里照办，不用再回面板找入口。
+        // 桌面双击画面切全屏；手机端由调用方传小窗还原。
         onDoubleTap: widget.onDoubleTap,
-        onLongPressStart: (_) => _start(),
-        onLongPressEnd: (_) => _end(),
-        onLongPressCancel: _end,
-        onVerticalDragStart: widget.onVerticalDrag == null ? null : _startDrag,
-        onVerticalDragUpdate: widget.onVerticalDrag == null
-            ? null
-            : _updateDrag,
-        onVerticalDragEnd: widget.onVerticalDrag == null
-            ? null
-            : (_) => _endDrag(),
-        onVerticalDragCancel: widget.onVerticalDrag == null ? null : _endDrag,
+        onLongPressStart: mobileGestures ? (_) => _start() : null,
+        onLongPressEnd: mobileGestures ? (_) => _end() : null,
+        onLongPressCancel: mobileGestures ? _end : null,
+        onVerticalDragStart: vertical ? _startDrag : null,
+        onVerticalDragUpdate: vertical ? _updateDrag : null,
+        onVerticalDragEnd: vertical ? (_) => _endDrag() : null,
+        onVerticalDragCancel: vertical ? _endDrag : null,
+        // 桌面画面拖拽 = 移动无边框窗口；手机端不注册，交给纵向调参。
+        onPanStart: widget.desktop ? (_) => widget.onPanStart?.call() : null,
       ),
     );
   }

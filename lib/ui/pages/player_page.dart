@@ -2084,10 +2084,21 @@ class _PlayerPageState extends State<PlayerPage> {
             child: PictureGestureArea(
               onTap: _toggleControls,
               onScroll: _nudgeVolume,
-              onVerticalDrag: _onVerticalDrag,
-              onDoubleTap: _miniWindow ? _toggleMiniWindow : null,
-              onLongPressStart: _beginLongPressRate,
-              onLongPressEnd: _endLongPressRate,
+              // 桌面无边框窗口：画面拖拽移动窗口，双击切全屏；纵滑调参和
+              // 长按倍速是手机手势，桌面端一律不注册，避免拖窗口时误触发。
+              desktop: playerDesktopWindowing(),
+              onPanStart: playerDesktopWindowing()
+                  ? () => windowManager.startDragging()
+                  : null,
+              onVerticalDrag: playerDesktopWindowing() ? null : _onVerticalDrag,
+              // 小窗时双击一律还原；桌面普通态双击切全屏。
+              onDoubleTap: _miniWindow
+                  ? _toggleMiniWindow
+                  : (playerDesktopWindowing() ? _toggleFullScreen : null),
+              onLongPressStart: playerDesktopWindowing()
+                  ? () {}
+                  : _beginLongPressRate,
+              onLongPressEnd: playerDesktopWindowing() ? () {} : _endLongPressRate,
             ),
           ),
           // 打不开的时候把原因和能做的动作摆在画面中间；控制条仍在上面一层，
@@ -2173,6 +2184,18 @@ class _PlayerPageState extends State<PlayerPage> {
               onDiagnose: _showDiagnose,
               maximized: _maximized,
               windowing: playerDesktopWindowing(),
+              onDragWindow: playerDesktopWindowing()
+                  ? () => windowManager.startDragging()
+                  : null,
+              onToggleFullScreen: playerDesktopWindowing()
+                  ? () async {
+                      if (_miniWindow) {
+                        await _toggleMiniWindow();
+                      } else {
+                        await _toggleFullScreen();
+                      }
+                    }
+                  : null,
             ),
           ),
           // 常驻信息浮层：选中的信息钉在画面右上角，不随操作菜单隐藏（原版
@@ -2435,6 +2458,8 @@ class _TopBar extends StatelessWidget {
     required this.onDiagnose,
     required this.maximized,
     required this.windowing,
+    this.onDragWindow,
+    this.onToggleFullScreen,
     this.subtitle,
   });
 
@@ -2452,6 +2477,12 @@ class _TopBar extends StatelessWidget {
   final VoidCallback onDiagnose;
   final bool maximized;
   final bool windowing;
+
+  /// 桌面端拖动标题区移动无边框窗口；手机端为 null，标题不拦截手势。
+  final VoidCallback? onDragWindow;
+
+  /// 桌面端双击标题区切全屏；手机端为 null。
+  final VoidCallback? onToggleFullScreen;
 
   @override
   Widget build(BuildContext context) {
@@ -2483,41 +2514,47 @@ class _TopBar extends StatelessWidget {
               ),
               SizedBox(width: titleGap),
               Expanded(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: phone ? double.infinity : 480,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                          shadows: [
-                            Shadow(color: Color(0x99000000), blurRadius: 4),
-                          ],
-                        ),
-                      ),
-                      if (subtitle != null && subtitle!.isNotEmpty)
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  // 桌面标题区即窗口拖动把手；手机端不注册，避免吃掉点击。
+                  onPanStart: onDragWindow == null ? null : (_) => onDragWindow!(),
+                  onDoubleTap: onDragWindow == null ? null : onToggleFullScreen,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: phone ? double.infinity : 480,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          subtitle!,
+                          title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFFE0E0E4),
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
                             shadows: [
                               Shadow(color: Color(0x99000000), blurRadius: 4),
                             ],
                           ),
                         ),
-                    ],
+                        if (subtitle != null && subtitle!.isNotEmpty)
+                          Text(
+                            subtitle!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFFE0E0E4),
+                              shadows: [
+                                Shadow(color: Color(0x99000000), blurRadius: 4),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
