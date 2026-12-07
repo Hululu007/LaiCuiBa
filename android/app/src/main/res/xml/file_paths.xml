@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- getExternalFilesDir(DIRECTORY_DOWNLOADS): no permission needed, and
+         only this app's own files are exposed to the installer. -->
+    <external-files-path name="downloads" path="Download/" />
+</paths>

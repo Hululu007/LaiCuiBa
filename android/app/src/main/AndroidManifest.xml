@@ -4,6 +4,10 @@
          "No address associated with hostname", which looks like a DNS problem
          on the seed source but is really a missing permission app-wide. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Sideloaded update APK: required on Android 8+ to open the system
+         installer. The user still grants "install unknown apps" once in
+         Settings; a plain APK cannot install silently. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application
         android:label="LaiCuiBa"
         android:name=".LcbApplication"
@@ -30,6 +34,18 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Exposes the APK downloaded into the app's own external-files dir
+             to the system installer as a content:// URI (API 24+ forbids
+             file://). Points at res/xml/file_paths.xml. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

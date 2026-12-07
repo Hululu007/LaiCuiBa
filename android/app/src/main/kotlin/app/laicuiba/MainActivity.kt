@@ -9,5 +9,7 @@ class MainActivity : FlutterActivity() {
         // Same channel as the original APK, so a user-installed nodejs-mobile
         // libnode.so keeps working with our CatVod host.
         NodeRuntime.attach(this, flutterEngine.dartExecutor.binaryMessenger)
+        // Hands a verified update APK to the system installer.
+        ApkInstaller.attach(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 }
