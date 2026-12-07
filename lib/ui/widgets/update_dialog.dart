@@ -4,11 +4,14 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../../core/app_info.dart';
+import '../../core/platform_info.dart';
 import '../../core/theme.dart';
 import '../../services/app_update.dart';
 import '../../services/github_mirrors.dart';
+import '../../services/release_installer.dart';
 import 'lcb_dialog_shell.dart';
 import '../../services/system_browser.dart' show openInSystemBrowser;
 import 'notice_dialog.dart' show showLcbNoticeDialog;
@@ -24,11 +27,18 @@ bool updateDialogIsCompact(double width) => shellUsesBottomNav(width);
 
 /// The original's 版本更新 dialog: notes, 下载更新 / 复制官方下载地址,
 /// and a 不再提示 box that silences one specific version.
+///
+/// [installer] and [onDesktopRestart] are injectable so tests can drive the
+/// whole download flow without touching the network, an installer or exit(0).
+/// Production leaves them null: the dialog builds a platform installer and
+/// closes the window + exits only after a verified download is ready to apply.
 Future<void> showUpdateDialog(
   BuildContext context,
   UpdateCheckResult result, {
   required String skippedVersion,
   required Future<void> Function(String version) onSkip,
+  ReleaseInstaller? installer,
+  Future<void> Function()? onDesktopRestart,
 }) async {
   if (!result.ok) {
     await showLcbNoticeDialog(
@@ -45,8 +55,17 @@ Future<void> showUpdateDialog(
       result: result,
       skippedVersion: skippedVersion,
       onSkip: onSkip,
+      installer: installer,
+      onDesktopRestart: onDesktopRestart,
     ),
   );
+}
+
+/// Production desktop handoff: close the managed window, then exit so the
+/// detached updater can overwrite the executable and relaunch it.
+Future<void> defaultDesktopRestart() async {
+  await windowManager.close();
+  exit(0);
 }
 
 class _UpdateDialog extends StatefulWidget {
@@ -54,15 +73,22 @@ class _UpdateDialog extends StatefulWidget {
     required this.result,
     required this.skippedVersion,
     required this.onSkip,
+    this.installer,
+    this.onDesktopRestart,
   });
 
   final UpdateCheckResult result;
   final String skippedVersion;
   final Future<void> Function(String version) onSkip;
+  final ReleaseInstaller? installer;
+  final Future<void> Function()? onDesktopRestart;
 
   @override
   State<_UpdateDialog> createState() => _UpdateDialogState();
 }
+
+/// What the action row shows while an in-app update is in flight.
+enum _UpdatePhase { idle, downloading, done }
 
 class _UpdateDialogState extends State<_UpdateDialog> {
   // The two phone buttons share one row: Material's default 24px horizontal
@@ -78,6 +104,65 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   );
 
   late bool _silence = widget.skippedVersion == widget.result.release!.version;
+
+  _UpdatePhase _phase = _UpdatePhase.idle;
+  double _progress = 0;
+  bool _cancelled = false;
+  String? _status;
+
+  late final ReleaseInstaller _installer =
+      widget.installer ?? ReleaseInstaller(platform: detectLcbPlatform());
+
+  /// True only where the app can download and install in-app. Other platforms
+  /// keep the original browser fallback even when a matching asset exists.
+  bool get _canInstallInApp {
+    final platform = detectLcbPlatform();
+    return platform == LcbPlatform.windows || platform == LcbPlatform.android;
+  }
+
+  Future<void> _startInstall(ReleaseAsset asset) async {
+    setState(() {
+      _phase = _UpdatePhase.downloading;
+      _progress = 0;
+      _cancelled = false;
+      _status = null;
+    });
+    final outcome = await _installer.install(
+      asset,
+      onProgress: (value) {
+        if (mounted) setState(() => _progress = value.fraction);
+      },
+      isCancelled: () => _cancelled,
+    );
+    if (!mounted) return;
+
+    // Cancelling returns to the idle actions instead of closing the dialog;
+    // the user may still copy the link or retry.
+    if (outcome == ReleaseInstallOutcome.cancelled) {
+      setState(() => _phase = _UpdatePhase.idle);
+      return;
+    }
+    if (outcome == ReleaseInstallOutcome.restarting) {
+      // The detached updater is already waiting for this process to exit.
+      // Show the message for one frame, then hand off to desktop restart.
+      setState(() {
+        _phase = _UpdatePhase.done;
+        _status = '下载完成，即将重启完成更新';
+      });
+      final restart = widget.onDesktopRestart ?? defaultDesktopRestart;
+      await restart();
+      return;
+    }
+    setState(() {
+      _phase = _UpdatePhase.done;
+      _status = switch (outcome) {
+        ReleaseInstallOutcome.installerOpened => '已打开安装器，请按提示完成安装',
+        ReleaseInstallOutcome.needConsent => '请允许安装未知应用后，重新点击下载更新',
+        ReleaseInstallOutcome.unsupported => '当前平台不支持应用内安装，请用浏览器下载',
+        _ => '更新失败，请稍后重试或复制地址手动下载',
+      };
+    });
+  }
 
   Future<void> _openLink(String url) async {
     final ok = await openInSystemBrowser(Uri.parse(url));
@@ -104,33 +189,35 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     }
   }
 
-  /// Both platforms offer just 下载更新 / 复制官方下载地址; the redundant
-  /// 下载这个版本 is gone. Desktop keeps them in one plain row with 关闭 on
-  /// the right; a phone puts the two actions in the first row as real buttons
-  /// and leaves 关闭 as a default TextButton in the second row's corner.
-  List<Widget> _buildActions(
+  /// The idle action row: download / copy / close. Desktop keeps them in one
+  /// plain row with 关闭 on the right; a phone uses real buttons in the first
+  /// row and leaves 关闭 as a default TextButton in the second row's corner.
+  /// [inApp] decides whether 下载更新 runs the in-app flow or opens the browser.
+  List<Widget> _idleActions(
     AppRelease release,
     bool newer,
-    String? asset,
+    ReleaseAsset? asset,
     bool compact,
   ) {
+    final browserUrl = asset?.url ?? release.pageUrl;
+    final canDownload = newer && (asset != null || release.assets.isNotEmpty);
     final downloadLabel = asset != null ? '下载更新' : '查看下载';
-    Future<void> download() => _openLink(
-          asset != null ? GitHubMirrors.accelerated(asset) : release.pageUrl,
-        );
+    Future<void> download() async {
+      final chosen = asset;
+      if (chosen != null && _canInstallInApp) {
+        await _startInstall(chosen);
+      } else {
+        await _openLink(GitHubMirrors.accelerated(browserUrl));
+      }
+    }
 
     if (!compact) {
-      // Desktop: the two download actions on the left, 关闭 on the right.
-      // 下载这个版本 is gone on both platforms — it opened the same release
-      // page as 复制官方下载地址 adds nothing the other two don't cover.
       return [
         Row(
           children: [
-            if (newer && (asset != null || release.assets.isNotEmpty))
+            if (canDownload)
               TextButton(
                 onPressed: () => unawaited(download()),
-                // No matching build (e.g. macOS/Linux): the button can only
-                // open the release page, so say that instead of a download.
                 child: Text(downloadLabel),
               ),
             if (newer)
@@ -145,14 +232,13 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       ];
     }
 
-    // Phone: first row = the two real actions, second row = default 关闭.
     return [
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              if (newer && (asset != null || release.assets.isNotEmpty)) ...[
+              if (canDownload) ...[
                 Expanded(
                   child: FilledButton(
                     onPressed: () => unawaited(download()),
@@ -160,9 +246,6 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                     child: Text(downloadLabel),
                   ),
                 ),
-                // A gap between the two buttons; only emitted when the
-                // download button exists, so a lone copy button has no
-                // dangling space.
                 if (newer) const SizedBox(width: 12),
               ],
               if (newer)
@@ -187,17 +270,103 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     ];
   }
 
+  /// Progress row shown instead of the idle actions while downloading. The
+  /// cancel button flips a flag the downloader polls between chunks; the
+  /// dialog stays open so the user can retry or copy the link.
+  List<Widget> _downloadingActions(bool compact) {
+    final progress = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Text('正在下载更新…', style: TextStyle(fontSize: 12)),
+            const Spacer(),
+            Text(
+              '${(_progress * 100).round()}%',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        LinearProgressIndicator(value: _progress),
+      ],
+    );
+    final cancel = TextButton(
+      onPressed: () => setState(() => _cancelled = true),
+      child: const Text('取消'),
+    );
+    if (!compact) {
+      return [
+        Row(
+          children: [
+            Expanded(child: progress),
+            const SizedBox(width: 12),
+            cancel,
+          ],
+        ),
+      ];
+    }
+    return [
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          progress,
+          const SizedBox(height: 8),
+          Align(alignment: Alignment.centerRight, child: cancel),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _phaseActions(
+    AppRelease release,
+    bool newer,
+    ReleaseAsset? asset,
+    bool compact,
+  ) {
+    switch (_phase) {
+      case _UpdatePhase.downloading:
+        return _downloadingActions(compact);
+      case _UpdatePhase.done:
+        return _doneActions(newer);
+      case _UpdatePhase.idle:
+        return _idleActions(release, newer, asset, compact);
+    }
+  }
+
+  /// Terminal status row: a one-line message plus 关闭. On failure the copy
+  /// action stays available so the user always has a manual fallback.
+  List<Widget> _doneActions(bool newer) {
+    return [
+      Row(
+        children: [
+          Expanded(
+            child: Text(_status ?? '', style: const TextStyle(fontSize: 12)),
+          ),
+          if (newer)
+            TextButton(
+              onPressed: _copy,
+              child: const Text('复制官方下载地址'),
+            ),
+          TextButton(onPressed: _close, child: const Text('关闭')),
+        ],
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final release = widget.result.release!;
     final newer = widget.result.hasUpdate;
     final title = newer ? '发现新版本 ${release.version}' : '已是最新版本';
     // CI publishes APKs before the Windows zip; assets.first would hand a
-    // desktop user an APK. Match by platform instead, by asset file name.
-    final asset = pickReleaseAsset(
-      release.assets,
-      isAndroid: Platform.isAndroid,
-      isWindows: Platform.isWindows,
+    // desktop user an APK. Match by platform instead, by asset file name, and
+    // keep the digest so the in-app download can verify the bytes.
+    final platform = detectLcbPlatform();
+    final asset = pickReleaseAssetDetail(
+      release.assetDetails,
+      isAndroid: platform == LcbPlatform.android,
+      isWindows: platform == LcbPlatform.windows,
     );
     // Match the browse panel's dialog width: 12px gutters and the full
     // remaining width on a phone, a fixed 591px card on desktop.
@@ -270,7 +439,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             ),
           ),
           const SizedBox(height: 16),
-          ..._buildActions(release, newer, asset, compact),
+          ..._phaseActions(release, newer, asset, compact),
         ],
       ),
     );
