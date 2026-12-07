@@ -37,6 +37,30 @@ void main() {
   );
   const result = UpdateCheckResult.available(release);
 
+  group('downloadHintFor', () {
+    test('Windows promises automatic restart, Android the system installer', () {
+      final windows = downloadHintFor(LcbPlatform.windows);
+      final android = downloadHintFor(LcbPlatform.android);
+      expect(windows, contains('重启应用'));
+      expect(android, contains('系统安装器'));
+      // Both still explain the copy-link fallback.
+      expect(windows, contains('复制官方下载地址'));
+      expect(android, contains('复制官方下载地址'));
+    });
+
+    test('unsupported platforms still describe the browser download', () {
+      for (final platform in [
+        LcbPlatform.macos,
+        LcbPlatform.linux,
+        LcbPlatform.ios,
+        LcbPlatform.web,
+      ]) {
+        expect(downloadHintFor(platform), contains('浏览器'));
+        expect(downloadHintFor(platform), isNot(contains('重启应用')));
+      }
+    });
+  });
+
   /// Drives the dialog with a scripted installer outcome. The script receives
   /// the progress callback and the cancel-check seam exactly as production
   /// does, so the test exercises the real wiring.
@@ -48,10 +72,11 @@ void main() {
     ) onInstall,
     Future<void> Function()? onDesktopRestart,
     LcbPlatform platform = LcbPlatform.windows,
+    Size size = const Size(1100, 720),
   }) async {
     debugPlatformOverride = platform;
     addTearDown(() => debugPlatformOverride = null);
-    tester.view.physicalSize = const Size(1100, 720);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -154,6 +179,30 @@ void main() {
     await tester.tap(find.text('下载更新'));
     await tester.pumpAndSettle();
     expect(find.textContaining('允许安装未知应用'), findsOneWidget);
+  });
+
+  testWidgets('compact done status sits above the buttons, not beside them',
+      (tester) async {
+    await openDialog(
+      tester,
+      size: const Size(375, 812),
+      platform: LcbPlatform.android,
+      onInstall: (progress, cancelled) async =>
+          ReleaseInstallOutcome.needConsent,
+    );
+
+    await tester.tap(find.text('下载更新'));
+    await tester.pumpAndSettle();
+
+    final status = find.textContaining('允许安装未知应用');
+    expect(status, findsOneWidget);
+    final statusRect = tester.getRect(status);
+    final closeRect = tester.getRect(find.text('关闭'));
+    expect(
+      statusRect.bottom,
+      lessThanOrEqualTo(closeRect.top),
+      reason: '手机端状态文案必须独占一行，不能和按钮挤在同一行',
+    );
   });
 
   testWidgets('failure keeps the copy-link fallback', (tester) async {

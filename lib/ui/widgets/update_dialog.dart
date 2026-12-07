@@ -25,6 +25,21 @@ import 'shell_bottom_nav.dart' show shellUsesBottomNav;
 /// `Platform.isAndroid == false` but can set a 375px viewport).
 bool updateDialogIsCompact(double width) => shellUsesBottomNav(width);
 
+/// Explains what 下载更新 actually does on this platform. Windows/Android
+/// download in-app and apply the release automatically; every other platform
+/// still opens the browser. Kept separate from the dialog so each branch can
+/// be asserted without rendering the whole shell.
+String downloadHintFor(LcbPlatform platform) {
+  const tail = '「复制官方下载地址」是复制原始下载链接。';
+  return switch (platform) {
+    LcbPlatform.windows =>
+      '「下载更新」会自动下载并重启应用完成更新；$tail',
+    LcbPlatform.android =>
+      '「下载更新」会自动下载并调起系统安装器完成更新；$tail',
+    _ => '「下载更新」会在浏览器中打开当前平台的安装包；$tail',
+  };
+}
+
 /// The original's 版本更新 dialog: notes, 下载更新 / 复制官方下载地址,
 /// and a 不再提示 box that silences one specific version.
 ///
@@ -328,27 +343,50 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       case _UpdatePhase.downloading:
         return _downloadingActions(compact);
       case _UpdatePhase.done:
-        return _doneActions(newer);
+        return _doneActions(newer, compact);
       case _UpdatePhase.idle:
         return _idleActions(release, newer, asset, compact);
     }
   }
 
-  /// Terminal status row: a one-line message plus 关闭. On failure the copy
-  /// action stays available so the user always has a manual fallback.
-  List<Widget> _doneActions(bool newer) {
+  /// Terminal status row: a message plus 关闭. On failure the copy action
+  /// stays available so the user always has a manual fallback. On a phone the
+  /// long status must own its own line — squeezing it into a Row beside two
+  /// TextButtons wrapped it into three lines and collided with the buttons.
+  List<Widget> _doneActions(bool newer, bool compact) {
+    final status = Text(_status ?? '', style: const TextStyle(fontSize: 12));
+    if (!compact) {
+      return [
+        Row(
+          children: [
+            Expanded(child: status),
+            if (newer)
+              TextButton(
+                onPressed: _copy,
+                child: const Text('复制官方下载地址'),
+              ),
+            TextButton(onPressed: _close, child: const Text('关闭')),
+          ],
+        ),
+      ];
+    }
     return [
-      Row(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: Text(_status ?? '', style: const TextStyle(fontSize: 12)),
+          status,
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              if (newer)
+                TextButton(
+                  onPressed: _copy,
+                  child: const Text('复制官方下载地址'),
+                ),
+              TextButton(onPressed: _close, child: const Text('关闭')),
+            ],
           ),
-          if (newer)
-            TextButton(
-              onPressed: _copy,
-              child: const Text('复制官方下载地址'),
-            ),
-          TextButton(onPressed: _close, child: const Text('关闭')),
         ],
       ),
     ];
@@ -375,6 +413,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       title: title,
       width: compact ? double.maxFinite : 591,
       expand: compact,
+      // The shell default (38px) matches the original desktop card's full-width
+      // bottom button. On a phone this dialog ends with a small 关闭 TextButton
+      // instead, so 38px reads as a large empty band under it. Other compact
+      // sheets already use 12-20px; match the tighter end here.
+      bottomPadding: compact ? 12 : 38,
       // The release notes can be very long. Without Flexible the shell's
       // Column hands the scroll view unbounded height and it overflows the
       // dialog (yellow/black stripes); Flexible gives it the remaining space.
@@ -411,9 +454,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                     releaseNotesView(release.notes),
                   if (newer) ...[
                     const SizedBox(height: 8),
-                    const Text(
-                      '「下载更新」按当前平台选安装包并走加速代理；「复制官方下载地址」给的是原链接。',
-                      style: TextStyle(
+                    Text(
+                      downloadHintFor(platform),
+                      style: const TextStyle(
                           fontSize: 12, color: LcbColors.settingsQuiet),
                     ),
                     const SizedBox(height: 14),
