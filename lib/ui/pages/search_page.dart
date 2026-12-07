@@ -11,6 +11,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/ai/title_clean_display.dart';
 import '../../services/search.dart';
+import '../../services/store.dart';
 import '../widgets/media_card.dart';
 import '../widgets/search_sources_dialog.dart';
 
@@ -120,12 +121,132 @@ class _SearchEmpty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: _bodyPadding,
-      child: _CenteredNote(
-        icon: CupertinoIcons.search,
-        title: '搜索影视',
-        subtitle: '会同时搜索影视源里的全部站点，结果按平台分组。',
+    final store = StoreScope.of(context);
+    final history = store.searchHistory;
+    if (history.isEmpty) {
+      return const Padding(
+        padding: _bodyPadding,
+        child: _CenteredNote(
+          icon: CupertinoIcons.search,
+          title: '搜索影视',
+          subtitle: '会同时搜索影视源里的全部站点，结果按平台分组。',
+        ),
+      );
+    }
+    return _SearchHistory(words: history, store: store);
+  }
+}
+
+/// 搜索框没输入时显示的「搜索历史」区，对齐 1.1.9 实机截图：
+/// 标题左上、「清空」右上，灰底胶囊词条，下面一行「长按可删除单条」。
+///
+/// 点胶囊把词填回搜索框并立刻提交；长按胶囊删掉这一条。历史只来自真实
+/// 提交过的词（[AppStore.searchHistory]），没有占位词。
+class _SearchHistory extends StatelessWidget {
+  const _SearchHistory({required this.words, required this.store});
+
+  final List<String> words;
+  final AppStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final search = LcbSearchScope.of(context);
+    return Padding(
+      padding: _bodyPadding.copyWith(top: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text(
+                '搜索历史',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.0,
+                  color: LcbColors.text,
+                ),
+              ),
+              const Spacer(),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => store.clearSearchHistory(),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  child: Text(
+                    '清空',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.0,
+                      color: LcbColors.primaryDim,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 17),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final word in words)
+                _HistoryChip(
+                  label: word,
+                  onTap: () => search.pickSuggestion(word),
+                  onLongPress: () => store.removeSearchHistory(word),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            '长按可删除单条',
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.0,
+              color: LcbColors.textTertiary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 单个历史词胶囊。浅灰圆角底、深灰小字，长按删除。
+class _HistoryChip extends StatelessWidget {
+  const _HistoryChip({
+    required this.label,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 240),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: LcbColors.card,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 12,
+            height: 1.0,
+            color: LcbColors.text,
+          ),
+        ),
       ),
     );
   }

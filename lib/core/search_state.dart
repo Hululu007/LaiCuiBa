@@ -65,6 +65,7 @@ class LcbSearch extends ChangeNotifier {
     this.realSearchStream,
     this.canReachSource,
     this.unavailableReason,
+    this.onRecordHistory,
   });
 
   /// Answers "can this query reach a site right now". The store's answer moves
@@ -76,6 +77,11 @@ class LcbSearch extends ChangeNotifier {
   /// the page can name the real cause (IPTV list, missing runtime, empty
   /// source) instead of always blaming the cat runtime.
   final SearchUnavailableReason Function()? unavailableReason;
+
+  /// Records a committed query into the search-history list shown when the
+  /// field is empty. Injected so the history stays owned by the store, and so
+  /// tests can assert a submit records the keyword without SharedPreferences.
+  final void Function(String keyword)? onRecordHistory;
 
   /// Resolves "which sites should this fan out to" from the current selection.
   ///
@@ -240,6 +246,10 @@ class LcbSearch extends ChangeNotifier {
     if (_query.trim().isEmpty) return;
     _submitted = true;
     focus.unfocus();
+    // 1.1.9 records every committed keyword so the empty field can show the
+    // 「搜索历史」chips. The store de-dupes and reorders, so re-submits (e.g.
+    // toggling 严格) simply float the same word back to the front.
+    onRecordHistory?.call(_query);
 
     final gen = ++_generation;
     // Cancel any in-flight search from a previous submit.

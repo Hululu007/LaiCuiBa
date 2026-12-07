@@ -96,6 +96,10 @@ class AppStore extends ChangeNotifier {
   /// 让现有大量 `AppStore.load()` 测试不受影响。
   List<CustomFont>? _customFonts;
 
+  /// 搜索页「搜索历史」词条，最近的排最前。和字体索引一样懒加载，
+  /// 避免在构造签名里加参数影响现有测试。
+  List<String>? _searchHistory;
+
   /// 进播放时写 active 标记的 future。正常退出必须排在它后面清，否则快速
   /// 进出时清除先落盘、写入后落盘，会留下一个假的异常退出记录。
   Future<void>? _playbackActiveWrite;
@@ -186,6 +190,9 @@ class AppStore extends ChangeNotifier {
   // so these bare keys land at `flutter.history`, `flutter.favorites`, etc. —
   // exactly matching the original's shared_preferences.json layout.
   static const _kHistory = 'history';
+  /// 搜索页「搜索历史」胶囊词。1.1.9 明文 `searchHistory` / `init:searchHistory`
+  /// / `clearSearchHistory`，与观看历史 `history` 是两回事，独立存放。
+  static const _kSearchHistory = 'searchHistory';
   static const _kFavorites = 'favorites';
   static const _kFavoriteFolders = 'favoriteFolders';
   // 追更账号 token 与列表独立存放，不进备份（和 tmdbApiKey 一样的敏感数据）。
@@ -455,6 +462,70 @@ class AppStore extends ChangeNotifier {
   // -------------------------------------------------------------------------
   // History
   // -------------------------------------------------------------------------
+
+  /// 搜索页「搜索历史」词条，最近的排最前。首次访问时从 prefs 读，
+  /// 坏数据（非字符串列表）按空处理，不让一条坏记录挡住搜索页。
+  List<String> get searchHistory {
+    final cached = _searchHistory;
+    if (cached != null) return List.unmodifiable(cached);
+    final raw = _prefs.getString(_kSearchHistory);
+    var decoded = const <String>[];
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final list = jsonDecode(raw);
+        if (list is List) {
+          decoded = list.whereType<String>().where((w) => w.trim().isNotEmpty).toList();
+        }
+      } on Object {
+        // 坏数据丢弃，等价于没有历史。
+      }
+    }
+    _searchHistory = decoded;
+    return List.unmodifiable(decoded);
+  }
+
+  /// 搜索历史上限。原版明文没给出上限，取 10：够覆盖常用词，
+  /// 又不会让胶囊铺满整屏。
+  static const searchHistoryLimit = 10;
+
+  /// 记录一次提交过的搜索词：去空白、去空串、去重后插到最前，
+  /// 超过 [searchHistoryLimit] 丢掉最旧的。
+  Future<void> recordSearchHistory(String keyword) async {
+    final word = keyword.trim();
+    if (word.isEmpty) return;
+    final next = <String>[word];
+    for (final w in searchHistory) {
+      if (w != word) next.add(w);
+      if (next.length >= searchHistoryLimit) break;
+    }
+    _searchHistory = next;
+    await _persistSearchHistory();
+    notifyListeners();
+  }
+
+  /// 删除单条搜索历史（长按胶囊触发）。无该词时不动、不落盘。
+  Future<void> removeSearchHistory(String word) async {
+    final current = searchHistory;
+    if (!current.contains(word)) return;
+    _searchHistory = current.where((w) => w != word).toList();
+    await _persistSearchHistory();
+    notifyListeners();
+  }
+
+  /// 清空全部搜索历史（「清空」按钮触发）。
+  Future<void> clearSearchHistory() async {
+    if (searchHistory.isEmpty) return;
+    _searchHistory = const <String>[];
+    await _persistSearchHistory();
+    notifyListeners();
+  }
+
+  Future<void> _persistSearchHistory() async {
+    await _prefs.setString(
+      _kSearchHistory,
+      jsonEncode(_searchHistory ?? const <String>[]),
+    );
+  }
 
   List<HistoryEntry> get history => List.unmodifiable(_history);
 
