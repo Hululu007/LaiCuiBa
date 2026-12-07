@@ -32,6 +32,25 @@ void main() {
       // No hard-coded drive letter: installs may live on any volume.
       expect(windowsUpdaterScript, isNot(contains('C:\\\\')));
     });
+
+    test('logs each step to a file for post-update diagnosis', () {
+      // The updater runs after the app exits, with no console or UI to report
+      // a failure. A disk log is the only way to see where a run stopped.
+      expect(windowsUpdaterScript, contains('lcb_updater.log'));
+      expect(windowsUpdaterScript, contains('Write-UpdaterLog'));
+      expect(
+        windowsUpdaterScript.indexOf("Write-UpdaterLog 'expanding archive'"),
+        lessThan(
+          windowsUpdaterScript.indexOf('Expand-Archive'),
+        ),
+      );
+      expect(
+        windowsUpdaterScript.indexOf("Write-UpdaterLog 'relaunch issued'"),
+        greaterThan(
+          windowsUpdaterScript.indexOf('Start-Process'),
+        ),
+      );
+    });
   });
 
   group('DesktopUpdater', () {
@@ -69,7 +88,7 @@ void main() {
       expect(args, contains('4242'));
     });
 
-    test('writes the script, launches detached, then restarts', () async {
+    test('writes the script, launches attached, then restarts', () async {
       // Use a starter that records and returns a never-completing process
       // stub via a real process we can immediately kill on Linux/macOS, or
       // simply assert launch side effects by catching the expected stub error
@@ -100,7 +119,9 @@ void main() {
 
       expect(ok, isTrue);
       expect(launchedExecutable, 'powershell.exe');
-      expect(launchedMode, ProcessStartMode.detached);
+      // Regression: a detached child never runs once the parent calls exit(0)
+      // on Windows (measured 2026-12-07). It must inherit stdio handles.
+      expect(launchedMode, ProcessStartMode.normal);
       expect(recorded, contains('/apps/lcb'));
       expect(recorded, contains('/tmp/release.zip'));
       expect(restartCalls, 1);

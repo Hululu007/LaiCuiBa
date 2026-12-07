@@ -20,6 +20,22 @@ param(
   [int]$ParentPid
 )
 $ErrorActionPreference = 'Stop'
+# The parent app has exited and nobody reads our stdout pipe. Silence cmdlet
+# progress (the extraction floods a pipe with no reader and can block).
+# Diagnostics go to a file instead (see Write-UpdaterLog below).
+$ProgressPreference = 'SilentlyContinue'
+
+# Diagnostics: the updater runs after the app has exited, so nothing can show
+# a console or report a failure to the UI. Append each step to a log next to
+# the script so a failed update can be diagnosed afterwards.
+$LogPath = Join-Path ([System.IO.Path]::GetTempPath()) 'lcb_updater.log'
+function Write-UpdaterLog([string]$Message) {
+  try {
+    $line = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
+    Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8
+  } catch { }
+}
+Write-UpdaterLog "start appDir=$AppDir zip=$ZipPath exe=$ExeName parent=$ParentPid"
 
 # 1. The main process must be gone before its exe/dll can be overwritten.
 $deadline = (Get-Date).AddSeconds(30)
@@ -28,6 +44,7 @@ while ((Get-Date) -lt $deadline) {
   if (-not $proc) { break }
   Start-Sleep -Milliseconds 200
 }
+Write-UpdaterLog 'parent exit wait done'
 
 # 2. Helper runtimes (node.exe / python.exe) are spawned children and may
 #    outlive the main process; they lock files inside the app directory.
@@ -56,11 +73,15 @@ while ((Get-Date) -lt $unlockDeadline) {
 }
 
 # 4. The zip was already SHA-256 verified in-app; expand it over the install.
+Write-UpdaterLog 'expanding archive'
 Expand-Archive -LiteralPath $ZipPath -DestinationPath $AppDir -Force
+Write-UpdaterLog 'archive expanded'
 
 # 5. Remove the downloaded package and start the new build.
 Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
+Write-UpdaterLog "relaunching $exePath"
 Start-Process -FilePath $exePath -WorkingDirectory $AppDir
+Write-UpdaterLog 'relaunch issued'
 ''';
 
 typedef UpdaterProcessStarter = Future<Process> Function(
@@ -69,8 +90,14 @@ typedef UpdaterProcessStarter = Future<Process> Function(
   ProcessStartMode mode,
 });
 
-/// Writes the updater script and launches it detached, then hands control back
-/// to the caller so the main app can close its window and exit.
+/// Writes the updater script and launches it, then hands control back to the
+/// caller so the main app can close its window and exit.
+///
+/// The child is started with [ProcessStartMode.normal], not `detached`.
+/// Measured on Windows 2026-12-07: a `detached` PowerShell child never runs a
+/// single line once the parent calls `exit(0)` — the zip stays on disk and no
+/// process is relaunched. `normal` inherits the parent's stdio handles, which
+/// stay valid after the parent exits, so the script runs to completion.
 ///
 /// All side effects are injectable: [processStarter] lets tests record the
 /// exact command without spawning PowerShell, and [onRestart] is where the
@@ -118,19 +145,23 @@ class DesktopUpdater {
 
   static const updaterScriptName = 'lcb_updater.ps1';
 
-  /// Launches the detached updater. Returns false when PowerShell cannot be
-  /// started, so the caller can fall back to the browser instead of exiting
-  /// with no update pending.
+  /// Launches the updater and returns false when PowerShell cannot be started,
+  /// so the caller can fall back to the browser instead of exiting with no
+  /// update pending.
   Future<bool> applyAndRestart({
     required Future<void> Function() onRestart,
   }) async {
     final script = io.File(p.join(_scriptDir, updaterScriptName));
     try {
       await script.writeAsString(windowsUpdaterScript, flush: true);
+      // Do NOT await exitCode: the script waits for THIS process to exit, so
+      // awaiting it here would deadlock. The child inherits our stdio handles
+      // and keeps running after we exit; the script suppresses its own stdout
+      // so an unread pipe can never block it.
       await _processStarter(
         'powershell.exe',
         scriptArguments,
-        mode: ProcessStartMode.detached,
+        mode: ProcessStartMode.normal,
       );
     } catch (_) {
       return false;

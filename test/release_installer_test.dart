@@ -97,7 +97,7 @@ void main() {
               mode = ProcessStartMode.normal,
             }) async {
               restartAttempted = true;
-              expect(mode, ProcessStartMode.detached);
+              expect(mode, ProcessStartMode.normal);
               return Process.start(Platform.resolvedExecutable, ['--version']);
             },
           );
