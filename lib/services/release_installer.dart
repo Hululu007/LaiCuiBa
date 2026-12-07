@@ -47,6 +47,10 @@ class ReleaseInstaller {
   final ApkInstaller _apkInstaller;
   final String _tempDir;
 
+  /// The SHA-256-verified APK from the last Android attempt. Kept so granting
+  /// the install-consent permission can retry without downloading 60MB again.
+  String? _downloadedApkPath;
+
   static const exeName = 'LaiCuiBa.exe';
 
   /// The install directory of the running app (desktop only). Kept as a
@@ -55,6 +59,27 @@ class ReleaseInstaller {
 
   bool get supportsInAppInstall =>
       platform == LcbPlatform.windows || platform == LcbPlatform.android;
+
+  /// Opens the system page for 安装未知应用 consent. The dialog calls this
+  /// as soon as [ReleaseInstallOutcome.needConsent] comes back, so the user
+  /// is taken to the toggle instead of being told to find it themselves.
+  Future<bool> openInstallPermissionSettings() =>
+      _apkInstaller.openInstallPermissionSettings();
+
+  Future<bool> hasInstallPermission() =>
+      _apkInstaller.hasInstallPermission();
+
+  /// Retries the already downloaded and verified APK after consent was
+  /// granted. Returns failed when there is no cached APK (e.g. after a
+  /// restart), in which case the caller should start a fresh [install].
+  Future<ReleaseInstallOutcome> retryInstall() async {
+    if (platform != LcbPlatform.android) {
+      return ReleaseInstallOutcome.unsupported;
+    }
+    final path = _downloadedApkPath;
+    if (path == null) return ReleaseInstallOutcome.failed;
+    return _mapApkOutcome(await _apkInstaller.install(path));
+  }
 
   Future<ReleaseInstallOutcome> install(
     ReleaseAsset asset, {
@@ -122,7 +147,11 @@ class ReleaseInstaller {
     }
     if (!downloaded.ok) return ReleaseInstallOutcome.failed;
 
-    final installed = await _apkInstaller.install(apkPath);
+    _downloadedApkPath = apkPath;
+    return _mapApkOutcome(await _apkInstaller.install(apkPath));
+  }
+
+  ReleaseInstallOutcome _mapApkOutcome(ApkInstallResult installed) {
     switch (installed.outcome) {
       case ApkInstallOutcome.opened:
         return ReleaseInstallOutcome.installerOpened;

@@ -128,6 +128,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   late final ReleaseInstaller _installer =
       widget.installer ?? ReleaseInstaller(platform: detectLcbPlatform());
 
+  /// Remembered so "继续安装" can reuse the already verified APK after the
+  /// user comes back from the system install-consent settings page.
+  ReleaseAsset? _lastAsset;
+  bool _needConsent = false;
+
   /// True only where the app can download and install in-app. Other platforms
   /// keep the original browser fallback even when a matching asset exists.
   bool get _canInstallInApp {
@@ -136,6 +141,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   }
 
   Future<void> _startInstall(ReleaseAsset asset) async {
+    _lastAsset = asset;
     setState(() {
       _phase = _UpdatePhase.downloading;
       _progress = 0;
@@ -150,29 +156,75 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       isCancelled: () => _cancelled,
     );
     if (!mounted) return;
+    await _handleOutcome(outcome);
+  }
 
+  /// Reuses the verified APK cached by [ReleaseInstaller] after the user
+  /// grants the install-consent permission, so returning from Settings does
+  /// not download the release a second time.
+  Future<void> _retryInstall() async {
+    setState(() {
+      _phase = _UpdatePhase.downloading;
+      _cancelled = false;
+      _status = null;
+    });
+    var outcome = await _installer.retryInstall();
+    // The cached APK is gone (e.g. the OS cleaned the downloads dir): fall
+    // back to a fresh download instead of leaving the user with a dead button.
+    if (outcome == ReleaseInstallOutcome.failed && _lastAsset != null) {
+      outcome = await _installer.install(
+        _lastAsset!,
+        onProgress: (value) {
+          if (mounted) setState(() => _progress = value.fraction);
+        },
+        isCancelled: () => _cancelled,
+      );
+    }
+    if (!mounted) return;
+    await _handleOutcome(outcome);
+  }
+
+  Future<void> _handleOutcome(ReleaseInstallOutcome outcome) async {
     // Cancelling returns to the idle actions instead of closing the dialog;
     // the user may still copy the link or retry.
     if (outcome == ReleaseInstallOutcome.cancelled) {
-      setState(() => _phase = _UpdatePhase.idle);
+      setState(() {
+        _phase = _UpdatePhase.idle;
+        _needConsent = false;
+      });
       return;
     }
     if (outcome == ReleaseInstallOutcome.restarting) {
-      // The detached updater is already waiting for this process to exit.
+      // The desktop updater is already waiting for this process to exit.
       // Show the message for one frame, then hand off to desktop restart.
       setState(() {
         _phase = _UpdatePhase.done;
+        _needConsent = false;
         _status = '下载完成，即将重启完成更新';
       });
       final restart = widget.onDesktopRestart ?? defaultDesktopRestart;
       await restart();
       return;
     }
+    // Take the user to the exact system toggle instead of explaining where
+    // to find it. The APK stays cached so "继续安装" needs no re-download.
+    if (outcome == ReleaseInstallOutcome.needConsent) {
+      final opened = await _installer.openInstallPermissionSettings();
+      if (!mounted) return;
+      setState(() {
+        _phase = _UpdatePhase.done;
+        _needConsent = true;
+        _status = opened
+            ? '已打开系统设置，请允许本应用安装未知应用，返回后点「继续安装」'
+            : '请到系统设置里找到本应用，允许安装未知应用，然后点「继续安装」';
+      });
+      return;
+    }
     setState(() {
       _phase = _UpdatePhase.done;
+      _needConsent = false;
       _status = switch (outcome) {
         ReleaseInstallOutcome.installerOpened => '已打开安装器，请按提示完成安装',
-        ReleaseInstallOutcome.needConsent => '请允许安装未知应用后，重新点击下载更新',
         ReleaseInstallOutcome.unsupported => '当前平台不支持应用内安装，请用浏览器下载',
         _ => '更新失败，请稍后重试或复制地址手动下载',
       };
@@ -353,8 +405,73 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   /// stays available so the user always has a manual fallback. On a phone the
   /// long status must own its own line — squeezing it into a Row beside two
   /// TextButtons wrapped it into three lines and collided with the buttons.
+  ///
+  /// When the system installer needs the one-time consent, the dialog has
+  /// already opened the settings page; coming back offers 继续安装 as the
+  /// primary action so the user doesn't have to reopen the dialog.
   List<Widget> _doneActions(bool newer, bool compact) {
     final status = Text(_status ?? '', style: const TextStyle(fontSize: 12));
+    final awaitingConsent = _needConsent && _lastAsset != null;
+
+    if (awaitingConsent) {
+      if (!compact) {
+        return [
+          Row(
+            children: [
+              Expanded(child: status),
+              if (newer)
+                TextButton(
+                  onPressed: _copy,
+                  child: const Text('复制官方下载地址'),
+                ),
+              TextButton(
+                onPressed: () => unawaited(_retryInstall()),
+                child: const Text('继续安装'),
+              ),
+              TextButton(onPressed: _close, child: const Text('关闭')),
+            ],
+          ),
+        ];
+      }
+      return [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            status,
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () => unawaited(_retryInstall()),
+                    style: _rowButtonStyle,
+                    child: const Text('继续安装'),
+                  ),
+                ),
+                if (newer) ...[
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _copy,
+                      style: _rowButtonStyle,
+                      child: const Text('复制官方下载地址'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(onPressed: _close, child: const Text('关闭')),
+              ],
+            ),
+          ],
+        ),
+      ];
+    }
+
     if (!compact) {
       return [
         Row(
@@ -417,7 +534,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       // bottom button. On a phone this dialog ends with a small 关闭 TextButton
       // instead, so 38px reads as a large empty band under it. Other compact
       // sheets already use 12-20px; match the tighter end here.
-      bottomPadding: compact ? 12 : 38,
+      bottomPadding: compact ? 2 : 12,
       // The release notes can be very long. Without Flexible the shell's
       // Column hands the scroll view unbounded height and it overflows the
       // dialog (yellow/black stripes); Flexible gives it the remaining space.

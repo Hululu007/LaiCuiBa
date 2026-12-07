@@ -78,7 +78,34 @@ void main() {
         ApkInstallOutcome.unsupported,
       );
       expect(await installer.downloadDir(), isNull);
+      expect(await installer.hasInstallPermission(), isFalse);
+      expect(await installer.openInstallPermissionSettings(), isFalse);
       expect(called, isFalse);
+    });
+
+    test('opens the exact consent settings page and reports a dead intent',
+        () async {
+      final called = <String>[];
+      final installer = ApkInstaller(
+        platform: LcbPlatform.android,
+        invoke: <T>(method, [args]) async {
+          called.add(method);
+          return true as T;
+        },
+      );
+      expect(await installer.hasInstallPermission(), isTrue);
+      expect(await installer.openInstallPermissionSettings(), isTrue);
+      expect(called, [
+        'hasInstallPermission',
+        'openInstallPermissionSettings',
+      ]);
+
+      final broken = ApkInstaller(
+        platform: LcbPlatform.android,
+        invoke: <T>(method, [args]) async => throw StateError('no activity'),
+      );
+      expect(await broken.hasInstallPermission(), isFalse);
+      expect(await broken.openInstallPermissionSettings(), isFalse);
     });
 
     test('downloadDir returns the native path or null when absent', () async {

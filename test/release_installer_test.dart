@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lai_cui_ba/core/platform_info.dart';
 import 'package:lai_cui_ba/services/apk_installer.dart';
@@ -256,6 +257,72 @@ void main() {
         ),
         ReleaseInstallOutcome.failed,
       );
+    });
+
+    test('retry after consent reuses the verified APK, no second download',
+        () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() async {
+        await server.close(force: true);
+      });
+      var downloads = 0;
+      server.listen((request) {
+        downloads++;
+        request.response
+          ..statusCode = HttpStatus.ok
+          ..add(utf8.encode('apk bytes'))
+          ..close();
+      });
+
+      var installs = 0;
+      String? firstPath;
+      String? retryPath;
+      final apk = ApkInstaller(
+        platform: LcbPlatform.android,
+        invoke: <T>(method, [args]) async {
+          if (method == 'downloadDir') return tempDir.path as T;
+          if (method == 'install') {
+            installs++;
+            final path = (args as Map)['path'] as String;
+            if (installs == 1) {
+              firstPath = path;
+              throw PlatformException(code: 'NEED_INSTALL_PERMISSION');
+            }
+            retryPath = path;
+            return true as T;
+          }
+          if (method == 'openInstallPermissionSettings') return true as T;
+          return null;
+        },
+      );
+      final installer = ReleaseInstaller(
+        platform: LcbPlatform.android,
+        tempDir: tempDir.path,
+        apkInstaller: apk,
+        downloader: UpdateDownloader(
+          dio: NetworkSettings.createDio(),
+          urlsFor: (_) => ['http://127.0.0.1:${server.port}/release.apk'],
+        ),
+      );
+      const releaseAsset = ReleaseAsset(
+        name: 'LaiCuiBa-9.9.9-android-arm64-v8a.apk',
+        url: 'https://github.com/o/r/release.apk',
+      );
+
+      expect(await installer.install(releaseAsset),
+          ReleaseInstallOutcome.needConsent);
+      expect(await installer.openInstallPermissionSettings(), isTrue);
+      expect(await installer.retryInstall(),
+          ReleaseInstallOutcome.installerOpened);
+      expect(downloads, 1, reason: '授权回来后不应重新下载整包');
+      expect(retryPath, firstPath);
+      expect(File(retryPath!).existsSync(), isTrue);
+    });
+
+    test('retry without a cached APK reports failed instead of throwing',
+        () async {
+      final installer = ReleaseInstaller(platform: LcbPlatform.android);
+      expect(await installer.retryInstall(), ReleaseInstallOutcome.failed);
     });
   });
 }

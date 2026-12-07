@@ -64,13 +64,15 @@ void main() {
   /// Drives the dialog with a scripted installer outcome. The script receives
   /// the progress callback and the cancel-check seam exactly as production
   /// does, so the test exercises the real wiring.
-  Future<void> openDialog(
+  Future<_FakeInstaller> openDialog(
     WidgetTester tester, {
     required Future<ReleaseInstallOutcome> Function(
       void Function(UpdateDownloadProgress)?,
       bool Function()?,
     ) onInstall,
     Future<void> Function()? onDesktopRestart,
+    Future<bool> Function()? onOpenSettings,
+    Future<ReleaseInstallOutcome> Function()? onRetry,
     LcbPlatform platform = LcbPlatform.windows,
     Size size = const Size(1100, 720),
   }) async {
@@ -81,7 +83,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final installer = _FakeInstaller(onInstall);
+    final installer = _FakeInstaller(
+      onInstall,
+      onOpenSettings: onOpenSettings,
+      onRetry: onRetry,
+    );
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: Builder(
@@ -101,6 +107,7 @@ void main() {
     ));
     await tester.tap(find.text('打开版本弹框'));
     await tester.pumpAndSettle();
+    return installer;
   }
 
   testWidgets('Windows download shows progress then restart message',
@@ -167,18 +174,36 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('need-consent outcome points the user to unknown-app setting',
+  testWidgets('need-consent opens system settings and offers 继续安装',
       (tester) async {
+    var settingsOpened = 0;
+    var retries = 0;
     await openDialog(
       tester,
+      size: const Size(375, 812),
       platform: LcbPlatform.android,
       onInstall: (progress, cancelled) async =>
           ReleaseInstallOutcome.needConsent,
+      onOpenSettings: () async {
+        settingsOpened++;
+        return true;
+      },
+      onRetry: () async {
+        retries++;
+        return ReleaseInstallOutcome.installerOpened;
+      },
     );
 
     await tester.tap(find.text('下载更新'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('允许安装未知应用'), findsOneWidget);
+    expect(settingsOpened, 1, reason: '不能只给提示，必须真跳系统设置页');
+    expect(find.textContaining('未知应用'), findsOneWidget);
+    expect(find.text('继续安装'), findsOneWidget);
+
+    await tester.tap(find.text('继续安装'));
+    await tester.pumpAndSettle();
+    expect(retries, 1, reason: '授权返回后应复用已下载的包继续安装');
+    expect(find.textContaining('已打开安装器'), findsOneWidget);
   });
 
   testWidgets('compact done status sits above the buttons, not beside them',
@@ -189,12 +214,13 @@ void main() {
       platform: LcbPlatform.android,
       onInstall: (progress, cancelled) async =>
           ReleaseInstallOutcome.needConsent,
+      onOpenSettings: () async => true,
     );
 
     await tester.tap(find.text('下载更新'));
     await tester.pumpAndSettle();
 
-    final status = find.textContaining('允许安装未知应用');
+    final status = find.textContaining('未知应用');
     expect(status, findsOneWidget);
     final statusRect = tester.getRect(status);
     final closeRect = tester.getRect(find.text('关闭'));
@@ -256,17 +282,25 @@ void main() {
 /// Minimal installer stub: records the scripted outcome and never touches I/O.
 class _FakeInstaller extends ReleaseInstaller {
   _FakeInstaller(
-    Future<ReleaseInstallOutcome> Function(
-      void Function(UpdateDownloadProgress)?,
-      bool Function()?,
-    ) script,
-  )   : _script = script,
-        super(platform: LcbPlatform.windows, tempDir: '');
+    this._script, {
+    this.onOpenSettings,
+    this.onRetry,
+  }) : super(platform: LcbPlatform.windows, tempDir: '');
 
   final Future<ReleaseInstallOutcome> Function(
     void Function(UpdateDownloadProgress)?,
     bool Function()?,
   ) _script;
+  final Future<bool> Function()? onOpenSettings;
+  final Future<ReleaseInstallOutcome> Function()? onRetry;
+
+  @override
+  Future<bool> openInstallPermissionSettings() =>
+      onOpenSettings?.call() ?? super.openInstallPermissionSettings();
+
+  @override
+  Future<ReleaseInstallOutcome> retryInstall() =>
+      onRetry?.call() ?? super.retryInstall();
 
   @override
   Future<ReleaseInstallOutcome> install(

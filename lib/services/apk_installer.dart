@@ -56,6 +56,29 @@ class ApkInstaller {
     }
   }
 
+  /// Whether the system currently allows this app to install APKs. Pre-O
+  /// Android always returns true because there is no per-app consent gate.
+  Future<bool> hasInstallPermission() async {
+    if (!supported) return false;
+    try {
+      return await _invoke<bool>('hasInstallPermission') ?? false;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// Opens the exact system page where the user can grant 安装未知应用 for
+  /// this app. Returns false when the intent cannot be resolved, so the caller
+  /// can fall back to a manual instruction instead of a dead button.
+  Future<bool> openInstallPermissionSettings() async {
+    if (!supported) return false;
+    try {
+      return await _invoke<bool>('openInstallPermissionSettings') ?? false;
+    } on Object {
+      return false;
+    }
+  }
+
   /// Hands [path] to the system installer. Never throws: every failure maps
   /// to an [ApkInstallOutcome] so the dialog can show a deterministic message.
   Future<ApkInstallResult> install(String path) async {
