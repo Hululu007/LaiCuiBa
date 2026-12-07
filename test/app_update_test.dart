@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lai_cui_ba/services/app_update.dart';
+import 'package:lai_cui_ba/services/network_settings.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/ui/widgets/update_dialog.dart';
 import 'package:lai_cui_ba/ui/widgets/shell_bottom_nav.dart';
@@ -17,8 +18,9 @@ void main() {
       expect(compareAppVersion('0.10.0', '0.9.9'), 1);
     });
 
-    test('non-numeric parts count as zero', () {
-      expect(compareAppVersion('v1.2.0-beta', '1.2.0'), 0);
+    test('pub_semver orders pre-releases below the stable build', () {
+      expect(compareAppVersion('v1.2.0-beta', '1.2.0'), -1);
+      expect(compareAppVersion('1.3.0', 'v1.2.9'), 1);
     });
   });
 
@@ -74,7 +76,7 @@ void main() {
     });
 
     AppUpdateChecker checker() => AppUpdateChecker(
-      http: HttpClient(),
+      dio: NetworkSettings.createDio(),
       currentVersion: '0.1.9',
       endpointOverride: Uri.parse(
         'http://127.0.0.1:${server.port}/releases/latest',
@@ -114,7 +116,7 @@ void main() {
 
     test('malformed JSON and unreachable host come back as errors', () async {
       final bad = await AppUpdateChecker(
-        http: HttpClient(),
+        dio: NetworkSettings.createDio(),
         endpointOverride: Uri.parse('http://127.0.0.1:${server.port}/bad'),
       ).check();
       expect(bad.ok, isFalse);
@@ -124,7 +126,7 @@ void main() {
       final port = closed.port;
       await closed.close();
       final unreachable = await AppUpdateChecker(
-        http: HttpClient(),
+        dio: NetworkSettings.createDio(),
         endpointOverride: Uri.parse('http://127.0.0.1:$port/unreachable'),
         timeout: const Duration(seconds: 1),
       ).check();
@@ -134,7 +136,7 @@ void main() {
 
     test('falls back to the next endpoint when the proxy is blocked', () async {
       final result = await AppUpdateChecker(
-        http: HttpClient(),
+        dio: NetworkSettings.createDio(),
         currentVersion: '0.1.9',
         endpoints: [
           Uri.parse('http://127.0.0.1:${server.port}/first'),
@@ -148,7 +150,7 @@ void main() {
 
     test('reports failure only when every endpoint fails', () async {
       final result = await AppUpdateChecker(
-        http: HttpClient(),
+        dio: NetworkSettings.createDio(),
         currentVersion: '0.1.9',
         endpoints: [
           Uri.parse('http://127.0.0.1:${server.port}/first'),

@@ -1,5 +1,8 @@
 import 'dart:io';
 
+import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
+
 import '../models/models.dart';
 
 /// The two settings that shape outbound HTTP during page/config browsing.
@@ -37,6 +40,31 @@ class NetworkSettings {
           )
         : null;
     return client;
+  }
+
+  /// The mature HTTP client used by the update check/download path.
+  ///
+  /// Dio's default native adapter creates a plain `HttpClient`, which would
+  /// consult the environment proxy even when the user turned 继承系统代理 off.
+  /// Supplying [createHttpClient] as the adapter factory keeps the same proxy
+  /// and timeout policy as the rest of the app.
+  static Dio createDio({
+    Duration? connectTimeout,
+    Duration? receiveTimeout,
+    Duration? sendTimeout,
+  }) {
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: connectTimeout,
+        receiveTimeout: receiveTimeout,
+        sendTimeout: sendTimeout,
+      ),
+    );
+    dio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () =>
+          createHttpClient(connectionTimeout: connectTimeout),
+    );
+    return dio;
   }
 
   /// Falls back to the caller's platform-matching default when the user has

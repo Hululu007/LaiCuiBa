@@ -24,6 +24,11 @@ dependencies:
   archive: ^4.7.1
   crypto: ^3.0.8
   path: ^1.9.1
+  # Mature building blocks for the update check/download path. Both are pure
+  # Dart (no native libraries), so they replace hand-rolled HTTP streaming and
+  # dotted-version parsing without adding platform bulk.
+  dio: ^5.11.1
+  pub_semver: ^2.2.1
   media_kit: ^1.2.6
   media_kit_video: ^2.0.1
   media_kit_libs_video: ^1.0.7

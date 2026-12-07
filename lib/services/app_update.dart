@@ -1,6 +1,7 @@
-import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:pub_semver/pub_semver.dart';
 
 import '../core/app_info.dart';
 import 'github_mirrors.dart';
@@ -113,25 +114,32 @@ class UpdateCheckResult {
   bool get ok => error == null;
 }
 
-/// Compares dotted numeric versions (`v` prefix allowed, missing parts = 0).
-/// Returns -1 when [a] < [b], 0 when equal, 1 when [a] > [b].
-int compareAppVersion(String a, String b) {
-  List<int> parts(String raw) => raw
-      .trim()
-      .replaceFirst(RegExp(r'^[vV]'), '')
-      .split('.')
-      .map((e) => int.tryParse(e.trim()) ?? 0)
-      .toList();
-  final x = parts(a);
-  final y = parts(b);
-  final length = x.length > y.length ? x.length : y.length;
-  for (var i = 0; i < length; i++) {
-    final left = i < x.length ? x[i] : 0;
-    final right = i < y.length ? y[i] : 0;
-    if (left != right) return left < right ? -1 : 1;
+/// Normalizes a release tag into a real semantic version.
+///
+/// Tags are `vX.Y.Z`; older/short tags may omit a patch part. Anything that
+/// cannot be parsed becomes 0.0.0 so a malformed remote tag can never look
+/// newer than the installed build.
+Version _appVersion(String raw) {
+  var text = raw.trim();
+  if (text.startsWith('v') || text.startsWith('V')) {
+    text = text.substring(1);
   }
-  return 0;
+  final match = RegExp(r'^(\d+)(?:\.(\d+))?(?:\.(\d+))?(.*)$').firstMatch(text);
+  if (match == null) return Version(0, 0, 0);
+  final suffix = match.group(4) ?? '';
+  try {
+    return Version.parse(
+      '${match.group(1)}.${match.group(2) ?? '0'}.${match.group(3) ?? '0'}$suffix',
+    );
+  } on FormatException {
+    return Version(0, 0, 0);
+  }
 }
+
+/// Compares versions with pub's mature semver implementation.
+/// Returns -1 when [a] < [b], 0 when equal, 1 when [a] > [b].
+int compareAppVersion(String a, String b) =>
+    _appVersion(a).compareTo(_appVersion(b));
 
 /// Picks the release asset built for the current device.
 ///
@@ -184,25 +192,27 @@ ReleaseAsset? pickReleaseAssetDetail(
 /// Endpoint candidates come from [GitHubMirrors], which keeps the API list
 /// separate from downloads: ghfast works for release files but returns 403
 /// for api.github.com. A blocked first route silently falls through.
-/// [http] and [endpoints] are injectable so tests use a local HttpServer.
+/// [dio] and [endpoints] are injectable so tests use a local HttpServer.
 class AppUpdateChecker {
   AppUpdateChecker({
-    HttpClient? http,
+    Dio? dio,
     this.repo = 'zhujinrun/LaiCuiBa',
     this.currentVersion = LcbAppInfo.version,
     Uri? endpointOverride,
     List<Uri>? endpoints,
     Duration? timeout,
-  })  : _http = http ?? NetworkSettings.createHttpClient(),
+  })  : _dio = dio ??
+            NetworkSettings.createDio(
+              connectTimeout: timeout ?? const Duration(seconds: 8),
+              receiveTimeout: timeout ?? const Duration(seconds: 8),
+            ),
         _endpointOverrides = endpoints ??
-            (endpointOverride == null ? null : [endpointOverride]),
-        _timeout = timeout ?? const Duration(seconds: 8);
+            (endpointOverride == null ? null : [endpointOverride]);
 
-  final HttpClient _http;
+  final Dio _dio;
   final String repo;
   final String currentVersion;
   final List<Uri>? _endpointOverrides;
-  final Duration _timeout;
 
   List<Uri> endpoints() =>
       _endpointOverrides ??
@@ -222,30 +232,35 @@ class AppUpdateChecker {
   }
 
   Future<UpdateCheckResult> _checkOne(Uri endpoint) async {
-    HttpClientRequest request;
+    late final Response<dynamic> response;
     try {
-      request = await _http.getUrl(endpoint).timeout(_timeout);
-      request.headers
-        ..set('Accept', 'application/vnd.github+json')
-        ..set('User-Agent', 'LaiCuiBa/${LcbAppInfo.version}');
-    } catch (error) {
+      response = await _dio.getUri<dynamic>(
+        endpoint,
+        options: Options(
+          headers: {
+            'Accept': 'application/vnd.github+json',
+            'User-Agent': 'LaiCuiBa/${LcbAppInfo.version}',
+          },
+        ),
+      );
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status != null) {
+        return UpdateCheckResult.failure('检查失败：HTTP $status');
+      }
+      return UpdateCheckResult.failure(
+        '检查失败：${error.message ?? error.error}',
+      );
+    } on Object catch (error) {
       return UpdateCheckResult.failure('检查失败：$error');
     }
 
-    HttpClientResponse response;
-    try {
-      response = await request.close().timeout(_timeout);
-    } catch (error) {
-      return UpdateCheckResult.failure('检查失败：$error');
+    if (response.statusCode != 200) {
+      return UpdateCheckResult.failure('检查失败：HTTP ${response.statusCode}');
     }
     try {
-      final body = await utf8.decoder.bind(response).join();
-      if (response.statusCode != 200) {
-        return UpdateCheckResult.failure(
-          '检查失败：HTTP ${response.statusCode}',
-        );
-      }
-      final json = jsonDecode(body);
+      final data = response.data;
+      final json = data is String ? jsonDecode(data) : data;
       if (json is! Map<String, dynamic>) {
         return const UpdateCheckResult.failure('检查失败：返回内容格式不对');
       }
@@ -269,7 +284,8 @@ class AppUpdateChecker {
               ReleaseAsset(
                 name: item['name'] is String ? item['name'] as String : '',
                 url: url,
-                digest: item['digest'] is String ? item['digest'] as String : null,
+                digest:
+                    item['digest'] is String ? item['digest'] as String : null,
                 size: item['size'] is int ? item['size'] as int : null,
               ),
             );
@@ -286,7 +302,7 @@ class AppUpdateChecker {
       return compareAppVersion(release.version, currentVersion) > 0
           ? UpdateCheckResult.available(release)
           : UpdateCheckResult.upToDate(release);
-    } catch (error) {
+    } on Object catch (error) {
       return UpdateCheckResult.failure('检查失败：$error');
     }
   }

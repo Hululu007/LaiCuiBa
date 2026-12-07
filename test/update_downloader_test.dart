@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lai_cui_ba/services/app_update.dart';
+import 'package:lai_cui_ba/services/network_settings.dart';
 import 'package:lai_cui_ba/services/update_downloader.dart';
 
 void main() {
@@ -83,7 +84,7 @@ void main() {
     String pathOf(String name) => '${tempDir.path}${Platform.pathSeparator}$name';
 
     UpdateDownloader downloader(List<String> paths) => UpdateDownloader(
-      http: HttpClient(),
+      dio: NetworkSettings.createDio(),
       urlsFor: (_) => [
         for (final path in paths) 'http://127.0.0.1:${server.port}$path',
       ],

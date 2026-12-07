@@ -6,6 +6,7 @@ import 'package:lai_cui_ba/core/platform_info.dart';
 import 'package:lai_cui_ba/services/apk_installer.dart';
 import 'package:lai_cui_ba/services/app_update.dart';
 import 'package:lai_cui_ba/services/desktop_updater.dart';
+import 'package:lai_cui_ba/services/network_settings.dart';
 import 'package:lai_cui_ba/services/release_installer.dart';
 import 'package:lai_cui_ba/services/update_downloader.dart';
 
@@ -29,7 +30,7 @@ void main() {
         final installer = ReleaseInstaller(
           platform: platform,
           downloader: UpdateDownloader(
-            http: HttpClient(),
+            dio: NetworkSettings.createDio(),
             urlsFor: (_) {
               downloadCalled = true;
               return [];
@@ -78,7 +79,7 @@ void main() {
         platform: LcbPlatform.windows,
         tempDir: tempDir.path,
         downloader: UpdateDownloader(
-          http: HttpClient(),
+          dio: NetworkSettings.createDio(),
           urlsFor: (_) => [
             'http://127.0.0.1:${server.port}/release.zip',
           ],
@@ -132,7 +133,7 @@ void main() {
         platform: LcbPlatform.windows,
         tempDir: tempDir.path,
         downloader: UpdateDownloader(
-          http: HttpClient(),
+          dio: NetworkSettings.createDio(),
           urlsFor: (_) => ['http://127.0.0.1:${server.port}/release.zip'],
         ),
         desktopUpdaterFactory: ({required zipPath}) {
@@ -196,7 +197,7 @@ void main() {
         tempDir: tempDir.path,
         apkInstaller: apk,
         downloader: UpdateDownloader(
-          http: HttpClient(),
+          dio: NetworkSettings.createDio(),
           urlsFor: (_) => ['http://127.0.0.1:${server.port}/release.apk'],
         ),
       );
@@ -241,7 +242,7 @@ void main() {
         tempDir: tempDir.path,
         apkInstaller: apk,
         downloader: UpdateDownloader(
-          http: HttpClient(),
+          dio: NetworkSettings.createDio(),
           urlsFor: (_) => ['http://127.0.0.1:${server.port}/release.apk'],
         ),
       );
