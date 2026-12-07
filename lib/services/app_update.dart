@@ -6,6 +6,57 @@ import '../core/app_info.dart';
 import 'github_mirrors.dart';
 import 'network_settings.dart';
 
+/// One downloadable file in a GitHub release, with the metadata needed to
+/// verify it after an in-app download. GitHub publishes `digest` as
+/// `sha256:<hex>` and `size` in bytes; older releases may omit both.
+class ReleaseAsset {
+  const ReleaseAsset({
+    required this.name,
+    required this.url,
+    this.digest,
+    this.size,
+  });
+
+  final String name;
+  final String url;
+
+  /// Raw `sha256:<hex>` string from the API, or null when absent.
+  final String? digest;
+
+  final int? size;
+
+  /// Normalized hex digest, or null when the release gives no checksum.
+  String? get sha256 => normalizeSha256(digest);
+}
+
+/// Accepts GitHub's `sha256:<hex>` form, a bare hex string, and the base64
+/// form used by some registries; returns 64 lowercase hex chars or null.
+/// Unknown formats are returned lowercased so verification simply fails
+/// instead of silently accepting unverified bytes.
+String? normalizeSha256(String? raw) {
+  var text = raw?.trim();
+  if (text == null || text.isEmpty) return null;
+  final prefixed = RegExp(
+    r'^sha256\s*[:=]\s*(\S+)$',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (prefixed != null) text = prefixed.group(1) ?? text;
+  if (RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(text)) {
+    return text.toLowerCase();
+  }
+  try {
+    final decoded = base64.decode(text);
+    if (decoded.length == 32) {
+      return decoded
+          .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+          .join();
+    }
+  } catch (_) {
+    // Not base64; fall through to the lowercased raw value.
+  }
+  return text.toLowerCase();
+}
+
 /// A published release, reduced to what the update dialog actually shows.
 class AppRelease {
   const AppRelease({
@@ -13,6 +64,7 @@ class AppRelease {
     required this.notes,
     required this.pageUrl,
     required this.assets,
+    this.assetDetails = const [],
   });
 
   /// Raw tag, e.g. `v0.1.9`.
@@ -25,7 +77,14 @@ class AppRelease {
   final String pageUrl;
 
   /// Direct download links, Windows zip and Android APKs included.
+  ///
+  /// Kept as a plain string list for the existing surface (release page and
+  /// browser fallback); use [assetDetails] when the bytes are downloaded and
+  /// verified in-app.
   final List<String> assets;
+
+  /// Same assets as [assets] but carrying digest/size metadata.
+  final List<ReleaseAsset> assetDetails;
 
   /// Tag with a leading `v`/`V` removed, e.g. `0.1.9`.
   String get version => tag.replaceFirst(RegExp(r'^[vV]'), '');
@@ -98,6 +157,25 @@ String? pickReleaseAsset(
 
   if (isAndroid) return match('arm64-v8a') ?? match('armeabi-v7a');
   if (isWindows) return match('windows-x64');
+  return null;
+}
+
+/// Same platform matching as [pickReleaseAsset], returning the full asset so
+/// callers can verify the download against its published digest.
+ReleaseAsset? pickReleaseAssetDetail(
+  List<ReleaseAsset> assets, {
+  required bool isAndroid,
+  required bool isWindows,
+}) {
+  final url = pickReleaseAsset(
+    assets.map((asset) => asset.url).toList(),
+    isAndroid: isAndroid,
+    isWindows: isWindows,
+  );
+  if (url == null) return null;
+  for (final asset in assets) {
+    if (asset.url == url) return asset;
+  }
   return null;
 }
 
@@ -181,10 +259,20 @@ class AppUpdateChecker {
           : 'https://github.com/$repo/releases';
       final rawAssets = json['assets'];
       final assets = <String>[];
+      final assetDetails = <ReleaseAsset>[];
       if (rawAssets is List) {
         for (final item in rawAssets) {
           if (item is Map && item['browser_download_url'] is String) {
-            assets.add(item['browser_download_url'] as String);
+            final url = item['browser_download_url'] as String;
+            assets.add(url);
+            assetDetails.add(
+              ReleaseAsset(
+                name: item['name'] is String ? item['name'] as String : '',
+                url: url,
+                digest: item['digest'] is String ? item['digest'] as String : null,
+                size: item['size'] is int ? item['size'] as int : null,
+              ),
+            );
           }
         }
       }
@@ -193,6 +281,7 @@ class AppUpdateChecker {
         notes: notes.trim(),
         pageUrl: pageUrl,
         assets: List.unmodifiable(assets),
+        assetDetails: List.unmodifiable(assetDetails),
       );
       return compareAppVersion(release.version, currentVersion) > 0
           ? UpdateCheckResult.available(release)

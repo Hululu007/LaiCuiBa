@@ -236,6 +236,41 @@ void main() {
         contains('windows-x64.zip'),
       );
     });
+
+    test('pickReleaseAssetDetail keeps digest and size with the picked URL', () {
+      final details = [
+        ReleaseAsset(
+          name: 'arm64.apk',
+          url: assets[0],
+          digest: 'sha256:arm',
+          size: 1,
+        ),
+        ReleaseAsset(
+          name: 'windows.zip',
+          url: assets[2],
+          digest: 'sha256:win',
+          size: 2,
+        ),
+      ];
+      final win = pickReleaseAssetDetail(
+        details,
+        isAndroid: false,
+        isWindows: true,
+      );
+      expect(win?.url, assets[2]);
+      expect(win?.digest, 'sha256:win');
+      expect(win?.sha256, isNotNull);
+      expect(win?.size, 2);
+      expect(
+        pickReleaseAssetDetail(details, isAndroid: true, isWindows: false)
+            ?.digest,
+        'sha256:arm',
+      );
+      expect(
+        pickReleaseAssetDetail(details, isAndroid: false, isWindows: false),
+        isNull,
+      );
+    });
   });
 
   group('AppSettings update fields', () {
