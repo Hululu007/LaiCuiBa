@@ -4,7 +4,7 @@ import 'dart:io' show Process, ProcessStartMode;
 
 import 'package:path/path.dart' as p;
 
-/// Detached Windows updater script.
+/// Windows updater script.
 ///
 /// Parameters arrive on the command line rather than being interpolated into
 /// the body, so paths containing spaces or quotes never need escaping here.
@@ -12,6 +12,11 @@ import 'package:path/path.dart' as p;
 /// running from the app directory (node.exe / python.exe hold file locks),
 /// wait for the executable handle to free, expand the verified zip over the
 /// install directory, then relaunch the new build.
+///
+/// A small always-on-top notice covers the gap between the old app exiting and
+/// the new window appearing. The work runs on a background runspace so the
+/// notice's message loop keeps repainting; the notice is best-effort and can
+/// never block the update itself.
 const windowsUpdaterScript = r'''
 param(
   [string]$AppDir,
@@ -20,14 +25,8 @@ param(
   [int]$ParentPid
 )
 $ErrorActionPreference = 'Stop'
-# The parent app has exited and nobody reads our stdout pipe. Silence cmdlet
-# progress (the extraction floods a pipe with no reader and can block).
-# Diagnostics go to a file instead (see Write-UpdaterLog below).
 $ProgressPreference = 'SilentlyContinue'
 
-# Diagnostics: the updater runs after the app has exited, so nothing can show
-# a console or report a failure to the UI. Append each step to a log next to
-# the script so a failed update can be diagnosed afterwards.
 $LogPath = Join-Path ([System.IO.Path]::GetTempPath()) 'lcb_updater.log'
 function Write-UpdaterLog([string]$Message) {
   try {
@@ -37,51 +36,125 @@ function Write-UpdaterLog([string]$Message) {
 }
 Write-UpdaterLog "start appDir=$AppDir zip=$ZipPath exe=$ExeName parent=$ParentPid"
 
-# 1. The main process must be gone before its exe/dll can be overwritten.
-$deadline = (Get-Date).AddSeconds(30)
-while ((Get-Date) -lt $deadline) {
-  $proc = Get-Process -Id $ParentPid -ErrorAction SilentlyContinue
-  if (-not $proc) { break }
-  Start-Sleep -Milliseconds 200
+# A small always-on-top notice covers the gap between the old app exiting and
+# the new one starting. WinForms ships with Windows, so there is no new
+# dependency. The update work runs on a background runspace; this thread stays
+# free to pump the notice's message loop so it never shows as "not responding".
+# Every notice call is wrapped in try/catch: a UI failure must never stop the
+# update itself.
+$notice = $null
+try {
+  Add-Type -AssemblyName System.Windows.Forms
+  Add-Type -AssemblyName System.Drawing
+  $notice = New-Object System.Windows.Forms.Form
+  $notice.Text = '正在更新'
+  $notice.FormBorderStyle = 'None'
+  $notice.StartPosition = 'CenterScreen'
+  $notice.TopMost = $true
+  $notice.ShowInTaskbar = $false
+  $notice.Width = 360
+  $notice.Height = 120
+  $notice.BackColor = [System.Drawing.Color]::FromArgb(250, 250, 250)
+  $label = New-Object System.Windows.Forms.Label
+  $label.Text = "正在完成更新，请稍候`r`n新版本将自动启动"
+  $label.Dock = 'Fill'
+  $label.TextAlign = 'MiddleCenter'
+  $label.Font = New-Object System.Drawing.Font('Microsoft YaHei', 11)
+  $notice.Controls.Add($label)
+  $notice.Show()
+  [System.Windows.Forms.Application]::DoEvents()
+  Write-UpdaterLog 'notice shown'
+} catch {
+  Write-UpdaterLog "notice failed: $($_.Exception.Message)"
+  $notice = $null
 }
-Write-UpdaterLog 'parent exit wait done'
 
-# 2. Helper runtimes (node.exe / python.exe) are spawned children and may
-#    outlive the main process; they lock files inside the app directory.
-Get-Process -ErrorAction SilentlyContinue |
-  Where-Object {
-    $_.Path -and $_.Path.StartsWith($AppDir, [System.StringComparison]::OrdinalIgnoreCase)
-  } |
-  Stop-Process -Force -ErrorAction SilentlyContinue
-
-# 3. Wait for the exe handle to be released (media_kit's libmpv.dll too).
-$exePath = Join-Path $AppDir $ExeName
-$unlockDeadline = (Get-Date).AddSeconds(30)
-while ((Get-Date) -lt $unlockDeadline) {
-  try {
-    $handle = [System.IO.File]::Open(
-      $exePath,
-      [System.IO.FileMode]::Open,
-      [System.IO.FileAccess]::ReadWrite,
-      [System.IO.FileShare]::None
-    )
-    $handle.Dispose()
-    break
-  } catch {
-    Start-Sleep -Milliseconds 300
+$work = {
+  param(
+    [string]$Dir,
+    [string]$Zip,
+    [string]$Exe,
+    [int]$ParentPid,
+    [string]$LogPath
+  )
+  $ErrorActionPreference = 'Stop'
+  $ProgressPreference = 'SilentlyContinue'
+  function Write-UpdaterLog([string]$Message) {
+    try {
+      $line = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
+      Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8
+    } catch { }
   }
+
+  # 1. The main process must be gone before its exe/dll can be overwritten.
+  $deadline = (Get-Date).AddSeconds(30)
+  while ((Get-Date) -lt $deadline) {
+    $proc = Get-Process -Id $ParentPid -ErrorAction SilentlyContinue
+    if (-not $proc) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  Write-UpdaterLog 'parent exit wait done'
+
+  # 2. Helper runtimes (node/python) may outlive the main process and lock
+  #    files inside the app directory.
+  Get-Process -ErrorAction SilentlyContinue |
+    Where-Object {
+      $_.Path -and $_.Path.StartsWith($Dir, [System.StringComparison]::OrdinalIgnoreCase)
+    } |
+    Stop-Process -Force -ErrorAction SilentlyContinue
+
+  # 3. Wait for the exe handle to be released (media_kit's libmpv.dll too).
+  $exePath = Join-Path $Dir $Exe
+  $unlockDeadline = (Get-Date).AddSeconds(30)
+  while ((Get-Date) -lt $unlockDeadline) {
+    try {
+      $handle = [System.IO.File]::Open(
+        $exePath,
+        [System.IO.FileMode]::Open,
+        [System.IO.FileAccess]::ReadWrite,
+        [System.IO.FileShare]::None
+      )
+      $handle.Dispose()
+      break
+    } catch {
+      Start-Sleep -Milliseconds 300
+    }
+  }
+
+  # 4. The zip was already SHA-256 verified in-app; expand it over the install.
+  Write-UpdaterLog 'expanding archive'
+  Expand-Archive -LiteralPath $Zip -DestinationPath $Dir -Force
+  Write-UpdaterLog 'archive expanded'
+
+  # 5. Remove the downloaded package and start the new build.
+  Remove-Item -LiteralPath $Zip -Force -ErrorAction SilentlyContinue
+  Write-UpdaterLog "relaunching $exePath"
+  Start-Process -FilePath $exePath -WorkingDirectory $Dir
+  Write-UpdaterLog 'relaunch issued'
 }
 
-# 4. The zip was already SHA-256 verified in-app; expand it over the install.
-Write-UpdaterLog 'expanding archive'
-Expand-Archive -LiteralPath $ZipPath -DestinationPath $AppDir -Force
-Write-UpdaterLog 'archive expanded'
-
-# 5. Remove the downloaded package and start the new build.
-Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
-Write-UpdaterLog "relaunching $exePath"
-Start-Process -FilePath $exePath -WorkingDirectory $AppDir
-Write-UpdaterLog 'relaunch issued'
+$runspace = [runspacefactory]::CreateRunspace()
+$runspace.Open()
+$ps = [powershell]::Create()
+$ps.Runspace = $runspace
+[void]$ps.AddScript($work).AddArgument($AppDir).AddArgument($ZipPath).AddArgument($ExeName).AddArgument($ParentPid).AddArgument($LogPath)
+$async = $ps.BeginInvoke()
+try {
+  while (-not $async.IsCompleted) {
+    if ($notice) {
+      try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+    }
+    Start-Sleep -Milliseconds 100
+  }
+  $ps.EndInvoke($async)
+} catch {
+  Write-UpdaterLog "update failed: $($_.Exception.Message)"
+} finally {
+  try { if ($notice) { $notice.Close(); $notice.Dispose() } } catch { }
+  $ps.Dispose()
+  $runspace.Close()
+  $runspace.Dispose()
+}
 ''';
 
 typedef UpdaterProcessStarter = Future<Process> Function(
@@ -130,9 +203,11 @@ class DesktopUpdater {
       Process.start(executable, arguments, mode: mode);
 
   /// Arguments passed to the updater script. Exposed so tests can assert the
-  /// paths, exe name and PID without launching a process.
+  /// paths, exe name and PID without launching a process. `-STA` is required
+  /// by WinForms: the notice form lives on the main thread's STA apartment.
   List<String> get scriptArguments => [
     '-NoProfile',
+    '-STA',
     '-ExecutionPolicy',
     'Bypass',
     '-File',
@@ -153,7 +228,10 @@ class DesktopUpdater {
   }) async {
     final script = io.File(p.join(_scriptDir, updaterScriptName));
     try {
-      await script.writeAsString(windowsUpdaterScript, flush: true);
+      // PowerShell 5.1 decodes a BOM-less .ps1 as the system ANSI codepage
+      // (GBK on a Chinese Windows), turning the Chinese notice text into
+      // mojibake. The BOM makes it read the file as UTF-8 instead.
+      await script.writeAsString('\uFEFF$windowsUpdaterScript', flush: true);
       // Do NOT await exitCode: the script waits for THIS process to exit, so
       // awaiting it here would deadlock. The child inherits our stdio handles
       // and keeps running after we exit; the script suppresses its own stdout

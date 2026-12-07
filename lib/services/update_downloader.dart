@@ -41,10 +41,15 @@ class UpdateDownloadResult {
     this.file,
     this.failure = UpdateDownloadFailure.none,
     this.message,
+    this.reused = false,
   });
 
   factory UpdateDownloadResult.success(File file) =>
       UpdateDownloadResult._(file: file);
+
+  /// A verified file already on disk; no network transfer was needed.
+  factory UpdateDownloadResult.cacheHit(File file) =>
+      UpdateDownloadResult._(file: file, reused: true);
 
   factory UpdateDownloadResult.failure(
     UpdateDownloadFailure failure,
@@ -54,6 +59,9 @@ class UpdateDownloadResult {
   final File? file;
   final UpdateDownloadFailure failure;
   final String? message;
+
+  /// True when a previously verified file was reused instead of downloaded.
+  final bool reused;
 
   bool get ok => file != null;
 }
@@ -110,6 +118,20 @@ class UpdateDownloader {
         '已取消下载',
       );
     }
+    // Reuse a verified file left by an earlier attempt. Only assets with a
+    // published digest can be reused: without one there is no way to prove a
+    // local file is the real release, so those always download afresh.
+    final cached = File(targetPath);
+    if (normalizeSha256(asset.digest) != null && cached.existsSync()) {
+      if (verifySha256File(cached, asset.digest)) {
+        final length = cached.lengthSync();
+        onProgress?.call(UpdateDownloadProgress(length, length));
+        return UpdateDownloadResult.cacheHit(cached);
+      }
+      // A stale/mismatched file is left in place: the download below truncates
+      // the same path, so there is no need to delete it separately.
+    }
+
     final candidates = _urlsFor(asset.url);
     if (candidates.isEmpty) {
       return UpdateDownloadResult.failure(

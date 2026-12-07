@@ -98,6 +98,63 @@ void main() {
       size: goodBytes.length,
     );
 
+    test('reuses a verified local file without touching the network', () async {
+      final target = pathOf('reuse.zip');
+      await File(target).writeAsBytes(goodBytes);
+      var requests = 0;
+      final d = UpdateDownloader(
+        dio: NetworkSettings.createDio(),
+        urlsFor: (_) {
+          requests++;
+          return ['http://127.0.0.1:${server.port}/fail'];
+        },
+        timeout: const Duration(seconds: 5),
+      );
+      final progress = <double>[];
+      final result = await d.download(
+        makeAsset(),
+        targetPath: target,
+        onProgress: (p) => progress.add(p.fraction),
+      );
+
+      expect(result.ok, isTrue);
+      expect(result.reused, isTrue);
+      expect(requests, 0, reason: '命中缓存时不应构造任何下载地址');
+      expect(progress, [1.0], reason: '复用也要报告一次完成进度，避免界面停在 0%');
+      expect(await File(target).readAsBytes(), goodBytes);
+    });
+
+    test('a stale local file is overwritten by a fresh download', () async {
+      final target = pathOf('stale.zip');
+      await File(target).writeAsBytes(utf8.encode('old broken bytes'));
+
+      final result = await downloader(['/ok']).download(
+        makeAsset(),
+        targetPath: target,
+      );
+
+      expect(result.ok, isTrue);
+      expect(result.reused, isFalse);
+      expect(await File(target).readAsBytes(), goodBytes);
+    });
+
+    test('an asset without a digest never reuses a local file', () async {
+      final target = pathOf('nodigest.zip');
+      await File(target).writeAsBytes(goodBytes);
+      const asset = ReleaseAsset(
+        name: 'LaiCuiBa-test-windows-x64.zip',
+        url: 'https://github.com/o/r/releases/download/v9.9.9/test.zip',
+      );
+
+      final result = await downloader(['/ok']).download(
+        asset,
+        targetPath: target,
+      );
+
+      expect(result.ok, isTrue);
+      expect(result.reused, isFalse);
+    });
+
     test('downloads from the first candidate and verifies the digest', () async {
       final result = await downloader(['/ok', '/fail']).download(
         makeAsset(),

@@ -51,6 +51,11 @@ class ReleaseInstaller {
   /// the install-consent permission can retry without downloading 60MB again.
   String? _downloadedApkPath;
 
+  /// Whether the last [install] reused an already verified local file instead
+  /// of transferring it again. The dialog uses this to explain the missing
+  /// download progress so it does not look stuck.
+  bool lastDownloadReused = false;
+
   static const exeName = 'LaiCuiBa.exe';
 
   /// The install directory of the running app (desktop only). Kept as a
@@ -86,6 +91,7 @@ class ReleaseInstaller {
     void Function(UpdateDownloadProgress)? onProgress,
     bool Function()? isCancelled,
   }) async {
+    lastDownloadReused = false;
     if (!supportsInAppInstall) {
       return ReleaseInstallOutcome.unsupported;
     }
@@ -107,6 +113,7 @@ class ReleaseInstaller {
       onProgress: onProgress,
       isCancelled: isCancelled,
     );
+    lastDownloadReused = downloaded.reused;
     if (downloaded.failure == UpdateDownloadFailure.cancelled) {
       return ReleaseInstallOutcome.cancelled;
     }
@@ -142,6 +149,7 @@ class ReleaseInstaller {
       onProgress: onProgress,
       isCancelled: isCancelled,
     );
+    lastDownloadReused = downloaded.reused;
     if (downloaded.failure == UpdateDownloadFailure.cancelled) {
       return ReleaseInstallOutcome.cancelled;
     }

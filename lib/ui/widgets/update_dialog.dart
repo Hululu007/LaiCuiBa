@@ -125,6 +125,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   bool _cancelled = false;
   String? _status;
 
+  /// Set from [ReleaseInstaller.lastDownloadReused] after a cached file is
+  /// applied. The terminal status then says the local package was reused, so
+  /// an instant "download" is not mistaken for a failed or skipped step.
+  bool _reusedCached = false;
+
   late final ReleaseInstaller _installer =
       widget.installer ?? ReleaseInstaller(platform: detectLcbPlatform());
 
@@ -147,6 +152,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       _progress = 0;
       _cancelled = false;
       _status = null;
+      _reusedCached = false;
     });
     final outcome = await _installer.install(
       asset,
@@ -156,6 +162,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       isCancelled: () => _cancelled,
     );
     if (!mounted) return;
+    _reusedCached = _installer.lastDownloadReused;
     await _handleOutcome(outcome);
   }
 
@@ -200,7 +207,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       setState(() {
         _phase = _UpdatePhase.done;
         _needConsent = false;
-        _status = '下载完成，即将重启完成更新';
+        _status = _reusedCached
+            ? '已有安装包，即将重启完成更新'
+            : '下载完成，即将重启完成更新';
       });
       final restart = widget.onDesktopRestart ?? defaultDesktopRestart;
       await restart();
@@ -224,7 +233,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       _phase = _UpdatePhase.done;
       _needConsent = false;
       _status = switch (outcome) {
-        ReleaseInstallOutcome.installerOpened => '已打开安装器，请按提示完成安装',
+        ReleaseInstallOutcome.installerOpened => _reusedCached
+            ? '已有安装包，已打开安装器，请按提示完成安装'
+            : '已打开安装器，请按提示完成安装',
         ReleaseInstallOutcome.unsupported => '当前平台不支持应用内安装，请用浏览器下载',
         _ => '更新失败，请稍后重试或复制地址手动下载',
       };
@@ -598,7 +609,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           ..._phaseActions(release, newer, asset, compact),
         ],
       ),

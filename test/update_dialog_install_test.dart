@@ -73,6 +73,7 @@ void main() {
     Future<void> Function()? onDesktopRestart,
     Future<bool> Function()? onOpenSettings,
     Future<ReleaseInstallOutcome> Function()? onRetry,
+    bool reused = false,
     LcbPlatform platform = LcbPlatform.windows,
     Size size = const Size(1100, 720),
   }) async {
@@ -87,6 +88,7 @@ void main() {
       onInstall,
       onOpenSettings: onOpenSettings,
       onRetry: onRetry,
+      reused: reused,
     );
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
@@ -172,6 +174,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('已打开安装器，请按提示完成安装'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a cached install says so in the terminal status', (tester) async {
+    await openDialog(
+      tester,
+      platform: LcbPlatform.android,
+      reused: true,
+      onInstall: (progress, cancelled) async {
+        // A cache hit reports completion immediately, no chunk-by-chunk ticks.
+        progress?.call(const UpdateDownloadProgress(10, 10));
+        await Future<void>.delayed(Duration.zero);
+        return ReleaseInstallOutcome.installerOpened;
+      },
+    );
+
+    await tester.tap(find.text('下载更新'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('已有安装包，已打开安装器'),
+      findsOneWidget,
+      reason: '跳转安装器后要说明用了本地包，而不是让用户以为没下载',
+    );
+    expect(find.text('已打开安装器，请按提示完成安装'), findsNothing);
   });
 
   testWidgets('need-consent opens system settings and offers 继续安装',
@@ -285,6 +310,7 @@ class _FakeInstaller extends ReleaseInstaller {
     this._script, {
     this.onOpenSettings,
     this.onRetry,
+    this.reused = false,
   }) : super(platform: LcbPlatform.windows, tempDir: '');
 
   final Future<ReleaseInstallOutcome> Function(
@@ -293,6 +319,7 @@ class _FakeInstaller extends ReleaseInstaller {
   ) _script;
   final Future<bool> Function()? onOpenSettings;
   final Future<ReleaseInstallOutcome> Function()? onRetry;
+  final bool reused;
 
   @override
   Future<bool> openInstallPermissionSettings() =>
@@ -307,6 +334,8 @@ class _FakeInstaller extends ReleaseInstaller {
     ReleaseAsset asset, {
     void Function(UpdateDownloadProgress)? onProgress,
     bool Function()? isCancelled,
-  }) =>
-      _script(onProgress, isCancelled);
+  }) async {
+    lastDownloadReused = reused;
+    return _script(onProgress, isCancelled);
+  }
 }

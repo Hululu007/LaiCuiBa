@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +32,39 @@ void main() {
       expect(windowsUpdaterScript, contains('\$ParentPid'));
       // No hard-coded drive letter: installs may live on any volume.
       expect(windowsUpdaterScript, isNot(contains('C:\\\\')));
+    });
+
+    test('shows a top-most notice during the exit-to-relaunch gap', () {
+      // The app is gone between exit(0) and the new window appearing, so a
+      // PowerShell-owned form is the only thing that can tell the user the
+      // update is still running. It must appear before the slow expansion and
+      // close only after the new exe has been launched.
+      expect(windowsUpdaterScript, contains('System.Windows.Forms.Form'));
+      expect(windowsUpdaterScript, contains('TopMost'));
+      expect(windowsUpdaterScript, contains('正在更新'));
+      expect(
+        windowsUpdaterScript.indexOf('\$notice.Show()'),
+        lessThan(windowsUpdaterScript.indexOf('Expand-Archive')),
+      );
+      expect(
+        windowsUpdaterScript.indexOf('\$notice.Close()'),
+        greaterThan(windowsUpdaterScript.indexOf('Start-Process')),
+      );
+    });
+
+    test('notice failure is isolated and work runs off the UI thread', () {
+      // A WinForms failure must never block the update: the form setup is
+      // wrapped in try/catch and the real work is dispatched to a runspace so
+      // the main thread can keep pumping the message loop.
+      expect(windowsUpdaterScript, contains('CreateRunspace'));
+      expect(windowsUpdaterScript, contains('BeginInvoke()'));
+      expect(windowsUpdaterScript, contains('Application]::DoEvents()'));
+      final noticeTry = windowsUpdaterScript.indexOf('try {');
+      final noticeCatch = windowsUpdaterScript.indexOf('notice failed:');
+      final noticeShow = windowsUpdaterScript.indexOf('\$notice.Show()');
+      expect(noticeTry, greaterThanOrEqualTo(0));
+      expect(noticeCatch, greaterThan(noticeShow),
+          reason: '弹窗失败必须被 catch 兜住，不能中断更新');
     });
 
     test('logs each step to a file for post-update diagnosis', () {
@@ -79,6 +113,8 @@ void main() {
       ).scriptArguments;
 
       expect(args.first, '-NoProfile');
+      // WinForms requires a single-threaded apartment on the main thread.
+      expect(args, contains('-STA'));
       expect(args, contains('-ExecutionPolicy'));
       expect(args, contains('Bypass'));
       expect(args, contains('-File'));
@@ -127,7 +163,15 @@ void main() {
       expect(restartCalls, 1);
       final script = File('${tempDir.path}/lcb_updater.ps1');
       expect(script.existsSync(), isTrue);
-      expect(script.readAsStringSync(), windowsUpdaterScript);
+      // PowerShell 5.1 needs the UTF-8 BOM to decode the Chinese notice text
+      // correctly; without it the form shows mojibake under a GBK codepage.
+      final bytes = script.readAsBytesSync();
+      expect(bytes.take(3).toList(), [0xEF, 0xBB, 0xBF]);
+      expect(
+        utf8.decode(bytes.skip(3).toList()),
+        windowsUpdaterScript,
+        reason: 'BOM 之外的内容必须与脚本常量一致',
+      );
     });
 
     test('a failed PowerShell start does not restart the app', () async {
