@@ -1,5 +1,3 @@
-import 'package:flutter/cupertino.dart';
-
 import '../models/models.dart';
 
 /// Fixture data lifted from a live BieCuiLe 1.0.6 session: the same source, the
@@ -149,13 +147,3 @@ const MediaItem detailDemo = MediaItem(
 /// which is what the page will do with partial source data anyway.
 MediaItem detailFor(MediaItem item) =>
     item.title == detailDemo.title ? detailDemo : item;
-
-/// Sidebar model: four groups with a label each, matching the original. The
-/// original draws its navigation glyphs from CupertinoIcons, not Material Icons,
-/// so the shapes are kept here rather than swapped for near equivalents.
-const List<(String, List<(IconData, String, LcbPage)>)> navGroups = [
-  ('媒体库', [(CupertinoIcons.home, '首页', LcbPage.home)]),
-  ('来源', [(CupertinoIcons.tray_2, '资源', LcbPage.resources)]),
-  ('列表', [(CupertinoIcons.heart, '我的', LcbPage.mine)]),
-  ('其他', [(CupertinoIcons.gear, '设置', LcbPage.settings)]),
-];

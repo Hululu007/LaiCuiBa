@@ -1,6 +1,19 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/cupertino.dart';
 
 import '../models/models.dart';
+
+/// Sidebar model: four groups with a label each, matching the original 1.1.9.
+///
+/// Production navigation state, not fixture data. Both the desktop sidebar and
+/// the compact bottom bar read from this single list, so the two views cannot
+/// drift apart. The original draws its glyphs from CupertinoIcons, not Material
+/// Icons, so the shapes are kept as-is.
+const List<(String, List<(IconData, String, LcbPage)>)> navGroups = [
+  ('媒体库', [(CupertinoIcons.home, '首页', LcbPage.home)]),
+  ('来源', [(CupertinoIcons.tray_2, '资源', LcbPage.resources)]),
+  ('列表', [(CupertinoIcons.heart, '我的', LcbPage.mine)]),
+  ('其他', [(CupertinoIcons.gear, '设置', LcbPage.settings)]),
+];
 
 /// 1.1.9 merged 收藏 / 历史 into one 我的 rail entry with three tabs.
 const int lcbMineTabHistory = 0;

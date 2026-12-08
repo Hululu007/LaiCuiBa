@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/nav.dart';
 import '../../models/models.dart';
-import '../../services/demo_data.dart';
 import '../../services/ui_locale.dart';
 
 /// Material 3's compact breakpoint. Below this the fixed 224px sidebar leaves

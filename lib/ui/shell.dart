@@ -17,7 +17,6 @@ import '../services/awake.dart';
 import '../services/player/boss_key.dart';
 import '../services/player/keyboard_shortcuts.dart' as shortcuts;
 import '../services/player/line_auto_switch.dart';
-import '../services/demo_data.dart';
 import '../services/play_target.dart';
 import '../services/short_drama_preload.dart';
 import '../services/short_drama_preload_coordinator.dart';
