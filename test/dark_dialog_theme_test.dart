@@ -40,6 +40,39 @@ void main() {
     expect(LcbColors.categoryChip, const Color(0xFFF2F2F2));
     expect(LcbColors.sheetSurface, const Color(0xFFE8E8E9));
     expect(LcbColors.cancelFill, const Color(0xFFECECED));
+    // 演员头像线条：浅色深灰（画在浅灰 card 圆上），深色白。
+    expect(LcbColors.castAvatarIcon, const Color(0xFF676769));
+    // 选集强调紫：原版深浅主题都用 #9186C2，胶囊选中底与集数选中字同紫。
+    expect(LcbColors.episodeAccent, const Color(0xFF9186C2));
+  });
+
+  test('演员头像圆底跟随主题 card，线条浅深灰/深白精确对齐原版', () {
+    LcbColors.applyTheme(themeMode: 'light');
+    expect(LcbColors.card, const Color(0xFFF6F6F8));
+    expect(LcbColors.castAvatarIcon, const Color(0xFF676769));
+    expect(
+      LcbColors.card.computeLuminance(),
+      greaterThan(LcbColors.castAvatarIcon.computeLuminance()),
+      reason: '浅色下深灰人形要画在浅灰圆底上',
+    );
+    LcbColors.applyTheme(themeMode: 'dark');
+    expect(LcbColors.card, const Color(0xFF2C2C2E));
+    expect(LcbColors.castAvatarIcon, const Color(0xFFFFFFFF));
+    expect(
+      LcbColors.castAvatarIcon.computeLuminance(),
+      greaterThan(LcbColors.card.computeLuminance()),
+      reason: '深色下白色人形要画在深色圆底上',
+    );
+  });
+
+  test('选集高亮：强调紫两主题都是 #9186C2，集数选中底浅紫深紫精确对齐原版', () {
+    LcbColors.applyTheme(themeMode: 'light');
+    expect(LcbColors.episodeAccent, const Color(0xFF9186C2));
+    expect(LcbColors.episodePillSelected, const Color(0xFFEDEBF5));
+    LcbColors.applyTheme(themeMode: 'dark');
+    // 深色不调亮成 #B0A6D9，仍锁原版 #9186C2，胶囊/集数高亮才对齐。
+    expect(LcbColors.episodeAccent, const Color(0xFF9186C2));
+    expect(LcbColors.episodePillSelected, const Color(0xFF2E2C38));
   });
 
   test('深色弹框 token 底色暗、文字亮，对比度可读', () {

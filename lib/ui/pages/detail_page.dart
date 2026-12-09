@@ -886,6 +886,7 @@ class _EpisodeHeader extends StatelessWidget {
                 '共 $total 集',
                 style: TextStyle(
                   fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
                   color: LcbColors.textSecondary,
                 ),
               ),
@@ -912,16 +913,16 @@ class _EpisodeHeader extends StatelessWidget {
                 selectedLine: selectedLine,
                 onSelectLine: onSelectLine,
               ),
+              // 1.1.9 的切换按钮不改底色，只换文字：当前显示整理后时
+              // 按钮写「原集名」，切到原集名后写「整理后」以便切回去。
               _FilterChip(
-                label: '原集名',
+                label: originalNames ? '整理后' : '原集名',
                 icon: CupertinoIcons.arrow_right_arrow_left,
-                selected: originalNames,
                 onTap: onOriginalNames,
               ),
               _FilterChip(
                 label: descending ? '倒序' : '正序',
                 icon: CupertinoIcons.arrow_up_arrow_down,
-                selected: descending,
                 onTap: onDescending,
               ),
               _FilterChip(
@@ -946,7 +947,8 @@ class _EpisodeHeader extends StatelessWidget {
                     for (final (i, start) in ranges.indexed)
                       _RangePill(
                         label: descending
-                            ? '${(start + _pageSize).clamp(0, total)}-${start + 1}'
+                            ? '${(total - i * _pageSize).clamp(0, total)}-'
+                                '${((total - (i + 1) * _pageSize).clamp(0, total)) + 1}'
                             : '${start + 1}-${(start + _pageSize).clamp(0, total)}',
                         selected: i == selectedRange,
                         width: pillWidth,
@@ -982,17 +984,16 @@ class _EpisodeHeader extends StatelessWidget {
                 onSelectLine: onSelectLine,
               ),
               const SizedBox(width: 6),
+              // 同上：按钮文字是「切到哪一边」，不靠选中底色表达状态。
               _FilterChip(
-                label: '原集名',
+                label: originalNames ? '整理后' : '原集名',
                 icon: CupertinoIcons.arrow_right_arrow_left,
-                selected: originalNames,
                 onTap: onOriginalNames,
               ),
               const SizedBox(width: 6),
               _FilterChip(
                 label: descending ? '倒序' : '正序',
                 icon: CupertinoIcons.arrow_up_arrow_down,
-                selected: descending,
                 onTap: onDescending,
               ),
               const SizedBox(width: 6),
@@ -1006,6 +1007,7 @@ class _EpisodeHeader extends StatelessWidget {
                 '共 $total 集',
                 style: TextStyle(
                   fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
                   color: LcbColors.textSecondary,
                 ),
               ),
@@ -1020,7 +1022,8 @@ class _EpisodeHeader extends StatelessWidget {
                 if (i > 0) const SizedBox(width: 14),
                 _RangePill(
                   label: descending
-                      ? '${(start + _pageSize).clamp(0, total)}-${start + 1}'
+                      ? '${(total - i * _pageSize).clamp(0, total)}-'
+                          '${((total - (i + 1) * _pageSize).clamp(0, total)) + 1}'
                       : '${start + 1}-${(start + _pageSize).clamp(0, total)}',
                   selected: i == selectedRange,
                   onTap: () => onRange(i),
@@ -1062,7 +1065,7 @@ class _RangePill extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? LcbColors.primaryDim : LcbColors.searchFill,
+            color: selected ? LcbColors.episodeAccent : LcbColors.searchFill,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
@@ -1176,7 +1179,7 @@ class _EpisodeChipState extends State<_EpisodeChip> {
     final style = TextStyle(
       fontSize: 12.5,
       fontWeight: FontWeight.w600,
-      color: selected ? LcbColors.primaryDim : LcbColors.text,
+      color: selected ? LcbColors.episodeAccent : LcbColors.text,
     );
 
     final painter = TextPainter(
@@ -1251,7 +1254,7 @@ class _CastRail extends StatelessWidget {
                   child: Icon(
                     CupertinoIcons.person,
                     size: 30,
-                    color: LcbColors.controlBorder,
+                    color: LcbColors.castAvatarIcon,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -1381,7 +1384,11 @@ class _LineChipState extends State<_LineChip> {
           const SizedBox(width: 5),
           Text(
             _label,
-            style: TextStyle(fontSize: 12.5, color: LcbColors.text),
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: LcbColors.text,
+            ),
           ),
           const SizedBox(width: 3),
           Icon(
@@ -1441,14 +1448,12 @@ class _FilterChip extends StatelessWidget {
     required this.label,
     required this.icon,
     this.caret = false,
-    this.selected = false,
     this.onTap,
   });
 
   final String label;
   final IconData icon;
   final bool caret;
-  final bool selected;
   final VoidCallback? onTap;
 
   @override
@@ -1461,7 +1466,7 @@ class _FilterChip extends StatelessWidget {
           height: 32,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: selected ? LcbColors.primaryDim : LcbColors.searchFill,
+            color: LcbColors.searchFill,
             borderRadius: BorderRadius.circular(9),
           ),
           child: Row(
@@ -1473,7 +1478,11 @@ class _FilterChip extends StatelessWidget {
               const SizedBox(width: 5),
               Text(
                 label,
-                style: TextStyle(fontSize: 12.5, color: LcbColors.text),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: LcbColors.text,
+                ),
               ),
               if (caret) ...[
                 const SizedBox(width: 3),

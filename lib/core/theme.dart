@@ -41,6 +41,7 @@ class LcbPalette {
     required this.hoverPill,
     required this.episodePill,
     required this.episodePillSelected,
+    required this.episodeAccent,
     required this.accentTint,
     required this.quietLabel,
     required this.fieldHint,
@@ -49,6 +50,7 @@ class LcbPalette {
     required this.controlBorder,
     required this.altFieldFill,
     required this.categoryChip,
+    required this.castAvatarIcon,
     required this.sheetSurface,
     required this.cancelFill,
     required this.snackBarBg,
@@ -116,6 +118,11 @@ class LcbPalette {
   final Color episodePill;
   final Color episodePillSelected;
 
+  /// 选集胶囊/集数按钮的强调紫。原版深浅两套主题都用 #9186C2（不随主题调亮），
+  /// 分页胶囊选中底与集数选中文字共用这一个紫，保证两者高亮对齐。自定义强调色
+  /// 时跟随 withAccent 派生。
+  final Color episodeAccent;
+
   /// Tinted square behind accent icons (e.g. the agreement page's calendar).
   /// Light keeps the original literal; dark uses the lifted accent tint so the
   /// icon stays legible instead of a pale block on a dark card.
@@ -129,6 +136,11 @@ class LcbPalette {
   final Color altFieldFill;
 
   final Color categoryChip;
+
+  /// 演员头像占位的人形线条。原版浅色是深灰 #676769（画在浅灰 card 圆底上），
+  /// 深色是白色（画在深色 card 圆底上）。只管线条颜色，圆底走 card。
+  final Color castAvatarIcon;
+
   final Color sheetSurface;
   final Color cancelFill;
 
@@ -167,6 +179,7 @@ class LcbPalette {
     return copyWith(
       primary: color,
       primaryDim: dim,
+      episodeAccent: dim,
       primaryContainer: Color.lerp(
         color,
         dark ? const Color(0xFF1C1C1E) : Colors.white,
@@ -179,6 +192,7 @@ class LcbPalette {
   LcbPalette copyWith({
     Color? primary,
     Color? primaryDim,
+    Color? episodeAccent,
     Color? primaryContainer,
     Color? onPrimaryContainer,
   }) =>
@@ -187,6 +201,7 @@ class LcbPalette {
         surface: surface,
         primary: primary ?? this.primary,
         primaryDim: primaryDim ?? this.primaryDim,
+        episodeAccent: episodeAccent ?? this.episodeAccent,
         primaryContainer: primaryContainer ?? this.primaryContainer,
         onPrimaryContainer: onPrimaryContainer ?? this.onPrimaryContainer,
         text: text,
@@ -225,6 +240,7 @@ class LcbPalette {
       controlBorder: controlBorder,
       altFieldFill: altFieldFill,
       categoryChip: categoryChip,
+      castAvatarIcon: castAvatarIcon,
       sheetSurface: sheetSurface,
       cancelFill: cancelFill,
       snackBarBg: snackBarBg,
@@ -283,6 +299,7 @@ const lightPalette = LcbPalette(
   hoverPill: Color(0xFFE6E6E6),
   episodePill: Color(0xFFEFEFEF),
   episodePillSelected: Color(0xFFEDEBF5),
+  episodeAccent: Color(0xFF9186C2),
   accentTint: Color(0xFFEFEAF8),
   quietLabel: Color(0xFF8E8E93),
   fieldHint: Color(0xFF98989D),
@@ -291,6 +308,7 @@ const lightPalette = LcbPalette(
   controlBorder: Color(0xFFC7C7CC),
   altFieldFill: Color(0xFFF2F2F7),
   categoryChip: Color(0xFFF2F2F2),
+  castAvatarIcon: Color(0xFF676769),
   sheetSurface: Color(0xFFE8E8E9),
   cancelFill: Color(0xFFECECED),
   // Matches the Material 3 inverseSurface/onInverseSurface the light theme
@@ -350,7 +368,8 @@ const darkPalette = LcbPalette(
   hoverCircle: Color(0xFF3A3A3C),
   hoverPill: Color(0xFF3A3A3C),
   episodePill: Color(0xFF2C2C2E),
-  episodePillSelected: Color(0xFF393253),
+  episodePillSelected: Color(0xFF2E2C38),
+  episodeAccent: Color(0xFF9186C2),
   accentTint: Color(0xFF393253),
   quietLabel: Color(0xFFA1A1A6),
   fieldHint: Color(0xFFA1A1A6),
@@ -359,6 +378,7 @@ const darkPalette = LcbPalette(
   controlBorder: Color(0xFF3A3A3C),
   altFieldFill: Color(0xFF2C2C2E),
   categoryChip: Color(0xFF2C2C2E),
+  castAvatarIcon: Color(0xFFFFFFFF),
   sheetSurface: Color(0xFF2C2C2E),
   cancelFill: Color(0xFF3A3A3C),
   // Keep the same dark capsule in dark mode instead of letting Material flip
@@ -450,6 +470,7 @@ abstract final class LcbColors {
   static Color get hoverPill => _active.hoverPill;
   static Color get episodePill => _active.episodePill;
   static Color get episodePillSelected => _active.episodePillSelected;
+  static Color get episodeAccent => _active.episodeAccent;
   static Color get accentTint => _active.accentTint;
   static Color get quietLabel => _active.quietLabel;
   static Color get fieldHint => _active.fieldHint;
@@ -458,6 +479,7 @@ abstract final class LcbColors {
   static Color get controlBorder => _active.controlBorder;
   static Color get altFieldFill => _active.altFieldFill;
   static Color get categoryChip => _active.categoryChip;
+  static Color get castAvatarIcon => _active.castAvatarIcon;
   static Color get sheetSurface => _active.sheetSurface;
   static Color get cancelFill => _active.cancelFill;
   static Color get snackBarBg => _active.snackBarBg;
