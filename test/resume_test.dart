@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui' show Size;
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
@@ -261,5 +262,46 @@ void main() {
       ),
       isNull,
     );
+  });
+
+  test('播放页 dispose 回写进度不在锁树阶段 setState', () {
+    // media_kit 播放页在单测里挂不起来（缺 libmpv），但这次崩溃的契约很明确：
+    // onProgress 由 PlayerPage.dispose 触发，可能正处在 finalizeTree 锁树阶段。
+    // 历史写入可以同步做，详情页「继续」集数必须排到帧后，不能在锁树时 setState。
+    final source = File('lib/ui/shell.dart').readAsStringSync();
+    final start = source.indexOf('void _recordProgress(');
+    expect(start, greaterThanOrEqualTo(0));
+
+    // 签名里有命名参数 `{ required ... }`，先跳到真正的函数体 `{`。
+    final marker = source.indexOf('}) {', start);
+    expect(marker, greaterThanOrEqualTo(0));
+    final open = marker + 3;
+    var depth = 0;
+    var close = -1;
+    for (var i = open; i < source.length; i++) {
+      if (source[i] == '{') depth++;
+      if (source[i] == '}') {
+        depth--;
+        if (depth == 0) {
+          close = i;
+          break;
+        }
+      }
+    }
+    expect(close, greaterThan(open));
+
+    final body = source.substring(open + 1, close);
+    // 注释里会解释「不能在锁树阶段 setState」，扫描契约时要剔掉。
+    final code = body
+        .split('\n')
+        .where((line) => !line.trimLeft().startsWith('//'))
+        .join('\n');
+    final deferAt = code.indexOf('addPostFrameCallback');
+    final setStateAt = code.indexOf('setState(');
+    expect(deferAt, greaterThanOrEqualTo(0),
+        reason: '_recordProgress 必须把 UI 同步排到帧后');
+    expect(setStateAt, greaterThan(deferAt),
+        reason: 'setState 只能出现在 addPostFrameCallback 回调里');
+    expect(body, contains('if (!mounted || next == _detailEpisode) return;'));
   });
 }

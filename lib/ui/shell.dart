@@ -849,9 +849,15 @@ class _ShellState extends State<Shell> {
       current: _detailEpisode,
       playedEpisode: session.episodeIndex,
     );
-    if (mounted && next != _detailEpisode) {
+    // 播放页在 dispose 里回报最终进度，而 dispose 可能发生在
+    // BuildOwner.finalizeTree 的锁树阶段（例如点关闭后这一帧移除播放器）。
+    // 此时直接 setState 会抛「setState() called when widget tree was locked」。
+    // 历史写入同步完成；只把详情页「继续」集数的 UI 同步推到下一帧。
+    if (!mounted || next == _detailEpisode) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || next == _detailEpisode) return;
       setState(() => _detailEpisode = next);
-    }
+    });
   }
 
   Widget _body() {
