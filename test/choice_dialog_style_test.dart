@@ -62,6 +62,39 @@ void main() {
     expect(title.style?.fontWeight, FontWeight.w600);
   });
 
+  testWidgets('1.1.9 all choice rows are half-bold, including Language dialog', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => showLcbChoiceDialog<String>(
+                  context: context,
+                  title: 'Language / 语言',
+                  options: const [
+                    (value: 'zh', label: '简体中文', hint: null),
+                    (value: 'en', label: 'English', hint: null),
+                  ],
+                  isCurrent: (v) => v == 'zh',
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    for (final label in ['简体中文', 'English']) {
+      final row = tester.widget<Text>(find.text(label));
+      expect(row.style?.fontWeight, FontWeight.w600,
+          reason: '$label option row must be half-bold per 1.1.9');
+    }
+  });
+
   testWidgets('单选弹框选项可点并返回当前值之外的值', (tester) async {
     String? picked;
     await tester.pumpWidget(

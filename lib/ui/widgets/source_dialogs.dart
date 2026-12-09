@@ -1593,6 +1593,9 @@ class _MenuRowState extends State<_MenuRow> {
                     widget.label,
                     style: TextStyle(
                       fontSize: 15,
+                      // 1.1.9 卡片 ⋯ 操作菜单的操作项用半粗体，与收藏卡片 ⋯
+                      // 弹框、导出源弹框保持一致。禁用态也保持同一字重。
+                      fontWeight: FontWeight.w600,
                       color: !interactive
                           ? LcbColors.textTertiary
                           : widget.danger

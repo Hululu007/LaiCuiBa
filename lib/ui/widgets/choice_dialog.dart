@@ -97,6 +97,11 @@ class LcbChoiceDialog<T> extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 14,
+                                    // 1.1.9 白色选择/操作弹框的选项一律半粗体：
+                                    // 收藏卡片 ⋯ 的「移动到/取消收藏」、导出源的
+                                    // 「保存/复制」，以及外观模式等所有带勾选的
+                                    // 单选弹框。统一在共享组件里加粗，避免漏掉。
+                                    fontWeight: FontWeight.w600,
                                     color: dangerValue != null &&
                                             dangerValue == options[i].value
                                         ? const Color(0xFFFF3B30)

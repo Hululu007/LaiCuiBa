@@ -52,6 +52,29 @@ int _switchCount(WidgetTester tester) => find
     .length;
 
 void main() {
+  testWidgets('外观 → 语言 弹框的选项行按 1.1.9 半粗体', (tester) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('外观'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('语言'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('语言'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(LcbChoiceDialog.shellKey), findsOneWidget);
+    for (final label in UiLocale.options.map((o) => o.label)) {
+      final row = tester.widget<Text>(find.descendant(
+        of: find.byKey(LcbChoiceDialog.optionsKey),
+        matching: find.text(label),
+      ));
+      expect(row.style?.fontWeight, FontWeight.w600,
+          reason: '语言选项 $label 必须半粗体');
+    }
+  });
+
   testWidgets('设置子页再点侧栏「设置」回根列表，不只回标题', (tester) async {
     await _pumpApp(tester);
     await tester.tap(find.text('设置').first);

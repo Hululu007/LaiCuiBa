@@ -93,7 +93,10 @@ class _CastSheetState extends State<_CastSheet> {
                       return ListTile(
                         dense: true,
                         leading: const Icon(Icons.cast, size: 18),
-                        title: Text(device.name),
+                        title: Text(
+                          device.name,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
                         onTap: () => Navigator.of(context).pop(device),
                       );
                     },

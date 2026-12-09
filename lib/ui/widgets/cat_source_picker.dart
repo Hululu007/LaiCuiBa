@@ -113,6 +113,7 @@ Future<CatSourcePick> showCatSourcePicker(
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontSize: 14,
+                                      fontWeight: FontWeight.w600,
                                       color: Color(0xFF1D1D1F),
                                     ),
                                   ),
@@ -168,7 +169,11 @@ Future<CatSourcePick> showCatSourcePicker(
                       Expanded(
                         child: Text(
                           'Node 运行时状态',
-                          style: TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF1D1D1F),
+                          ),
                         ),
                       ),
                       Icon(

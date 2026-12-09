@@ -764,7 +764,12 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
             Expanded(
               child: Text(
                 label,
-                style: const TextStyle(fontSize: 14, color: LcbColors.text),
+                // 1.1.9「收藏到分组」选项行文字半粗体，与其它操作菜单一致。
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: LcbColors.text,
+                ),
               ),
             ),
             if (trailing != null) trailing,
