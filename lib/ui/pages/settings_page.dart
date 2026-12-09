@@ -7,7 +7,13 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/app_info.dart';
-import '../../core/nav.dart' show lcbCatSettingsSub;
+import '../../core/nav.dart'
+    show
+        lcbCatSettingsSub,
+        lcbMineTabFavorites,
+        lcbMineTabFollow,
+        lcbMineTabHistory,
+        lcbMineTabLabel;
 import '../../core/platform_info.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
@@ -691,7 +697,7 @@ class _SettingsPageState extends State<SettingsPage> {
       case '自定义背景':
         return _customBackgroundRows();
       case '我的界面':
-        return _myInterfaceRows();
+        return _myInterfaceRows(store);
       case '资料语言 / 地区':
         return _languageRows(store);
       case '字体与字号':
@@ -834,36 +840,69 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ];
 
-  /// 1.1.9「我的界面」子页：历史 / 收藏 / 追剧三行带拖拽手柄，原版用于调整
-  /// 显示顺序。排序依赖侧栏「我的」结构，已排期；这里保留形态与文案占位，
-  /// 不做假拖拽。
-  List<Widget> _myInterfaceRows() => [
-        _Group(
-          rows: [
-            _Row(
-              icon: Icons.history,
-              color: LcbColors.sysGray,
-              title: '历史',
-              trailingIcon: Icons.menu,
-              onTap: () => _toast('当前构建使用固定顺序，显示顺序调整尚未接入'),
-            ),
-            _Row(
-              icon: Icons.favorite_border,
-              color: LcbColors.sysGray,
-              title: '收藏',
-              trailingIcon: Icons.menu,
-              onTap: () => _toast('当前构建使用固定顺序，显示顺序调整尚未接入'),
-            ),
-            _Row(
-              icon: Icons.video_collection_outlined,
-              color: LcbColors.sysGray,
-              title: '追剧',
-              trailingIcon: Icons.menu,
-              onTap: () => _toast('当前构建使用固定顺序，显示顺序调整尚未接入'),
-            ),
-          ],
+  /// 1.1.9「我的界面」子页：历史 / 收藏 / 追剧三行带拖拽手柄，拖动即改变
+  /// 「我的」页头 tab 的显示顺序，持久化到 AppSettings.mineTabOrder。
+  List<Widget> _myInterfaceRows(AppStore store) {
+    const icons = <int, IconData>{
+      lcbMineTabHistory: Icons.history,
+      lcbMineTabFavorites: Icons.favorite_border,
+      lcbMineTabFollow: Icons.video_collection_outlined,
+    };
+    return [
+      DecoratedBox(
+        decoration: BoxDecoration(
+          color: LcbColors.card,
+          borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
         ),
-      ];
+        child: ReorderableListView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          buildDefaultDragHandles: false,
+          padding: EdgeInsets.zero,
+          itemCount: store.mineTabOrder.length,
+          // onReorderItem already accounts for the removed row, so pass the
+          // index pair straight through to the store's permutation guard.
+          onReorderItem: store.reorderMineTab,
+          itemBuilder: (_, i) {
+            final tabId = store.mineTabOrder[i];
+            return Column(
+              key: ValueKey('mine-interface-tab-$tabId'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _Row(
+                  icon: icons[tabId] ?? Icons.history,
+                  color: LcbColors.sysGray,
+                  title: lcbMineTabLabel(tabId),
+                  readOnly: true,
+                  trailingWidget: ReorderableDragStartListener(
+                    index: i,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 4),
+                      child: Icon(
+                        Icons.menu,
+                        size: 17,
+                        color: LcbColors.settingsQuiet,
+                      ),
+                    ),
+                  ),
+                ),
+                if (i < store.mineTabOrder.length - 1)
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    indent: shellUsesBottomNav(MediaQuery.sizeOf(context).width)
+                        ? 74
+                        : 106,
+                    endIndent: 16,
+                    color: LcbColors.cardDivider,
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    ];
+  }
 
   /// 猫源配置：Android 上额外提供 Node 运行时状态与安装入口（原版同款
   /// nodejs-mobile 18.20.4 libnode.so），桌面端只保留说明行。
@@ -3785,6 +3824,7 @@ class _Row extends StatefulWidget {
     this.valueWidget,
     this.valueDot,
     this.trailingIcon,
+    this.trailingWidget,
     this.toggle,
     this.toggleValue,
     this.onToggle,
@@ -3809,6 +3849,9 @@ class _Row extends StatefulWidget {
 
   /// 1.1.9「我的界面」三行右侧是拖拽手柄而不是箭头。
   final IconData? trailingIcon;
+
+  /// 可交互的尾部控件（真拖拽手柄），与 [trailingIcon]/chevron 互斥。
+  final Widget? trailingWidget;
 
   /// Non-null renders a switch instead of the chevron.
   final bool? toggle;
@@ -3945,9 +3988,10 @@ class _RowState extends State<_Row> {
                   padding: const EdgeInsets.only(left: 12),
                   child: _Switch(value: _isOn),
                 ),
-              // 「我的界面」「导航栏」的入口行在开关右边还有拖拽手柄，原版同款；
-              // 手柄只是形态，排序本身依赖侧栏结构，已排期，本版不做假拖拽。
-              if (widget.trailingIcon != null)
+              // 「我的界面」三行的尾部是真正可拖的手柄（ReorderableDragStartListener）。
+              if (widget.trailingWidget != null) widget.trailingWidget!
+              // 「导航栏」入口行的手柄只是形态，排序依赖侧栏结构，本版不假拖。
+              else if (widget.trailingIcon != null)
                 Padding(
                   padding: const EdgeInsets.only(left: 4),
                   child: Icon(

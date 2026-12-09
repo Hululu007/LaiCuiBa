@@ -693,6 +693,26 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 「我的界面」三个 tab 的显示顺序（0 历史 / 1 收藏 / 2 追剧）。
+  List<int> get mineTabOrder => _settings.mineTabOrder;
+
+  /// Reorders the 我的 tabs and persists the arrangement (1.1.9 「我的界面」
+  /// draggable rows). Bounds are checked by the caller-friendly guard here so
+  /// a stale index from a rebuild cannot corrupt the stored permutation.
+  Future<void> reorderMineTab(int oldIndex, int newIndex) async {
+    final order = List<int>.from(_settings.mineTabOrder);
+    if (oldIndex < 0 ||
+        oldIndex >= order.length ||
+        newIndex < 0 ||
+        newIndex >= order.length ||
+        oldIndex == newIndex) {
+      return;
+    }
+    final moved = order.removeAt(oldIndex);
+    order.insert(newIndex, moved);
+    await updateSettings(_settings.copyWith(mineTabOrder: order));
+  }
+
   /// 收藏页顶栏的放大镜：点开才出现内联搜索框，文案和原版一致。
   bool favoritesSearchOpen = false;
   String favoritesQuery = '';

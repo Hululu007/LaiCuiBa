@@ -20,6 +20,14 @@ const int lcbMineTabHistory = 0;
 const int lcbMineTabFavorites = 1;
 const int lcbMineTabFollow = 2;
 
+/// 「我的界面」三个 tab 的展示文案。页头与设置页共用，排序改了以后两处
+/// 不会各记一份标签。未知 id 回退历史，配合 AppSettings 的排列校验兜底。
+String lcbMineTabLabel(int tab) => switch (tab) {
+      lcbMineTabFavorites => '收藏',
+      lcbMineTabFollow => '追剧',
+      _ => '历史',
+    };
+
 /// Bumped by 「我的 → 追剧」页头的刷新按钮; FollowCalendarPage listens and
 /// re-fetches from the real account instead of showing a fake refreshed state.
 final ValueNotifier<int> lcbFollowCalendarRefresh = ValueNotifier<int>(0);

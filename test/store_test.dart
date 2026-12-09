@@ -241,6 +241,30 @@ void main() {
       expect(s.tvKeyboard, isFalse);
     });
 
+    test('mineTabOrder defaults, round-trips and rejects broken permutations', () {
+      // Default matches 1.1.9: 历史 / 收藏 / 追剧.
+      expect(AppSettings.fromJson({}).mineTabOrder, [0, 1, 2]);
+
+      final s = AppSettings.fromJson({'mineTabOrder': [2, 0, 1]});
+      expect(s.mineTabOrder, [2, 0, 1]);
+      expect(AppSettings.fromJson(s.toJson()).mineTabOrder, [2, 0, 1]);
+
+      // Duplicate / missing / out-of-range / wrong type all fall back.
+      for (final bad in [
+        [0, 0, 1],
+        [0, 1],
+        [0, 1, 3],
+        ['a', 'b', 'c'],
+        [0, 1, 2, 0],
+      ]) {
+        expect(
+          AppSettings.fromJson({'mineTabOrder': bad}).mineTabOrder,
+          [0, 1, 2],
+          reason: 'bad permutation $bad must fall back to default',
+        );
+      }
+    });
+
     test('aspectFit and pictureAdjust round-trip', () {
       final s = AppSettings.fromJson({
         'aspectFit': 'fitWidth',
@@ -1528,6 +1552,30 @@ void main() {
       });
       final store = await AppStore.load();
       expect(store.danmakuSources.map((s) => s.id), ['dandanplay', 'ok']);
+    });
+  });
+
+  group('我的界面 tab order', () {
+    test('reorder permutes the order, persists and survives reload', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await AppStore.load();
+      expect(store.mineTabOrder, [0, 1, 2]);
+
+      // Move 追剧 (index 2) to the front.
+      await store.reorderMineTab(2, 0);
+      expect(store.mineTabOrder, [2, 0, 1]);
+
+      final reloaded = await AppStore.load();
+      expect(reloaded.mineTabOrder, [2, 0, 1]);
+    });
+
+    test('out-of-range and no-op reorders are ignored', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await AppStore.load();
+      await store.reorderMineTab(0, 0);
+      await store.reorderMineTab(-1, 2);
+      await store.reorderMineTab(0, 9);
+      expect(store.mineTabOrder, [0, 1, 2]);
     });
   });
 }

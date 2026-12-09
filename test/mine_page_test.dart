@@ -80,6 +80,28 @@ void main() {
     expect(find.text('网格测试片'), findsOneWidget);
   });
 
+  testWidgets('我的页头 tab 顺序跟随「我的界面」设置（追剧排最前）', (tester) async {
+    final store = await _store();
+    await store.reorderMineTab(2, 0); // 追剧 / 历史 / 收藏
+
+    tester.view.physicalSize = const Size(1344, 850);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.tap(find.text('我的').first);
+    await tester.pumpAndSettle();
+
+    // 三个标签的横向位置应重排：追剧最靠左、收藏最靠右。
+    final followX = tester.getTopLeft(find.text('追剧')).dx;
+    final historyX = tester.getTopLeft(find.text('历史')).dx;
+    final favX = tester.getTopLeft(find.text('收藏')).dx;
+    expect(followX, lessThan(historyX));
+    expect(historyX, lessThan(favX));
+  });
+
   testWidgets('历史网格按钮切真实网格：固定窄卡 + 列表图标', (tester) async {
     final store = await _store();
     await _openMine(tester, store);

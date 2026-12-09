@@ -2230,14 +2230,14 @@ class _MineHeaderTabs extends StatelessWidget {
       );
     }
 
+    // 1.1.9「我的界面」可拖拽排序：页头顺序读持久化设置，默认仍是历史/收藏/追剧。
     Widget tabs() => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        tab('历史', lcbMineTabHistory),
-        SizedBox(width: gap),
-        tab('收藏', lcbMineTabFavorites),
-        SizedBox(width: gap),
-        tab('追剧', lcbMineTabFollow, showDot: true),
+        for (final (i, id) in store.mineTabOrder.indexed) ...[
+          if (i > 0) SizedBox(width: gap),
+          tab(lcbMineTabLabel(id), id, showDot: id == lcbMineTabFollow),
+        ],
       ],
     );
 

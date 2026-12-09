@@ -878,6 +878,9 @@ class AppSettings {
     this.badgeInPlayer = true,
     this.badgeFollowControls = true,
     this.badgeInCards = true,
+    // 1.1.9「我的界面」可拖拽排序：历史/收藏/追剧三个 tab 的显示顺序。
+    // 存的是 tab id（0=历史/1=收藏/2=追剧），默认顺序与原版一致。
+    this.mineTabOrder = const [0, 1, 2],
 
     this.playerVolume = 100,
     this.playerRate = 1.0,
@@ -970,7 +973,8 @@ class AppSettings {
   final bool badgeFollowControls;
   final bool badgeInCards;
 
-
+  /// 「我的界面」三个 tab 的显示顺序（tab id：0 历史 / 1 收藏 / 2 追剧）。
+  final List<int> mineTabOrder;
 
   /// 关于页的两个开关，按原版默认都是开。
   final bool startupStats;
@@ -1174,6 +1178,7 @@ class AppSettings {
     bool? badgeInPlayer,
     bool? badgeFollowControls,
     bool? badgeInCards,
+    List<int>? mineTabOrder,
     bool? startupStats,
     bool? startupNotify,
     bool? autoCheckUpdate,
@@ -1269,6 +1274,7 @@ class AppSettings {
       badgeInPlayer: badgeInPlayer ?? this.badgeInPlayer,
       badgeFollowControls: badgeFollowControls ?? this.badgeFollowControls,
       badgeInCards: badgeInCards ?? this.badgeInCards,
+      mineTabOrder: mineTabOrder ?? this.mineTabOrder,
       startupStats: startupStats ?? this.startupStats,
       startupNotify: startupNotify ?? this.startupNotify,
       autoCheckUpdate: autoCheckUpdate ?? this.autoCheckUpdate,
@@ -1367,6 +1373,7 @@ class AppSettings {
     'badgeInPlayer': badgeInPlayer,
     'badgeFollowControls': badgeFollowControls,
     'badgeInCards': badgeInCards,
+    'mineTabOrder': mineTabOrder,
     'startupStats': startupStats,
     'startupNotify': startupNotify,
     'autoCheckUpdate': autoCheckUpdate,
@@ -1493,6 +1500,7 @@ class AppSettings {
       badgeInPlayer: pop('badgeInPlayer', true),
       badgeFollowControls: pop('badgeFollowControls', true),
       badgeInCards: pop('badgeInCards', true),
+      mineTabOrder: _readMineTabOrder(extra.remove('mineTabOrder')),
       startupStats: pop('startupStats', true),
       startupNotify: pop('startupNotify', true),
       autoCheckUpdate: pop('autoCheckUpdate', true),
@@ -1575,6 +1583,20 @@ class AppSettings {
       extra: extra,
     );
   }
+}
+
+/// 「我的界面」tab 顺序的合法排列：必须恰好是 0/1/2 各一次。写坏的偏好
+/// （重复、缺项、越界、类型不对）退回原版默认顺序，不让一处脏数据拖垮设置页。
+List<int> _readMineTabOrder(Object? raw) {
+  const defaults = [0, 1, 2];
+  if (raw is! List || raw.length != defaults.length) return defaults;
+  final ints = raw.whereType<int>().toList();
+  if (ints.length != raw.length) return defaults;
+  final seen = ints.toSet();
+  if (seen.length != defaults.length || !seen.containsAll(defaults)) {
+    return defaults;
+  }
+  return ints;
 }
 
 /// 字幕偏好的合法短码。认不出的值退回 `auto`，写坏一个偏好不该拖垮设置。
