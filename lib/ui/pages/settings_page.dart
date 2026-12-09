@@ -2070,51 +2070,99 @@ padding: const EdgeInsets.only(top: 168),
       };
     }
 
+    // 1.1.9 原版逐像素量取（1360×860 窗口）：白卡 558 宽；浅灰选项组 526 宽、
+    // #F6F6F8、圆角 16、外壳左右各留 16；三行各 68.5 高（14 半粗标题 + 12 灰
+    // 副标题）；两道分隔线 #EDEDF0、缩进 66/16。之前是 480 宽裸 ListTile，
+    // 无分组无分隔线，和 1.1.9 其它白色弹框不是一套语言。
+    const rows = [
+      ('homeCategoryButton', '右下角分类按钮', '隐藏后长按搜索按钮打开分类'),
+      ('homeSourceButton', '左上角资源按钮', '选择当前资源'),
+      ('homePlatformButton', '顶部平台按钮', '隐藏后可从资源弹窗切换平台'),
+    ];
     await showRemoteDialog<void>(
       context: context,
       barrierColor: const Color(0x78000000),
       builder: (_) => LcbDialogShell(
+        shellKey: const ValueKey('home-layout-dialog-shell'),
         title: '首页布局',
-        width: 480,
-        child: Padding(
-          padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
-          child: ListenableBuilder(
-            listenable: store,
-            builder: (context, _) => Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (key, title, subtitle) in [
-                  ('homeCategoryButton', '右下角分类按钮', '隐藏后长按搜索按钮打开分类'),
-                  ('homeSourceButton', '左上角资源按钮', '选择当前资源'),
-                  ('homePlatformButton', '顶部平台按钮', '隐藏后可从资源弹窗切换平台'),
-                ])
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    subtitle: Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: LcbColors.settingsQuiet,
-                      ),
-                    ),
-                    trailing: GestureDetector(
-                      key: ValueKey('home-layout-$key'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => flip(key),
-                      child: _Switch(value: valueOf(key)),
-                    ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: LcbDialogShell.titleGap),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                key: const ValueKey('home-layout-dialog-group'),
+                color: const Color(0xFFF6F6F8),
+                child: ListenableBuilder(
+                  listenable: store,
+                  builder: (context, _) => Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < rows.length; i++) ...[
+                        SizedBox(
+                          height: 68.5,
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 18, right: 16),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        rows[i].$2,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF1D1D1F),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        rows[i].$3,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          height: 1.3,
+                                          color: Color(0xFF8E8E93),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                GestureDetector(
+                                  key: ValueKey('home-layout-${rows[i].$1}'),
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => flip(rows[i].$1),
+                                  child: _Switch(value: valueOf(rows[i].$1)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (i != rows.length - 1)
+                          Divider(
+                            key: ValueKey('home-layout-dialog-divider-$i'),
+                            height: 1,
+                            thickness: 1,
+                            indent: 66,
+                            endIndent: 16,
+                            color: const Color(0xFFEDEDF0),
+                          ),
+                      ],
+                    ],
                   ),
-              ],
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

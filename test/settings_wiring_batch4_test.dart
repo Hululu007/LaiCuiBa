@@ -74,6 +74,25 @@ void main() {
     expect(find.text('顶部平台按钮'), findsOneWidget);
     expect(find.text('右下角分类按钮'), findsOneWidget);
 
+    // 1.1.9 弹框基线：558 外壳 + #F6F6F8 分组 + 两道 66/16 缩进分隔线；
+    // 之前是 480 宽裸 ListTile，无分组无分隔线。
+    expect(
+      tester.getSize(find.byKey(const ValueKey('home-layout-dialog-shell'))).width,
+      558,
+    );
+    final group = tester.widget<Container>(
+      find.byKey(const ValueKey('home-layout-dialog-group')),
+    );
+    expect(group.color, const Color(0xFFF6F6F8));
+    for (var i = 0; i < 2; i++) {
+      final divider = tester.widget<Divider>(
+        find.byKey(ValueKey('home-layout-dialog-divider-$i')),
+      );
+      expect(divider.indent, 66);
+      expect(divider.endIndent, 16);
+      expect(divider.color, const Color(0xFFEDEDF0));
+    }
+
     // 1.1.9 的「首页布局」是弹框，不再是可 push 的子页；点右侧开关原生写入。
     await tester.tap(find.byKey(const ValueKey('home-layout-homeSourceButton')));
     await tester.tap(find.byKey(const ValueKey('home-layout-homePlatformButton')));
