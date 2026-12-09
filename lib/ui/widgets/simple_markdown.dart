@@ -24,7 +24,7 @@ class SimpleMarkdownText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final base = style ?? const TextStyle(
+    final base = style ?? TextStyle(
       fontSize: 13,
       height: 1.62,
       color: LcbColors.text,

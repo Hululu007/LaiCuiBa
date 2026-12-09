@@ -168,8 +168,8 @@ class _WidgetSearchDialogState extends State<WidgetSearchDialog> {
         children: [
           const SizedBox(height: LcbDialogShell.titleGap),
           if (visible.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
+            Padding(
+padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
                 '这个数据源没有可填写的搜索参数',
                 style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
@@ -209,10 +209,10 @@ class _WidgetSearchDialogState extends State<WidgetSearchDialog> {
             if (_answer!.failed)
               Text(
                 _answer!.error ?? '',
-                style: const TextStyle(fontSize: 13, color: LcbColors.sysRed),
+                style: TextStyle(fontSize: 13, color: LcbColors.sysRed),
               )
             else if (_answer!.items.isEmpty)
-              const Text(
+              Text(
                 '没有找到相关内容',
                 style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
               )

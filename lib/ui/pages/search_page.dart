@@ -71,10 +71,10 @@ class _SourceFab extends StatelessWidget {
           key: const ValueKey('search-sources-fab'),
           width: 56,
           height: 56,
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: LcbColors.card,
             shape: BoxShape.circle,
-            boxShadow: [
+            boxShadow: const [
               BoxShadow(
                 color: Color(0x1A000000),
                 blurRadius: 16,
@@ -82,7 +82,7 @@ class _SourceFab extends StatelessWidget {
               ),
             ],
           ),
-          child: const Icon(
+          child: Icon(
             CupertinoIcons.square_grid_2x2_fill,
             size: 18,
             color: LcbColors.text,
@@ -158,7 +158,7 @@ class _SearchHistory extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Text(
+              Text(
                 '搜索历史',
                 style: TextStyle(
                   fontSize: 13,
@@ -199,7 +199,7 @@ class _SearchHistory extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          const Text(
+          Text(
             '长按可删除单条',
             style: TextStyle(
               fontSize: 12,
@@ -242,7 +242,7 @@ class _HistoryChip extends StatelessWidget {
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 14,
             height: 1.0,
             color: LcbColors.text,
@@ -336,7 +336,7 @@ class _CenteredNote extends StatelessWidget {
           const SizedBox(height: 22),
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.w600,
               height: 1.0,
@@ -346,7 +346,7 @@ class _CenteredNote extends StatelessWidget {
           const SizedBox(height: 15),
           Text(
             subtitle,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
               height: 1.0,
               color: LcbColors.settingsQuiet,
@@ -436,7 +436,7 @@ class _SuggestionRowState extends State<_SuggestionRow> {
             offset: const Offset(0, 5),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   CupertinoIcons.search,
                   size: 13,
                   color: LcbColors.sidebarLabel,
@@ -447,7 +447,7 @@ class _SuggestionRowState extends State<_SuggestionRow> {
                     widget.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       height: 1.0,
                       color: LcbColors.text,
@@ -838,7 +838,7 @@ class _OverflowLabel extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Icon(
+        Icon(
           CupertinoIcons.sparkles,
           size: 13,
           color: LcbColors.textTertiary,
@@ -846,7 +846,7 @@ class _OverflowLabel extends StatelessWidget {
         const SizedBox(width: 8),
         Text(
           '还有 $hidden 个站点',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 13,
             height: 1.0,
             color: LcbColors.settingsQuiet,
@@ -875,7 +875,7 @@ class _ExpandButton extends StatelessWidget {
         child: Container(
           width: 36,
           height: 36,
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: LcbColors.card,
             shape: BoxShape.circle,
           ),
@@ -949,7 +949,7 @@ class _ResultCardState extends State<_ResultCard> {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
                           height: 1.0,
@@ -961,7 +961,7 @@ class _ResultCardState extends State<_ResultCard> {
                         hit.remarks,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           height: 1.0,
                           color: LcbColors.settingsQuiet,
@@ -974,7 +974,7 @@ class _ResultCardState extends State<_ResultCard> {
                 ),
               ),
               const SizedBox(width: 12),
-              const Icon(
+              Icon(
                 CupertinoIcons.chevron_forward,
                 size: 15,
                 color: LcbColors.chevron,

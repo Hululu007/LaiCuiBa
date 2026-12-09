@@ -279,7 +279,7 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                 Expanded(
                   child: Text(
                     '短剧追更  ${shortFollows.length} 部',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       color: LcbColors.textSecondary,
                     ),
@@ -345,7 +345,7 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                 ),
                 subtitle: Text(
                   _shortDramaSubtitle(follow),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: LcbColors.textSecondary,
                   ),
@@ -365,7 +365,7 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                   Expanded(
                     child: Text(
                       '追更中  ${store.follows.length} 部 · ${platform.label}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
                         color: LcbColors.textSecondary,
                       ),
@@ -404,7 +404,7 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                       entry.airDate.length >= 10
                           ? entry.airDate.substring(5, 10)
                           : entry.airDate,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         color: LcbColors.textSecondary,
                       ),
@@ -416,7 +416,7 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                   ),
                   subtitle: Text(
                     '${entry.episodeLabel} ${entry.episodeTitle}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: LcbColors.textSecondary,
                     ),
@@ -454,13 +454,13 @@ class _EmptyHint extends StatelessWidget {
         Text(
           title,
           textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 16, color: LcbColors.text),
+          style: TextStyle(fontSize: 16, color: LcbColors.text),
         ),
         const SizedBox(height: 8),
         Text(
           subtitle,
           textAlign: TextAlign.center,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12.5,
             color: LcbColors.textSecondary,
             height: 1.5,

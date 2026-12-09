@@ -415,13 +415,13 @@ class _AiModelSettingsContentState extends State<AiModelSettingsContent> {
                 subtitleWidget: RichText(
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  text: const TextSpan(
+                  text: TextSpan(
                     style: TextStyle(
                       fontSize: 12.5,
                       color: LcbColors.settingsQuiet,
                     ),
                     children: [
-                      TextSpan(text: aiAutoCleanSubtitleBefore),
+                      const TextSpan(text: aiAutoCleanSubtitleBefore),
                       WidgetSpan(
                         alignment: PlaceholderAlignment.middle,
                         child: Icon(
@@ -430,7 +430,7 @@ class _AiModelSettingsContentState extends State<AiModelSettingsContent> {
                           color: LcbColors.settingsQuiet,
                         ),
                       ),
-                      TextSpan(text: aiAutoCleanSubtitleAfter),
+                      const TextSpan(text: aiAutoCleanSubtitleAfter),
                     ],
                   ),
                 ),
@@ -556,7 +556,7 @@ class _GroupLabel extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(10, first ? 0 : 26, 0, 13),
         child: LText(
           text,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w400,
             color: LcbColors.settingsQuiet,
@@ -607,7 +607,7 @@ class _Note extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(10, 8, 10, bottomGap),
         child: LText(
           text,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12.5,
             height: 1.55,
             color: LcbColors.settingsQuiet,
@@ -712,7 +712,7 @@ class _IconRow extends StatelessWidget {
                 children: [
                   LText(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
@@ -724,7 +724,7 @@ class _IconRow extends StatelessWidget {
                       subtitle!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         color: LcbColors.settingsQuiet,
                       ),
@@ -737,7 +737,7 @@ class _IconRow extends StatelessWidget {
               const SizedBox(width: 12),
               LText(
                 value!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14.5,
                   color: LcbColors.settingsQuiet,
                 ),
@@ -749,8 +749,8 @@ class _IconRow extends StatelessWidget {
                 child: _Switch(value: toggleValue ?? false),
               )
             else if (onTap != null)
-              const Padding(
-                padding: EdgeInsets.only(left: 4),
+              Padding(
+padding: const EdgeInsets.only(left: 4),
                 child: Icon(
                   CupertinoIcons.chevron_forward,
                   size: 17,
@@ -830,7 +830,7 @@ class _BareRow extends StatelessWidget {
                       subtitle!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         color: LcbColors.settingsQuiet,
                       ),
@@ -843,7 +843,7 @@ class _BareRow extends StatelessWidget {
               const SizedBox(width: 12),
               LText(
                 value!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14.5,
                   color: LcbColors.settingsQuiet,
                 ),
@@ -855,8 +855,8 @@ class _BareRow extends StatelessWidget {
                 child: _Switch(value: toggleValue ?? false),
               )
             else if (onTap != null)
-              const Padding(
-                padding: EdgeInsets.only(left: 4),
+              Padding(
+padding: const EdgeInsets.only(left: 4),
                 child: Icon(
                   CupertinoIcons.chevron_forward,
                   size: 17,

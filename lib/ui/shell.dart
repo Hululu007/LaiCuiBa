@@ -860,7 +860,7 @@ class _ShellState extends State<Shell> {
                       child: Text(
                         choice.title,
                         key: const ValueKey('home-browse-heading'),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w700,
                           color: LcbColors.text,
@@ -1283,7 +1283,7 @@ class _Sidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: LcbMetrics.sidebarWidth,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: LcbColors.page,
         border: Border(right: BorderSide(color: LcbColors.topBarBorder)),
       ),
@@ -1306,7 +1306,7 @@ class _Sidebar extends StatelessWidget {
                     offset: const Offset(0, -1),
                     child: LText(
                       group.$1,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: LcbColors.sidebarLabel,
@@ -1477,7 +1477,7 @@ class _HeaderContent extends StatelessWidget {
                 header.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w600,
                   color: LcbColors.text,
@@ -1588,7 +1588,7 @@ class _HeaderContent extends StatelessWidget {
               children: [
                 LText(
                   header.title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
                     color: LcbColors.text,
@@ -1703,7 +1703,7 @@ class _HeaderContent extends StatelessWidget {
             children: [
               LText(
                 header.title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w600,
                   color: LcbColors.text,
@@ -1749,7 +1749,7 @@ class _HeaderContent extends StatelessWidget {
               children: [
                 LText(
                   header.title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
                     color: LcbColors.text,
@@ -1758,7 +1758,7 @@ class _HeaderContent extends StatelessWidget {
                 if (header.subtitle != null)
                   Text(
                     header.subtitle!,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       color: LcbColors.settingsQuiet,
                     ),
@@ -1869,7 +1869,7 @@ class _TmdbHeaderButton extends StatelessWidget {
         color: const Color(0xFFF6F6F8),
         borderRadius: BorderRadius.circular(14),
       ),
-      child: const Center(
+      child: Center(
         child: Text(
           'TMDB',
           style: TextStyle(
@@ -1937,8 +1937,8 @@ class _SourceGlyph extends StatelessWidget {
   const _SourceGlyph();
 
   @override
-  Widget build(BuildContext context) => const CustomPaint(
-    size: Size(10, 7),
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size(10, 7),
     painter: _SourceGlyphPainter(LcbColors.text),
   );
 }
@@ -2034,7 +2034,7 @@ class _SourceChipState extends State<_SourceChip> {
               const SizedBox(width: 6),
               Text(
                 widget.label,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                   letterSpacing: -0.5,
@@ -2042,7 +2042,7 @@ class _SourceChipState extends State<_SourceChip> {
                 ),
               ),
               SizedBox(width: widget.labelGap),
-              const Icon(
+              Icon(
                 CupertinoIcons.chevron_compact_down,
                 size: 12,
                 color: LcbColors.textSecondary,
@@ -2247,7 +2247,7 @@ class _MineHeaderTabs extends StatelessWidget {
           if (!compact) ...[tabs(), const SizedBox(width: 18)],
           Text(
             '已选 ${store.selectedHistoryKeys.length}',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w600,
               color: LcbColors.text,
@@ -2464,7 +2464,7 @@ class _CompactSearchButton extends StatelessWidget {
         color: LcbColors.searchFill,
         borderRadius: BorderRadius.circular(9),
       ),
-      child: const Icon(
+      child: Icon(
         CupertinoIcons.search,
         size: 17,
         color: LcbColors.textSecondary,
@@ -2502,14 +2502,14 @@ class _SearchBoxState extends State<_SearchBox> {
             color: _hover ? const Color(0xFFE8E8EC) : LcbColors.searchFill,
             borderRadius: BorderRadius.circular(9),
           ),
-          child: const Row(
+          child: Row(
             children: [
               Icon(
                 CupertinoIcons.search,
                 size: 16,
                 color: LcbColors.textSecondary,
               ),
-              SizedBox(width: 8),
+              const SizedBox(width: 8),
               Text(
                 '搜索...',
                 style: TextStyle(
@@ -2517,10 +2517,10 @@ class _SearchBoxState extends State<_SearchBox> {
                   color: LcbColors.textSecondary,
                 ),
               ),
-              Spacer(),
-              _KeyCap('Ctrl'),
-              SizedBox(width: 4),
-              _KeyCap('K'),
+              const Spacer(),
+              const _KeyCap('Ctrl'),
+              const SizedBox(width: 4),
+              const _KeyCap('K'),
             ],
           ),
         ),
@@ -2579,7 +2579,7 @@ class _SearchField extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(
+          Icon(
             CupertinoIcons.search,
             size: 18,
             color: LcbColors.textTitle,
@@ -2593,12 +2593,12 @@ class _SearchField extends StatelessWidget {
               onSubmitted: (_) => search.submit(),
               cursorColor: LcbColors.primary,
               cursorWidth: 1.5,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 height: 1.2,
                 color: LcbColors.text,
               ),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
                 hintText: '全网搜索影视',
@@ -2691,7 +2691,7 @@ class _SearchViewToggle extends StatelessWidget {
           padding: const EdgeInsets.all(0),
           // 图标跟随当前视图：宫格模式显示田字，列表模式显示列表线。
           child: search.grid
-              ? const Icon(
+              ? Icon(
                   CupertinoIcons.square_grid_2x2,
                   size: 21,
                   color: LcbColors.textTitle,
@@ -2752,7 +2752,7 @@ class _KeyCap extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w600,
           height: 1,

@@ -207,14 +207,14 @@ class _AiRepairPageState extends State<AiRepairPage> {
             children: [
               Text(
                 '写下想达到的目标或遇到的问题（不写就全面检查一遍）。AI 会在这台设备上现场运行「${widget.source.name}」：调用首页、分类、搜索、详情，按真实流程试播每条线路，必要时直接请求网站，找到原因后修改代码并重新验证。',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   height: 1.5,
                   color: LcbColors.textSecondary,
                 ),
               ),
               const SizedBox(height: 10),
-              const Text(
+              Text(
                 '修改只在副本里进行，你确认后才会写回这个源，原来的代码会保留一份可以恢复。调试会多次调用你配置的大模型，费用按服务商计价。',
                 style: TextStyle(
                   fontSize: 12,
@@ -258,7 +258,7 @@ class _AiRepairPageState extends State<AiRepairPage> {
                 const SizedBox(height: 14),
                 Text(
                   _notice!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     color: LcbColors.sysBlue,
                   ),
@@ -301,7 +301,7 @@ class _AiRepairPageState extends State<AiRepairPage> {
                                     if (step.detail.isNotEmpty)
                                       Text(
                                         step.detail,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 11.5,
                                           height: 1.4,
                                           color: LcbColors.textSecondary,

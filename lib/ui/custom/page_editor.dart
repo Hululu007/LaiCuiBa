@@ -263,7 +263,7 @@ class _PageEditorState extends State<PageEditorContent> {
             children: [
               Text(
                 widget.page == null ? '新建页面' : '编辑页面',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w700,
                   color: LcbColors.text,
@@ -272,7 +272,7 @@ class _PageEditorState extends State<PageEditorContent> {
               const Spacer(),
               IconButton(
                 onPressed: () => Navigator.of(context).pop(false),
-                icon: const Icon(
+                icon: Icon(
                   CupertinoIcons.xmark,
                   size: 16,
                   color: LcbColors.textTertiary,
@@ -300,7 +300,7 @@ class _PageEditorState extends State<PageEditorContent> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
                 children: [
-                  const Text(
+                  Text(
                     '启用轮播图',
                     style: TextStyle(fontSize: 15, color: LcbColors.text),
                   ),
@@ -333,8 +333,8 @@ class _PageEditorState extends State<PageEditorContent> {
         ]),
         const SizedBox(height: 16),
         const _SectionLabel('组件'),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(10, 0, 10, 12),
+        Padding(
+padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
           child: Text(
             '点下方 + 新增组件区域：先选展示方式，再选数据来自哪个组件仓库、TMDB 或资源的分类。',
             style: TextStyle(fontSize: 12.5, color: LcbColors.settingsQuiet),
@@ -357,7 +357,7 @@ class _PageEditorState extends State<PageEditorContent> {
             padding: const EdgeInsets.only(top: 8),
             child: Text(
               _error!,
-              style: const TextStyle(fontSize: 12, color: LcbColors.sysRed),
+              style: TextStyle(fontSize: 12, color: LcbColors.sysRed),
             ),
           ),
         const SizedBox(height: 18),
@@ -367,7 +367,7 @@ class _PageEditorState extends State<PageEditorContent> {
             child: Container(
               width: 44,
               height: 44,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: LcbColors.searchFill,
                 shape: BoxShape.circle,
               ),
@@ -407,20 +407,20 @@ class _PageEditorState extends State<PageEditorContent> {
           children: [
             Text(
               title,
-              style: const TextStyle(fontSize: 15, color: LcbColors.text),
+              style: TextStyle(fontSize: 15, color: LcbColors.text),
             ),
             const Spacer(),
             if (value != null)
               Text(
                 value,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   color: LcbColors.settingsQuiet,
                 ),
               ),
             if (trailing != null) trailing,
             const SizedBox(width: 4),
-            const Icon(
+            Icon(
               CupertinoIcons.chevron_right,
               size: 15,
               color: LcbColors.chevron,
@@ -508,8 +508,8 @@ class _PageNameDialogState extends State<_PageNameDialog> {
                     GestureDetector(
                       onTap: () => setState(() => _controller.clear()),
                       behavior: HitTestBehavior.opaque,
-                      child: const Padding(
-                        padding: EdgeInsets.all(6),
+                      child: Padding(
+padding: const EdgeInsets.all(6),
                         child: Icon(
                           Icons.cancel,
                           size: 16,
@@ -571,7 +571,7 @@ class _DefaultIconGlyph extends StatelessWidget {
   const _DefaultIconGlyph();
 
   @override
-  Widget build(BuildContext context) => const Icon(
+  Widget build(BuildContext context) => Icon(
     CupertinoIcons.square_grid_2x2,
     size: 16,
     color: LcbColors.settingsQuiet,
@@ -588,7 +588,7 @@ class _SectionLabel extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Text(
       text,
-      style: const TextStyle(fontSize: 12, color: LcbColors.textSecondary),
+      style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
     ),
   );
 }
@@ -634,11 +634,11 @@ class _SectionRow extends StatelessWidget {
                 children: [
                   Text(
                     title.isEmpty ? '未命名区域' : title,
-                    style: const TextStyle(fontSize: 13.5, color: LcbColors.text),
+                    style: TextStyle(fontSize: 13.5, color: LcbColors.text),
                   ),
                   Text(
                     '${section.view.label} · ${section.source.label}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       color: LcbColors.textSecondary,
                     ),

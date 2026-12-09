@@ -227,7 +227,7 @@ class _ImportGroupFormState extends State<_ImportGroupForm> {
           Text(
             '这批 ${widget.count} 个资源可以放进同一个分组，留空则继续按资源类型'
             '自动分组。',
-            style: _noteStyle.copyWith(fontSize: 13, height: 1.6),
+            style: _noteStyle().copyWith(fontSize: 13, height: 1.6),
           ),
           const SizedBox(height: 14),
           LcbDialogField(
@@ -256,7 +256,7 @@ class _ImportGroupFormState extends State<_ImportGroupForm> {
                       ),
                       child: Text(
                         name,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           color: LcbColors.textSecondary,
                         ),
@@ -308,7 +308,7 @@ Widget _sheet({required String title, required Widget child}) => LcbDialogShell(
   ),
 );
 
-const _noteStyle = TextStyle(
+TextStyle _noteStyle() => TextStyle(
   fontSize: 11.5,
   height: 1.5,
   color: LcbColors.settingsQuiet,
@@ -677,17 +677,17 @@ class _AddSourceMenu extends StatelessWidget {
       child: SizedBox(
         key: const ValueKey('add-source-content'),
         height: contentHeight,
-        child: const Column(
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(height: LcbDialogShell.titleGap),
+            const SizedBox(height: LcbDialogShell.titleGap),
             Expanded(
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _GroupLabel('媒体服务器', group: 'media'),
+                    const _GroupLabel('媒体服务器', group: 'media'),
                     _Group(
                       group: 'media',
                       rows: [
@@ -715,8 +715,8 @@ class _AddSourceMenu extends StatelessWidget {
                         ),
                       ],
                     ),
-                    SizedBox(height: 16),
-                    _GroupLabel('影视源', group: 'source'),
+                    const SizedBox(height: 16),
+                    const _GroupLabel('影视源', group: 'source'),
                     _Group(
                       group: 'source',
                       rows: [
@@ -743,8 +743,8 @@ class _AddSourceMenu extends StatelessWidget {
                         ),
                       ],
                     ),
-                    SizedBox(height: 16),
-                    _GroupLabel('从本地导入', group: 'local'),
+                    const SizedBox(height: 16),
+                    const _GroupLabel('从本地导入', group: 'local'),
                     _Group(
                       group: 'local',
                       rows: [
@@ -803,7 +803,7 @@ class _GroupLabel extends StatelessWidget {
       padding: const EdgeInsets.only(left: 9, bottom: 8),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 12, color: LcbColors.settingsQuiet),
+        style: TextStyle(fontSize: 12, color: LcbColors.settingsQuiet),
       ),
     );
   }
@@ -902,7 +902,7 @@ class _MenuRowState extends State<_MenuRow> {
                   children: [
                     Text(
                       widget.title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: LcbColors.text,
@@ -913,7 +913,7 @@ class _MenuRowState extends State<_MenuRow> {
                       widget.subtitle,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         color: LcbColors.settingsQuiet,
                       ),
@@ -921,7 +921,7 @@ class _MenuRowState extends State<_MenuRow> {
                   ],
                 ),
               ),
-              const Icon(
+              Icon(
                 CupertinoIcons.chevron_forward,
                 size: 15,
                 color: LcbColors.sidebarLabel,

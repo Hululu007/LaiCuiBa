@@ -876,8 +876,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   readOnly: true,
                   trailingWidget: ReorderableDragStartListener(
                     index: i,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 4),
+                    child: Padding(
+padding: const EdgeInsets.symmetric(horizontal: 4),
                       child: Icon(
                         Icons.menu,
                         size: 17,
@@ -1045,7 +1045,7 @@ class _SettingsPageState extends State<SettingsPage> {
             value: s.mpvConfig.trim().isEmpty ? '未设置' : '已设置',
             onTap: () => _setMpvConfig(store),
           ),
-          const _Row(
+          _Row(
             icon: CupertinoIcons.doc_on_doc_fill,
             color: LcbColors.sysBlue,
             title: '播放日志',
@@ -1077,7 +1077,7 @@ class _SettingsPageState extends State<SettingsPage> {
             value: '30 秒',
             onTap: () => _toast('当前只有 MPV 一个内核，MDK 的设置尚未接入'),
           ),
-          const _Row(
+          _Row(
             icon: CupertinoIcons.doc_on_doc_fill,
             color: LcbColors.sysBlue,
             title: '播放日志',
@@ -1410,8 +1410,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 下载管理 — 1.1.9 是空态；本版不内置下载器，空态说明写真实的取地址方式。
   List<Widget> _downloadRows() => [
-        const Padding(
-          padding: EdgeInsets.only(top: 168),
+        Padding(
+padding: const EdgeInsets.only(top: 168),
           child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1421,7 +1421,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   size: 42,
                   color: LcbColors.sysGray,
                 ),
-                SizedBox(height: 14),
+                const SizedBox(height: 14),
                 LText(
                   '还没有下载',
                   style: TextStyle(
@@ -1430,7 +1430,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     color: LcbColors.text,
                   ),
                 ),
-                SizedBox(height: 8),
+                const SizedBox(height: 8),
                 LText(
                   '在影视详情页点「下载」，逐集复制播放地址，交给自己的下载工具',
                   style: TextStyle(
@@ -1448,7 +1448,7 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 取地址方式说明，不画假滑块、不写假参数。
   List<Widget> _downloadSettingsRows() => [
         const _GroupLabel('下载方式'),
-        const _Group(
+        _Group(
           rows: [
             _Row(
               icon: CupertinoIcons.link,
@@ -1747,7 +1747,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _Card(child: _FontScaleSlider(store: store)),
       const _Note('在系统字号的基础上整体放大或缩小，播放器等所有页面都会生效。'),
       const _GroupLabel('字形'),
-      const _Group(
+      _Group(
         rows: [
           _Row(
             icon: Icons.text_fields,
@@ -1882,8 +1882,12 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: Icons.contrast,
               color: LcbColors.sysIndigo,
               title: '外观模式',
-              value: '自动',
-              onTap: _pickAppearanceMode,
+              value: switch (store.settings.themeMode) {
+                'light' => '浅色',
+                'dark' => '深色',
+                _ => '自动',
+              },
+              onTap: () => _pickAppearanceMode(store),
             ),
             _Row(
               icon: Icons.water_drop_outlined,
@@ -2030,7 +2034,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     subtitle: Text(
                       subtitle,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         color: LcbColors.settingsQuiet,
                       ),
@@ -3289,9 +3293,15 @@ class _SettingsPageState extends State<SettingsPage> {
     _toast('当前构建只有桌面与手机布局，电视模式尚未接入');
   }
 
-  /// 1.1.9 外观模式弹框：标题「外观模式」，浅色 / 深色 / 自动三选一，当前自动。
-  /// 主题切换本版未接入，所以选项只做形态占位，点选后给出诚实说明。
-  Future<void> _pickAppearanceMode() async {
+  /// 1.1.9 外观模式弹框：浅色 / 深色 / 自动三选一。真实写入 themeMode，
+  /// main.dart 据此切换深/浅色板，自动跟随系统亮度。
+  Future<void> _pickAppearanceMode(AppStore store) async {
+    // 模型里 themeMode 默认 'system'，即弹框的「自动」。
+    final current = switch (store.settings.themeMode) {
+      'light' => 'light',
+      'dark' => 'dark',
+      _ => 'auto',
+    };
     final picked = await _choose<String>(
       '外观模式',
       [
@@ -3299,10 +3309,14 @@ class _SettingsPageState extends State<SettingsPage> {
         (value: 'dark', label: '深色', hint: null),
         (value: 'auto', label: '自动', hint: null),
       ],
-      isCurrent: (v) => v == 'auto',
+      isCurrent: (v) => v == current,
     );
-    if (picked == null) return;
-    _toast('当前构建固定浅色主题，深浅色切换尚未接入');
+    if (picked == null || picked == current) return;
+    await store.updateSettings(
+      store.settings.copyWith(
+        themeMode: picked == 'auto' ? 'system' : picked,
+      ),
+    );
   }
 
   /// 1.1.9 强调色弹框：16 色圆点 + 一个带勾的默认项。色值取自原版截图取样。
@@ -3517,7 +3531,7 @@ class _SettingsPageState extends State<SettingsPage> {
       BadgeGroup.audio: '音频规格',
       BadgeGroup.source: '来源',
     };
-    const colors = <BadgeGroup, Color>{
+    final colors = <BadgeGroup, Color>{
       BadgeGroup.quality: LcbColors.sysOrange,
       BadgeGroup.hdr: LcbColors.sysViolet,
       BadgeGroup.audio: LcbColors.sysBlueDark,
@@ -3672,7 +3686,7 @@ class _Note extends StatelessWidget {
         alignment: centered ? Alignment.center : Alignment.centerLeft,
         child: LText(
           text,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12.5,
             height: 1.55,
             color: LcbColors.settingsQuiet,
@@ -3727,7 +3741,7 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
           const SizedBox(height: 10),
           Row(
             children: [
-              const Text(
+              Text(
                 'A',
                 style: TextStyle(fontSize: 11, color: LcbColors.settingsQuiet),
               ),
@@ -3740,7 +3754,7 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
                   onChanged: _changed,
                 ),
               ),
-              const Text(
+              Text(
                 'A',
                 style: TextStyle(fontSize: 19, color: LcbColors.settingsQuiet),
               ),
@@ -3749,7 +3763,7 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
           const SizedBox(height: 2),
           Text(
             '当前 ${(_scale * 100).round()}%',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w600,
               color: LcbColors.text,
@@ -3772,7 +3786,7 @@ class _GroupLabel extends StatelessWidget {
       padding: const EdgeInsets.only(left: 10, bottom: 10),
       child: LText(
         text,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w600,
           color: LcbColors.settingsQuiet,
@@ -3960,7 +3974,7 @@ class _RowState extends State<_Row> {
                       offset: const Offset(0, 1),
                       child: LText(
                         widget.title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
                           color: LcbColors.text,
@@ -3973,7 +3987,7 @@ class _RowState extends State<_Row> {
                         widget.subtitle!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           color: LcbColors.settingsQuiet,
                         ),
@@ -4025,8 +4039,8 @@ class _RowState extends State<_Row> {
                 )
               // 什么都不做的行就不画箭头：箭头是在说「点我还有下一页」。
               else if (widget.toggle == null && widget.onTap != null)
-                const Padding(
-                  padding: EdgeInsets.only(left: 4),
+                Padding(
+padding: const EdgeInsets.only(left: 4),
                   child: Icon(
                     CupertinoIcons.chevron_forward,
                     size: 17,
@@ -4188,7 +4202,7 @@ class _DanmakuSourceEmptyState extends StatelessWidget {
               color: Color(0xFF8A8A8F),
             ),
             const SizedBox(height: 18),
-            const LText(
+            LText(
               '还没有弹幕源',
               style: TextStyle(
                 fontSize: 16,
@@ -4202,7 +4216,7 @@ class _DanmakuSourceEmptyState extends StatelessWidget {
               // 说明按内容区自适应，不写死窄宽度导致宽窗口反复换行。
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 900),
-                child: const LText(
+                child: LText(
                   '可以填自己部署的 LogVar 弹幕 API 地址、弹弹play 开放平台的应用凭证，或者下载一个弹幕插件直接在本机运行。播放时会按片名和集数自动匹配弹幕。',
                   textAlign: TextAlign.center,
                   style: TextStyle(
@@ -4388,7 +4402,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
             children: [
               for (var i = 0; i < _categories.length; i++) ...[
                 if (i > 0)
-                  const Divider(
+                  Divider(
                     height: 1,
                     indent: 16,
                     endIndent: 16,
@@ -4452,7 +4466,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: LText(
               _error!,
-              style: const TextStyle(fontSize: 12.5, color: LcbColors.sysRed),
+              style: TextStyle(fontSize: 12.5, color: LcbColors.sysRed),
             ),
           ),
         ],
@@ -4550,7 +4564,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
     final items = _items(key);
     final allIncluded = items.every((item) => !_excluded.contains(item.key));
     return [
-      const Divider(height: 1, indent: 16, endIndent: 16, color: LcbColors.cardDivider),
+      Divider(height: 1, indent: 16, endIndent: 16, color: LcbColors.cardDivider),
       GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => setState(() {
@@ -4571,10 +4585,10 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
                 Expanded(
                   child: LText(
                     allIncluded ? '去掉全部' : '全部保留',
-                    style: const TextStyle(fontSize: 14, color: LcbColors.text),
+                    style: TextStyle(fontSize: 14, color: LcbColors.text),
                   ),
                 ),
-                const Icon(
+                Icon(
                   CupertinoIcons.chevron_right,
                   size: 15,
                   color: LcbColors.settingsQuiet,
@@ -4585,7 +4599,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
         ),
       ),
       for (final item in items) ...[
-        const Divider(height: 1, indent: 16, endIndent: 16, color: LcbColors.cardDivider),
+        Divider(height: 1, indent: 16, endIndent: 16, color: LcbColors.cardDivider),
         _BackupItemRow(
           item: item,
           included: !_excluded.contains(item.key),
@@ -4634,7 +4648,7 @@ class _BackupCategoryRow extends StatelessWidget {
                     children: [
                       LText(
                         title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                           color: LcbColors.text,
@@ -4643,7 +4657,7 @@ class _BackupCategoryRow extends StatelessWidget {
                       const SizedBox(height: 3),
                       LText(
                         subtitle,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
                           color: LcbColors.settingsQuiet,
                         ),
@@ -4722,7 +4736,7 @@ class _BackupItemRow extends StatelessWidget {
                         item.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w500,
                           color: LcbColors.text,
@@ -4733,7 +4747,7 @@ class _BackupItemRow extends StatelessWidget {
                         item.detail.isEmpty
                             ? item.sizeLabel
                             : '${item.sizeLabel} · ${item.detail}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
                           color: LcbColors.settingsQuiet,
                         ),
@@ -4900,8 +4914,8 @@ class _IconPacksSectionState extends State<_IconPacksSection> {
           const SizedBox(height: 12),
         ],
         if (_packs.isEmpty && _builtinIconCount == 0)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 10, vertical: 18),
+          Padding(
+padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 18),
             child: LText(
               '还没有图标包',
               style: TextStyle(fontSize: 14, color: LcbColors.settingsQuiet),
@@ -4932,7 +4946,7 @@ class _IconPacksSectionState extends State<_IconPacksSection> {
             child: LText(
               _message!,
               key: const ValueKey('icon-pack-message'),
-              style: const TextStyle(fontSize: 13, color: LcbColors.sysBlue),
+              style: TextStyle(fontSize: 13, color: LcbColors.sysBlue),
             ),
           ),
       ],
@@ -5196,7 +5210,7 @@ class _WidgetAddressDialogState extends State<_WidgetAddressDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: LcbDialogShell.titleGap),
-          const Text(
+          Text(
             '填写组件脚本（.js / .rex）的地址，也可以是列出多个组件地址的 JSON 仓库索引。'
             'REXENC 模块会提交到 Rex 解密服务自动处理。只安装来源可信的组件：组件可以访问网络。',
             style: TextStyle(
@@ -5351,7 +5365,7 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
           const SizedBox(height: 10),
           _field(label: '翻译成', controller: _lang),
           const SizedBox(height: 14),
-          const Text(
+          Text(
             'Key 只保存在本机，不进备份。内核自己画字幕时拿不到文字，AI 翻译要换成 MPV 或 Exo；本客户端用的就是 MPV。'
             '图形字幕（PGS、VobSub）是图片，没有文字可翻。内封字幕要等句子出现才翻，会晚一两秒；字幕文字会发给你配置的大模型服务。',
             style: TextStyle(fontSize: 11.5, color: LcbColors.textSecondary),

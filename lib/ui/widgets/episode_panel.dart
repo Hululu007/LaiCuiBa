@@ -135,8 +135,8 @@ class _EpisodePanelState extends State<EpisodePanel> {
             ),
           Flexible(
             child: visible.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 24),
+                ? Padding(
+padding: const EdgeInsets.symmetric(vertical: 24),
                     child: Center(
                       child: Text(
                         '没有匹配的剧集',

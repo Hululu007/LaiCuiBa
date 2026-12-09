@@ -154,7 +154,7 @@ List<_Group> _buildGroups({
   required String sourceName,
   required String sourceGroup,
 }) {
-  const builtins =
+  final builtins =
       <
         ({String id, String title, String subtitle, IconData icon, Color color})
       >[
@@ -329,8 +329,8 @@ class _DataSourcePickerState extends State<_DataSourcePicker> {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
           if (groups.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
+            Padding(
+padding: const EdgeInsets.symmetric(vertical: 48),
               child: Center(
                 child: Text(
                   '还没有可用的数据源，先在当前资源里加一个站点或导入组件仓库。',
@@ -348,7 +348,7 @@ class _DataSourcePickerState extends State<_DataSourcePicker> {
                 padding: const EdgeInsets.fromLTRB(4, 14, 4, 10),
                 child: Text(
                   group.label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     color: LcbColors.textSecondary,
                   ),
@@ -462,8 +462,8 @@ class _ViewConfigState extends State<_ViewConfig> {
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
       children: [
         const _ConfigLabel('预览'),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(2, 8, 2, 20),
+        Padding(
+padding: const EdgeInsets.fromLTRB(2, 8, 2, 20),
           child: Text(
             '没有内容',
             style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
@@ -489,8 +489,8 @@ class _ViewConfigState extends State<_ViewConfig> {
                 : GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => setState(() => _title.clear()),
-                    child: const Padding(
-                      padding: EdgeInsets.all(12),
+                    child: Padding(
+padding: const EdgeInsets.all(12),
                       child: Icon(
                         CupertinoIcons.xmark_circle_fill,
                         size: 16,
@@ -572,13 +572,13 @@ class _ViewAdjustCard extends StatelessWidget {
                 const Spacer(),
                 Text(
                   view.label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     color: LcbColors.textSecondary,
                   ),
                 ),
                 const SizedBox(width: 6),
-                const Icon(
+                Icon(
                   CupertinoIcons.chevron_right,
                   size: 15,
                   color: LcbColors.chevron,
@@ -754,7 +754,7 @@ class _BottomSheet extends StatelessWidget {
                       child: Text(
                         title,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                           color: LcbColors.text,
@@ -854,7 +854,7 @@ class _ViewChoice extends StatelessWidget {
         children: [
           Text(
             view.label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
               color: LcbColors.text,
@@ -863,7 +863,7 @@ class _ViewChoice extends StatelessWidget {
           const SizedBox(height: 3),
           Text(
             hint,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               color: LcbColors.textSecondary,
             ),
@@ -961,7 +961,7 @@ class _ConfigLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: const TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
+    style: TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
   );
 }
 
@@ -985,10 +985,10 @@ class _ConfigRow extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 14, color: LcbColors.text),
+            style: TextStyle(fontSize: 14, color: LcbColors.text),
           ),
           const Spacer(),
-          const Icon(
+          Icon(
             CupertinoIcons.chevron_right,
             size: 15,
             color: LcbColors.chevron,
@@ -1052,7 +1052,7 @@ class _SourceCard extends StatelessWidget {
                       children: [
                         Text(
                           entry.title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                             color: LcbColors.text,
@@ -1063,7 +1063,7 @@ class _SourceCard extends StatelessWidget {
                             entry.subtitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11.5,
                               color: LcbColors.textSecondary,
                             ),
@@ -1100,7 +1100,7 @@ class _SourceCard extends StatelessWidget {
                       Expanded(
                         child: Text(
                           child.title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13.5,
                             color: LcbColors.text,
                           ),

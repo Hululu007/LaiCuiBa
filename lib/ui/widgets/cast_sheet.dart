@@ -75,10 +75,10 @@ class _CastSheetState extends State<_CastSheet> {
               else if (_error != null)
                 Text(
                   _error!,
-                  style: const TextStyle(fontSize: 13, color: LcbColors.sysRed),
+                  style: TextStyle(fontSize: 13, color: LcbColors.sysRed),
                 )
               else if (_devices.isEmpty)
-                const Text(
+                Text(
                   '没有找到设备。请确认电视/盒子和手机连着同一个 Wi-Fi，并已打开 DLNA（多屏互动、无线投屏）功能。',
                   style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
                 )

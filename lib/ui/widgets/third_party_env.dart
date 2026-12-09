@@ -135,7 +135,7 @@ class _Divider extends StatelessWidget {
   const _Divider();
 
   @override
-  Widget build(BuildContext context) => const Divider(
+  Widget build(BuildContext context) => Divider(
         height: 1,
         thickness: 1,
         indent: 66,
@@ -154,7 +154,7 @@ class _Note extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
         child: LText(
           text,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12.5,
             height: 1.55,
             color: LcbColors.settingsQuiet,
@@ -198,7 +198,7 @@ class _BareRow extends StatelessWidget {
                 children: [
                   LText(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
@@ -210,7 +210,7 @@ class _BareRow extends StatelessWidget {
                       subtitle!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         color: LcbColors.settingsQuiet,
                       ),
@@ -223,7 +223,7 @@ class _BareRow extends StatelessWidget {
               const SizedBox(width: 12),
               LText(
                 value!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14.5,
                   color: LcbColors.settingsQuiet,
                 ),
@@ -235,8 +235,8 @@ class _BareRow extends StatelessWidget {
                 child: _EnvSwitch(value: toggle!),
               )
             else if (onTap != null)
-              const Padding(
-                padding: EdgeInsets.only(left: 4),
+              Padding(
+padding: const EdgeInsets.only(left: 4),
                 child: Icon(
                   CupertinoIcons.chevron_forward,
                   size: 17,

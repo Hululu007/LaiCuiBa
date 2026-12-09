@@ -252,11 +252,11 @@ class LcbDialogField extends StatelessWidget {
         autofocus: autofocus,
         onChanged: onChanged,
         cursorColor: LcbColors.primary,
-        style: const TextStyle(fontSize: 14, height: 1.3, color: LcbColors.text),
+        style: TextStyle(fontSize: 14, height: 1.3, color: LcbColors.text),
         decoration: InputDecoration(
           isDense: true,
           hintText: hint,
-          hintStyle: const TextStyle(
+          hintStyle: TextStyle(
             fontSize: 14,
             color: LcbColors.textTertiary,
           ),
@@ -285,19 +285,24 @@ class LcbDialogField extends StatelessWidget {
 /// 1.1.9 表单按钮下方的两行说明：11.5px、`#6E6E73`、居中。
 /// 原版把说明放在按钮下面而不是上面，文字本身也是 settings 行注的颜色。
 class LcbDialogNote extends StatelessWidget {
+  /// [color] 是可空以避开 const 默认值限制；null 时在 build 里取当前主题的
+  /// settingsQuiet，深色模式下自动跟随。
   const LcbDialogNote({
     super.key,
     required this.text,
-    this.color = LcbColors.settingsQuiet,
+    this.color,
   });
 
   final String text;
-  final Color color;
+  final Color? color;
+
+  /// 实际生效色；null 时取当前主题的 settingsQuiet。
+  Color get effectiveColor => color ?? LcbColors.settingsQuiet;
 
   @override
   Widget build(BuildContext context) => Text(
     text,
     textAlign: TextAlign.center,
-    style: TextStyle(fontSize: 11.5, height: 1.5, color: color),
+    style: TextStyle(fontSize: 11.5, height: 1.5, color: effectiveColor),
   );
 }

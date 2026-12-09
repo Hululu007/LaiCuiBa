@@ -121,7 +121,7 @@ class _BackupDialogState extends State<_BackupDialog> {
             Text(
                 '备份包含源与站点开关、收藏、观看历史和设置。'
                 '文件保存在 ${LcbBackup.directory().path}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   height: 1.45,
                   color: LcbColors.textSecondary,
@@ -141,7 +141,7 @@ class _BackupDialogState extends State<_BackupDialog> {
                     '${widget.store.siteCount} 个站点 · '
                     '${widget.store.favorites.length} 条收藏 · '
                     '${widget.store.history.length} 条历史',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: LcbColors.textTertiary,
                     ),
@@ -152,7 +152,7 @@ class _BackupDialogState extends State<_BackupDialog> {
                 const SizedBox(height: 10),
                 Text(
                   _error!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     color: LcbColors.sysRed,
                   ),
@@ -180,7 +180,7 @@ class _BackupDialogState extends State<_BackupDialog> {
                         ),
                       )
                     : files.isEmpty
-                    ? const Center(
+                    ? Center(
                         child: Text(
                           '还没有备份',
                           style: TextStyle(
@@ -193,7 +193,7 @@ class _BackupDialogState extends State<_BackupDialog> {
                         shrinkWrap: true,
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         itemCount: files.length,
-                        separatorBuilder: (_, _) => const Divider(
+                        separatorBuilder: (_, _) => Divider(
                           height: 1,
                           indent: 12,
                           endIndent: 12,
@@ -245,7 +245,7 @@ class _FileRowState extends State<_FileRow> {
         padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
         child: Row(
           children: [
-            const Icon(
+            Icon(
               CupertinoIcons.archivebox,
               size: 16,
               color: LcbColors.textSecondary,
@@ -259,7 +259,7 @@ class _FileRowState extends State<_FileRow> {
                     file.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
@@ -268,7 +268,7 @@ class _FileRowState extends State<_FileRow> {
                   const SizedBox(height: 2),
                   Text(
                     '${_formatTime(file.modified)} · ${file.sizeLabel}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       color: LcbColors.textTertiary,
                     ),
@@ -292,7 +292,7 @@ class _FileRowState extends State<_FileRow> {
               iconSize: 15,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints.tightFor(width: 26, height: 26),
-              icon: const Icon(
+              icon: Icon(
                 CupertinoIcons.trash,
                 color: LcbColors.textSecondary,
               ),

@@ -183,7 +183,7 @@ class _HomeBrowseBarState extends State<HomeBrowseBar> {
           ),
           child: Row(
             children: [
-              const Icon(
+              Icon(
                 CupertinoIcons.exclamationmark_circle,
                 size: 15,
                 color: LcbColors.textTertiary,
@@ -194,7 +194,7 @@ class _HomeBrowseBarState extends State<HomeBrowseBar> {
                   _error!,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     color: LcbColors.textSecondary,
                   ),
@@ -240,9 +240,9 @@ class _HomeBrowseBarState extends State<HomeBrowseBar> {
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Text(
+              Text(
                 '分类:',
-                key: ValueKey('home-browse-label'),
+key: const ValueKey('home-browse-label'),
                 style: TextStyle(
                   fontSize: 12.5,
                   color: LcbColors.settingsQuiet,

@@ -89,8 +89,8 @@ class _SectionViewWidgetState extends State<SectionViewWidget> {
           ),
         if (_section.showTitle) const SizedBox(height: 12),
         if (items.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(
+          Padding(
+padding: const EdgeInsets.symmetric(
               horizontal: LcbMetrics.pagePadding,
               vertical: 18,
             ),
@@ -197,14 +197,14 @@ class _SectionViewWidgetState extends State<SectionViewWidget> {
                         width: 56,
                         height: 78,
                         child: item.image == null || item.image!.isEmpty
-                            ? const Icon(
+                            ? Icon(
                                 CupertinoIcons.photo,
                                 color: LcbColors.textTertiary,
                               )
                             : Image.network(
                                 item.image!,
                                 fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) => const Icon(
+                                errorBuilder: (_, _, _) => Icon(
                                   CupertinoIcons.photo,
                                   color: LcbColors.textTertiary,
                                 ),
@@ -218,7 +218,7 @@ class _SectionViewWidgetState extends State<SectionViewWidget> {
                         children: [
                           Text.rich(
                             TextSpan(
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
                                 color: LcbColors.text,
@@ -228,7 +228,7 @@ class _SectionViewWidgetState extends State<SectionViewWidget> {
                                 if (_section.showYear && item.year != null)
                                   TextSpan(
                                     text: ' · ${item.year}',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w400,
                                       color: LcbColors.textSecondary,
@@ -242,7 +242,7 @@ class _SectionViewWidgetState extends State<SectionViewWidget> {
                           if (item.subtitle != null && item.subtitle!.isNotEmpty)
                             Text(
                               item.subtitle!,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 color: LcbColors.textSecondary,
                               ),

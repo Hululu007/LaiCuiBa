@@ -93,7 +93,7 @@ class _PlaybackLogsDialogState extends State<_PlaybackLogsDialog> {
                   ],
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   '每次播放单独存一个日志文件；最多保留 20 个、合计不超过 50 MB，'
                   '每个不超过 8 MB。日志只记地址的主机和路径，不记账号、密钥等参数。',
                   style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
@@ -102,7 +102,7 @@ class _PlaybackLogsDialogState extends State<_PlaybackLogsDialog> {
                 SizedBox(
                   height: 280,
                   child: _files.isEmpty
-                      ? const Center(
+                      ? Center(
                           child: Text(
                             '还没有播放日志',
                             style: TextStyle(color: LcbColors.textSecondary),
@@ -132,7 +132,7 @@ class _PlaybackLogsDialogState extends State<_PlaybackLogsDialog> {
                   const SizedBox(height: 8),
                   Text(
                     _message!,
-                    style: const TextStyle(fontSize: 12, color: LcbColors.textSecondary),
+                    style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
                   ),
                 ],
                 const SizedBox(height: 12),

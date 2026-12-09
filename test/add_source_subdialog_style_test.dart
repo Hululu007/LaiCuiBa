@@ -89,7 +89,8 @@ void main() {
         greaterThan(tester.getRect(find.byType(LcbDialogButton)).bottom),
         reason: '说明文字必须在按钮下方',
       );
-      expect(tester.widget<LcbDialogNote>(note).color, LcbColors.settingsQuiet);
+      expect(tester.widget<LcbDialogNote>(note).effectiveColor,
+          LcbColors.settingsQuiet);
     }
   }
 

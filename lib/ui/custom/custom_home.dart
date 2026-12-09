@@ -27,7 +27,7 @@ class _CustomHomePageState extends State<CustomHomePage> {
     final store = StoreScope.of(context);
     final page = WidgetCenter.page(store, widget.pageId);
     if (page == null) {
-      return const Center(
+      return Center(
         child: Text(
           '这个页面已经被删除，请在首页左上角换回资源自己的首页',
           style: TextStyle(fontSize: 14, color: LcbColors.textSecondary),
@@ -48,8 +48,8 @@ class _CustomHomePageState extends State<CustomHomePage> {
             const SizedBox(height: 22),
           ],
           if (page.sections.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 60),
+            Padding(
+padding: const EdgeInsets.symmetric(vertical: 60),
               child: Center(
                 child: Text(
                   '这个页面还没有组件',
@@ -122,7 +122,7 @@ class _CustomCarouselState extends State<_CustomCarousel> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('轮播图：${data.error}',
-                    style: const TextStyle(fontSize: 13, color: LcbColors.textSecondary)),
+                    style: TextStyle(fontSize: 13, color: LcbColors.textSecondary)),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: _retry,
@@ -196,7 +196,7 @@ class _CustomSectionState extends State<_CustomSection> {
               children: [
                 Text(
                   '${data.error}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     color: LcbColors.textSecondary,
                   ),

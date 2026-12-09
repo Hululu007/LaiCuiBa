@@ -32,7 +32,7 @@ class SectionHeader extends StatelessWidget {
         // headline uses.
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: LcbText.body,
             fontSize: 18,
             fontWeight: FontWeight.w700,
@@ -200,7 +200,7 @@ class _LandscapeCardState extends State<LandscapeCard> {
                       widget.item.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
                         height: 1.43,
                         fontWeight: FontWeight.w500,
@@ -214,7 +214,7 @@ class _LandscapeCardState extends State<LandscapeCard> {
                   '${widget.episodeLabel} · 看到 ${widget.positionLabel}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     height: 1.33,
                     color: LcbColors.textSecondary,
@@ -365,7 +365,7 @@ class _PosterCardState extends State<PosterCard> {
                     height: 20,
                     child: Text.rich(
                       TextSpan(
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 14,
                           height: 1.43,
                           fontWeight: FontWeight.w500,
@@ -376,7 +376,7 @@ class _PosterCardState extends State<PosterCard> {
                           if (widget.showYear && widget.item.year != null)
                             TextSpan(
                               text: ' · ${widget.item.year}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w400,
                                 color: LcbColors.textSecondary,

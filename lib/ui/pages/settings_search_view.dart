@@ -77,7 +77,7 @@ class _SettingsSearchViewState extends State<SettingsSearchView> {
           child: Row(
             children: [
               const SizedBox(width: 12),
-              const Icon(
+              Icon(
                 CupertinoIcons.search,
                 size: 17,
                 color: LcbColors.textSecondary,
@@ -93,7 +93,7 @@ class _SettingsSearchViewState extends State<SettingsSearchView> {
                     border: InputBorder.none,
                     isDense: true,
                   ),
-                  style: const TextStyle(fontSize: 14, color: LcbColors.text),
+                  style: TextStyle(fontSize: 14, color: LcbColors.text),
                   onChanged: (v) => setState(() => _query = v.trim()),
                 ),
               ),
@@ -104,8 +104,8 @@ class _SettingsSearchViewState extends State<SettingsSearchView> {
                     _controller.clear();
                     setState(() => _query = '');
                   },
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 10),
+                  child: Padding(
+padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: Icon(
                       CupertinoIcons.clear_circled_solid,
                       size: 16,
@@ -124,7 +124,7 @@ class _SettingsSearchViewState extends State<SettingsSearchView> {
           child: Text(
             '${results.length} 个结果',
             key: const ValueKey('settings-search-count'),
-            style: const TextStyle(fontSize: 12, color: LcbColors.settingsQuiet),
+            style: TextStyle(fontSize: 12, color: LcbColors.settingsQuiet),
           ),
         ),
         const SizedBox(height: 10),
@@ -181,7 +181,7 @@ class _SettingsSearchResult extends StatelessWidget {
                 children: [
                   Text(
                     entry.title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w500,
                       color: LcbColors.text,
@@ -190,7 +190,7 @@ class _SettingsSearchResult extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     entry.path,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: LcbColors.settingsQuiet,
                     ),
@@ -198,7 +198,7 @@ class _SettingsSearchResult extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(
+            Icon(
               CupertinoIcons.chevron_right,
               size: 16,
               color: LcbColors.textTertiary,

@@ -572,7 +572,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                   // ignore: prefer_const_constructors
                   Text(
                     '当前 ${LcbAppInfo.version}（${LcbAppInfo.build}）',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: LcbColors.settingsVersion,
                     ),
@@ -584,7 +584,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                     const SizedBox(height: 8),
                     Text(
                       downloadHintFor(platform),
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 12, color: LcbColors.settingsQuiet),
                     ),
                     const SizedBox(height: 14),

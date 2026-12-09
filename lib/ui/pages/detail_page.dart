@@ -813,7 +813,7 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 20,
         fontWeight: FontWeight.w700,
         color: LcbColors.text,
@@ -883,7 +883,7 @@ class _EpisodeHeader extends StatelessWidget {
               const SizedBox(width: 10),
               Text(
                 '共 $total 集',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   color: LcbColors.textSecondary,
                 ),
@@ -1003,7 +1003,7 @@ class _EpisodeHeader extends StatelessWidget {
               const SizedBox(width: 17),
               Text(
                 '共 $total 集',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   color: LcbColors.textSecondary,
                 ),
@@ -1243,7 +1243,7 @@ class _CastRail extends StatelessWidget {
                 Container(
                   width: 72,
                   height: 72,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     color: LcbColors.card,
                     shape: BoxShape.circle,
                   ),
@@ -1263,7 +1263,7 @@ class _CastRail extends StatelessWidget {
                       name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         height: 1.0,
                         fontWeight: FontWeight.w600,
@@ -1299,7 +1299,7 @@ class _CategoryRow extends StatelessWidget {
             ),
             child: Text(
               c,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 height: 1.3,
                 color: LcbColors.text,
@@ -1380,10 +1380,10 @@ class _LineChipState extends State<_LineChip> {
           const SizedBox(width: 5),
           Text(
             _label,
-            style: const TextStyle(fontSize: 12.5, color: LcbColors.text),
+            style: TextStyle(fontSize: 12.5, color: LcbColors.text),
           ),
           const SizedBox(width: 3),
-          const Icon(
+          Icon(
             CupertinoIcons.chevron_compact_down,
             size: 12,
             color: LcbColors.textSecondary,
@@ -1472,11 +1472,11 @@ class _FilterChip extends StatelessWidget {
               const SizedBox(width: 5),
               Text(
                 label,
-                style: const TextStyle(fontSize: 12.5, color: LcbColors.text),
+                style: TextStyle(fontSize: 12.5, color: LcbColors.text),
               ),
               if (caret) ...[
                 const SizedBox(width: 3),
-                const Icon(
+                Icon(
                   CupertinoIcons.chevron_compact_down,
                   size: 12,
                   color: LcbColors.textSecondary,

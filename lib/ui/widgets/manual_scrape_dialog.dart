@@ -169,8 +169,8 @@ class _ManualScrapeDialogState extends State<_ManualScrapeDialog> {
                   : GestureDetector(
                       key: manualScrapeClearKey,
                       onTap: () => setState(() => _search.clear()),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 12),
+                      child: Padding(
+padding: const EdgeInsets.symmetric(horizontal: 12),
                         child: Icon(
                           CupertinoIcons.xmark_circle_fill,
                           size: 16,
@@ -219,7 +219,7 @@ class _ManualScrapeDialogState extends State<_ManualScrapeDialog> {
                         child: Text(
                           _message!,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             color: LcbColors.textSecondary,
                           ),

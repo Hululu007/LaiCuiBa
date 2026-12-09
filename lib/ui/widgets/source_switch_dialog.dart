@@ -184,7 +184,7 @@ class _SourceSwitchDialogState extends State<SourceSwitchDialog> {
             // original's 切换资源 sheet is just the resource list.
             if (!isSource) ...[
               const SizedBox(height: 10),
-              const Text(
+              Text(
                 '只记住当前资源的首页选择，重启后保留。TMDB 和自定义组件里的条目会在当前资源中搜索；原平台与分类仍可随时切回。',
                 style: TextStyle(
                   fontSize: 11,
@@ -265,7 +265,7 @@ class _SearchField extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(
+          Icon(
             CupertinoIcons.search,
             size: 14,
             color: LcbColors.textTertiary,
@@ -275,13 +275,13 @@ class _SearchField extends StatelessWidget {
             child: TextField(
               controller: controller,
               onChanged: onChanged,
-              style: const TextStyle(fontSize: 13, color: LcbColors.text),
+              style: TextStyle(fontSize: 13, color: LcbColors.text),
               cursorHeight: 15,
               decoration: InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
                 hintText: hint,
-                hintStyle: const TextStyle(
+                hintStyle: TextStyle(
                   fontSize: 13,
                   color: LcbColors.textTertiary,
                 ),
@@ -308,7 +308,7 @@ class _SourceList extends StatelessWidget {
         .where((source) => needle.isEmpty || source.name.contains(needle))
         .toList();
     if (sources.isEmpty) {
-      return const Center(
+      return Center(
         child: Text(
           '没有匹配的资源',
           style: TextStyle(fontSize: 13, color: LcbColors.textTertiary),
@@ -367,7 +367,7 @@ class _SourceList extends StatelessWidget {
                         source.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                           height: 1.0,
@@ -377,7 +377,7 @@ class _SourceList extends StatelessWidget {
                       const SizedBox(height: 6),
                       Text(
                         sites == 0 ? kind : '$kind · $sites 个站点',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           height: 1.0,
                           color: LcbColors.settingsQuiet,
@@ -474,8 +474,8 @@ class _PlatformList extends StatelessWidget {
         ],
         const SizedBox(height: 16),
         // TMDB 分组：标题 + 副标题 + 站点列表
-        const Padding(
-          padding: EdgeInsets.only(left: 2),
+        Padding(
+padding: const EdgeInsets.only(left: 2),
           child: Text(
             'TMDB',
             style: TextStyle(
@@ -486,8 +486,8 @@ class _PlatformList extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 2),
-        const Padding(
-          padding: EdgeInsets.only(left: 2),
+        Padding(
+padding: const EdgeInsets.only(left: 2),
           child: Text(
             '趋势、电影与剧集推荐',
             style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
@@ -495,8 +495,8 @@ class _PlatformList extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         if (sites.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 20),
+          Padding(
+padding: const EdgeInsets.symmetric(vertical: 20),
             child: Center(
               child: Text(
                 '这个资源没有可切换的站点',
@@ -572,7 +572,7 @@ class _GroupCard extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
@@ -583,7 +583,7 @@ class _GroupCard extends StatelessWidget {
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       color: LcbColors.textTertiary,
                     ),
@@ -706,7 +706,7 @@ class _SiteRows extends StatelessWidget {
               ),
             ),
           ),
-          const Divider(height: 1, color: LcbColors.cardDivider),
+          Divider(height: 1, color: LcbColors.cardDivider),
         ],
       ],
     );

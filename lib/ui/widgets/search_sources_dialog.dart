@@ -98,7 +98,7 @@ class _SearchSourcesDialog extends StatelessWidget {
                           const SizedBox(height: 10),
                         ],
                         const SizedBox(height: 2),
-                        const Text(
+                        Text(
                           '点资源加入或取消，可同时选多个，也可以整组全选；网络挂载只能单独搜索。',
                           style: TextStyle(
                             fontSize: 12.5,
@@ -126,11 +126,11 @@ class _NoSearchableSources extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Column(
+    return Column(
       children: [
-        SizedBox(height: 150),
+        const SizedBox(height: 150),
         Icon(CupertinoIcons.tray_2, size: 32, color: LcbColors.settingsQuiet),
-        SizedBox(height: 14),
+        const SizedBox(height: 14),
         Text(
           '还没有可搜索的影视资源',
           style: TextStyle(
@@ -139,7 +139,7 @@ class _NoSearchableSources extends StatelessWidget {
             color: LcbColors.text,
           ),
         ),
-        SizedBox(height: 8),
+        const SizedBox(height: 8),
         Text(
           '直播频道不支持按片名搜索，请先添加影视资源。',
           style: TextStyle(fontSize: 12.5, color: LcbColors.settingsQuiet),
@@ -158,7 +158,7 @@ class _TitleBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Text(
+        Text(
           '搜索哪些资源',
           style: TextStyle(
             fontSize: 17,
@@ -189,7 +189,7 @@ class _CircleButton extends StatelessWidget {
         child: Container(
           width: 28,
           height: 28,
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: LcbColors.card,
             shape: BoxShape.circle,
           ),
@@ -239,7 +239,7 @@ class _ClearAllPill extends StatelessWidget {
               const SizedBox(width: 7),
               Text(
                 allSelected ? '取消全部' : '选择全部',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
                   height: 1.0,
@@ -316,7 +316,7 @@ class _SourceRow extends StatelessWidget {
                       source.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
                         height: 1.0,
@@ -328,7 +328,7 @@ class _SourceRow extends StatelessWidget {
                       // Naming the site count tells the user what ticking this
                       // source actually widens the search to.
                       _subtitleFor(source),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         height: 1.0,
                         color: LcbColors.settingsQuiet,

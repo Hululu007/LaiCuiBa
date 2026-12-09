@@ -466,7 +466,7 @@ class _StaleRailsNote extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(
+          Icon(
             CupertinoIcons.exclamationmark_circle,
             size: 15,
             color: LcbColors.textTertiary,
@@ -477,7 +477,7 @@ class _StaleRailsNote extends StatelessWidget {
               '$who 这次没答上来（$message），下面是上次的片单',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
+              style: TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
             ),
           ),
           TextButton(
@@ -538,7 +538,7 @@ class HomeNotice extends StatelessWidget {
             const SizedBox(height: 16),
             LText(
               title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15,
                 color: LcbColors.textSecondary,
               ),
@@ -705,7 +705,7 @@ class _EmptyCatalogue extends StatelessWidget {
           children: [
             Text(
               '$name 的影片库里还没有内容',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15,
                 color: LcbColors.textSecondary,
               ),

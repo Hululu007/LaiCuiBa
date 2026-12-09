@@ -199,8 +199,8 @@ class _ManageFoldersDialogState extends State<_ManageFoldersDialog> {
         children: [
           const SizedBox(height: LcbDialogShell.titleGap),
           if (folders.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
+            Padding(
+padding: const EdgeInsets.symmetric(vertical: 24),
               child: Text(
                 '还没有收藏夹',
                 textAlign: TextAlign.center,
@@ -308,7 +308,7 @@ class _FolderRow extends StatelessWidget {
               folder.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: LcbColors.text,
@@ -319,15 +319,15 @@ class _FolderRow extends StatelessWidget {
           Text(
             '$count',
             key: manageFoldersCountKey,
-            style: const TextStyle(fontSize: 13, color: LcbColors.textSecondary),
+            style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
           ),
           const SizedBox(width: 8),
           GestureDetector(
             key: manageFoldersRenameKey,
             behavior: HitTestBehavior.opaque,
             onTap: onRename,
-            child: const Padding(
-              padding: EdgeInsets.all(4),
+            child: Padding(
+padding: const EdgeInsets.all(4),
               child: Icon(
                 CupertinoIcons.pencil,
                 size: 16,
@@ -340,8 +340,8 @@ class _FolderRow extends StatelessWidget {
             key: manageFoldersDeleteKey,
             behavior: HitTestBehavior.opaque,
             onTap: onDelete,
-            child: const Padding(
-              padding: EdgeInsets.all(4),
+            child: Padding(
+padding: const EdgeInsets.all(4),
               child: Icon(
                 CupertinoIcons.trash,
                 size: 16,

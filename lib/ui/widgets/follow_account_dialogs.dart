@@ -416,7 +416,7 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
               ),
             ),
             const SizedBox(height: 14),
-            const Text(
+            Text(
               '请在浏览器里登录（没有账号可以先注册），在倒计时结束前点授权。'
               '应用放在后台即可，授权后会自动完成登录。',
               style: TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),

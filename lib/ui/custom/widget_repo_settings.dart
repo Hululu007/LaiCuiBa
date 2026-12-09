@@ -180,13 +180,13 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
             child: Text(
               _notice!,
               key: const ValueKey('widget-repo-message'),
-              style: const TextStyle(fontSize: 12.5, color: LcbColors.sysBlue),
+              style: TextStyle(fontSize: 12.5, color: LcbColors.sysBlue),
             ),
           ),
         const SizedBox(height: 16),
         if (_repos.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          Padding(
+padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
             child: Text(
               '还没有导入组件仓库',
               style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
@@ -278,7 +278,7 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
                       width: 24,
                       height: 24,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const Icon(
+                      errorBuilder: (_, _, _) => Icon(
                         Icons.extension,
                         size: 18,
                         color: LcbColors.sysPurple,
@@ -294,7 +294,7 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
@@ -304,7 +304,7 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
                   ),
                   Text(
                     subtitle,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: LcbColors.textSecondary,
                     ),
@@ -317,7 +317,7 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
             if (value != null)
               Text(
                 value,
-                style: const TextStyle(fontSize: 12, color: LcbColors.sysBlue),
+                style: TextStyle(fontSize: 12, color: LcbColors.sysBlue),
               ),
           ],
         ),
@@ -353,7 +353,7 @@ class _LogsDialog extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
           ),
           child: lines.isEmpty
-              ? const Center(
+              ? Center(
                   child: Text(
                     '本次启动后组件还没有输出日志',
                     style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
@@ -381,7 +381,7 @@ class _Heading extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
     child: Text(
       text,
-      style: const TextStyle(fontSize: 13, color: LcbColors.settingsQuiet),
+      style: TextStyle(fontSize: 13, color: LcbColors.settingsQuiet),
     ),
   );
 }
@@ -422,7 +422,7 @@ class _AddressDialogState extends State<_AddressDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: LcbDialogShell.titleGap),
-          const Text(
+          Text(
             '填写组件脚本（.js / .rex）的地址，也可以是列出多个组件地址的 JSON 仓库索引。'
             'REXENC 模块会提交到 Rex 解密服务自动处理。只安装来源可信的组件：组件可以访问网络。',
             style: TextStyle(
@@ -631,7 +631,7 @@ class _ProxyDialogState extends State<_ProxyDialog> {
             obscure: true,
           ),
           const SizedBox(height: 14),
-          const Text(
+          Text(
             '只代理这个组件脚本发出的请求；支持 HTTP、HTTPS、SOCKS5 和账号密码。配置只保存在本机，不随备份或同步传输。\n电脑版的组件代理暂不支持 SOCKS5，请改用 HTTP 代理。',
             style: TextStyle(
               fontSize: 11.5,

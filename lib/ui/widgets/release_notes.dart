@@ -110,8 +110,8 @@ Widget releaseNotesView(String body) {
   final blocks = parseReleaseNotes(body);
   if (blocks.isEmpty) return const SizedBox.shrink();
 
-  const bodyStyle = TextStyle(fontSize: 13, color: LcbColors.text);
-  const headingStyle = TextStyle(
+  final bodyStyle = TextStyle(fontSize: 13, color: LcbColors.text);
+  final headingStyle = TextStyle(
     fontSize: 13,
     fontWeight: FontWeight.w700,
     color: LcbColors.text,
@@ -134,8 +134,8 @@ Widget releaseNotesView(String body) {
             ReleaseNoteKind.bullet => Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 7, right: 6),
+                  Padding(
+padding: const EdgeInsets.only(top: 7, right: 6),
                     child: Icon(Icons.circle, size: 4, color: LcbColors.text),
                   ),
                   Expanded(child: Text.rich(styled(block.text, bodyStyle))),

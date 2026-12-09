@@ -1,95 +1,296 @@
 import 'package:flutter/material.dart';
 
-/// Design tokens sampled from BieCuiLe 1.0.6 (Windows, light theme).
-abstract final class LcbColors {
-  static const page = Color(0xFFF5F5F7);
-  static const surface = Color(0xFFFFFFFF);
+/// A full set of design tokens for one brightness. Tokens were sampled from
+/// BieCuiLe 1.0.6 (Windows, light); the dark set is a standard-material dark
+/// interpretation (the original ships ThemeMode but no dark screenshot to
+/// sample, so exact dark values are a deliberate "beyond parity" design).
+@immutable
+class LcbPalette {
+  const LcbPalette({
+    required this.page,
+    required this.surface,
+    required this.primary,
+    required this.primaryDim,
+    required this.primaryContainer,
+    required this.onPrimaryContainer,
+    required this.text,
+    required this.textTitle,
+    required this.sidebarLabel,
+    required this.textSecondary,
+    required this.textTertiary,
+    required this.divider,
+    required this.searchFill,
+    required this.scoreGreen,
+    required this.hover,
+    required this.card,
+    required this.cardDivider,
+    required this.topBarBorder,
+    required this.chevron,
+    required this.switchOff,
+    required this.settingsVersion,
+    required this.sysIndigo,
+    required this.sysOrange,
+    required this.sysGreen,
+    required this.sysBlue,
+    required this.sysPink,
+    required this.sysPurple,
+    required this.sysTeal,
+    required this.sysGray,
+    required this.sysBlueDark,
+    required this.sysViolet,
+    required this.sysRed,
+    required this.sysSky,
+  });
 
-  /// 1.1.9 内置紫强调色。默认值精确对齐原版，未选强调色时全部主题色沿用
-  /// 这组常量，保证既有像素对齐零回归；切换强调色时由 [applyAccent] 派生。
+  final Color page;
+  final Color surface;
+  final Color primary;
+  final Color primaryDim;
+  final Color primaryContainer;
+  final Color onPrimaryContainer;
+  final Color text;
+  final Color textTitle;
+  final Color sidebarLabel;
+  final Color textSecondary;
+  final Color textTertiary;
+  final Color divider;
+  final Color searchFill;
+  final Color scoreGreen;
+  final Color hover;
+  final Color card;
+  final Color cardDivider;
+  final Color topBarBorder;
+  final Color chevron;
+  final Color switchOff;
+  final Color settingsVersion;
+  final Color sysIndigo;
+  final Color sysOrange;
+  final Color sysGreen;
+  final Color sysBlue;
+  final Color sysPink;
+  final Color sysPurple;
+  final Color sysTeal;
+  final Color sysGray;
+  final Color sysBlueDark;
+  final Color sysViolet;
+  final Color sysRed;
+  final Color sysSky;
+
+  /// Returns a copy with the primary family derived from [argb] (0 = keep the
+  /// palette's built-in primary). Light: dim blends toward grey, container
+  /// toward white. Dark: primary is lifted for contrast, container toward the
+  /// dark surface — tuned to keep the same relationships as the light set.
+  LcbPalette withAccent(int argb) {
+    if (argb == 0) return this;
+    final color = Color(argb);
+    final dark = surface.computeLuminance() < 0.2;
+    final dim = Color.lerp(
+      color,
+      Color(dark ? 0xFFB0B0B6 : 0xFF8A8A8F),
+      0.35,
+    ) ?? color;
+    return copyWith(
+      primary: color,
+      primaryDim: dim,
+      primaryContainer: Color.lerp(
+        color,
+        dark ? const Color(0xFF1C1C1E) : Colors.white,
+        dark ? 0.78 : 0.9,
+      ) ?? color,
+      onPrimaryContainer: dim,
+    );
+  }
+
+  LcbPalette copyWith({
+    Color? primary,
+    Color? primaryDim,
+    Color? primaryContainer,
+    Color? onPrimaryContainer,
+  }) =>
+      LcbPalette(
+        page: page,
+        surface: surface,
+        primary: primary ?? this.primary,
+        primaryDim: primaryDim ?? this.primaryDim,
+        primaryContainer: primaryContainer ?? this.primaryContainer,
+        onPrimaryContainer: onPrimaryContainer ?? this.onPrimaryContainer,
+        text: text,
+        textTitle: textTitle,
+        sidebarLabel: sidebarLabel,
+        textSecondary: textSecondary,
+        textTertiary: textTertiary,
+        divider: divider,
+        searchFill: searchFill,
+        scoreGreen: scoreGreen,
+        hover: hover,
+        card: card,
+        cardDivider: cardDivider,
+        topBarBorder: topBarBorder,
+        chevron: chevron,
+        switchOff: switchOff,
+        settingsVersion: settingsVersion,
+        sysIndigo: sysIndigo,
+        sysOrange: sysOrange,
+        sysGreen: sysGreen,
+        sysBlue: sysBlue,
+        sysPink: sysPink,
+        sysPurple: sysPurple,
+        sysTeal: sysTeal,
+        sysGray: sysGray,
+        sysBlueDark: sysBlueDark,
+        sysViolet: sysViolet,
+        sysRed: sysRed,
+        sysSky: sysSky,
+      );
+}
+
+/// Exact light tokens sampled from the original — the default, so every
+/// existing pixel-aligned screen is unchanged until the user picks another mode.
+const lightPalette = LcbPalette(
+  page: Color(0xFFF5F5F7),
+  surface: Color(0xFFFFFFFF),
+  primary: Color(0xFF7B68EE),
+  primaryDim: Color(0xFF9186C2),
+  primaryContainer: Color(0xFFE7E5F0),
+  onPrimaryContainer: Color(0xFF9186C2),
+  text: Color(0xFF1C1C1E),
+  textTitle: Color(0xFF6E6E73),
+  sidebarLabel: Color(0xFF98989D),
+  textSecondary: Color(0xFF8A8A8F),
+  textTertiary: Color(0xFFB0B0B6),
+  divider: Color(0xFFE9E9EC),
+  searchFill: Color(0xFFEFEFF2),
+  scoreGreen: Color(0xFF00B51D),
+  hover: Color(0xFFEDECF2),
+  card: Color(0xFFF6F6F8),
+  cardDivider: Color(0xFFF0F0F3),
+  topBarBorder: Color(0xFFE5E5EA),
+  chevron: Color(0xFFC7C7CC),
+  switchOff: Color(0xFFE2E2E2),
+  settingsVersion: Color(0xFFB3B3B6),
+  sysIndigo: Color(0xFF5856D6),
+  sysOrange: Color(0xFFFF9500),
+  sysGreen: Color(0xFF34C759),
+  sysBlue: Color(0xFF007AFF),
+  sysPink: Color(0xFFFF2D55),
+  sysPurple: Color(0xFFAF52DE),
+  sysTeal: Color(0xFF32ADE6),
+  sysGray: Color(0xFF8E8E93),
+  sysBlueDark: Color(0xFF3478F6),
+  sysViolet: Color(0xFF8E5CF7),
+  sysRed: Color(0xFFFF3B30),
+  sysSky: Color(0xFF12B7F5),
+);
+
+/// Standard-material dark interpretation. Surface hierarchy is inverted
+/// (page darkest, cards progressively lighter), system icon colours are lifted
+/// for contrast on dark backgrounds, and text roles collapse toward white.
+const darkPalette = LcbPalette(
+  page: Color(0xFF000000),
+  surface: Color(0xFF1C1C1E),
+  primary: Color(0xFF9B8AFF),
+  primaryDim: Color(0xFFB0A6D9),
+  primaryContainer: Color(0xFF393253),
+  onPrimaryContainer: Color(0xFFD7D1EE),
+  text: Color(0xFFF5F5F7),
+  textTitle: Color(0xFF98989D),
+  sidebarLabel: Color(0xFF8E8E93),
+  textSecondary: Color(0xFFA1A1A6),
+  textTertiary: Color(0xFF6E6E73),
+  divider: Color(0xFF38383A),
+  searchFill: Color(0xFF2C2C2E),
+  scoreGreen: Color(0xFF30D158),
+  hover: Color(0xFF3A3A3C),
+  card: Color(0xFF2C2C2E),
+  cardDivider: Color(0xFF3A3A3C),
+  topBarBorder: Color(0xFF3A3A3C),
+  chevron: Color(0xFF6E6E73),
+  switchOff: Color(0xFF39393D),
+  settingsVersion: Color(0xFF6E6E73),
+  sysIndigo: Color(0xFF7D7BFF),
+  sysOrange: Color(0xFFFF9F0A),
+  sysGreen: Color(0xFF30D158),
+  sysBlue: Color(0xFF0A84FF),
+  sysPink: Color(0xFFFF375F),
+  sysPurple: Color(0xFFBF5AF2),
+  sysTeal: Color(0xFF64D2FF),
+  sysGray: Color(0xFF98989D),
+  sysBlueDark: Color(0xFF409CFF),
+  sysViolet: Color(0xFFA77BFF),
+  sysRed: Color(0xFFFF453A),
+  sysSky: Color(0xFF64D2FF),
+);
+
+/// Design tokens, resolved at runtime from the active [LcbPalette]. All reads
+/// are getters so a theme-mode or accent change recolors every widget on the
+/// next rebuild; the built-in light values are byte-identical to the original.
+abstract final class LcbColors {
+  static LcbPalette _active = lightPalette;
+
+  static LcbPalette get activePalette => _active;
+  static bool get isDark => _active.surface.computeLuminance() < 0.2;
+
+  /// Built-in violet constants (light baseline) kept for callers that need a
+  /// stable value (tests, the accent dialog's default swatch).
   static const primaryBuiltin = Color(0xFF7B68EE);
   static const primaryDimBuiltin = Color(0xFF9186C2);
   static const primaryContainerBuiltin = Color(0xFFE7E5F0);
   static const onPrimaryContainerBuiltin = primaryDimBuiltin;
 
-  static Color _primary = primaryBuiltin;
-  static Color _primaryDim = primaryDimBuiltin;
-  static Color _primaryContainer = primaryContainerBuiltin;
-  static Color _onPrimaryContainer = onPrimaryContainerBuiltin;
-
-  static Color get primary => _primary;
-  static Color get primaryDim => _primaryDim;
-  static Color get primaryContainer => _primaryContainer;
-  static Color get onPrimaryContainer => _onPrimaryContainer;
-
-  /// 按 AppSettings.customAccent 刷新全局主题色板。0 表示未设置 → 恢复内置紫。
-  /// 选中色时按内置紫族的相对关系派生 dim/container，保持整套配色协调。
-  /// 切换由 AppStore 通知驱动整棵 widget 树重建，故 getter 无需额外失效机制。
-  static void applyAccent(int argb) {
-    if (argb == 0) {
-      _primary = primaryBuiltin;
-      _primaryDim = primaryDimBuiltin;
-      _primaryContainer = primaryContainerBuiltin;
-      _onPrimaryContainer = onPrimaryContainerBuiltin;
-      return;
-    }
-    final color = Color(argb);
-    _primary = color;
-    _primaryDim = Color.lerp(color, const Color(0xFF8A8A8F), 0.35) ?? color;
-    _primaryContainer = Color.lerp(color, Colors.white, 0.9) ?? color;
-    _onPrimaryContainer = _primaryDim;
+  /// Resolves the whole palette from theme mode + platform brightness + accent.
+  /// [themeMode] is one of 'light' / 'dark' / 'system'; 'system' follows
+  /// [platformBrightness]. [accent] is AppSettings.customAccent ARGB (0 = built-in).
+  static void applyTheme({
+    String themeMode = 'system',
+    Brightness platformBrightness = Brightness.light,
+    int accent = 0,
+  }) {
+    final dark = themeMode == 'dark' ||
+        (themeMode != 'light' && platformBrightness == Brightness.dark);
+    _active = (dark ? darkPalette : lightPalette).withAccent(accent);
   }
 
-  static const text = Color(0xFF1C1C1E);
-  static const textTitle = Color(0xFF6E6E73);
-  /// Slightly darker than [textTertiary]: the sidebar's group captions sample
-  /// as #98989D, while settings captions really are #B0B0B6.
-  static const sidebarLabel = Color(0xFF98989D);
-  static const textSecondary = Color(0xFF8A8A8F);
-  static const textTertiary = Color(0xFFB0B0B6);
-  static const divider = Color(0xFFE9E9EC);
-  static const searchFill = Color(0xFFEFEFF2);
-  static const scoreGreen = Color(0xFF00B51D);
-  static const hover = Color(0xFFEDECF2);
+  /// Accent-only convenience used by existing callers/tests; keeps the current
+  /// brightness so applying an accent never flips the mode back to light.
+  static void applyAccent(int argb) {
+    final dark = isDark;
+    _active = (dark ? darkPalette : lightPalette).withAccent(argb);
+  }
 
-  // Settings surfaces, sampled from the original.
-  //
-  // Note the inversion against the sidebar: the page is pure white and the
-  // grouped cards are the grey element (#F6F6F8), not the other way round.
-  static const card = Color(0xFFF6F6F8);
-  static const cardDivider = Color(0xFFF0F0F3);
-  static const topBarBorder = Color(0xFFE5E5EA);
-  static const chevron = Color(0xFFC7C7CC);
-  static const switchOff = Color(0xFFE2E2E2);
-
-  /// Legacy name for [textTitle], kept as an alias so existing call sites keep
-  /// working. Settings captions, row subtitles, trailing values and chevrons
-  /// sample the same #6E6E73 as the search-page titles. New code should use
-  /// [textTitle] directly.
-  static const settingsQuiet = textTitle;
-
-  /// The version line under the settings list samples lighter than the row
-  /// captions: #B3B3B6.
-  static const settingsVersion = Color(0xFFB3B3B6);
-
-  /// Apple system palette used by the settings icons.
-  static const sysIndigo = Color(0xFF5856D6);
-  static const sysOrange = Color(0xFFFF9500);
-  static const sysGreen = Color(0xFF34C759);
-  static const sysBlue = Color(0xFF007AFF);
-  static const sysPink = Color(0xFFFF2D55);
-  static const sysPurple = Color(0xFFAF52DE);
-  static const sysTeal = Color(0xFF32ADE6);
-  static const sysGray = Color(0xFF8E8E93);
-  static const sysBlueDark = Color(0xFF3478F6);
-
-  /// One-off violet the original uses for AI 大模型; it is not in the system
-  /// palette, so it does not belong next to sysPurple.
-  static const sysViolet = Color(0xFF8E5CF7);
-
-  /// 联系我们 uses QQ's blue; sysRed is kept for other error callouts.
-  static const sysRed = Color(0xFFFF3B30);
-  static const sysSky = Color(0xFF12B7F5);
+  static Color get page => _active.page;
+  static Color get surface => _active.surface;
+  static Color get primary => _active.primary;
+  static Color get primaryDim => _active.primaryDim;
+  static Color get primaryContainer => _active.primaryContainer;
+  static Color get onPrimaryContainer => _active.onPrimaryContainer;
+  static Color get text => _active.text;
+  static Color get textTitle => _active.textTitle;
+  static Color get sidebarLabel => _active.sidebarLabel;
+  static Color get textSecondary => _active.textSecondary;
+  static Color get textTertiary => _active.textTertiary;
+  static Color get divider => _active.divider;
+  static Color get searchFill => _active.searchFill;
+  static Color get scoreGreen => _active.scoreGreen;
+  static Color get hover => _active.hover;
+  static Color get card => _active.card;
+  static Color get cardDivider => _active.cardDivider;
+  static Color get topBarBorder => _active.topBarBorder;
+  static Color get chevron => _active.chevron;
+  static Color get switchOff => _active.switchOff;
+  static Color get settingsQuiet => textTitle;
+  static Color get settingsVersion => _active.settingsVersion;
+  static Color get sysIndigo => _active.sysIndigo;
+  static Color get sysOrange => _active.sysOrange;
+  static Color get sysGreen => _active.sysGreen;
+  static Color get sysBlue => _active.sysBlue;
+  static Color get sysPink => _active.sysPink;
+  static Color get sysPurple => _active.sysPurple;
+  static Color get sysTeal => _active.sysTeal;
+  static Color get sysGray => _active.sysGray;
+  static Color get sysBlueDark => _active.sysBlueDark;
+  static Color get sysViolet => _active.sysViolet;
+  static Color get sysRed => _active.sysRed;
+  static Color get sysSky => _active.sysSky;
 }
 
 abstract final class LcbMetrics {
@@ -143,23 +344,43 @@ abstract final class LcbText {
   static const body = 'Microsoft YaHei UI';
 }
 
-/// [accent] 是 AppSettings.customAccent 的 ARGB；0 表示内置紫。传入时先落到
-/// 全局色板再取色，保证 ThemeData 与直接读 LcbColors 的 widget 用同一套值。
+/// Resolves [themeMode] ('light'/'dark'/'system') against [platformBrightness]
+/// to the concrete brightness the app should render with.
+Brightness resolvedBrightness(
+  String themeMode,
+  Brightness platformBrightness,
+) =>
+    themeMode == 'dark' ||
+            (themeMode != 'light' && platformBrightness == Brightness.dark)
+        ? Brightness.dark
+        : Brightness.light;
+
+/// [accent] is AppSettings.customAccent ARGB; 0 = built-in. [themeMode] is
+/// AppSettings.themeMode ('light'/'dark'/'system'); 'system' follows
+/// [platformBrightness]. The palette is applied before building so ThemeData
+/// and widgets that read LcbColors directly use the same resolved values.
 ThemeData buildBclTheme({
   double fontScale = 1.0,
   String? fontFamily,
   int accent = 0,
+  String themeMode = 'system',
+  Brightness platformBrightness = Brightness.light,
 }) {
-  LcbColors.applyAccent(accent);
+  LcbColors.applyTheme(
+    themeMode: themeMode,
+    platformBrightness: platformBrightness,
+    accent: accent,
+  );
+  final brightness = resolvedBrightness(themeMode, platformBrightness);
   final bodyFont = fontFamily?.trim().isNotEmpty == true
       ? fontFamily!.trim()
       : LcbText.body;
   final scheme = ColorScheme.fromSeed(
     seedColor: LcbColors.primary,
-    brightness: Brightness.light,
+    brightness: brightness,
   ).copyWith(
     primary: LcbColors.primary,
-    onPrimary: Colors.white,
+    onPrimary: brightness == Brightness.dark ? Colors.black : Colors.white,
     primaryContainer: LcbColors.primaryContainer,
     onPrimaryContainer: LcbColors.onPrimaryContainer,
     surface: LcbColors.surface,
@@ -167,7 +388,8 @@ ThemeData buildBclTheme({
     outlineVariant: LcbColors.divider,
   );
 
-  TextStyle body(double size, FontWeight weight, Color color, {double? height, double? spacing}) =>
+  TextStyle body(double size, FontWeight weight, Color color,
+          {double? height, double? spacing}) =>
       TextStyle(
         fontFamily: bodyFont,
         fontSize: size * fontScale,
@@ -180,7 +402,8 @@ ThemeData buildBclTheme({
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    scaffoldBackgroundColor: LcbColors.surface,
+    brightness: brightness,
+    scaffoldBackgroundColor: LcbColors.page,
     canvasColor: LcbColors.surface,
     dividerColor: LcbColors.divider,
     splashFactory: NoSplash.splashFactory,
@@ -215,13 +438,13 @@ ThemeData buildBclTheme({
 TextStyle serifStyle(
   double size, {
   FontWeight weight = FontWeight.w600,
-  Color color = LcbColors.text,
+  Color? color,
   double? height,
 }) =>
     TextStyle(
       fontFamily: LcbText.display,
       fontSize: size,
       fontWeight: weight,
-      color: color,
+      color: color ?? LcbColors.text,
       height: height,
     );

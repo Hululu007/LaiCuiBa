@@ -73,8 +73,8 @@ class _CustomPagesSettingsState extends State<CustomPagesSettings> {
             onTap: _create,
           ),
         ]),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(10, 12, 10, 6),
+        Padding(
+padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
           child: Text(
             '点下方 + 新增组件区域：先选展示方式，再选数据来自哪个组件仓库、TMDB 或资源的分类。',
             style: TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
@@ -82,8 +82,8 @@ class _CustomPagesSettingsState extends State<CustomPagesSettings> {
         ),
         const SizedBox(height: 10),
         if (_pages.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 10, vertical: 24),
+          Padding(
+padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
             child: Text(
               '还没有页面',
               style: TextStyle(fontSize: 14, color: LcbColors.textSecondary),
@@ -152,7 +152,7 @@ class _CustomPagesSettingsState extends State<CustomPagesSettings> {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                         color: LcbColors.text,
@@ -161,7 +161,7 @@ class _CustomPagesSettingsState extends State<CustomPagesSettings> {
                     if (subtitle != null)
                       Text(
                         subtitle,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           color: LcbColors.textSecondary,
                         ),
@@ -172,9 +172,9 @@ class _CustomPagesSettingsState extends State<CustomPagesSettings> {
               if (value != null)
                 Text(
                   value,
-                  style: const TextStyle(fontSize: 12, color: LcbColors.sysBlue),
+                  style: TextStyle(fontSize: 12, color: LcbColors.sysBlue),
                 ),
-              const Icon(
+              Icon(
                 CupertinoIcons.chevron_right,
                 size: 14,
                 color: LcbColors.textTertiary,

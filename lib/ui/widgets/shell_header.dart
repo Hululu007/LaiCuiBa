@@ -95,7 +95,7 @@ class _ShellHeaderState extends State<ShellHeader> with WindowListener {
                 padding: const EdgeInsets.only(left: 24),
                 alignment: Alignment.centerLeft,
                 color: LcbColors.page,
-                child: const Text(
+                child: Text(
                   LcbAppInfo.name,
                   style: TextStyle(
                     fontFamily: LcbText.body,
@@ -108,7 +108,7 @@ class _ShellHeaderState extends State<ShellHeader> with WindowListener {
             ),
           Expanded(
             child: DecoratedBox(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: LcbColors.surface,
                 border: Border(
                   bottom: BorderSide(color: LcbColors.topBarBorder),

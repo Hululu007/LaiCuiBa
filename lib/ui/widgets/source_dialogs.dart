@@ -454,7 +454,7 @@ Widget _sheet({
   );
 }
 
-const _hintStyle = TextStyle(
+TextStyle _hintStyle() => TextStyle(
   fontSize: 11.5,
   height: 1.5,
   color: LcbColors.textTertiary,
@@ -579,7 +579,7 @@ class _ParsePreview extends StatelessWidget {
     if (split != null) {
       return Row(
         children: [
-          const Icon(
+          Icon(
             CupertinoIcons.check_mark_circled,
             size: 14,
             color: LcbColors.scoreGreen,
@@ -589,7 +589,7 @@ class _ParsePreview extends StatelessWidget {
             child: Text(
               '识别出 uzVideo 清单：将添加 ${split.cmsCountText}、${split.liveCountText}，'
               '跳过 ${split.skipped} 个不兼容插件',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 color: LcbColors.settingsQuiet,
               ),
@@ -599,12 +599,12 @@ class _ParsePreview extends StatelessWidget {
       );
     }
     if (result == null) {
-      return const Text('还没有内容', style: _hintStyle);
+      return Text('还没有内容', style: _hintStyle());
     }
     if (!result.ok) {
       return Row(
         children: [
-          const Icon(
+          Icon(
             CupertinoIcons.exclamationmark_circle,
             size: 14,
             color: LcbColors.sysRed,
@@ -613,7 +613,7 @@ class _ParsePreview extends StatelessWidget {
           Expanded(
             child: Text(
               result.error!,
-              style: const TextStyle(fontSize: 12, color: LcbColors.sysRed),
+              style: TextStyle(fontSize: 12, color: LcbColors.sysRed),
             ),
           ),
         ],
@@ -627,7 +627,7 @@ class _ParsePreview extends StatelessWidget {
         : '';
     return Row(
       children: [
-        const Icon(
+        Icon(
           CupertinoIcons.check_mark_circled,
           size: 14,
           color: LcbColors.scoreGreen,
@@ -636,7 +636,7 @@ class _ParsePreview extends StatelessWidget {
         Expanded(
           child: Text(
             '解析到 ${result.count} 个站点：$names$more$silenced',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               color: LcbColors.settingsQuiet,
             ),
@@ -690,7 +690,7 @@ class _EditField extends StatelessWidget {
             child: TextField(
               controller: controller,
               cursorColor: LcbColors.primary,
-              style: const TextStyle(fontSize: 14, color: LcbColors.text),
+              style: TextStyle(fontSize: 14, color: LcbColors.text),
               decoration: InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
@@ -997,7 +997,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                     ),
                                   ),
                                   const SizedBox(width: 12),
-                                  const Expanded(
+                                  Expanded(
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
@@ -1010,8 +1010,8 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                             color: LcbColors.text,
                                           ),
                                         ),
-                                        SizedBox(height: 3),
-                                        Text(
+                                        const SizedBox(height: 3),
+                                        const Text(
                                           '使用源自带图标；没有时显示默认图标',
                                           style: TextStyle(
                                             fontSize: 11.5,
@@ -1022,7 +1022,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                       ],
                                     ),
                                   ),
-                                  const Icon(
+                                  Icon(
                                     CupertinoIcons.chevron_forward,
                                     size: 15,
                                     color: LcbColors.chevron,
@@ -1055,7 +1055,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
             behavior: HitTestBehavior.opaque,
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   CupertinoIcons.square_list,
                   size: 16,
                   color: LcbColors.textSecondary,
@@ -1064,7 +1064,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                 Text(
                   summary,
                   key: const ValueKey('edit-source-site-summary'),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                     color: LcbColors.text,
@@ -1118,7 +1118,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
               ),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     CupertinoIcons.search,
                     size: 14,
                     color: LcbColors.textTertiary,
@@ -1130,7 +1130,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                       onChanged: (value) => setState(() => _siteQuery = value),
                       style: const TextStyle(fontSize: 13),
                       cursorHeight: 16,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         isDense: true,
                         border: InputBorder.none,
                         hintText: '搜索平台',
@@ -1143,7 +1143,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                   ),
                   Text(
                     '${listed.length}/${sites.length}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       color: LcbColors.textTertiary,
                     ),
@@ -1159,7 +1159,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: listed.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Text(
                         '没有匹配的平台',
                         style: TextStyle(
@@ -1218,7 +1218,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                               // 对比度：cardDivider(#F0F0F3) 只差 6 个色阶，
                               // 实测截图里完全看不见；用项目已有的 divider。
                               if (index < listed.length - 1)
-                                const Divider(
+                                Divider(
                                   height: 1,
                                   indent: 26,
                                   endIndent: 16,
@@ -1231,7 +1231,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                     ),
             ),
             const SizedBox(height: 8),
-            const Text('关掉的平台不会参与搜索，也不会出现在结果的平台标签里。', style: _hintStyle),
+            Text('关掉的平台不会参与搜索，也不会出现在结果的平台标签里。', style: _hintStyle()),
           ],
                         ],
                       ),
@@ -1256,7 +1256,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                   Container(
                                     width: 36,
                                     height: 36,
-                                    decoration: const BoxDecoration(
+                                    decoration: BoxDecoration(
                                       color: LcbColors.sysBlue,
                                       shape: BoxShape.circle,
                                     ),
@@ -1267,7 +1267,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                     ),
                                   ),
                                   const SizedBox(width: 12),
-                                  const Expanded(
+                                  Expanded(
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
@@ -1280,7 +1280,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                             color: LcbColors.text,
                                           ),
                                         ),
-                                        SizedBox(height: 3),
+                                        const SizedBox(height: 3),
                                         Text(
                                           '打包成资源包发给别人或留作备份；从文件导入的源也能导出源文件',
                                           style: TextStyle(
@@ -1291,7 +1291,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                       ],
                                     ),
                                   ),
-                                  const Icon(
+                                  Icon(
                                     CupertinoIcons.chevron_forward,
                                     size: 15,
                                     color: LcbColors.chevron,
@@ -1324,9 +1324,9 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          const Text(
+                          Text(
                             '保存前会拉取一次配置。支持明文 JSON 与图片伪装的配置，目前可用的是 jar 爬虫类平台。',
-                            style: _hintStyle,
+                            style: _hintStyle(),
                           ),
                         ],
                       ),
@@ -1373,14 +1373,14 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                       const SizedBox(height: 12),
                       Text(
                         '正在检测 $_probedCount / $_probeTotal 个平台',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
                           color: LcbColors.text,
                         ),
                       ),
                       const SizedBox(height: 6),
-                      const Text(
+                      Text(
                         '检测完成后会自动关闭失效平台',
                         style: TextStyle(
                           fontSize: 11.5,
@@ -1609,8 +1609,8 @@ class _MenuRowState extends State<_MenuRow> {
           ),
         ),
         if (widget.showDivider)
-          const Padding(
-            padding: EdgeInsets.only(left: 26, right: 16),
+          Padding(
+padding: const EdgeInsets.only(left: 26, right: 16),
             child: SizedBox(
               height: 1,
               child: ColoredBox(color: LcbColors.cardDivider),
@@ -1649,7 +1649,7 @@ class _DeleteConfirmDialog extends StatelessWidget {
           children: [
             Text(
               message,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 height: 1.5,
                 color: LcbColors.settingsQuiet,

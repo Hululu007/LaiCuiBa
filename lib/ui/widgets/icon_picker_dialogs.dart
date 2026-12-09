@@ -124,7 +124,7 @@ class _SourceChoice extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: Text(
             label,
-            style: const TextStyle(fontSize: 14.5, color: LcbColors.text),
+            style: TextStyle(fontSize: 14.5, color: LcbColors.text),
           ),
         ),
       ),
@@ -180,7 +180,7 @@ class _IconPackDialogState extends State<_IconPackDialog> {
                 border: Border.all(color: const Color(0xFFE2E2E6)),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Text(
+              child: Text(
                 '派大星图标包',
                 style: TextStyle(fontSize: 14.5, color: LcbColors.text),
               ),
@@ -205,7 +205,7 @@ class _IconPackDialogState extends State<_IconPackDialog> {
             const SizedBox(height: 14),
             Expanded(
               child: icons.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Text(
                         '没有找到图标',
                         style: TextStyle(
@@ -270,7 +270,7 @@ class _PackIconTile extends StatelessWidget {
               icon.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10.5,
                 color: LcbColors.textSecondary,
               ),

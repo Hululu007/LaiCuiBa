@@ -189,7 +189,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
       titleActions: [
         Text(
           '共 ${widget.episodes.length} 集',
-          style: const TextStyle(fontSize: 12, color: LcbColors.textSecondary),
+          style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
         ),
       ],
       child: Column(
@@ -209,7 +209,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     '复制播放地址，交给下载工具',
                     style: TextStyle(
@@ -260,7 +260,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                   shrinkWrap: true,
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   itemCount: widget.episodes.length,
-                  separatorBuilder: (_, __) => const Divider(
+                  separatorBuilder: (_, __) => Divider(
                     height: 1,
                     thickness: 1,
                     indent: 52,
@@ -279,7 +279,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                       ),
                       child: Text(
                         '${i + 1}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           color: LcbColors.textSecondary,
                         ),
@@ -287,7 +287,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                     ),
                     title: Text(
                       '${i + 1}. ${widget.episodes[i]}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13.5,
                         color: LcbColors.text,
                       ),
@@ -497,7 +497,7 @@ class _FollowDialogState extends State<_FollowDialog> {
       titleActions: [
         Text(
           widget.store.followPlatform.label,
-          style: const TextStyle(fontSize: 12, color: LcbColors.textSecondary),
+          style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
         ),
       ],
       child: Column(
@@ -507,7 +507,7 @@ class _FollowDialogState extends State<_FollowDialog> {
           const SizedBox(height: LcbDialogShell.titleGap),
           Text(
             '正在 ${widget.store.followPlatform.label} 里匹配「${widget.title}」',
-            style: const TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
+            style: TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
           ),
           const SizedBox(height: 12),
           if (_searching)
@@ -647,7 +647,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
               children: [
                 for (final folder in widget.folders) ...[
                   _folderRow(folder, counts),
-                  const Divider(
+                  Divider(
                     height: 1,
                     thickness: 1,
                     indent: 65,
@@ -660,7 +660,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
                   boxColor: const Color(0xFF34C759),
                   icon: Icons.add,
                   label: '新建收藏夹',
-                  trailing: const Icon(
+                  trailing: Icon(
                     Icons.chevron_right,
                     size: 18,
                     color: LcbColors.textSecondary,
@@ -682,7 +682,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
               ),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.folder_outlined,
                     size: 17,
                     color: LcbColors.textSecondary,
@@ -704,7 +704,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
             ),
           ],
           const SizedBox(height: 12),
-          const Text(
+          Text(
             '再点一次已选的收藏夹就是不收藏。',
             style: TextStyle(
               fontSize: 11.5,
@@ -765,7 +765,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
               child: Text(
                 label,
                 // 1.1.9「收藏到分组」选项行文字半粗体，与其它操作菜单一致。
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                   color: LcbColors.text,

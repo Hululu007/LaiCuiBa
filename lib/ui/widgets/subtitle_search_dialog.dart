@@ -89,15 +89,15 @@ class _SubtitleSearchDialogState extends State<SubtitleSearchDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Padding(
-                padding: EdgeInsets.only(bottom: 10),
+            Padding(
+padding: const EdgeInsets.only(bottom: 10),
                 child: Text(
                   '字幕来自公开的字幕网站，仅供个人学习使用。下载后记在这一集上，下次播放自动挂上。',
                   style: TextStyle(fontSize: 11.5, color: LcbColors.textSecondary),
                 ),
               ),
               if (widget.sites.isEmpty)
-                const Text(
+                Text(
                   '没有可用的字幕网站，点这里设置',
                   style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
                 )
@@ -139,7 +139,7 @@ class _SubtitleSearchDialogState extends State<SubtitleSearchDialog> {
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(
                     _message!,
-                    style: const TextStyle(fontSize: 12.5, color: LcbColors.sysRed),
+                    style: TextStyle(fontSize: 12.5, color: LcbColors.sysRed),
                   ),
                 ),
               if (_hits.isNotEmpty)

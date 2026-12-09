@@ -924,7 +924,7 @@ class _AccountSubtitleSitesContentState extends State<AccountSubtitleSitesConten
                   ),
                   const _Divider(indent: 50),
                   const SizedBox(height: 12),
-                  const LText(
+                  LText(
                     '在 assrt.net 注册登录后，到“我的信息”页面复制 API Token。',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12, color: LcbColors.settingsQuiet),
@@ -975,7 +975,7 @@ class _AccountSubtitleSitesContentState extends State<AccountSubtitleSitesConten
                   ),
                   const _Divider(indent: 50),
                   const SizedBox(height: 12),
-                  const LText(
+                  LText(
                     '在 opensubtitles.com 注册后，到个人资料 → API Consumers 新建一个，'
                     '复制 API Key。填了账号密码时用账号的每日下载额度，'
                     '不填每天只能下很少几个。',
@@ -1115,7 +1115,7 @@ class _GroupLabel extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
         child: LText(
           text,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 13,
             color: LcbColors.settingsQuiet,
           ),
@@ -1133,7 +1133,7 @@ class _Note extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(10, 12, 10, 2),
         child: LText(
           text,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12,
             height: 1.5,
             color: LcbColors.settingsQuiet,
@@ -1220,7 +1220,7 @@ class _Row extends StatelessWidget {
                     children: [
                       LText(
                         title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                           color: LcbColors.text,
@@ -1232,7 +1232,7 @@ class _Row extends StatelessWidget {
                           subtitle!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             color: LcbColors.settingsQuiet,
                           ),
@@ -1253,7 +1253,7 @@ class _Row extends StatelessWidget {
                 ],
                 if (onTap != null) ...[
                   const SizedBox(width: 6),
-                  const Icon(
+                  Icon(
                     CupertinoIcons.chevron_right,
                     size: 15,
                     color: LcbColors.chevron,
@@ -1284,7 +1284,7 @@ class _PlainRow extends StatelessWidget {
                 children: [
                   LText(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
@@ -1294,7 +1294,7 @@ class _PlainRow extends StatelessWidget {
                     const SizedBox(height: 4),
                     LText(
                       subtitle!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         color: LcbColors.settingsQuiet,
                       ),
@@ -1306,7 +1306,7 @@ class _PlainRow extends StatelessWidget {
             if (value != null)
               LText(
                 value!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   color: LcbColors.settingsQuiet,
                 ),
@@ -1368,7 +1368,7 @@ class _SwitchRow extends StatelessWidget {
                   children: [
                     LText(
                       title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
                         color: LcbColors.text,
@@ -1378,7 +1378,7 @@ class _SwitchRow extends StatelessWidget {
                       const SizedBox(height: 3),
                       LText(
                         _secondLine,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           color: LcbColors.settingsQuiet,
                         ),
@@ -1448,7 +1448,7 @@ class _Field extends StatelessWidget {
           if (label != null) ...[
             LText(
               label!,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12.5,
                 color: LcbColors.settingsQuiet,
               ),
@@ -1482,7 +1482,7 @@ class _Field extends StatelessWidget {
                 borderSide: BorderSide.none,
               ),
             ),
-            style: const TextStyle(fontSize: 13.5, color: LcbColors.text),
+            style: TextStyle(fontSize: 13.5, color: LcbColors.text),
           ),
         ],
       );

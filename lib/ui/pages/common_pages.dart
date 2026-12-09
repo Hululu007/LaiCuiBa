@@ -258,7 +258,7 @@ class _ResourceSearchBar extends StatelessWidget {
         ),
         child: Row(
           children: [
-            const Icon(
+            Icon(
               CupertinoIcons.search,
               size: 15,
               color: LcbColors.textTertiary,
@@ -269,12 +269,12 @@ class _ResourceSearchBar extends StatelessWidget {
                 autofocus: true,
                 cursorColor: LcbColors.primary,
                 onChanged: state.setQuery,
-                style: const TextStyle(fontSize: 13.5, color: LcbColors.text),
+                style: TextStyle(fontSize: 13.5, color: LcbColors.text),
                 decoration: InputDecoration(
                   isDense: true,
                   border: InputBorder.none,
                   hintText: '在 $total 个资源里查找',
-                  hintStyle: const TextStyle(
+                  hintStyle: TextStyle(
                     fontSize: 13.5,
                     color: LcbColors.textTertiary,
                   ),
@@ -317,7 +317,7 @@ class _GroupHeader extends StatelessWidget {
               AnimatedRotation(
                 turns: collapsed ? 0 : 0.25,
                 duration: const Duration(milliseconds: 140),
-                child: const Icon(
+                child: Icon(
                   CupertinoIcons.chevron_right,
                   size: 13,
                   color: LcbColors.textTertiary,
@@ -326,7 +326,7 @@ class _GroupHeader extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 label,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: LcbColors.textSecondary,
@@ -335,7 +335,7 @@ class _GroupHeader extends StatelessWidget {
               const SizedBox(width: 6),
               Text(
                 '$count',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   color: LcbColors.textTertiary,
                 ),
@@ -393,7 +393,7 @@ class _SelectFooter extends StatelessWidget {
             const SizedBox(width: 16),
             Text(
               '已选 $count 个',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 color: LcbColors.textSecondary,
               ),
@@ -443,7 +443,7 @@ class _NoMatchHint extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 40),
       child: Column(
         children: [
-          const Icon(
+          Icon(
             CupertinoIcons.search,
             size: 28,
             color: LcbColors.textTertiary,
@@ -452,7 +452,7 @@ class _NoMatchHint extends StatelessWidget {
           Text(
             '没有名字、地址或站点含「$query」的资源',
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               color: LcbColors.textSecondary,
             ),
@@ -712,7 +712,7 @@ class _SourceCard extends StatelessWidget {
                     children: [
                       Text(
                         source.name,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                           color: LcbColors.text,
@@ -734,7 +734,7 @@ class _SourceCard extends StatelessWidget {
                 const SizedBox(width: 12),
                 Text(
                   source.type.sourceTypeLabel,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
                     color: LcbColors.textSecondary,
@@ -743,7 +743,7 @@ class _SourceCard extends StatelessWidget {
                 const SizedBox(width: 12),
                 Text(
                   _latency,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: LcbColors.sysRed,
@@ -757,8 +757,8 @@ class _SourceCard extends StatelessWidget {
                   RemoteGestureDetector(
                     onTap: onMenu,
                     behavior: HitTestBehavior.opaque,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                    child: Padding(
+padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                       child: Icon(
                         CupertinoIcons.ellipsis,
                         size: 18,
@@ -929,7 +929,7 @@ class _FavoritesSearchBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(
+          Icon(
             CupertinoIcons.search,
             size: 15,
             color: LcbColors.textTertiary,
@@ -940,8 +940,8 @@ class _FavoritesSearchBar extends StatelessWidget {
               autofocus: true,
               cursorColor: LcbColors.primary,
               onChanged: onQuery,
-              style: const TextStyle(fontSize: 13.5, color: LcbColors.text),
-              decoration: const InputDecoration(
+              style: TextStyle(fontSize: 13.5, color: LcbColors.text),
+              decoration: InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
                 hintText: '在收藏中查找',
@@ -1330,7 +1330,7 @@ class _HistoryGridCard extends StatelessWidget {
                 entry.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: LcbColors.text,
@@ -1341,7 +1341,7 @@ class _HistoryGridCard extends StatelessWidget {
                 entry.episode,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   color: LcbColors.settingsQuiet,
                 ),
@@ -1380,7 +1380,7 @@ class _EmptyHint extends StatelessWidget {
         const SizedBox(height: 16),
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: LcbText.body,
             fontSize: 18,
             fontWeight: FontWeight.w600,
@@ -1391,7 +1391,7 @@ class _EmptyHint extends StatelessWidget {
         Text(
           subtitle,
           textAlign: TextAlign.center,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 14,
             height: 1.6,
             color: LcbColors.settingsQuiet,
@@ -1493,7 +1493,7 @@ class _HistoryRow extends StatelessWidget {
                       entry.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                         color: LcbColors.text,
@@ -1504,7 +1504,7 @@ class _HistoryRow extends StatelessWidget {
                       '${entry.episode} · $_progressLabel',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         color: LcbColors.textSecondary,
                       ),
@@ -1527,7 +1527,7 @@ class _HistoryRow extends StatelessWidget {
                       _timeSourceLabel(store),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         color: LcbColors.textTertiary,
                       ),

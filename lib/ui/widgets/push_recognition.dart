@@ -166,7 +166,7 @@ class _PushRecognitionPageState extends State<PushRecognitionPage> {
               focusedBorder: InputBorder.none,
               contentPadding: EdgeInsets.zero,
             ),
-            style: const TextStyle(fontSize: 13, color: LcbColors.text),
+            style: TextStyle(fontSize: 13, color: LcbColors.text),
           ),
         ),
         const _Note(_inputNote, topGap: 8),
@@ -270,7 +270,7 @@ class _GroupLabel extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(26, 8, 16, 8),
         child: LText(
           text,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 13,
             color: LcbColors.settingsQuiet,
           ),
@@ -305,7 +305,7 @@ class _Note extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(26, topGap, 26, 4),
         child: LText(
           text,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12.5,
             height: 1.55,
             color: LcbColors.settingsQuiet,
@@ -362,7 +362,7 @@ class _Row extends StatelessWidget {
                   children: [
                     LText(
                       title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                         color: LcbColors.text,
@@ -374,7 +374,7 @@ class _Row extends StatelessWidget {
                         subtitle!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           color: LcbColors.settingsQuiet,
                         ),
@@ -387,7 +387,7 @@ class _Row extends StatelessWidget {
                 const SizedBox(width: 12),
                 LText(
                   value!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14.5,
                     color: LcbColors.settingsQuiet,
                   ),
@@ -399,8 +399,8 @@ class _Row extends StatelessWidget {
                   child: _Switch(value: toggle!),
                 )
               else if (onTap != null)
-                const Padding(
-                  padding: EdgeInsets.only(left: 4),
+                Padding(
+padding: const EdgeInsets.only(left: 4),
                   child: Icon(
                     CupertinoIcons.chevron_forward,
                     size: 17,

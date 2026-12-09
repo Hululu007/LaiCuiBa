@@ -188,6 +188,7 @@ class LcbApp extends StatefulWidget {
     required this.store,
     this.statusBarApplier,
     this.initialFontFamily = '',
+    this.platformBrightness,
   });
 
   final AppStore store;
@@ -200,15 +201,20 @@ class LcbApp extends StatefulWidget {
   /// 后由 [_onStoreChanged] 即时加载并更新。
   final String initialFontFamily;
 
+  /// 测试注入的平台亮度；生产留空走系统值，用于「跟随系统」外观模式。
+  final Brightness? platformBrightness;
+
   @override
   State<LcbApp> createState() => _LcbAppState();
 }
 
-class _LcbAppState extends State<LcbApp> {
+class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
   late double _fontScale;
   late String _fontFamily;
   late bool _hideStatusBar;
   late int _accent;
+  late String _themeMode;
+  late Brightness _platformBrightness;
   Timer? _updateTimer;
 
   // This State owns MaterialApp, so its own context sits ABOVE the Navigator.
@@ -221,10 +227,18 @@ class _LcbAppState extends State<LcbApp> {
     _fontScale = widget.store.settings.fontScale;
     _fontFamily = widget.initialFontFamily;
     _hideStatusBar = widget.store.settings.hideStatusBar;
-    // 强调色是全局色板，启动时先落到 LcbColors，构造首帧 ThemeData 前就绪。
+    // 强调色与外观模式是全局色板，启动时先落到 LcbColors，构造首帧 ThemeData 前就绪。
     _accent = widget.store.settings.customAccent;
-    LcbColors.applyAccent(_accent);
+    _themeMode = widget.store.settings.themeMode;
+    _platformBrightness =
+        widget.platformBrightness ?? WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    LcbColors.applyTheme(
+      themeMode: _themeMode,
+      platformBrightness: _platformBrightness,
+      accent: _accent,
+    );
     widget.store.addListener(_onStoreChanged);
+    WidgetsBinding.instance.addObserver(this);
     // 原版启动时检查更新并弹窗。延迟到首帧后，避免拖慢启动；widget test
     // 通常在几十毫秒内结束，dispose 会取消这个 timer，不会打网络。
     _updateTimer = Timer(const Duration(seconds: 2), _startupUpdateCheck);
@@ -234,7 +248,17 @@ class _LcbAppState extends State<LcbApp> {
   void dispose() {
     _updateTimer?.cancel();
     widget.store.removeListener(_onStoreChanged);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// 「跟随系统」模式必须响应系统深浅色变化，否则切换系统主题后界面不更新。
+  @override
+  void didChangePlatformBrightness() {
+    if (widget.platformBrightness != null || !mounted) return;
+    final brightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    if (brightness == _platformBrightness) return;
+    setState(() => _platformBrightness = brightness);
   }
 
   Future<void> _startupUpdateCheck() async {
@@ -279,14 +303,19 @@ class _LcbAppState extends State<LcbApp> {
     final scale = widget.store.settings.fontScale;
     final wantedFont = widget.store.settings.customFontFamily;
     final accent = widget.store.settings.customAccent;
-    // 强调色与字体一样需要新 ThemeData：色板是运行时 getter，ColorScheme
-    // 只在 buildBclTheme 里生成一次，切换时必须重建整棵 MaterialApp。
+    final themeMode = widget.store.settings.themeMode;
+    // 强调色/外观模式与字体一样需要新 ThemeData：色板是运行时 getter，
+    // ColorScheme 只在 buildBclTheme 里生成一次，切换时必须重建整棵 MaterialApp。
     final accentChanged = accent != _accent;
-    if (accentChanged) {
-      LcbColors.applyAccent(accent);
+    final themeModeChanged = themeMode != _themeMode;
+    if (accentChanged || themeModeChanged) {
       _accent = accent;
+      _themeMode = themeMode;
     }
-    if (scale == _fontScale && wantedFont == _fontFamily && !accentChanged) {
+    if (scale == _fontScale &&
+        wantedFont == _fontFamily &&
+        !accentChanged &&
+        !themeModeChanged) {
       return;
     }
     // 选中的字体已在设置页加载过，这里只切换 theme 指向它；清空则回系统字体。
@@ -310,6 +339,8 @@ class _LcbAppState extends State<LcbApp> {
           fontScale: _fontScale,
           fontFamily: _fontFamily,
           accent: _accent,
+          themeMode: _themeMode,
+          platformBrightness: _platformBrightness,
         ),
         // Windows 的 AXTree 桥在热重启/视频输出尺寸变化时会对已移除的语义节点
         // 反复报错。这个客户端没有读屏语义需求，整个 Navigator（含对话框）都

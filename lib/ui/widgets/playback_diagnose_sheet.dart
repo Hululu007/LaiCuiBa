@@ -135,7 +135,7 @@ class _PlaybackDiagnoseSheetState extends State<_PlaybackDiagnoseSheet> {
                   ),
                 ],
               ),
-              const Text(
+              Text(
                 '把这一场的播放状态和日志交给大模型分析，结论由大模型给出，仅供参考。地址只发送主机和路径，不会带账号、密钥等参数。',
                 style: TextStyle(
                   fontSize: 12,
@@ -252,7 +252,7 @@ class _MarkdownBody extends StatelessWidget {
             ),
             child: Text.rich(
               TextSpan(
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   height: 1.55,
                   color: LcbColors.text,

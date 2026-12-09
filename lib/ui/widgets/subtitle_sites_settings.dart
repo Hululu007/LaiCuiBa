@@ -59,8 +59,8 @@ class _SubtitleSitesSettingsState extends State<SubtitleSitesSettings> {
             onTap: _add,
           ),
         ]),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(10, 12, 10, 6),
+        Padding(
+padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
           child: Text(
             '字幕来自公开的字幕网站，仅供个人学习使用。下载后记在这一集上，下次播放自动挂上。',
             style: TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
@@ -68,8 +68,8 @@ class _SubtitleSitesSettingsState extends State<SubtitleSitesSettings> {
         ),
         const SizedBox(height: 12),
         if (_sites.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 10, vertical: 20),
+          Padding(
+padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
             child: Text(
               '没有可用的字幕网站，点上面添加',
               style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
@@ -125,7 +125,7 @@ class _SubtitleSitesSettingsState extends State<SubtitleSitesSettings> {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
@@ -135,7 +135,7 @@ class _SubtitleSitesSettingsState extends State<SubtitleSitesSettings> {
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: LcbColors.textSecondary,
                     ),
@@ -146,7 +146,7 @@ class _SubtitleSitesSettingsState extends State<SubtitleSitesSettings> {
             if (value != null)
               Text(
                 value,
-                style: const TextStyle(fontSize: 12, color: LcbColors.sysRed),
+                style: TextStyle(fontSize: 12, color: LcbColors.sysRed),
               ),
           ],
         ),
