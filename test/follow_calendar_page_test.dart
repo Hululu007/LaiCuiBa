@@ -121,6 +121,36 @@ void main() {
     expect(find.textContaining('发现 1 部短剧有更新'), findsOneWidget);
   });
 
+  testWidgets('追剧页内容与历史/收藏共用同一条左边距（桌面 40）', (tester) async {
+    tester.view.physicalSize = const Size(1360, 860);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final store = await AppStore.load();
+    await store.addShortDramaFollow(const ShortDramaFollow(
+      key: 'short-drama|site-a|vod-1',
+      title: '短剧一',
+      siteKey: 'site-a',
+      vodId: 'vod-1',
+      episode: 3,
+    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StoreScope(
+            store: store,
+            child: const FollowCalendarPage(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1.1.9: same 40px gutter as 历史/收藏, not the old hardcoded 24.
+    expect(tester.getTopLeft(find.text('短剧追更  1 部')).dx, 40);
+  });
+
   testWidgets('点短剧条目把加入时的站点与资源 id 交回原详情页', (tester) async {
     final store = await AppStore.load();
     await store.addShortDramaFollow(const ShortDramaFollow(

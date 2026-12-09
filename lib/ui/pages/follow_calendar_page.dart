@@ -225,6 +225,9 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
+    // 与历史/收藏页共用同一条左边距：桌面 40、手机 16。原先硬编码 24 让
+    // 追剧页的标题行与分隔线比前两页靠左 16px。
+    final pad = LcbMetrics.pagePaddingFor(MediaQuery.sizeOf(context).width);
     final platform = store.followPlatform;
     final account = platform == FollowPlatform.none
         ? null
@@ -268,7 +271,7 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: true),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+        padding: EdgeInsets.fromLTRB(pad, 16, pad, 24),
         children: [
           if (shortFollows.isNotEmpty) ...[
             Row(
