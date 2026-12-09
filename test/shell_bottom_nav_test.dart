@@ -20,7 +20,7 @@ void main() {
 
   test('bottom nav exposes the same four pages as the desktop rail', () {
     expect(
-      shellNavItems.map((item) => item.$3).toList(),
+      shellNavItems().map((item) => item.$3).toList(),
       const [
         LcbPage.home,
         LcbPage.resources,
@@ -28,7 +28,7 @@ void main() {
         LcbPage.settings,
       ],
     );
-    expect(shellNavItems.map((item) => item.$2).toList(), const [
+    expect(shellNavItems().map((item) => item.$2).toList(), const [
       '首页',
       '资源',
       '我的',

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/nav.dart' show lcbNavEntryHideKey;
 import '../core/search_state.dart';
 import '../models/models.dart';
 import 'background_images.dart';
@@ -700,6 +701,40 @@ class AppStore extends ChangeNotifier {
 
   /// 「我的界面」三个 tab 的显示顺序（0 历史 / 1 收藏 / 2 追剧）。
   List<int> get mineTabOrder => _settings.mineTabOrder;
+
+  /// 「导航栏」四个入口的显示顺序（0 媒体 / 1 我的 / 2 资源 / 3 设置）。
+  List<int> get navOrder => _settings.navOrder;
+
+  /// 拖动「导航栏」入口后的真实重排，写盘持久化。
+  Future<void> reorderNavEntry(int oldIndex, int newIndex) async {
+    final order = List<int>.from(_settings.navOrder);
+    if (oldIndex < 0 ||
+        oldIndex >= order.length ||
+        newIndex < 0 ||
+        newIndex >= order.length ||
+        oldIndex == newIndex) {
+      return;
+    }
+    final moved = order.removeAt(oldIndex);
+    order.insert(newIndex, moved);
+    await updateSettings(_settings.copyWith(navOrder: order));
+  }
+
+  /// 「导航栏」入口显隐。设置入口（id=3）按 1.1.9 说明不可隐藏，这里再
+  /// 兜一层：即便 UI 传错也不写进偏好，避免把用户锁在无法回到设置的界面里。
+  Future<void> setNavEntryEnabled(int id, bool enabled) async {
+    final key = lcbNavEntryHideKey[id];
+    if (key == null) return;
+    final extra = Map<String, Object?>.from(_settings.extra);
+    extra[key] = enabled;
+    await updateSettings(_settings.copyWith(extra: extra));
+  }
+
+  bool navEntryEnabled(int id) {
+    final key = lcbNavEntryHideKey[id];
+    if (key == null) return true;
+    return _settings.extra[key] as bool? ?? true;
+  }
 
   /// Reorders the 我的 tabs and persists the arrangement (1.1.9 「我的界面」
   /// draggable rows). Bounds are checked by the caller-friendly guard here so

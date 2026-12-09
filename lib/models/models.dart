@@ -883,6 +883,10 @@ class AppSettings {
     // 1.1.9「我的界面」可拖拽排序：历史/收藏/追剧三个 tab 的显示顺序。
     // 存的是 tab id（0=历史/1=收藏/2=追剧），默认顺序与原版一致。
     this.mineTabOrder = const [0, 1, 2],
+    // 1.1.9「导航栏」四个入口的显示顺序（入口 id：0=媒体/1=我的/2=资源/3=设置）。
+    // 默认与已对齐的侧栏顺序一致（媒体库/来源/列表/其他 = 首页/资源/我的/设置），
+    // 即 [媒体, 资源, 我的, 设置]；显隐在 extra 的 navEntry* 键里，设置入口强制显示。
+    this.navOrder = const [0, 2, 1, 3],
 
     this.playerVolume = 100,
     this.playerRate = 1.0,
@@ -980,6 +984,10 @@ class AppSettings {
 
   /// 「我的界面」三个 tab 的显示顺序（tab id：0 历史 / 1 收藏 / 2 追剧）。
   final List<int> mineTabOrder;
+
+  /// 「导航栏」四个入口的显示顺序（入口 id：0 媒体 / 1 我的 / 2 资源 / 3 设置）。
+  /// 与显隐键 `extra['navEntryMedia']` 等配合：设置入口（3）永远显示。
+  final List<int> navOrder;
 
   /// 关于页的两个开关，按原版默认都是开。
   final bool startupStats;
@@ -1185,6 +1193,7 @@ class AppSettings {
     bool? badgeFollowControls,
     bool? badgeInCards,
     List<int>? mineTabOrder,
+    List<int>? navOrder,
     bool? startupStats,
     bool? startupNotify,
     bool? autoCheckUpdate,
@@ -1282,6 +1291,7 @@ class AppSettings {
       badgeFollowControls: badgeFollowControls ?? this.badgeFollowControls,
       badgeInCards: badgeInCards ?? this.badgeInCards,
       mineTabOrder: mineTabOrder ?? this.mineTabOrder,
+      navOrder: navOrder ?? this.navOrder,
       startupStats: startupStats ?? this.startupStats,
       startupNotify: startupNotify ?? this.startupNotify,
       autoCheckUpdate: autoCheckUpdate ?? this.autoCheckUpdate,
@@ -1382,6 +1392,7 @@ class AppSettings {
     'badgeFollowControls': badgeFollowControls,
     'badgeInCards': badgeInCards,
     'mineTabOrder': mineTabOrder,
+    'navOrder': navOrder,
     'startupStats': startupStats,
     'startupNotify': startupNotify,
     'autoCheckUpdate': autoCheckUpdate,
@@ -1514,6 +1525,7 @@ class AppSettings {
       badgeFollowControls: pop('badgeFollowControls', true),
       badgeInCards: pop('badgeInCards', true),
       mineTabOrder: _readMineTabOrder(extra.remove('mineTabOrder')),
+      navOrder: _readNavOrder(extra.remove('navOrder')),
       startupStats: pop('startupStats', true),
       startupNotify: pop('startupNotify', true),
       autoCheckUpdate: pop('autoCheckUpdate', true),
@@ -1602,6 +1614,20 @@ class AppSettings {
 /// （重复、缺项、越界、类型不对）退回原版默认顺序，不让一处脏数据拖垮设置页。
 List<int> _readMineTabOrder(Object? raw) {
   const defaults = [0, 1, 2];
+  if (raw is! List || raw.length != defaults.length) return defaults;
+  final ints = raw.whereType<int>().toList();
+  if (ints.length != raw.length) return defaults;
+  final seen = ints.toSet();
+  if (seen.length != defaults.length || !seen.containsAll(defaults)) {
+    return defaults;
+  }
+  return ints;
+}
+
+/// 「导航栏」入口顺序的合法排列：必须恰好是 0/1/2/3 各一次（媒体/我的/资源/设置）。
+/// 写坏的偏好（重复、缺项、越界、类型不对）退回原版默认顺序。
+List<int> _readNavOrder(Object? raw) {
+  const defaults = [0, 2, 1, 3];
   if (raw is! List || raw.length != defaults.length) return defaults;
   final ints = raw.whereType<int>().toList();
   if (ints.length != raw.length) return defaults;

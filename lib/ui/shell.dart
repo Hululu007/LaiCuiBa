@@ -182,13 +182,54 @@ class _ShellState extends State<Shell> {
   /// shortcut scope, and only reaches the shell through callbacks.
   final BossKeyNotifier _bossKey = BossKeyNotifier();
 
-  /// 遥控器/方向键焦点：5 个导航项在侧栏竖排，底栏横排，共用一条序列。
+  /// 当前可见的导航项，按「设置 → 导航栏」的顺序/显隐配置解析。
+  /// 侧栏、底栏、方向键焦点都从这一份读，保证三者的顺序与显隐永不漂移。
+  List<(IconData, String, LcbPage)> get _visibleNavItems => shellNavItems(
+        _store.settings.navOrder,
+        _store.settings.extra,
+      );
+
+  List<(String, List<(IconData, String, LcbPage)>)> get _visibleNavGroups =>
+      resolvedNavGroups(_store.settings.navOrder, _store.settings.extra);
+
+  /// 遥控器/方向键焦点：导航项在侧栏竖排，底栏横排，共用一条序列。
   /// 只在非 compact（侧栏可见）时挂到 widget 树；手机底栏用 Material 的
   /// NavigationBar，自带焦点处理，不走这里。
-  late final RemoteNavFocus _navFocus = RemoteNavFocus(
-    length: shellNavItems.length,
-    onActivate: (i) => _select(shellNavItems[i].$3),
-  );
+  ///
+  /// 不是 final：入口显隐/排序变化后可见项数量与顺序都会变，_
+  /// rebuildNavFocus 会 dispose 旧的、按新列表重建，避免方向键走到位却
+  /// 指向已隐藏项。
+  late RemoteNavFocus _navFocus;
+
+  /// 上一次建焦点时用的配置签名；didChangeDependencies 里比对，变了才重建。
+  String _navConfigKey = '';
+
+  String get _navConfig =>
+      '${_store.settings.navOrder.join(',')}|${_visibleNavItems.map((e) => e.$3.name).join(',')}';
+
+  void _buildNavFocus() {
+    final items = _visibleNavItems;
+    final previous = _navConfigKey.isNotEmpty ? _navFocus : null;
+    _navFocus = RemoteNavFocus(
+      length: items.length,
+      onActivate: (i) {
+        if (i >= 0 && i < items.length) _select(items[i].$3);
+      },
+    );
+    _navConfigKey = _navConfig;
+    RemoteFocusRegistry.registerSidebar(_navFocus.nodes);
+    RemoteFocusRegistry.focusSidebarCallback = () {
+      if (_navFocus.nodes.isEmpty) return;
+      final idx = _navFocus.index.clamp(0, _navFocus.nodes.length - 1);
+      final node = _navFocus.nodes[idx];
+      if (node.parent != null) node.requestFocus();
+    };
+    // 旧节点可能仍挂在即将卸载的侧栏上，帧后再释放，避免 dispose 一个还在
+    // 焦点树里的节点导致「used after disposed」。新树这一帧已用上新节点。
+    if (previous != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    }
+  }
 
   /// 页面内容区。翻页键从这棵树里找当前页的滚动容器；播放器是它的兄弟节点，
   /// 不在树里，所以播放时按 PageUp/PageDown 不会滚到背后的页面。
@@ -207,25 +248,25 @@ class _ShellState extends State<Shell> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _store = StoreScope.of(context);
+    // 首次进入或「导航栏」顺序/显隐变化后，按当前可见项重建焦点序列。
+    // 只在签名变化时做，避免 store 的无关通知（播放、收藏等）反复重建节点。
+    if (_navConfigKey != _navConfig) {
+      _buildNavFocus();
+      // 电视/桌面打开就有可见焦点落在首个导航项；手机底栏节点没挂到树上，
+      // context 为 null 时跳过，交给 Material NavigationBar 自己处理。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _navFocus.nodes.isNotEmpty &&
+            _navFocus.nodes.first.context != null) {
+          _navFocus.focusFirst();
+        }
+      });
+    }
   }
 
   @override
   void initState() {
     super.initState();
-    // 内容区按左/上且同区域没有更近节点时，回到离开侧栏时所在的那一项，
-    // 而不是永远回首页（否则按确认会误跳页）。
-    RemoteFocusRegistry.registerSidebar(_navFocus.nodes);
-    RemoteFocusRegistry.focusSidebarCallback = () {
-      final node = _navFocus.nodes[_navFocus.index];
-      if (node.parent != null) node.requestFocus();
-    };
-    // 电视/桌面打开就有可见焦点落在首个导航项；手机底栏节点没挂到树上，
-    // context 为 null 时跳过，交给 Material NavigationBar 自己处理。
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _navFocus.nodes.first.context != null) {
-        _navFocus.focusFirst();
-      }
-    });
+    // _navFocus 依赖 _store，在 didChangeDependencies 里建（见上）。
   }
 
   @override
@@ -278,7 +319,7 @@ class _ShellState extends State<Shell> {
     // 点击切页后把物理焦点也移到新项，方向键从新页面继续。
     // 只 select(index) 不够：焦点仍停在旧项，旧项继续画焦点框，
     // 于是出现「首页紫框 + 资源紫底」两个高亮并存的假象。
-    final idx = shellNavItems.indexWhere((item) => item.$3 == page);
+    final idx = _visibleNavItems.indexWhere((item) => item.$3 == page);
     if (idx >= 0) _navFocus.focusIndex(idx);
   }
 
@@ -1159,6 +1200,8 @@ class _ShellState extends State<Shell> {
                                         current: _page,
                                         onSelect: _select,
                                         navFocus: _navFocus,
+                                        groups: _visibleNavGroups,
+                                        items: _visibleNavItems,
                                       ),
                                     Expanded(
                                       key: _pageScrollKey,
@@ -1190,7 +1233,12 @@ class _ShellState extends State<Shell> {
                                 ),
                               ),
                               if (compact)
-                                ShellBottomNav(current: _page, onSelect: _select),
+                                ShellBottomNav(
+                                  current: _page,
+                                  onSelect: _select,
+                                  order: _store.settings.navOrder,
+                                  enabled: _store.settings.extra,
+                                ),
                             ],
                           ),
                         ),
@@ -1286,11 +1334,17 @@ class _Sidebar extends StatelessWidget {
     required this.current,
     required this.onSelect,
     required this.navFocus,
+    required this.groups,
+    required this.items,
   });
 
   final LcbPage current;
   final ValueChanged<LcbPage> onSelect;
   final RemoteNavFocus navFocus;
+
+  /// 按「设置 → 导航栏」配置解析出的分组与展平项，caption 跟随入口。
+  final List<(String, List<(IconData, String, LcbPage)>)> groups;
+  final List<(IconData, String, LcbPage)> items;
 
   @override
   Widget build(BuildContext context) {
@@ -1311,7 +1365,7 @@ class _Sidebar extends StatelessWidget {
           ListView(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
         children: [
-          for (final (gi, group) in navGroups.indexed) ...[
+          for (final (gi, group) in groups.indexed) ...[
             // Caption box is 18 high with the 11px copy centred, 8 of air below
             // it, and 18 above the next group. The first caption starts flush
             // with the header, so only later groups get the top gap.
@@ -1344,8 +1398,8 @@ class _Sidebar extends StatelessWidget {
                   bottom: ii == group.$2.length - 1 ? 0 : 3,
                 ),
                 child: () {
-                  // 展平索引必须与 RemoteNavFocus / shellNavItems 的顺序一致。
-                  final flat = shellNavItems.indexWhere((e) => e.$3 == item.$3);
+                  // 展平索引必须与 RemoteNavFocus / items 的顺序一致。
+                  final flat = items.indexWhere((e) => e.$3 == item.$3);
                   return navFocus.wrap(
                     flat < 0 ? 0 : flat,
                     _NavItem(

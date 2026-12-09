@@ -12,23 +12,40 @@ import '../../services/ui_locale.dart';
 bool shellUsesBottomNav(double width) => width < 600;
 
 /// Flat list behind [ShellBottomNav]. Group captions belong to the desktop
-/// rail only; the bottom bar keeps the same five pages in the same order.
-List<(IconData, String, LcbPage)> get shellNavItems => [
-  for (final group in navGroups) ...group.$2,
-];
+/// rail only; the bottom bar keeps the same pages in the same order.
+///
+/// With no arguments it is the 1.1.9 default (tests and standalone callers).
+/// The shell passes the live [navOrder] / [enabled] so hiding or dragging an
+/// entry in 设置 → 导航栏 changes both the bottom bar and the desktop rail.
+List<(IconData, String, LcbPage)> shellNavItems([
+  List<int>? order,
+  Map<String, Object?>? enabled,
+]) =>
+    resolvedNavItems(
+      order ?? const [0, 2, 1, 3],
+      enabled ?? const {},
+    );
 
 /// Phone-navigation strip. Kept public and free of app state so the platform
 /// switch can be tested without pumping the whole Shell (which needs a store
 /// and a media kit player).
 class ShellBottomNav extends StatelessWidget {
-  const ShellBottomNav({super.key, required this.current, required this.onSelect});
+  const ShellBottomNav({
+    super.key,
+    required this.current,
+    required this.onSelect,
+    this.order,
+    this.enabled,
+  });
 
   final LcbPage current;
   final ValueChanged<LcbPage> onSelect;
+  final List<int>? order;
+  final Map<String, Object?>? enabled;
 
   @override
   Widget build(BuildContext context) {
-    final items = shellNavItems;
+    final items = shellNavItems(order, enabled);
     final selected = items.indexWhere((item) => item.$3 == current);
     return ValueListenableBuilder<int>(
       valueListenable: UiLocale.revision,

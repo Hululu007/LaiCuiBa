@@ -15,6 +15,83 @@ const List<(String, List<(IconData, String, LcbPage)>)> navGroups = [
   ('其他', [(CupertinoIcons.gear, '设置', LcbPage.settings)]),
 ];
 
+/// 1.1.9「导航栏」四个入口的 id。存进 AppSettings.navOrder 的就是这组值。
+/// id 与设置页四行、抽屉项一一对应，排序只改显示顺序，不改页面语义。
+const int lcbNavEntryMedia = 0;
+const int lcbNavEntryMine = 1;
+const int lcbNavEntrySource = 2;
+const int lcbNavEntrySettings = 3;
+
+/// 入口 id → 抽屉项（图标、文案、页面）。侧栏分组 caption 属于桌面抽屉，
+/// 底栏不显示 caption，两边共用这份 id 到页面的映射，排序/显隐只作用在它上面。
+const Map<int, (IconData, String, LcbPage)> lcbNavEntryById = {
+  lcbNavEntryMedia: (CupertinoIcons.home, '首页', LcbPage.home),
+  lcbNavEntryMine: (CupertinoIcons.heart, '我的', LcbPage.mine),
+  lcbNavEntrySource: (CupertinoIcons.tray_2, '资源', LcbPage.resources),
+  lcbNavEntrySettings: (CupertinoIcons.gear, '设置', LcbPage.settings),
+};
+
+/// 入口 id → 显隐键（存在 AppSettings.extra）。设置入口没有这一项：它按 1.1.9
+/// 说明「设置入口不能隐藏」永远显示，开关在子页里是禁用态。
+const Map<int, String> lcbNavEntryHideKey = {
+  lcbNavEntryMedia: 'navEntryMedia',
+  lcbNavEntryMine: 'navEntryMine',
+  lcbNavEntrySource: 'navEntrySource',
+};
+
+/// 按当前设置解析出可见的抽屉项顺序。隐藏项被过滤，设置入口始终保留。
+/// [enabled] 传 AppSettings.extra；顺序传 AppSettings.navOrder。
+List<(IconData, String, LcbPage)> resolvedNavItems(
+  List<int> order,
+  Map<String, Object?> enabled,
+) {
+  final items = <(IconData, String, LcbPage)>[];
+  for (final id in order) {
+    final entry = lcbNavEntryById[id];
+    if (entry == null) continue;
+    final key = lcbNavEntryHideKey[id];
+    if (key != null && enabled[key] == false) continue;
+    items.add(entry);
+  }
+  // 脏数据（order 缺了设置）也要保证设置入口存在，否则用户无法回到设置页。
+  if (!items.any((e) => e.$3 == LcbPage.settings)) {
+    items.add(lcbNavEntryById[lcbNavEntrySettings]!);
+  }
+  return items;
+}
+
+/// 桌面抽屉的分组 caption。排序只重排同一份抽屉项，caption 跟随入口，
+/// 所以顺序变了 caption 也跟着走，不会出现「媒体库」标题配「资源」项。
+const Map<int, String> lcbNavEntryGroup = {
+  lcbNavEntryMedia: '媒体库',
+  lcbNavEntrySource: '来源',
+  lcbNavEntryMine: '列表',
+  lcbNavEntrySettings: '其他',
+};
+
+/// 桌面抽屉按当前顺序/显隐解析出的分组列表。每项一个分组，caption 跟随入口。
+/// 与 [resolvedNavItems] 同源，保证侧栏与底栏的顺序、显隐永不漂移。
+List<(String, List<(IconData, String, LcbPage)>)> resolvedNavGroups(
+  List<int> order,
+  Map<String, Object?> enabled,
+) {
+  final groups = <(String, List<(IconData, String, LcbPage)>)>[];
+  for (final id in order) {
+    final entry = lcbNavEntryById[id];
+    if (entry == null) continue;
+    final key = lcbNavEntryHideKey[id];
+    if (key != null && enabled[key] == false) continue;
+    groups.add((lcbNavEntryGroup[id] ?? '', [entry]));
+  }
+  if (!groups.any((g) => g.$2.any((e) => e.$3 == LcbPage.settings))) {
+    groups.add((
+      lcbNavEntryGroup[lcbNavEntrySettings]!,
+      [lcbNavEntryById[lcbNavEntrySettings]!],
+    ));
+  }
+  return groups;
+}
+
 /// 1.1.9 merged 收藏 / 历史 into one 我的 rail entry with three tabs.
 const int lcbMineTabHistory = 0;
 const int lcbMineTabFavorites = 1;

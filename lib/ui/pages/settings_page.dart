@@ -13,7 +13,11 @@ import '../../core/nav.dart'
         lcbMineTabFavorites,
         lcbMineTabFollow,
         lcbMineTabHistory,
-        lcbMineTabLabel;
+        lcbMineTabLabel,
+        lcbNavEntryMedia,
+        lcbNavEntryMine,
+        lcbNavEntrySettings,
+        lcbNavEntrySource;
 import '../../core/platform_info.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
@@ -2117,8 +2121,9 @@ padding: const EdgeInsets.only(top: 168),
   }
 
   /// 1.1.9「导航栏」子页：顶部说明居中，底栏行为是弹框，下面四行入口各自一卡，
-  /// 每行右侧是开关 + 拖拽把手。入口显隐/排序本版尚未接入，开关只保存用户
-  /// 选择；真实边界写在这里和 parity.md，不往页面底部塞说明。
+  /// 每行是开关 + 真拖拽把手。拖动改 AppSettings.navOrder，直接作用到抽屉与底栏；
+  /// 关掉开关的入口会从抽屉/底栏消失。设置入口按原版说明不能隐藏：开关是选中
+  /// 且禁用（原版截图是紫色开态 + 把手仍可拖），始终显示在导航栏。
   List<Widget> _navBarRows(AppStore store) {
     final s = store.settings;
     String behaviorLabel(String value) => switch (value) {
@@ -2126,32 +2131,20 @@ padding: const EdgeInsets.only(top: 168),
           'hide' => '滚动隐藏',
           _ => '始终显示',
         };
-    bool entryOf(String key) =>
-        s.extra[key] as bool? ?? (key != 'navEntrySettings');
-
-    Future<void> flipEntry(String key, bool value) async {
-      await store.updateSettings(
-        s.copyWith(extra: {...s.extra, key: value}),
-      );
-      if (!mounted) return;
-      _toast('已记录导航栏入口选择（显隐与排序尚未接入）');
-    }
-
-    _Row entryRow({
-      required IconData icon,
-      required String title,
-      required String key,
-    }) =>
-        _Row(
-          icon: icon,
-          color: LcbColors.sysGray,
-          title: title,
-          plainIcon: true,
-          toggle: true,
-          toggleValue: entryOf(key),
-          trailingIcon: Icons.menu,
-          onToggle: (v) => flipEntry(key, v),
-        );
+    // 1.1.9 原版图标逐字对照：媒体=播放方块、我的=实心爱心、资源=档案盒、
+    // 设置=实心齿轮。资源之前误用文件夹、设置误用 Cupertino 细线齿轮。
+    const entryIcons = <int, IconData>{
+      lcbNavEntryMedia: CupertinoIcons.play_rectangle_fill,
+      lcbNavEntryMine: CupertinoIcons.heart_fill,
+      lcbNavEntrySource: CupertinoIcons.archivebox_fill,
+      lcbNavEntrySettings: Icons.settings,
+    };
+    const entryTitles = <int, String>{
+      lcbNavEntryMedia: '媒体',
+      lcbNavEntryMine: '我的',
+      lcbNavEntrySource: '资源',
+      lcbNavEntrySettings: '设置',
+    };
 
     return [
       const _Note(
@@ -2174,44 +2167,57 @@ padding: const EdgeInsets.only(top: 168),
         ],
       ),
       const SizedBox(height: 12),
-      _Group(
-        rows: [
-          entryRow(
-            icon: CupertinoIcons.play_rectangle_fill,
-            title: '媒体',
-            key: 'navEntryMedia',
-          ),
-        ],
-      ),
-      const SizedBox(height: 12),
-      _Group(
-        rows: [
-          entryRow(
-            icon: CupertinoIcons.heart_fill,
-            title: '我的',
-            key: 'navEntryMine',
-          ),
-        ],
-      ),
-      const SizedBox(height: 12),
-      _Group(
-        rows: [
-          entryRow(
-            icon: CupertinoIcons.folder_fill,
-            title: '资源',
-            key: 'navEntrySource',
-          ),
-        ],
-      ),
-      const SizedBox(height: 12),
-      _Group(
-        rows: [
-          entryRow(
-            icon: CupertinoIcons.settings,
-            title: '设置',
-            key: 'navEntrySettings',
-          ),
-        ],
+      ReorderableListView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        buildDefaultDragHandles: false,
+        padding: EdgeInsets.zero,
+        itemCount: store.navOrder.length,
+        // onReorderItem already accounts for the removed row, so pass the
+        // index pair straight through to the store's permutation guard.
+        onReorderItem: store.reorderNavEntry,
+        itemBuilder: (_, i) {
+          final id = store.navOrder[i];
+          final isSettings = id == lcbNavEntrySettings;
+          // 1.1.9 四个入口行「各自一卡」，卡间留 12px，不能被并成一张卡。
+          return Padding(
+            key: ValueKey('nav-entry-$id'),
+            padding: const EdgeInsets.only(bottom: 12),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: LcbColors.card,
+                borderRadius:
+                    BorderRadius.circular(LcbMetrics.settingsCardRadius),
+              ),
+              child: _Row(
+                icon: entryIcons[id] ?? CupertinoIcons.square_grid_2x2,
+                color: LcbColors.sysGray,
+                title: entryTitles[id] ?? '入口',
+                plainIcon: true,
+                toggle: true,
+                // 设置行：原版是「选中 + 禁用」（入口不能隐藏，默认已启用）。
+                // navEntryEnabled(3) 无 hide key 恒为 true，正好如实反映开态；
+                // readOnly 让它不可点，关不掉也开得起来。
+                toggleValue: store.navEntryEnabled(id),
+                readOnly: isSettings,
+                onToggle: isSettings
+                    ? null
+                    : (v) => store.setNavEntryEnabled(id, v),
+                trailingWidget: ReorderableDragStartListener(
+                  index: i,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Icon(
+                      Icons.menu,
+                      size: 17,
+                      color: LcbColors.settingsQuiet,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     ];
   }
