@@ -487,7 +487,7 @@ class _PageNameDialogState extends State<_PageNameDialog> {
               height: 49,
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
-                color: const Color(0xFFEFEFF2),
+                color: LcbColors.dialogField,
                 borderRadius: BorderRadius.circular(13),
               ),
               child: Row(

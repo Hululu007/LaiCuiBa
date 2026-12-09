@@ -640,7 +640,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
           // 画一层深灰底，原版没有，必须用透明 GestureDetector 自己控制。
           Container(
             decoration: BoxDecoration(
-              color: const Color(0xFFF6F6F8),
+              color: LcbColors.dialogGroup,
               borderRadius: BorderRadius.circular(14),
             ),
             child: Column(
@@ -678,7 +678,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
               height: 48,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                color: const Color(0xFFEFEFF2),
+                color: LcbColors.dialogField,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Row(

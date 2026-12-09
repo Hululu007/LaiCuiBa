@@ -1248,10 +1248,10 @@ class _CastRail extends StatelessWidget {
                     color: LcbColors.card,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
+                  child: Icon(
                     CupertinoIcons.person,
                     size: 30,
-                    color: Color(0xFFC7C7CC),
+                    color: LcbColors.controlBorder,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -1295,7 +1295,7 @@ class _CategoryRow extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             decoration: BoxDecoration(
-              color: const Color(0xFFF2F2F2),
+              color: LcbColors.categoryChip,
               borderRadius: BorderRadius.circular(9),
             ),
             child: Text(
@@ -1408,7 +1408,7 @@ class _LineChipState extends State<_LineChip> {
     final selected = await showMenu<int>(
       context: context,
       position: position,
-      color: Colors.white,
+      color: LcbColors.dialogSurface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       items: [
         for (final (i, name) in names.indexed)

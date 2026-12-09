@@ -586,12 +586,12 @@ class _Divider extends StatelessWidget {
   const _Divider();
 
   @override
-  Widget build(BuildContext context) => const Divider(
+  Widget build(BuildContext context) => Divider(
         height: 1,
         thickness: 1,
         indent: 66,
         endIndent: 16,
-        color: Color(0xFFEDEDF0),
+        color: LcbColors.dialogDivider,
       );
 }
 
@@ -898,7 +898,7 @@ class _Field extends StatelessWidget {
           hintText: hint,
           prefixIcon: Icon(icon, size: 17, color: LcbColors.settingsQuiet),
           filled: true,
-          fillColor: const Color(0xFFEFEFF2),
+          fillColor: LcbColors.dialogField,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
             borderSide: BorderSide.none,

@@ -16,6 +16,7 @@ import 'poster_art.dart';
 import 'remote_dialog_scope.dart';
 import 'show_follow_platform_dialog.dart';
 import 'remote_focusable.dart';
+import '../../core/theme.dart';
 
 /// 日历弹框的样式与行为断言锚点。
 const shortDramaFollowSheetKey = Key('short_drama_follow_sheet');
@@ -138,10 +139,10 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
             children: [
               Text(
                 '$day',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF1D1D1F),
+                  color: LcbColors.dialogTitle,
                 ),
               ),
               if (marked.contains(day))
@@ -166,7 +167,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
         width: 420,
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
         decoration: BoxDecoration(
-          color: const Color(0xFFE8E8E9),
+          color: LcbColors.sheetSurface,
           borderRadius: BorderRadius.circular(28),
         ),
         child: Column(
@@ -199,10 +200,10 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                               widget.item.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w700,
-                                color: Color(0xFF1D1D1F),
+                                color: LcbColors.dialogTitle,
                               ),
                             ),
                           ),
@@ -247,32 +248,34 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                                     item: widget.item,
                                     store: widget.store,
                                   ),
-                                  child: const Icon(
+                                  child: Icon(
                                     Icons.swap_horiz,
                                     size: 16,
-                                    color: Color(0xFF6E6E73),
+                                    color: LcbColors.dialogQuiet,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          const Text(
+                          // ignore: prefer_const_constructors
+                          SizedBox(width: 8),
+                          Text(
                             '播放资源',
                             style: TextStyle(
                               fontSize: 13,
-                              color: Color(0xFF8E8E93),
+                              color: LcbColors.quietLabel,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
+                      // ignore: prefer_const_constructors
+                      SizedBox(height: 8),
+                      Text(
                         '从原资源跟踪季数与集数；开通云预约后也会查询短剧之家目录。',
                         style: TextStyle(
                           fontSize: 12.5,
                           height: 1.35,
-                          color: Color(0xFF6E6E73),
+                          color: LcbColors.dialogQuiet,
                         ),
                       ),
                     ],
@@ -287,16 +290,16 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                   key: shortDramaFollowPrevMonthKey,
                   onPressed: () => _shiftMonth(-1),
                   icon: const Icon(Icons.chevron_left, size: 20),
-                  color: const Color(0xFF8E8E93),
+                  color: LcbColors.quietLabel,
                 ),
                 Expanded(
                   child: Text(
                     '${_month.year}年${_month.month}月',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF1D1D1F),
+                      color: LcbColors.dialogTitle,
                     ),
                   ),
                 ),
@@ -304,7 +307,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                   key: shortDramaFollowNextMonthKey,
                   onPressed: () => _shiftMonth(1),
                   icon: const Icon(Icons.chevron_right, size: 20),
-                  color: const Color(0xFF8E8E93),
+                  color: LcbColors.quietLabel,
                 ),
               ],
             ),
@@ -315,9 +318,9 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                     child: Text(
                       label,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        color: Color(0xFF8E8E93),
+                        color: LcbColors.quietLabel,
                       ),
                     ),
                   ),
@@ -344,7 +347,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                       label: Text(_followed ? '已加入追更' : '加入追更'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFFD7D7D8),
-                        foregroundColor: const Color(0xFF1D1D1F),
+                        foregroundColor: LcbColors.dialogTitle,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(24),
@@ -361,14 +364,16 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                     key: shortDramaFollowCloseKey,
                     onTap: () => Navigator.of(context).pop(),
                     child: Container(
-                      decoration: const BoxDecoration(
+                      // ignore: prefer_const_constructors
+                      decoration: BoxDecoration(
+                        // ignore: prefer_const_constructors
                         color: Color(0xFFD7D7D8),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.close,
                         size: 18,
-                        color: Color(0xFF6E6E73),
+                        color: LcbColors.dialogQuiet,
                       ),
                     ),
                   ),

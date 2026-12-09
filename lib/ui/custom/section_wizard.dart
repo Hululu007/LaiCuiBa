@@ -476,7 +476,7 @@ padding: const EdgeInsets.fromLTRB(2, 8, 2, 20),
           decoration: InputDecoration(
             hintText: '可留空，默认用数据源名称',
             filled: true,
-            fillColor: const Color(0xFFF6F6F8),
+            fillColor: LcbColors.dialogGroup,
             isDense: true,
             border: const OutlineInputBorder(
               borderSide: BorderSide.none,
@@ -557,7 +557,7 @@ class _ViewAdjustCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
-      color: const Color(0xFFF6F6F8),
+      color: LcbColors.dialogGroup,
       borderRadius: BorderRadius.circular(12),
     ),
     child: Column(
@@ -650,7 +650,7 @@ class _CardSizeChoice extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(3),
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: LcbColors.dialogSurface,
       borderRadius: BorderRadius.circular(14),
     ),
     child: Row(
@@ -712,8 +712,9 @@ class _BottomSheet extends StatelessWidget {
       child: Container(
         width: 620,
         height: 700,
-        decoration: const BoxDecoration(
-          color: Colors.white,
+        decoration: BoxDecoration(
+          color: LcbColors.dialogSurface,
+          // ignore: prefer_const_constructors
           borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
         ),
         child: Column(
@@ -779,7 +780,7 @@ class _BottomSheet extends StatelessWidget {
                 ),
               ),
             ),
-            const Divider(height: 1, color: Color(0xFFEFEFF2)),
+            Divider(height: 1, color: LcbColors.dialogField),
             Expanded(child: child),
           ],
         ),
@@ -978,7 +979,7 @@ class _ConfigRow extends StatelessWidget {
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        color: const Color(0xFFF6F6F8),
+        color: LcbColors.dialogGroup,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -1019,7 +1020,7 @@ class _SourceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
-      color: chosen ? LcbColors.primaryContainer : const Color(0xFFF6F6F8),
+      color: chosen ? LcbColors.primaryContainer : LcbColors.dialogGroup,
       borderRadius: BorderRadius.circular(14),
     ),
     child: Column(

@@ -124,7 +124,7 @@ class UserAgreementContent extends StatelessWidget {
   Widget _dateCard() => Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
-          color: const Color(0xFFF6F6F8),
+          color: LcbColors.dialogGroup,
           borderRadius: BorderRadius.circular(14),
         ),
         child: Row(
@@ -133,7 +133,7 @@ class UserAgreementContent extends StatelessWidget {
               width: 28,
               height: 28,
               decoration: BoxDecoration(
-                color: const Color(0xFFEFEAF8),
+                color: LcbColors.accentTint,
                 borderRadius: BorderRadius.circular(7),
               ),
               child: Icon(
@@ -143,11 +143,11 @@ class UserAgreementContent extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            const LText(
+            LText(
               '最后更新：2026-12-04',
               style: TextStyle(
                 fontSize: 13.5,
-                color: Color(0xFF6E6E73),
+                color: LcbColors.dialogQuiet,
               ),
             ),
           ],
@@ -174,17 +174,17 @@ class _SectionCard extends StatelessWidget {
 
   final _AgreementSection section;
 
-  static const _body = TextStyle(
-    fontSize: 13.5,
-    height: 1.55,
-    color: Color(0xFF6E6E73),
-  );
+  static TextStyle get _body => TextStyle(
+        fontSize: 13.5,
+        height: 1.55,
+        color: LcbColors.dialogQuiet,
+      );
 
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         decoration: BoxDecoration(
-          color: const Color(0xFFF6F6F8),
+          color: LcbColors.dialogGroup,
           borderRadius: BorderRadius.circular(14),
         ),
         child: Column(
@@ -192,10 +192,10 @@ class _SectionCard extends StatelessWidget {
           children: [
             LText(
               section.title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF1D1D1F),
+                color: LcbColors.dialogTitle,
                 height: 1.4,
               ),
             ),
@@ -226,7 +226,7 @@ class _Bullet extends StatelessWidget {
   Widget build(BuildContext context) => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(
+          SizedBox(
             width: 14,
             child: Text('•', style: _SectionCard._body),
           ),

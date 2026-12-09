@@ -45,7 +45,8 @@ class RatePanel extends StatelessWidget {
             ),
             child: Slider(value: value, min: 0.25, max: 10, onChanged: onRate),
           ),
-          const Padding(
+          Padding(
+            // ignore: prefer_const_constructors
             padding: EdgeInsets.symmetric(horizontal: 14),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -58,7 +59,8 @@ class RatePanel extends StatelessWidget {
               ],
             ),
           ),
-          const PanelNote(
+          // ignore: prefer_const_constructors
+          PanelNote(
             '拖动滑块调倍速。播放时长按画面临时用 2x，可在 设置 > 播放 > 长按倍速 里改。',
           ),
         ],
@@ -67,4 +69,4 @@ class RatePanel extends StatelessWidget {
   }
 }
 
-const TextStyle _tick = TextStyle(fontSize: 10.5, color: Color(0xFF8E8E93));
+TextStyle get _tick => TextStyle(fontSize: 10.5, color: LcbColors.quietLabel);

@@ -69,24 +69,24 @@ class _LcbBadgePackImportDialogState extends State<LcbBadgePackImportDialog> {
             alignment: Alignment.centerLeft,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
-              color: const Color(0xFFEFEFF2),
+              color: LcbColors.dialogField,
               borderRadius: BorderRadius.circular(12),
             ),
             child: TextField(
               autofocus: true,
               controller: _controller,
               maxLines: 1,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: '徽章包链接（.json）',
                 hintStyle: TextStyle(
                   fontSize: 14,
-                  color: Color(0xFF98989D),
+                  color: LcbColors.fieldHint,
                 ),
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
               ),
-              style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+              style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
             ),
           ),
           if (_error != null)

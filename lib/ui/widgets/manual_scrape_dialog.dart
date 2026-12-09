@@ -297,7 +297,7 @@ class _Chip extends StatelessWidget {
       height: 35,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        color: selected ? LcbColors.primaryDim : const Color(0xFFEFEFF2),
+        color: selected ? LcbColors.primaryDim : LcbColors.dialogField,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(

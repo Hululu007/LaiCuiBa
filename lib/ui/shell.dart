@@ -1943,7 +1943,7 @@ class _TmdbHeaderButton extends StatelessWidget {
       height: 28,
       padding: const EdgeInsets.symmetric(horizontal: 13),
       decoration: BoxDecoration(
-        color: const Color(0xFFF6F6F8),
+        color: LcbColors.dialogGroup,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Center(

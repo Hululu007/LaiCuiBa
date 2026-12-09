@@ -13,6 +13,7 @@ import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/notice_dialog.dart';
 import 'package:lai_cui_ba/ui/widgets/release_notes.dart';
 import 'package:lai_cui_ba/ui/widgets/update_dialog.dart';
+import 'package:lai_cui_ba/ui/widgets/user_agreement_content.dart';
 
 void main() {
   setUp(() => LcbColors.applyTheme());
@@ -27,6 +28,18 @@ void main() {
     expect(LcbColors.dialogQuiet, const Color(0xFF6E6E73));
     expect(LcbColors.dialogField, const Color(0xFFEFEFF2));
     expect(LcbColors.dialogFieldText, const Color(0xFF3A3A3C));
+    // Secondary labels/hints and card chrome sampled from the original pages.
+    expect(LcbColors.accentTint, const Color(0xFFEFEAF8));
+    expect(LcbColors.quietLabel, const Color(0xFF8E8E93));
+    expect(LcbColors.fieldHint, const Color(0xFF98989D));
+    expect(LcbColors.subtleLabel, const Color(0xFF8A8A8F));
+    expect(LcbColors.inputPlaceholder, const Color(0xFFA9A9AE));
+    expect(LcbColors.controlBorder, const Color(0xFFC7C7CC));
+    expect(LcbColors.altFieldFill, const Color(0xFFF2F2F7));
+    // Detail page category chips, bottom sheets and cancel buttons.
+    expect(LcbColors.categoryChip, const Color(0xFFF2F2F2));
+    expect(LcbColors.sheetSurface, const Color(0xFFE8E8E9));
+    expect(LcbColors.cancelFill, const Color(0xFFECECED));
   });
 
   test('深色弹框 token 底色暗、文字亮，对比度可读', () {
@@ -37,6 +50,26 @@ void main() {
     expect(LcbColors.dialogQuiet.computeLuminance(),
         greaterThan(LcbColors.dialogGroup.computeLuminance()));
     expect(LcbColors.dialogFieldText.computeLuminance(), greaterThan(0.7));
+    // Secondary labels must be lifted too; leaving them at the original grey
+    // would keep them unreadable on the now-dark cards.
+    for (final c in [
+      LcbColors.accentTint,
+      LcbColors.quietLabel,
+      LcbColors.fieldHint,
+      LcbColors.subtleLabel,
+      LcbColors.inputPlaceholder,
+      LcbColors.controlBorder,
+      LcbColors.altFieldFill,
+      LcbColors.categoryChip,
+      LcbColors.sheetSurface,
+      LcbColors.cancelFill,
+    ]) {
+      expect(c.computeLuminance(), greaterThan(0.02),
+          reason: 'dark token $c should not stay near-black');
+    }
+    expect(LcbColors.quietLabel.computeLuminance(),
+        greaterThan(LcbColors.dialogGroup.computeLuminance()));
+    expect(LcbColors.altFieldFill.computeLuminance(), lessThan(0.1));
   });
 
   // 不能 const：外壳的色值在 build 时读 LcbColors，必须每次重建取当前色板。
@@ -365,5 +398,52 @@ void main() {
       effective.snackBarTheme.contentTextStyle!.color,
       darkPalette.snackBarFg,
     );
+  });
+
+  // The agreement page kept its original #F6F6F8 card and #1D1D1F title as
+  // literals, so it stayed a white card with dark text after the app switched
+  // to dark. Its card/title/body/icon tint must now follow the runtime palette
+  // while light keeps every sampled value unchanged.
+  // ignore: prefer_const_constructors
+  Widget agreementHost() => MaterialApp(
+        // ignore: prefer_const_constructors
+        home: Scaffold(
+          // ignore: prefer_const_constructors
+          body: SingleChildScrollView(child: UserAgreementContent()),
+        ),
+      );
+
+  testWidgets('用户协议卡片深色下翻暗文字变亮，浅色回原值', (tester) async {
+    void expectAgreementColors(LcbPalette palette) {
+      final title = find.text('1. 接受条款');
+      final card = find.ancestor(
+        of: title,
+        matching: find.byType(Container),
+      ).first;
+      expect(
+        (tester.widget<Container>(card).decoration! as BoxDecoration).color,
+        palette.dialogGroup,
+      );
+      expect(tester.widget<Text>(title).style!.color, palette.dialogTitle);
+      expect(
+        tester.widget<Text>(find.text('最后更新：2026-12-04')).style!.color,
+        palette.dialogQuiet,
+      );
+      expect(
+        tester.widget<Text>(find.text(
+          '安装或使用来催吧（LaiCuiBa）即视为您已阅读并同意本协议。若您不接受其中任何条款，请停止使用。',
+        )).style!.color,
+        palette.dialogQuiet,
+      );
+      expect(LcbColors.accentTint, palette.accentTint);
+    }
+
+    LcbColors.applyTheme(themeMode: 'dark');
+    await tester.pumpWidget(agreementHost());
+    expectAgreementColors(darkPalette);
+
+    LcbColors.applyTheme(themeMode: 'light');
+    await tester.pumpWidget(agreementHost());
+    expectAgreementColors(lightPalette);
   });
 }

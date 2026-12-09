@@ -650,7 +650,7 @@ class _SourceCard extends StatelessWidget {
                       border: Border.all(
                         color: checked
                             ? LcbColors.primary
-                            : const Color(0xFFC7C7CC),
+                            : LcbColors.controlBorder,
                         width: 1.5,
                       ),
                     ),
@@ -668,7 +668,7 @@ class _SourceCard extends StatelessWidget {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEFEFF2),
+                    color: LcbColors.dialogField,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   // An applied 图标包 / 本地图标 is copied per source and wins;
@@ -682,7 +682,7 @@ class _SourceCard extends StatelessWidget {
                             errorBuilder: (_, _, _) => Icon(
                               source.type.sourceIcon,
                               size: 20,
-                              color: const Color(0xFF1D1D1F),
+                              color: LcbColors.dialogTitle,
                             ),
                           ),
                         )
@@ -690,7 +690,7 @@ class _SourceCard extends StatelessWidget {
                       ? Icon(
                           source.type.sourceIcon,
                           size: 20,
-                          color: const Color(0xFF1D1D1F),
+                          color: LcbColors.dialogTitle,
                         )
                       : Padding(
                           padding: const EdgeInsets.all(5),
@@ -700,7 +700,7 @@ class _SourceCard extends StatelessWidget {
                             errorBuilder: (_, _, _) => Icon(
                               source.type.sourceIcon,
                               size: 20,
-                              color: const Color(0xFF1D1D1F),
+                              color: LcbColors.dialogTitle,
                             ),
                           ),
                         ),

@@ -42,14 +42,15 @@ class DanmakuPanel extends StatelessWidget {
       children: [
         _SwitchRow(label: '显示弹幕', value: on, onChanged: (_) => onToggle()),
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 2),
+          // ignore: prefer_const_constructors
+          padding: EdgeInsets.fromLTRB(14, 8, 14, 2),
           child: Text(
             hasSource
                 ? '弹幕源已配置，打开后自动匹配这一集'
                 : '未配置弹幕源，可在 设置 > 弹幕源 中添加',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11.5,
-              color: Color(0xFF8E8E93),
+              color: LcbColors.quietLabel,
               height: 1.4,
             ),
           ),
@@ -170,7 +171,7 @@ class _SliderRow extends StatelessWidget {
           child: Text(
             format(value),
             textAlign: TextAlign.right,
-            style: const TextStyle(fontSize: 11, color: Color(0xFF8E8E93)),
+            style: TextStyle(fontSize: 11, color: LcbColors.quietLabel),
           ),
         ),
       ],

@@ -74,37 +74,39 @@ class _CommentsDialogState extends State<_CommentsDialog> {
           Container(
             height: 300,
             decoration: BoxDecoration(
-              color: const Color(0xFFF6F6F8),
+              color: LcbColors.dialogGroup,
               borderRadius: BorderRadius.circular(14),
             ),
-            child: const Center(
+            child: Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     Icons.chat_bubble_outline,
                     size: 36,
-                    color: Color(0xFF98989D),
+                    color: LcbColors.fieldHint,
                   ),
+                  // ignore: prefer_const_constructors
                   SizedBox(height: 12),
                   Text(
                     '还没有人评论',
                     style: TextStyle(
                       fontSize: 14,
-                      color: Color(0xFF6E6E73),
+                      color: LcbColors.dialogQuiet,
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 14),
-          const Text(
+          // ignore: prefer_const_constructors
+          SizedBox(height: 14),
+          Text(
             '读取评论不需要登录。登录后可用于以后的收藏、进度同步等功能。',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 12,
-              color: Color(0xFF6E6E73),
+              color: LcbColors.dialogQuiet,
             ),
           ),
         ],
@@ -139,7 +141,7 @@ class _Chip extends StatelessWidget {
         label,
         style: TextStyle(
           fontSize: 12,
-          color: selected ? Colors.white : const Color(0xFF6E6E73),
+          color: selected ? Colors.white : LcbColors.dialogQuiet,
         ),
       ),
     ),

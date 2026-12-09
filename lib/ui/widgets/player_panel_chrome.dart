@@ -70,14 +70,15 @@ class PanelGroupHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+      // ignore: prefer_const_constructors
+      padding: EdgeInsets.fromLTRB(14, 10, 14, 4),
       child: Text(
         text,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w600,
           letterSpacing: 0.4,
-          color: Color(0xFF8E8E93),
+          color: LcbColors.quietLabel,
         ),
       ),
     );
@@ -163,24 +164,26 @@ class _PanelRowState extends State<PanelRow> {
                               color: color,
                             ),
                           ),
-                          const SizedBox(height: 2),
+                          // ignore: prefer_const_constructors
+                          SizedBox(height: 2),
                           Text(
                             widget.subtitle!,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
-                              color: Color(0xFF8E8E93),
+                              color: LcbColors.quietLabel,
                             ),
                           ),
                         ],
                       ),
               ),
               if (widget.detail != null) ...[
-                const SizedBox(width: 10),
+                // ignore: prefer_const_constructors
+                SizedBox(width: 10),
                 Text(
                   widget.detail!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
-                    color: Color(0xFF8E8E93),
+                    color: LcbColors.quietLabel,
                   ),
                 ),
               ],
@@ -205,13 +208,14 @@ class PanelNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+      // ignore: prefer_const_constructors
+      padding: EdgeInsets.fromLTRB(14, 6, 14, 10),
       child: Text(
         text,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 11,
           height: 1.5,
-          color: Color(0xFF8E8E93),
+          color: LcbColors.quietLabel,
         ),
       ),
     );

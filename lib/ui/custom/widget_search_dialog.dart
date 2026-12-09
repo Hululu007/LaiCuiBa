@@ -64,7 +64,7 @@ class _WidgetSearchDialogState extends State<WidgetSearchDialog> {
     final label = '${param['label'] ?? param['title'] ?? name}';
     final input = InputDecoration(
       hintText: label,
-      hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF98989D)),
+      hintStyle: TextStyle(fontSize: 13, color: LcbColors.fieldHint),
       border: InputBorder.none,
       isDense: true,
       contentPadding: EdgeInsets.zero,
@@ -90,7 +90,7 @@ class _WidgetSearchDialogState extends State<WidgetSearchDialog> {
         height: 44,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          color: const Color(0xFFEFEFF2),
+          color: LcbColors.dialogField,
           borderRadius: BorderRadius.circular(12),
         ),
         child: DropdownButton<String>(
@@ -117,7 +117,7 @@ class _WidgetSearchDialogState extends State<WidgetSearchDialog> {
       alignment: Alignment.centerLeft,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        color: const Color(0xFFEFEFF2),
+        color: LcbColors.dialogField,
         borderRadius: BorderRadius.circular(12),
       ),
       child: TextField(
@@ -125,7 +125,7 @@ class _WidgetSearchDialogState extends State<WidgetSearchDialog> {
         keyboardType:
             type == 'number' ? TextInputType.number : TextInputType.text,
         decoration: input,
-        style: const TextStyle(fontSize: 13, color: Color(0xFF1D1D1F)),
+        style: TextStyle(fontSize: 13, color: LcbColors.dialogTitle),
         onChanged: (value) => setState(() => _values[name] = value),
       ),
     );

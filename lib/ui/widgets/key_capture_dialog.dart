@@ -143,14 +143,15 @@ class _LcbKeyCaptureDialogState extends State<LcbKeyCaptureDialog> {
               color: LcbColors.primaryDim,
             ),
           ),
-          const SizedBox(height: 14),
-          const Text(
+          // ignore: prefer_const_constructors
+          SizedBox(height: 14),
+          Text(
             '请按下新的快捷键',
             key: LcbKeyCaptureDialog.promptKey,
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w600,
-              color: Color(0xFF1D1D1F),
+              color: LcbColors.dialogTitle,
             ),
           ),
           const SizedBox(height: 8),
@@ -158,7 +159,7 @@ class _LcbKeyCaptureDialogState extends State<LcbKeyCaptureDialog> {
             widget.hint,
             key: LcbKeyCaptureDialog.hintKey,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
+            style: TextStyle(fontSize: 12, color: LcbColors.quietLabel),
           ),
         ],
       ),

@@ -684,7 +684,7 @@ class _EditField extends StatelessWidget {
           if (icon != null)
             SizedBox(
               width: 38,
-              child: Icon(icon, size: 17, color: const Color(0xFF6E6E73)),
+              child: Icon(icon, size: 17, color: LcbColors.dialogQuiet),
             ),
           Expanded(
             child: TextField(
@@ -697,7 +697,7 @@ class _EditField extends StatelessWidget {
                 hintText: hint,
                 // 1.1.9 量取分组占位 #98989D。
                 hintStyle:
-                    const TextStyle(fontSize: 14, color: Color(0xFF98989D)),
+                    TextStyle(fontSize: 14, color: LcbColors.fieldHint),
                 contentPadding: EdgeInsets.zero,
               ),
             ),
@@ -989,11 +989,11 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                       color: LcbColors.searchFill,
                                       borderRadius: BorderRadius.circular(10),
                                     ),
-                                    child: const Icon(
+                                    child: Icon(
                                       CupertinoIcons.photo,
                                       size: 18,
                                       // 1.1.9 量取：方块内图标近黑 #1D1D1F。
-                                      color: Color(0xFF1D1D1F),
+                                      color: LcbColors.dialogTitle,
                                     ),
                                   ),
                                   const SizedBox(width: 12),
@@ -1010,13 +1010,14 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                             color: LcbColors.text,
                                           ),
                                         ),
-                                        const SizedBox(height: 3),
-                                        const Text(
+                                        // ignore: prefer_const_constructors
+                                        SizedBox(height: 3),
+                                        Text(
                                           '使用源自带图标；没有时显示默认图标',
                                           style: TextStyle(
                                             fontSize: 11.5,
                                             // 1.1.9 量取 #6E6E73。
-                                            color: Color(0xFF6E6E73),
+                                            color: LcbColors.dialogQuiet,
                                           ),
                                         ),
                                       ],
@@ -1623,7 +1624,7 @@ padding: const EdgeInsets.only(left: 26, right: 16),
 
 /// 1.1.9 的单个/批量删除确认是同一张 558x168 小卡：问句标题 + 一行说明 +
 /// 取消/删除双按钮。单删和批删只换标题里的对象（资源名 / 选中数量）。
-const _deleteCancelFill = Color(0xFFECECED);
+Color get _deleteCancelFill => LcbColors.cancelFill;
 
 class _DeleteConfirmDialog extends StatelessWidget {
   const _DeleteConfirmDialog({

@@ -41,6 +41,16 @@ class LcbPalette {
     required this.hoverPill,
     required this.episodePill,
     required this.episodePillSelected,
+    required this.accentTint,
+    required this.quietLabel,
+    required this.fieldHint,
+    required this.subtleLabel,
+    required this.inputPlaceholder,
+    required this.controlBorder,
+    required this.altFieldFill,
+    required this.categoryChip,
+    required this.sheetSurface,
+    required this.cancelFill,
     required this.snackBarBg,
     required this.snackBarFg,
     required this.sysIndigo,
@@ -105,6 +115,22 @@ class LcbPalette {
   /// exact originals; dark values keep them dark so chip text stays readable.
   final Color episodePill;
   final Color episodePillSelected;
+
+  /// Tinted square behind accent icons (e.g. the agreement page's calendar).
+  /// Light keeps the original literal; dark uses the lifted accent tint so the
+  /// icon stays legible instead of a pale block on a dark card.
+  final Color accentTint;
+
+  final Color quietLabel;
+  final Color fieldHint;
+  final Color subtleLabel;
+  final Color inputPlaceholder;
+  final Color controlBorder;
+  final Color altFieldFill;
+
+  final Color categoryChip;
+  final Color sheetSurface;
+  final Color cancelFill;
 
   /// Snackbar chrome. Both palettes keep a dark capsule with light text (the
   /// original's toast look), so the bottom message stays legible and does not
@@ -191,6 +217,16 @@ class LcbPalette {
       hoverPill: hoverPill,
       episodePill: episodePill,
       episodePillSelected: episodePillSelected,
+      accentTint: accentTint,
+      quietLabel: quietLabel,
+      fieldHint: fieldHint,
+      subtleLabel: subtleLabel,
+      inputPlaceholder: inputPlaceholder,
+      controlBorder: controlBorder,
+      altFieldFill: altFieldFill,
+      categoryChip: categoryChip,
+      sheetSurface: sheetSurface,
+      cancelFill: cancelFill,
       snackBarBg: snackBarBg,
       snackBarFg: snackBarFg,
       sysIndigo: sysIndigo,
@@ -247,6 +283,16 @@ const lightPalette = LcbPalette(
   hoverPill: Color(0xFFE6E6E6),
   episodePill: Color(0xFFEFEFEF),
   episodePillSelected: Color(0xFFEDEBF5),
+  accentTint: Color(0xFFEFEAF8),
+  quietLabel: Color(0xFF8E8E93),
+  fieldHint: Color(0xFF98989D),
+  subtleLabel: Color(0xFF8A8A8F),
+  inputPlaceholder: Color(0xFFA9A9AE),
+  controlBorder: Color(0xFFC7C7CC),
+  altFieldFill: Color(0xFFF2F2F7),
+  categoryChip: Color(0xFFF2F2F2),
+  sheetSurface: Color(0xFFE8E8E9),
+  cancelFill: Color(0xFFECECED),
   // Matches the Material 3 inverseSurface/onInverseSurface the light theme
   // already renders today (measured #312F36 / #F4EFF7) — zero regression.
   snackBarBg: Color(0xFF312F36),
@@ -305,6 +351,16 @@ const darkPalette = LcbPalette(
   hoverPill: Color(0xFF3A3A3C),
   episodePill: Color(0xFF2C2C2E),
   episodePillSelected: Color(0xFF393253),
+  accentTint: Color(0xFF393253),
+  quietLabel: Color(0xFFA1A1A6),
+  fieldHint: Color(0xFFA1A1A6),
+  subtleLabel: Color(0xFFA1A1A6),
+  inputPlaceholder: Color(0xFFA1A1A6),
+  controlBorder: Color(0xFF3A3A3C),
+  altFieldFill: Color(0xFF2C2C2E),
+  categoryChip: Color(0xFF2C2C2E),
+  sheetSurface: Color(0xFF2C2C2E),
+  cancelFill: Color(0xFF3A3A3C),
   // Keep the same dark capsule in dark mode instead of letting Material flip
   // inverseSurface to a light bar that clashes with the dark UI.
   snackBarBg: Color(0xFF3A3A3C),
@@ -394,6 +450,16 @@ abstract final class LcbColors {
   static Color get hoverPill => _active.hoverPill;
   static Color get episodePill => _active.episodePill;
   static Color get episodePillSelected => _active.episodePillSelected;
+  static Color get accentTint => _active.accentTint;
+  static Color get quietLabel => _active.quietLabel;
+  static Color get fieldHint => _active.fieldHint;
+  static Color get subtleLabel => _active.subtleLabel;
+  static Color get inputPlaceholder => _active.inputPlaceholder;
+  static Color get controlBorder => _active.controlBorder;
+  static Color get altFieldFill => _active.altFieldFill;
+  static Color get categoryChip => _active.categoryChip;
+  static Color get sheetSurface => _active.sheetSurface;
+  static Color get cancelFill => _active.cancelFill;
   static Color get snackBarBg => _active.snackBarBg;
   static Color get snackBarFg => _active.snackBarFg;
   static Color get sysIndigo => _active.sysIndigo;

@@ -73,7 +73,7 @@ class _IconSourceDialog extends StatelessWidget {
           children: [
             Container(
               decoration: BoxDecoration(
-                color: const Color(0xFFF6F6F8),
+                color: LcbColors.dialogGroup,
                 borderRadius: BorderRadius.circular(14),
               ),
               clipBehavior: Clip.antiAlias,
@@ -190,14 +190,17 @@ class _IconPackDialogState extends State<_IconPackDialog> {
               controller: _search,
               onChanged: (value) =>
                   setState(() => _filter = value.trim().toLowerCase()),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: '搜索图标名称',
+                // ignore: prefer_const_constructors
                 prefixIcon: Icon(Icons.search, size: 17),
                 filled: true,
-                fillColor: Color(0xFFF6F6F8),
+                fillColor: LcbColors.dialogGroup,
                 isDense: true,
+                // ignore: prefer_const_constructors
                 border: OutlineInputBorder(
                   borderSide: BorderSide.none,
+                  // ignore: prefer_const_constructors
                   borderRadius: BorderRadius.all(Radius.circular(10)),
                 ),
               ),
@@ -256,7 +259,7 @@ class _PackIconTile extends StatelessWidget {
     onTap: onTap,
     child: Container(
       decoration: BoxDecoration(
-        color: selected ? LcbColors.primaryContainer : const Color(0xFFF6F6F8),
+        color: selected ? LcbColors.primaryContainer : LcbColors.dialogGroup,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(

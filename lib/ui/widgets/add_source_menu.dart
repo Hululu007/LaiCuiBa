@@ -833,7 +833,7 @@ class _Group extends StatelessWidget {
                 thickness: 1,
                 indent: 65,
                 endIndent: 16,
-                color: const Color(0xFFEDEDF0),
+                color: LcbColors.dialogDivider,
               ),
             rows[i],
           ],

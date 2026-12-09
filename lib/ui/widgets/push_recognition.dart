@@ -146,7 +146,7 @@ class _PushRecognitionPageState extends State<PushRecognitionPage> {
           margin: const EdgeInsets.symmetric(horizontal: 16),
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
           decoration: BoxDecoration(
-            color: const Color(0xFFEFEFF2),
+            color: LcbColors.dialogField,
             borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
           ),
           child: TextField(
@@ -154,13 +154,13 @@ class _PushRecognitionPageState extends State<PushRecognitionPage> {
             maxLines: null,
             expands: true,
             textAlignVertical: TextAlignVertical.top,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               hintText: _hint,
-              hintStyle: TextStyle(fontSize: 13, color: Color(0xFFA9A9AE)),
+              hintStyle: TextStyle(fontSize: 13, color: LcbColors.inputPlaceholder),
               icon: Icon(
                 CupertinoIcons.link,
                 size: 18,
-                color: Color(0xFF8E8E93),
+                color: LcbColors.quietLabel,
               ),
               border: InputBorder.none,
               enabledBorder: InputBorder.none,

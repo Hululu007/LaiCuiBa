@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/models.dart';
 import '../../services/badge_images.dart';
 import '../../services/badge_rule.dart';
+import '../../core/theme.dart';
 
 /// 同一枚徽章出现在哪里，决定受哪个位置开关管。详情页不是「资源卡片」，
 /// 所以它只跟总开关走。
@@ -175,13 +176,16 @@ class _BadgeChip extends StatelessWidget {
   Color get _color {
     switch (badge.group) {
       case BadgeGroup.quality:
-        return const Color(0xFFE8A33D);
+        // ignore: prefer_const_constructors
+        return Color(0xFFE8A33D);
       case BadgeGroup.hdr:
-        return const Color(0xFF8E5CF7);
+        // ignore: prefer_const_constructors
+        return Color(0xFF8E5CF7);
       case BadgeGroup.audio:
-        return const Color(0xFF3478F6);
+        // ignore: prefer_const_constructors
+        return Color(0xFF3478F6);
       case BadgeGroup.source:
-        return const Color(0xFF8E8E93);
+        return LcbColors.quietLabel;
     }
   }
 

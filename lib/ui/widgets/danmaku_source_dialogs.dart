@@ -66,28 +66,29 @@ class _SourceField extends StatelessWidget {
         height: 48,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
-          color: const Color(0xFFEFEFF2),
+          color: LcbColors.dialogField,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(
           children: [
-            Icon(icon, size: 18, color: const Color(0xFF6E6E73)),
-            const SizedBox(width: 12),
+            Icon(icon, size: 18, color: LcbColors.dialogQuiet),
+            // ignore: prefer_const_constructors
+            SizedBox(width: 12),
             Expanded(
               child: TextField(
                 controller: controller,
                 obscureText: obscure,
                 decoration: InputDecoration(
                   hintText: hint,
-                  hintStyle: const TextStyle(
+                  hintStyle: TextStyle(
                     fontSize: 14,
-                    color: Color(0xFF98989D),
+                    color: LcbColors.fieldHint,
                   ),
                   border: InputBorder.none,
                   isDense: true,
                   contentPadding: EdgeInsets.zero,
                 ),
-                style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+                style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
               ),
             ),
           ],
@@ -96,13 +97,14 @@ class _SourceField extends StatelessWidget {
 }
 
 Widget _note(String text) => Padding(
-      padding: const EdgeInsets.only(top: 13),
+      // ignore: prefer_const_constructors
+      padding: EdgeInsets.only(top: 13),
       child: Text(
         text,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 12.5,
           height: 1.5,
-          color: Color(0xFF8A8A8F),
+          color: LcbColors.subtleLabel,
         ),
       ),
     );

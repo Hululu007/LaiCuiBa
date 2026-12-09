@@ -189,7 +189,7 @@ class _SubtitleSiteDialogState extends State<_SubtitleSiteDialog> {
         alignment: Alignment.centerLeft,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          color: const Color(0xFFEFEFF2),
+          color: LcbColors.dialogField,
           borderRadius: BorderRadius.circular(13),
         ),
         child: TextField(
@@ -198,15 +198,15 @@ class _SubtitleSiteDialogState extends State<_SubtitleSiteDialog> {
           decoration: InputDecoration(
             labelText: label,
             hintText: hint,
-            labelStyle: const TextStyle(
+            labelStyle: TextStyle(
               fontSize: 14,
-              color: Color(0xFF6E6E73),
+              color: LcbColors.dialogQuiet,
             ),
             border: InputBorder.none,
             isDense: true,
             contentPadding: EdgeInsets.zero,
           ),
-          style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+          style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
         ),
       );
 

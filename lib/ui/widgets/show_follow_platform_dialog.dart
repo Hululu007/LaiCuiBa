@@ -53,7 +53,7 @@ class _FollowPlatformDialog extends StatelessWidget {
     Widget? trailing,
   }) => Container(
     decoration: BoxDecoration(
-      color: const Color(0xFFF6F6F8),
+      color: LcbColors.dialogGroup,
       borderRadius: BorderRadius.circular(14),
     ),
     child: Material(
@@ -93,9 +93,10 @@ class _FollowPlatformDialog extends StatelessWidget {
           ),
           ListTile(
             dense: true,
-            leading: const CircleAvatar(
+            leading: CircleAvatar(
               radius: 16,
-              backgroundColor: Color(0xFF8E8E93),
+              backgroundColor: LcbColors.quietLabel,
+              // ignore: prefer_const_constructors
               child: Icon(Icons.search, size: 16, color: Colors.white),
             ),
             title: Text(

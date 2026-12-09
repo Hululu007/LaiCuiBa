@@ -48,21 +48,25 @@ Future<CatSourcePick> showCatSourcePicker(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: LcbDialogShell.titleGap),
-          const Padding(
+          // ignore: prefer_const_constructors
+          SizedBox(height: LcbDialogShell.titleGap),
+          Padding(
+            // ignore: prefer_const_constructors
             padding: EdgeInsets.symmetric(horizontal: 7),
             child: Text(
               '选择猫源，在浏览器中登录网盘或调整站点配置。登录由源自行保存。',
-              style: TextStyle(fontSize: 13, color: Color(0xFF8E8E93)),
+              style: TextStyle(fontSize: 13, color: LcbColors.quietLabel),
             ),
           ),
-          const SizedBox(height: 18),
+          // ignore: prefer_const_constructors
+          SizedBox(height: 18),
           if (sources.isEmpty)
-            const Padding(
+            Padding(
+              // ignore: prefer_const_constructors
               padding: EdgeInsets.symmetric(horizontal: 7, vertical: 20),
               child: Text(
                 '当前没有可配置的猫源；请先添加一个猫源订阅，再打开它的配置网页。',
-                style: TextStyle(fontSize: 13, color: Color(0xFF8E8E93)),
+                style: TextStyle(fontSize: 13, color: LcbColors.quietLabel),
               ),
             )
           else
@@ -71,12 +75,12 @@ Future<CatSourcePick> showCatSourcePicker(
               child: ListView.separated(
                 shrinkWrap: true,
                 itemCount: sources.length,
-                separatorBuilder: (_, __) => const Divider(
+                separatorBuilder: (_, __) => Divider(
                   height: 1,
                   thickness: 1,
                   indent: 83,
                   endIndent: 16,
-                  color: Color(0xFFEDEDF0),
+                  color: LcbColors.dialogDivider,
                 ),
                 itemBuilder: (context, index) {
                   final source = sources[index];
@@ -112,32 +116,33 @@ Future<CatSourcePick> showCatSourcePicker(
                                     source.name,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
-                                      color: Color(0xFF1D1D1F),
+                                      color: LcbColors.dialogTitle,
                                     ),
                                   ),
                                   if (subtitle != null && subtitle.isNotEmpty)
                                     Padding(
-                                      padding: const EdgeInsets.only(top: 2),
+                                      // ignore: prefer_const_constructors
+                                      padding: EdgeInsets.only(top: 2),
                                       child: Text(
                                         subtitle,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 12,
-                                          color: Color(0xFF8E8E93),
+                                          color: LcbColors.quietLabel,
                                         ),
                                       ),
                                     ),
                                 ],
                               ),
                             ),
-                            const Icon(
+                            Icon(
                               CupertinoIcons.chevron_right,
                               size: 16,
-                              color: Color(0xFF8E8E93),
+                              color: LcbColors.quietLabel,
                             ),
                           ],
                         ),
@@ -166,21 +171,22 @@ Future<CatSourcePick> showCatSourcePicker(
                         size: 18,
                         color: LcbColors.primaryDim,
                       ),
-                      const SizedBox(width: 16),
-                      const Expanded(
+                      // ignore: prefer_const_constructors
+                      SizedBox(width: 16),
+                      Expanded(
                         child: Text(
                           'Node 运行时状态',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
-                            color: Color(0xFF1D1D1F),
+                            color: LcbColors.dialogTitle,
                           ),
                         ),
                       ),
-                      const Icon(
+                      Icon(
                         CupertinoIcons.chevron_right,
                         size: 16,
-                        color: Color(0xFF8E8E93),
+                        color: LcbColors.quietLabel,
                       ),
                     ],
                   ),

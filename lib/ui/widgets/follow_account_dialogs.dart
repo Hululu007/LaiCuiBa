@@ -65,7 +65,7 @@ class _LoginPlatformDialog extends StatelessWidget {
     return Container(
       key: key,
       decoration: BoxDecoration(
-        color: const Color(0xFFF6F6F8),
+        color: LcbColors.dialogGroup,
         borderRadius: BorderRadius.circular(14),
       ),
       child: ClickGestureDetector(
@@ -87,27 +87,28 @@ class _LoginPlatformDialog extends StatelessWidget {
                   children: [
                     Text(
                       name,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF1D1D1F),
+                        color: LcbColors.dialogTitle,
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    // ignore: prefer_const_constructors
+                    SizedBox(height: 3),
                     Text(
                       status,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11.5,
-                        color: Color(0xFF6E6E73),
+                        color: LcbColors.dialogQuiet,
                       ),
                     ),
                   ],
                 ),
               ),
-              const Icon(
+              Icon(
                 Icons.chevron_right,
                 size: 18,
-                color: Color(0xFF8E8E93),
+                color: LcbColors.quietLabel,
               ),
             ],
           ),
@@ -343,16 +344,16 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
             Container(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
               decoration: BoxDecoration(
-                color: const Color(0xFFF6F6F8),
+                color: LcbColors.dialogGroup,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Column(
                 children: [
-                  const Text(
+                  Text(
                     '在浏览器中授权',
                     style: TextStyle(
                       fontSize: 13,
-                      color: Color(0xFF6E6E73),
+                      color: LcbColors.dialogQuiet,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -362,11 +363,11 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
                     onTap: _copyCode,
                     child: Text(
                       _device!.userCode,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 34,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 2,
-                        color: Color(0xFF1D1D1F),
+                        color: LcbColors.dialogTitle,
                       ),
                     ),
                   ),
@@ -379,12 +380,13 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
                         height: 13,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       ),
-                      const SizedBox(width: 8),
+                      // ignore: prefer_const_constructors
+                      SizedBox(width: 8),
                       Text(
                         '等待授权 剩余 $_countdownLabel',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
-                          color: Color(0xFF6E6E73),
+                          color: LcbColors.dialogQuiet,
                         ),
                       ),
                     ],
@@ -400,7 +402,7 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
                           label: '取消',
                           onPressed: () => Navigator.of(context).pop(),
                           fill: const Color(0xFFE4E4E7),
-                          foreground: const Color(0xFF1D1D1F),
+                          foreground: LcbColors.dialogTitle,
                         ),
                       ),
                       const SizedBox(width: 13),
@@ -523,10 +525,10 @@ class _BangumiLoginDialogState extends State<_BangumiLoginDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             '在 bangumi.tv 网页登录后创建一个个人令牌（Access Token），'
             '粘贴到下面。令牌只保存在本机，不进备份。',
-            style: TextStyle(fontSize: 13, color: Color(0xFF6E6E73)),
+            style: TextStyle(fontSize: 13, color: LcbColors.dialogQuiet),
           ),
           const SizedBox(height: 16),
           // 输入框底色用外层 49px 容器兜住，TextField 透明叠加，
@@ -535,24 +537,24 @@ class _BangumiLoginDialogState extends State<_BangumiLoginDialog> {
             height: 49,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
-              color: const Color(0xFFEFEFF2),
+              color: LcbColors.dialogField,
               borderRadius: BorderRadius.circular(13),
             ),
             child: TextField(
               controller: _controller,
               obscureText: true,
               onSubmitted: (_) => _verify(),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: '粘贴 Access Token',
                 hintStyle: TextStyle(
                   fontSize: 14,
-                  color: Color(0xFF98989D),
+                  color: LcbColors.fieldHint,
                 ),
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
               ),
-              style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+              style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
             ),
           ),
           if (_error != null) ...[
@@ -570,7 +572,7 @@ class _BangumiLoginDialogState extends State<_BangumiLoginDialog> {
                   label: '取消',
                   onPressed: () => Navigator.of(context).pop(),
                   fill: const Color(0xFFE4E4E7),
-                  foreground: const Color(0xFF1D1D1F),
+                  foreground: LcbColors.dialogTitle,
                 ),
               ),
               const SizedBox(width: 13),

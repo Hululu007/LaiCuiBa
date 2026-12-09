@@ -26,12 +26,12 @@ import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'remote_dialog_scope.dart' show showRemoteDialog;
 import 'remote_focusable.dart';
 
-const _fill = Color(0xFFF6F6F8);
+Color get _fill => LcbColors.dialogGroup;
 /// 1.1.9 输入框底色比卡片深一档，边界靠这块底色而不是描边。
-const _fieldFill = Color(0xFFEFEFF2);
+Color get _fieldFill => LcbColors.dialogField;
 /// 1.1.9 卡片内部分割线：#EDEDF0，比卡底 #F6F6F8 有明显对比。
-const _rowDivider = Color(0xFFEDEDF0);
-const _placeholder = Color(0xFFA9A9AE);
+Color get _rowDivider => LcbColors.dialogDivider;
+Color get _placeholder => LcbColors.inputPlaceholder;
 
 /// 账号管理里真正保存本机配置的新键都放在 AppSettings.extra：
 /// 它们是账号凭据 / 代理地址，既不参与界面语言，也不该被当成普通播放设置。
@@ -184,12 +184,13 @@ Future<void> showMdblistDialog(BuildContext context) async {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 12),
-          const LText(
+          // ignore: prefer_const_constructors
+          SizedBox(height: 12),
+          LText(
             '评分那一排免设置就有 TMDB、Trakt、豆瓣。在 mdbList.com 登录后到 '
             'Preferences 里免费申请 API Key 填在这里，就会再显示 IMDb、烂番茄、'
             '爆米花和 Metacritic，只保存在本机。',
-            style: TextStyle(fontSize: 13.5, height: 1.5, color: Color(0xFF6E6E73)),
+            style: TextStyle(fontSize: 13.5, height: 1.5, color: LcbColors.dialogQuiet),
           ),
           const SizedBox(height: 16),
           _Field(controller: controller, hint: 'API Key（留空保存即清除）'),
@@ -234,11 +235,12 @@ Future<void> showTraktAccountDialog(BuildContext context) async {
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          const LText(
+          // ignore: prefer_const_constructors
+          SizedBox(height: 14),
+          LText(
             '会打开浏览器的 Trakt 授权页，登录或注册后点授权即可。已授权的应用可在 '
             'Trakt 网站“设置 → 已连接应用”里查看和撤销。',
-            style: TextStyle(fontSize: 13, height: 1.5, color: Color(0xFF6E6E73)),
+            style: TextStyle(fontSize: 13, height: 1.5, color: LcbColors.dialogQuiet),
           ),
         ],
       ),
@@ -287,12 +289,13 @@ Future<void> showBangumiAccountDialog(BuildContext context) async {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 12),
-          const LText(
+          // ignore: prefer_const_constructors
+          SizedBox(height: 12),
+          LText(
             '1. 点“获取令牌”，在 Bangumi 网页登录后创建一个个人令牌（Access Token）。\n'
             '2. 复制令牌粘贴到下面。令牌只保存在本机。\n'
             '读取评论不需要登录。',
-            style: TextStyle(fontSize: 13.5, height: 1.5, color: Color(0xFF6E6E73)),
+            style: TextStyle(fontSize: 13.5, height: 1.5, color: LcbColors.dialogQuiet),
           ),
           const SizedBox(height: 16),
           _Field(
@@ -1453,7 +1456,8 @@ class _Field extends StatelessWidget {
                 color: LcbColors.settingsQuiet,
               ),
             ),
-            const SizedBox(height: 6),
+            // ignore: prefer_const_constructors
+            SizedBox(height: 6),
           ],
           TextField(
             controller: controller,
@@ -1461,7 +1465,7 @@ class _Field extends StatelessWidget {
             onChanged: onChanged,
             decoration: InputDecoration(
               hintText: hint,
-              hintStyle: const TextStyle(fontSize: 13.5, color: _placeholder),
+              hintStyle: TextStyle(fontSize: 13.5, color: _placeholder),
               filled: true,
               fillColor: _fieldFill,
               contentPadding:

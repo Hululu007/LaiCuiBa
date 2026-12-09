@@ -2149,7 +2149,7 @@ padding: const EdgeInsets.only(top: 168),
               borderRadius: BorderRadius.circular(16),
               child: Container(
                 key: const ValueKey('home-layout-dialog-group'),
-                color: const Color(0xFFF6F6F8),
+                color: LcbColors.dialogGroup,
                 child: ListenableBuilder(
                   listenable: store,
                   builder: (context, _) => Column(
@@ -2172,21 +2172,22 @@ padding: const EdgeInsets.only(top: 168),
                                         rows[i].$2,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 14,
                                           fontWeight: FontWeight.w600,
-                                          color: Color(0xFF1D1D1F),
+                                          color: LcbColors.dialogTitle,
                                         ),
                                       ),
-                                      const SizedBox(height: 2),
+                                      // ignore: prefer_const_constructors
+                                      SizedBox(height: 2),
                                       Text(
                                         rows[i].$3,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 12,
                                           height: 1.3,
-                                          color: Color(0xFF8E8E93),
+                                          color: LcbColors.quietLabel,
                                         ),
                                       ),
                                     ],
@@ -2209,7 +2210,7 @@ padding: const EdgeInsets.only(top: 168),
                             thickness: 1,
                             indent: 66,
                             endIndent: 16,
-                            color: const Color(0xFFEDEDF0),
+                            color: LcbColors.dialogDivider,
                           ),
                       ],
                     ],
@@ -3800,7 +3801,7 @@ class _BadgePreviewCard extends StatelessWidget {
         height: 92,
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
         decoration: BoxDecoration(
-          color: const Color(0xFFF6F6F8),
+          color: LcbColors.dialogGroup,
           borderRadius: BorderRadius.circular(14),
         ),
         child: Column(
@@ -3808,18 +3809,19 @@ class _BadgePreviewCard extends StatelessWidget {
           children: [
             Text(
               title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
-                color: Color(0xFF1D1D1F),
+                color: LcbColors.dialogTitle,
               ),
             ),
-            const SizedBox(height: 3),
+            // ignore: prefer_const_constructors
+            SizedBox(height: 3),
             Text(
               subtitle,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
-                color: Color(0xFF8A8A8F),
+                color: LcbColors.subtleLabel,
               ),
             ),
             const SizedBox(height: 7),
@@ -4450,13 +4452,14 @@ class _DanmakuSourceEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 84),
+        // ignore: prefer_const_constructors
+        padding: EdgeInsets.only(top: 84),
         child: Column(
           children: [
-            const Icon(
+            Icon(
               Icons.chat_bubble_outline,
               size: 42,
-              color: Color(0xFF8A8A8F),
+              color: LcbColors.subtleLabel,
             ),
             const SizedBox(height: 18),
             LText(
@@ -5241,26 +5244,26 @@ class _IconPackUrlDialogState extends State<_IconPackUrlDialog> {
               height: 48,
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
-                color: const Color(0xFFEFEFF2),
+                color: LcbColors.dialogField,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: TextField(
                 controller: _controller,
                 autofocus: true,
                 maxLines: 1,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: 'https://.../icons.json',
-                  hintStyle: TextStyle(fontSize: 14, color: Color(0xFF98989D)),
+                  hintStyle: TextStyle(fontSize: 14, color: LcbColors.fieldHint),
                   prefixIcon: Icon(
                     Icons.link,
                     size: 17,
-                    color: Color(0xFF98989D),
+                    color: LcbColors.fieldHint,
                   ),
                   border: InputBorder.none,
                   isDense: true,
                   contentPadding: EdgeInsets.zero,
                 ),
-                style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+                style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
               ),
             ),
             const SizedBox(height: 16),
@@ -5329,7 +5332,7 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
             alignment: Alignment.centerLeft,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
-              color: const Color(0xFFEFEFF2),
+              color: LcbColors.dialogField,
               borderRadius: BorderRadius.circular(13),
             ),
             child: TextField(
@@ -5340,9 +5343,9 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
               onSubmitted: (_) => _save(),
               decoration: InputDecoration(
                 labelText: '图标包名称',
-                labelStyle: const TextStyle(
+                labelStyle: TextStyle(
                   fontSize: 14,
-                  color: Color(0xFF6E6E73),
+                  color: LcbColors.dialogQuiet,
                 ),
                 border: InputBorder.none,
                 isDense: true,
@@ -5350,11 +5353,11 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
                 suffixIcon: _controller.text.isEmpty
                     ? null
                     : IconButton(
-                        icon: const Icon(Icons.cancel, size: 17, color: Color(0xFF8E8E93)),
+                        icon: Icon(Icons.cancel, size: 17, color: LcbColors.quietLabel),
                         onPressed: () => setState(() => _controller.clear()),
                       ),
               ),
-              style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+              style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
             ),
           ),
           const SizedBox(height: 22),
@@ -5408,7 +5411,7 @@ class _PlatformLimitDialogState extends State<_PlatformLimitDialog> {
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
                 filled: true,
-                fillColor: const Color(0xFFF2F2F7),
+                fillColor: LcbColors.altFieldFill,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
                   borderSide: BorderSide.none,
@@ -5483,22 +5486,22 @@ class _WidgetAddressDialogState extends State<_WidgetAddressDialog> {
             alignment: Alignment.centerLeft,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
-              color: const Color(0xFFEFEFF2),
+              color: LcbColors.dialogField,
               borderRadius: BorderRadius.circular(12),
             ),
             child: TextField(
               controller: _controller,
               autofocus: true,
               maxLines: 1,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: 'https://example.com/widgets/demo.js',
-                hintStyle: TextStyle(fontSize: 14, color: Color(0xFF98989D)),
-                icon: Icon(Icons.link, size: 17, color: Color(0xFF8E8E93)),
+                hintStyle: TextStyle(fontSize: 14, color: LcbColors.fieldHint),
+                icon: Icon(Icons.link, size: 17, color: LcbColors.quietLabel),
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
               ),
-              style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+              style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
             ),
           ),
           const SizedBox(height: 22),
@@ -5560,7 +5563,7 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
         alignment: Alignment.centerLeft,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          color: const Color(0xFFEFEFF2),
+          color: LcbColors.dialogField,
           borderRadius: BorderRadius.circular(13),
         ),
         child: TextField(
@@ -5570,15 +5573,15 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
           decoration: InputDecoration(
             labelText: label,
             hintText: hint,
-            labelStyle: const TextStyle(
+            labelStyle: TextStyle(
               fontSize: 14,
-              color: Color(0xFF6E6E73),
+              color: LcbColors.dialogQuiet,
             ),
             border: InputBorder.none,
             isDense: true,
             contentPadding: EdgeInsets.zero,
           ),
-          style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+          style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
         ),
       );
 

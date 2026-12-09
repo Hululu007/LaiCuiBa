@@ -229,7 +229,7 @@ class _RoundAction extends StatelessWidget {
           width: 34,
           height: 34,
           decoration: BoxDecoration(
-            color: active ? LcbColors.primary : const Color(0xFFEFEFF2),
+            color: active ? LcbColors.primary : LcbColors.dialogField,
             shape: BoxShape.circle,
           ),
           child: Icon(
@@ -344,7 +344,7 @@ class _SourceList extends StatelessWidget {
                   width: 34,
                   height: 34,
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: LcbColors.dialogSurface,
                     borderRadius: BorderRadius.circular(9),
                   ),
                   child: Icon(
