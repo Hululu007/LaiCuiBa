@@ -152,17 +152,20 @@ class LcbDialogShell extends StatelessWidget {
 /// 直接写 `FilledButton`/`ElevatedButton`，有的落到主题默认 `#7B68EE` 和
 /// 胶囊圆角，有的高 40，和原版对不上；统一走这里后只保留文案差异。
 class LcbDialogButton extends StatelessWidget {
-  const LcbDialogButton({
+  /// 强调色是运行时值，不能作为 const 默认参数，故构造函数非 const：
+  /// [fill] 为 null 时解析成当前色板的 primaryDim，切换强调色后随整棵树
+  /// 重建取到新色，保证弹框主按钮同步变色。
+  LcbDialogButton({
     super.key,
     required this.label,
     required this.onPressed,
     this.height = 50,
-    this.fill = LcbColors.primaryDim,
+    Color? fill,
     this.foreground = Colors.white,
     this.radius = 12,
     this.fontSize = 16,
     this.fontWeight = FontWeight.w700,
-  });
+  }) : fill = fill ?? LcbColors.primaryDim;
 
   final String label;
   final VoidCallback? onPressed;

@@ -339,7 +339,7 @@ class _SourceRow extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               if (selected)
-                const Icon(
+                Icon(
                   CupertinoIcons.checkmark_alt,
                   size: 18,
                   color: LcbColors.primaryDim,

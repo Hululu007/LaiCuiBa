@@ -1890,7 +1890,7 @@ class _SettingsPageState extends State<SettingsPage> {
               color: LcbColors.sysBlue,
               title: '强调色',
               valueDot: LcbColors.primary,
-              onTap: _pickAccentColor,
+              onTap: () => _pickAccentColor(store),
             ),
             if (!lcbIsMobilePlatform)
               _Row(
@@ -3305,8 +3305,9 @@ class _SettingsPageState extends State<SettingsPage> {
     _toast('当前构建固定浅色主题，深浅色切换尚未接入');
   }
 
-  /// 1.1.9 强调色弹框：16 色圆点 + 一个带勾的默认项。色值取自原版截图取样，
-  /// 当前勾选默认（内置紫色）。配色切换本版未接入，点选后给出诚实说明。
+  /// 1.1.9 强调色弹框：16 色圆点 + 一个带勾的默认项。色值取自原版截图取样。
+  /// 点选写入 AppSettings.customAccent（ARGB）/ accent（色名），由 main.dart
+  /// 触发色板重建，整棵 widget 树即时变色；默认项写 0 恢复内置紫。
   static const _accentPalette = <Color>[
     Color(0xFFFF2D55),
     Color(0xFF007AFF),
@@ -3326,8 +3327,10 @@ class _SettingsPageState extends State<SettingsPage> {
     Color(0xFF636366),
   ];
 
-  Future<void> _pickAccentColor() async {
-    final picked = await showRemoteDialog<bool>(
+  /// 返回选中的 ARGB；null=取消，0=默认内置紫，其余=色板里的色值。
+  Future<int?> _pickAccentColor(AppStore store) async {
+    final current = store.settings.customAccent;
+    final picked = await showRemoteDialog<int?>(
       context: context,
       barrierColor: const Color(0x78000000),
       builder: (ctx) => LcbDialogShell(
@@ -3340,40 +3343,60 @@ class _SettingsPageState extends State<SettingsPage> {
             runSpacing: 14,
             children: [
               for (final color in _accentPalette)
-                Semantics(
-                  label: '强调色选项',
-                  child: GestureDetector(
-                    onTap: () => Navigator.of(ctx).pop(true),
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
+                _accentSwatch(
+                  argb: color.toARGB32(),
+                  selected: current == color.toARGB32(),
+                  onTap: () => Navigator.of(ctx).pop(color.toARGB32()),
                 ),
-              GestureDetector(
-                onTap: () => Navigator.of(ctx).pop(false),
-                child: Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: LcbColors.primary,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.black, width: 2),
-                  ),
-                  child: const Icon(Icons.check, size: 18, color: Colors.white),
-                ),
+              _accentSwatch(
+                argb: 0,
+                selected: current == 0,
+                onTap: () => Navigator.of(ctx).pop(0),
+                builtin: true,
               ),
             ],
           ),
         ),
       ),
     );
-    if (picked != true) return;
-    _toast('当前构建使用内置紫色强调色，配色切换尚未接入');
+    if (picked == null || picked == current) return null;
+    final colorName = picked == 0
+        ? '自定义'
+        : '#${picked.toRadixString(16).padLeft(8, '0').substring(2)}';
+    await store.updateSettings(
+      store.settings.copyWith(accent: colorName, customAccent: picked),
+    );
+    return picked;
+  }
+
+  Widget _accentSwatch({
+    required int argb,
+    required bool selected,
+    required VoidCallback onTap,
+    bool builtin = false,
+  }) {
+    final color = builtin ? LcbColors.primaryBuiltin : Color(argb);
+    return Semantics(
+      label: builtin ? '默认强调色' : '强调色选项',
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          key: accentSwatchKey(argb),
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: selected
+                ? Border.all(color: Colors.black, width: 2)
+                : null,
+          ),
+          child: selected
+              ? const Icon(Icons.check, size: 18, color: Colors.white)
+              : null,
+        ),
+      ),
+    );
   }
 
   /// 媒体徽章 — 4K / 杜比 / HDR specification badges, their position and
@@ -4063,8 +4086,8 @@ class _VersionFooter extends StatelessWidget {
           child: GestureDetector(
             onTap: onTap,
             behavior: HitTestBehavior.opaque,
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
               child: Text(
                 '${LcbAppInfo.name} ${LcbAppInfo.version}（${LcbAppInfo.build}）',
                 style: TextStyle(
@@ -4981,6 +5004,9 @@ class _IconPackUrlDialogState extends State<_IconPackUrlDialog> {
         ),
       );
 }
+
+/// 强调色弹框色板断言锚点；argb=0 是默认内置紫项。
+Key accentSwatchKey(int argb) => ValueKey('accent_swatch_$argb');
 
 /// 「命名图标包」弹框断言锚点。
 const iconPackNameShellKey = Key('icon_pack_name_shell');

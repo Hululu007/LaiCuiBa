@@ -152,7 +152,7 @@ class _HomeBrowseBarState extends State<HomeBrowseBar> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const SizedBox(
+      return SizedBox(
         height: 38,
         child: Center(
           child: SizedBox(

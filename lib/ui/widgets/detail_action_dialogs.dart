@@ -294,7 +294,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                     ),
                     trailing: IconButton(
                       tooltip: '复制本集',
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.copy_all,
                         size: 18,
                         color: LcbColors.primaryDim,
@@ -554,7 +554,7 @@ class _FollowDialogState extends State<_FollowDialog> {
             const SizedBox(height: 10),
             Text(
               _message!,
-              style: const TextStyle(fontSize: 12.5, color: LcbColors.primary),
+              style: TextStyle(fontSize: 12.5, color: LcbColors.primary),
             ),
           ],
         ],

@@ -4,10 +4,42 @@ import 'package:flutter/material.dart';
 abstract final class LcbColors {
   static const page = Color(0xFFF5F5F7);
   static const surface = Color(0xFFFFFFFF);
-  static const primary = Color(0xFF7B68EE);
-  static const primaryDim = Color(0xFF9186C2);
-  static const primaryContainer = Color(0xFFE7E5F0);
-  static const onPrimaryContainer = primaryDim;
+
+  /// 1.1.9 内置紫强调色。默认值精确对齐原版，未选强调色时全部主题色沿用
+  /// 这组常量，保证既有像素对齐零回归；切换强调色时由 [applyAccent] 派生。
+  static const primaryBuiltin = Color(0xFF7B68EE);
+  static const primaryDimBuiltin = Color(0xFF9186C2);
+  static const primaryContainerBuiltin = Color(0xFFE7E5F0);
+  static const onPrimaryContainerBuiltin = primaryDimBuiltin;
+
+  static Color _primary = primaryBuiltin;
+  static Color _primaryDim = primaryDimBuiltin;
+  static Color _primaryContainer = primaryContainerBuiltin;
+  static Color _onPrimaryContainer = onPrimaryContainerBuiltin;
+
+  static Color get primary => _primary;
+  static Color get primaryDim => _primaryDim;
+  static Color get primaryContainer => _primaryContainer;
+  static Color get onPrimaryContainer => _onPrimaryContainer;
+
+  /// 按 AppSettings.customAccent 刷新全局主题色板。0 表示未设置 → 恢复内置紫。
+  /// 选中色时按内置紫族的相对关系派生 dim/container，保持整套配色协调。
+  /// 切换由 AppStore 通知驱动整棵 widget 树重建，故 getter 无需额外失效机制。
+  static void applyAccent(int argb) {
+    if (argb == 0) {
+      _primary = primaryBuiltin;
+      _primaryDim = primaryDimBuiltin;
+      _primaryContainer = primaryContainerBuiltin;
+      _onPrimaryContainer = onPrimaryContainerBuiltin;
+      return;
+    }
+    final color = Color(argb);
+    _primary = color;
+    _primaryDim = Color.lerp(color, const Color(0xFF8A8A8F), 0.35) ?? color;
+    _primaryContainer = Color.lerp(color, Colors.white, 0.9) ?? color;
+    _onPrimaryContainer = _primaryDim;
+  }
+
   static const text = Color(0xFF1C1C1E);
   static const textTitle = Color(0xFF6E6E73);
   /// Slightly darker than [textTertiary]: the sidebar's group captions sample
@@ -111,10 +143,14 @@ abstract final class LcbText {
   static const body = 'Microsoft YaHei UI';
 }
 
+/// [accent] 是 AppSettings.customAccent 的 ARGB；0 表示内置紫。传入时先落到
+/// 全局色板再取色，保证 ThemeData 与直接读 LcbColors 的 widget 用同一套值。
 ThemeData buildBclTheme({
   double fontScale = 1.0,
   String? fontFamily,
+  int accent = 0,
 }) {
+  LcbColors.applyAccent(accent);
   final bodyFont = fontFamily?.trim().isNotEmpty == true
       ? fontFamily!.trim()
       : LcbText.body;

@@ -2696,7 +2696,7 @@ class _SearchViewToggle extends StatelessWidget {
                   size: 21,
                   color: LcbColors.textTitle,
                 )
-              : const Icon(
+              : Icon(
                   CupertinoIcons.rectangle_grid_1x2,
                   size: 21,
                   color: LcbColors.primaryDim,
@@ -2718,8 +2718,8 @@ class _CancelButton extends StatelessWidget {
       cursor: SystemMouseCursors.click,
       child: RemoteGestureDetector(
         onTap: onTap,
-        child: const Padding(
-          padding: EdgeInsets.symmetric(vertical: 8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
           child: Text(
             '取消',
             style: TextStyle(

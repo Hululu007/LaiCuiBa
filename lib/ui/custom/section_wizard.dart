@@ -1107,7 +1107,7 @@ class _SourceCard extends StatelessWidget {
                         ),
                       ),
                       if (child.id == chosenChildId)
-                        const Icon(
+                        Icon(
                           CupertinoIcons.check_mark,
                           size: 15,
                           color: LcbColors.primary,

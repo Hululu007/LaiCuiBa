@@ -664,13 +664,13 @@ class _HeroPlaceholderState extends State<_HeroPlaceholder>
             child: widget.wheelchair && _controller != null
                 ? RotationTransition(
                     turns: _controller!,
-                    child: const Icon(
+                    child: Icon(
                       Icons.accessible,
                       size: 26,
                       color: LcbColors.primary,
                     ),
                   )
-                : const CircularProgressIndicator(
+                : CircularProgressIndicator(
                     strokeWidth: 2.2,
                     color: LcbColors.primary,
                   ),

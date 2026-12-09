@@ -388,7 +388,7 @@ class _SourceList extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
                 if (selected)
-                  const Icon(
+                  Icon(
                     CupertinoIcons.checkmark_alt,
                     size: 18,
                     color: LcbColors.primaryDim,
@@ -635,7 +635,7 @@ class _ChoiceRow extends StatelessWidget {
               ),
             ),
             if (selected)
-              const Icon(
+              Icon(
                 CupertinoIcons.checkmark_alt,
                 size: 16,
                 color: LcbColors.primaryDim,
@@ -696,7 +696,7 @@ class _SiteRows extends StatelessWidget {
                       ),
                     ),
                     if (site.key == currentKey)
-                      const Icon(
+                      Icon(
                         CupertinoIcons.checkmark_alt,
                         size: 16,
                         color: LcbColors.primaryDim,
@@ -785,7 +785,7 @@ class _SiteGrid extends StatelessWidget {
                 ),
               ),
               if (selected)
-                const Icon(
+                Icon(
                   CupertinoIcons.checkmark_alt,
                   size: 14,
                   color: LcbColors.primaryDim,

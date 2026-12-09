@@ -303,7 +303,7 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Text(
                   _shortMessage!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     color: LcbColors.primary,
                   ),
@@ -322,7 +322,7 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                   ),
                   child: Text(
                     'S${follow.season}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       color: LcbColors.primaryDim,
                     ),

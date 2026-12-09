@@ -101,8 +101,8 @@ class _CustomCarouselState extends State<_CustomCarousel> {
       builder: (context, snapshot) {
         final data = snapshot.data;
         if (data == null) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(horizontal: LcbMetrics.pagePadding, vertical: 24),
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: LcbMetrics.pagePadding, vertical: 24),
             child: Center(
               child: SizedBox(
                 width: 20,
@@ -168,8 +168,8 @@ class _CustomSectionState extends State<_CustomSection> {
       builder: (context, snapshot) {
         final data = snapshot.data;
         if (data == null) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(
+          return Padding(
+            padding: const EdgeInsets.symmetric(
               horizontal: LcbMetrics.pagePadding,
               vertical: 24,
             ),

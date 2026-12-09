@@ -384,7 +384,7 @@ class _SelectFooter extends StatelessWidget {
               ),
               child: Text(
                 allPicked ? '取消全选' : '全选',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13.5,
                   color: LcbColors.primary,
                 ),
@@ -1519,7 +1519,7 @@ class _HistoryRow extends StatelessWidget {
                       child: FractionallySizedBox(
                         alignment: Alignment.centerLeft,
                         widthFactor: entry.progress.clamp(0.0, 1.0),
-                        child: const ColoredBox(color: LcbColors.primaryDim),
+                        child: ColoredBox(color: LcbColors.primaryDim),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -1568,7 +1568,7 @@ class _PlayButton extends StatelessWidget {
       child: Container(
         width: 24,
         height: 24,
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: LcbColors.primaryDim,
           shape: BoxShape.circle,
         ),

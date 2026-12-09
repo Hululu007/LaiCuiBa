@@ -1087,7 +1087,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                         _probingAll
                             ? '检测中 $_probedCount/$_probeTotal'
                             : '一键检测',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13.5,
                           color: LcbColors.primary,
                         ),

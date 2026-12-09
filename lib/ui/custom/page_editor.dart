@@ -371,7 +371,7 @@ class _PageEditorState extends State<PageEditorContent> {
                 color: LcbColors.searchFill,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
+              child: Icon(
                 CupertinoIcons.add,
                 size: 18,
                 color: LcbColors.primary,

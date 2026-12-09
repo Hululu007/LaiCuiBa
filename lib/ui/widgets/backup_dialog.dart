@@ -169,7 +169,7 @@ class _BackupDialogState extends State<_BackupDialog> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: files == null
-                    ? const Center(
+                    ? Center(
                         child: SizedBox(
                           width: 18,
                           height: 18,

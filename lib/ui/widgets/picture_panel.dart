@@ -182,7 +182,7 @@ class _ResetRow extends StatelessWidget {
         height: 34,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         alignment: Alignment.centerLeft,
-        child: const Text(
+        child: Text(
           '恢复原始画面',
           style: TextStyle(fontSize: 13, color: LcbColors.primary),
         ),

@@ -187,7 +187,7 @@ class _FollowPlatformDialog extends StatelessWidget {
               );
             },
             trailing: shortFollowed
-                ? const Icon(
+                ? Icon(
                     key: followPlatformShortCheckKey,
                     Icons.check,
                     size: 18,

@@ -1372,7 +1372,7 @@ class _LineChipState extends State<_LineChip> {
         // Sized by its contents, even when Wrap offers the full card width.
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             CupertinoIcons.play_circle,
             size: 13,
             color: LcbColors.primaryDim,

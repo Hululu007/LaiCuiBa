@@ -927,7 +927,7 @@ class _PillButton extends StatelessWidget {
           child: Center(
             child: LText(
               label,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: LcbColors.primaryDim,

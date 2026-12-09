@@ -208,6 +208,7 @@ class _LcbAppState extends State<LcbApp> {
   late double _fontScale;
   late String _fontFamily;
   late bool _hideStatusBar;
+  late int _accent;
   Timer? _updateTimer;
 
   // This State owns MaterialApp, so its own context sits ABOVE the Navigator.
@@ -220,6 +221,9 @@ class _LcbAppState extends State<LcbApp> {
     _fontScale = widget.store.settings.fontScale;
     _fontFamily = widget.initialFontFamily;
     _hideStatusBar = widget.store.settings.hideStatusBar;
+    // 强调色是全局色板，启动时先落到 LcbColors，构造首帧 ThemeData 前就绪。
+    _accent = widget.store.settings.customAccent;
+    LcbColors.applyAccent(_accent);
     widget.store.addListener(_onStoreChanged);
     // 原版启动时检查更新并弹窗。延迟到首帧后，避免拖慢启动；widget test
     // 通常在几十毫秒内结束，dispose 会取消这个 timer，不会打网络。
@@ -274,7 +278,17 @@ class _LcbAppState extends State<LcbApp> {
     }
     final scale = widget.store.settings.fontScale;
     final wantedFont = widget.store.settings.customFontFamily;
-    if (scale == _fontScale && wantedFont == _fontFamily) return;
+    final accent = widget.store.settings.customAccent;
+    // 强调色与字体一样需要新 ThemeData：色板是运行时 getter，ColorScheme
+    // 只在 buildBclTheme 里生成一次，切换时必须重建整棵 MaterialApp。
+    final accentChanged = accent != _accent;
+    if (accentChanged) {
+      LcbColors.applyAccent(accent);
+      _accent = accent;
+    }
+    if (scale == _fontScale && wantedFont == _fontFamily && !accentChanged) {
+      return;
+    }
     // 选中的字体已在设置页加载过，这里只切换 theme 指向它；清空则回系统字体。
     if (mounted) {
       setState(() {
@@ -292,7 +306,11 @@ class _LcbAppState extends State<LcbApp> {
         navigatorKey: _navigatorKey,
         title: LcbAppInfo.name,
         debugShowCheckedModeBanner: false,
-        theme: buildBclTheme(fontScale: _fontScale, fontFamily: _fontFamily),
+        theme: buildBclTheme(
+          fontScale: _fontScale,
+          fontFamily: _fontFamily,
+          accent: _accent,
+        ),
         // Windows 的 AXTree 桥在热重启/视频输出尺寸变化时会对已移除的语义节点
         // 反复报错。这个客户端没有读屏语义需求，整个 Navigator（含对话框）都
         // 不进语义树；播放页自己也包了一层，双保险。

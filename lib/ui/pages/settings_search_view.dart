@@ -164,11 +164,11 @@ class _SettingsSearchResult extends StatelessWidget {
             Container(
               width: 36,
               height: 36,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: LcbColors.primaryContainer,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
+              child: Icon(
                 CupertinoIcons.settings,
                 size: 18,
                 color: LcbColors.primary,

@@ -6,7 +6,7 @@ import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart';
 void main() {
   testWidgets('统一弹框按钮使用 1.1.9 的颜色、高度和圆角', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(
           body: Center(
             child: LcbDialogButton(label: '确定', onPressed: null),

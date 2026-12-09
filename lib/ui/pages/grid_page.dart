@@ -185,7 +185,7 @@ class _GridPageState extends State<GridPage> {
         );
       }
       if (_loading) {
-        return const Center(
+        return Center(
           child: SizedBox(
             width: 26,
             height: 26,
@@ -244,7 +244,7 @@ class _GridPageState extends State<GridPage> {
           onTap: () => LcbDetailScope.openOf(context, _items[i]),
         );
         Widget? footer() => _loading
-            ? const SizedBox(
+            ? SizedBox(
                 width: 20,
                 height: 20,
                 child: CircularProgressIndicator(

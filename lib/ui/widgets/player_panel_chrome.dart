@@ -185,7 +185,7 @@ class _PanelRowState extends State<PanelRow> {
               ],
               if (widget.selected) ...[
                 const SizedBox(width: 6),
-                const Icon(Icons.check, size: 15, color: LcbColors.primary),
+                Icon(Icons.check, size: 15, color: LcbColors.primary),
               ],
             ],
           ),

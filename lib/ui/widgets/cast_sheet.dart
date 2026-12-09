@@ -59,8 +59,8 @@ class _CastSheetState extends State<_CastSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (_loading)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
                   child: Center(
                     child: SizedBox(
                       width: 20,

@@ -171,8 +171,8 @@ class _SearchHistory extends StatelessWidget {
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => store.clearSearchHistory(),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                   child: Text(
                     '清空',
                     style: TextStyle(
@@ -1053,7 +1053,7 @@ class _SiteTag extends StatelessWidget {
         widthFactor: 1,
         child: Text(
           site,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 11,
             height: 1.0,
             color: LcbColors.primaryDim,
