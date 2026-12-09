@@ -12,6 +12,7 @@ import '../widgets/media_card.dart';
 import '../widgets/rail.dart';
 import 'widget_search_dialog.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import '../widgets/remote_focusable.dart';
 
 /// 一个组件区域按选中的展示方式画出来，对应原版 `section_views.dart`。
 /// 「视图调整」的四个开关在这里真正生效：标题显隐、排序切换、年份、卡片大小。
@@ -184,7 +185,7 @@ padding: const EdgeInsets.symmetric(
       child: Column(
         children: [
           for (final item in items)
-            GestureDetector(
+            ClickGestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => LcbDetailScope.openOf(context, item),
               child: Padding(

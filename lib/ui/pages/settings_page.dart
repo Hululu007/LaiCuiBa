@@ -90,6 +90,7 @@ import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
 import '../widgets/l10n_text.dart';
 import '../widgets/shell_bottom_nav.dart';
+import '../widgets/remote_focusable.dart';
 
 /// Settings root + the sub-pages reachable from it.
 ///
@@ -2137,7 +2138,7 @@ padding: const EdgeInsets.only(top: 168),
                                     ],
                                   ),
                                 ),
-                                GestureDetector(
+                                ClickGestureDetector(
                                   key: ValueKey('home-layout-${rows[i].$1}'),
                                   behavior: HitTestBehavior.opaque,
                                   onTap: () => flip(rows[i].$1),
@@ -3516,7 +3517,7 @@ padding: const EdgeInsets.only(top: 168),
     final color = builtin ? LcbColors.primaryBuiltin : Color(argb);
     return Semantics(
       label: builtin ? '默认强调色' : '强调色选项',
-      child: GestureDetector(
+      child: ClickGestureDetector(
         onTap: onTap,
         child: Container(
           key: accentSwatchKey(argb),
@@ -4140,7 +4141,7 @@ class _RowState extends State<_Row> {
           widget.readOnly ? SystemMouseCursors.basic : SystemMouseCursors.click,
       onEnter: widget.readOnly ? null : (_) => setState(() => _hover = true),
       onExit: widget.readOnly ? null : (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.readOnly ? null : _handleTap,
         onLongPress: widget.readOnly ? null : widget.onLongPress,
@@ -4299,7 +4300,7 @@ class _VersionFooter extends StatelessWidget {
       child: Center(
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
-          child: GestureDetector(
+          child: ClickGestureDetector(
             onTap: onTap,
             behavior: HitTestBehavior.opaque,
             child: Padding(
@@ -4641,7 +4642,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: GestureDetector(
+          child: ClickGestureDetector(
             onTap: _busy ? null : _export,
             behavior: HitTestBehavior.opaque,
             child: Container(
@@ -4767,7 +4768,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
     final allIncluded = items.every((item) => !_excluded.contains(item.key));
     return [
       Divider(height: 1, indent: 16, endIndent: 16, color: LcbColors.cardDivider),
-      GestureDetector(
+      ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => setState(() {
           if (allIncluded) {
@@ -4841,7 +4842,7 @@ class _BackupCategoryRow extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: GestureDetector(
+                child: ClickGestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: expandable ? onExpand : null,
                   child: Column(
@@ -4869,7 +4870,7 @@ class _BackupCategoryRow extends StatelessWidget {
                 ),
               ),
               if (expandable)
-                GestureDetector(
+                ClickGestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: onExpand,
                   child: Padding(
@@ -4883,7 +4884,7 @@ class _BackupCategoryRow extends StatelessWidget {
                     ),
                   ),
                 ),
-              GestureDetector(
+              ClickGestureDetector(
                 onTap: () => onChanged(!enabled),
                 behavior: HitTestBehavior.opaque,
                 child: _Switch(value: enabled),
@@ -4908,7 +4909,7 @@ class _BackupItemRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox(

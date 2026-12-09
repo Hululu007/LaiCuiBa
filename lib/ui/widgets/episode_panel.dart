@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/ai/title_clean_display.dart';
+import 'remote_focusable.dart';
 
 /// 播放页右下角的选集抽屉。原版是逐行列表，顶栏带排序与搜索；
 /// 开启了「集名净化」时显示整理后的文案，点选仍用原始 index（不影响播放）。
@@ -199,7 +200,7 @@ class _EpisodeRowState extends State<_EpisodeRow> {
       cursor: widget.current ? SystemMouseCursors.basic : SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: Container(

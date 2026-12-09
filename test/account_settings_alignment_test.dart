@@ -113,7 +113,7 @@ void main() {
 
     final tmdbToggle = find.ancestor(
       of: find.text('使用代理').first,
-      matching: find.byType(GestureDetector),
+      matching: find.bySubtype<GestureDetector>(),
     );
     await tester.tap(tmdbToggle.last);
     await tester.pumpAndSettle();

@@ -7,6 +7,7 @@ import '../../core/theme.dart';
 import '../../services/player/volume_step.dart' show maxVolume;
 import 'glass_surface.dart';
 import 'shell_bottom_nav.dart';
+import 'remote_focusable.dart';
 
 /// 播放页底部那条悬浮控制条，完全照用户给的原版全屏截图排：
 ///
@@ -499,7 +500,7 @@ class _RoundButtonState extends State<_RoundButton> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: ClickGestureDetector(
         onTap: widget.onTap,
         child: Container(
           width: widget.compact ? 28 : 32,
@@ -545,7 +546,7 @@ class _BarButtonState extends State<_BarButton> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: Container(

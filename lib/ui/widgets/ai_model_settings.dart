@@ -24,6 +24,7 @@ import '../../services/ai/title_clean_display.dart';
 import '../../services/store.dart' show AppStore;
 import 'choice_dialog.dart' show showLcbChoiceDialog;
 import 'l10n_text.dart' show LText;
+import 'remote_focusable.dart';
 
 // ---------------------------------------------------------------------------
 // 逐字文案（app.so UTF-16LE 明文 + 原版截图）
@@ -762,7 +763,7 @@ padding: const EdgeInsets.only(left: 4),
       ),
     );
     if (onTap == null && onToggle == null) return content;
-    return GestureDetector(
+    return ClickGestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onToggle == null
           ? onTap
@@ -868,7 +869,7 @@ padding: const EdgeInsets.only(left: 4),
       ),
     );
     if (onTap == null && onToggle == null) return content;
-    return GestureDetector(
+    return ClickGestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onToggle == null ? onTap : () => onToggle!(toggleValue != true),
       child: content,
@@ -915,7 +916,7 @@ class _PillButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
         onTap: onTap,
         child: Container(
           height: 44,
@@ -950,7 +951,7 @@ class _ActionButton extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
         onTap: onTap,
         child: Container(
           height: 44,

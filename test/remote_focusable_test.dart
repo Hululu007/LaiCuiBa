@@ -341,4 +341,50 @@ void main() {
     gesture.onSecondaryTap?.call();
     expect(taps, ['tap', 'secondary']);
   });
+
+  testWidgets('可点行统一带手型光标，非点击手势不加光标', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              RemoteGestureDetector(
+                key: const ValueKey('focus-clickable'),
+                onTap: () {},
+                child: const SizedBox(width: 40, height: 40),
+              ),
+              ClickGestureDetector(
+                key: const ValueKey('plain-clickable'),
+                onTap: () {},
+                child: const SizedBox(width: 40, height: 40),
+              ),
+              ClickGestureDetector(
+                key: const ValueKey('drag-only'),
+                child: const SizedBox(width: 40, height: 40),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    MouseRegion regionOf(ValueKey<String> key) => tester.widget<MouseRegion>(
+          find.descendant(
+            of: find.byKey(key),
+            matching: find.byType(MouseRegion),
+          ).first,
+        );
+    expect(regionOf(const ValueKey('focus-clickable')).cursor,
+        SystemMouseCursors.click);
+    expect(regionOf(const ValueKey('plain-clickable')).cursor,
+        SystemMouseCursors.click);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('drag-only')),
+        matching: find.byType(MouseRegion),
+      ),
+      findsNothing,
+      reason: '纯拖拽/无回调的区域不该显示手型光标',
+    );
+  });
 }

@@ -20,6 +20,7 @@ import '../../core/theme.dart';
 import '../../services/system_browser.dart' show openInSystemBrowser;
 import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
 import '../widgets/l10n_text.dart' show LText;
+import 'remote_focusable.dart';
 
 const _hint = '粘贴视频地址、网盘分享、磁力链接...';
 const _inputNote = '把别处复制的链接贴进来，应用会认出里面的地址并打开。';
@@ -412,7 +413,7 @@ padding: const EdgeInsets.only(left: 4),
         ),
       );
     if (onTap == null && onToggle == null) return content;
-    return GestureDetector(
+    return ClickGestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onToggle == null
           ? onTap

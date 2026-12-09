@@ -39,7 +39,7 @@ void main() {
     // 项目里的开关是自绘 _Switch（50x30 AnimatedContainer），不是 CupertinoSwitch。
     final row = find.ancestor(
       of: find.text('启动时自动检查'),
-      matching: find.byType(GestureDetector),
+      matching: find.bySubtype<GestureDetector>(),
     );
     final switchFinder = find.descendant(
       of: row,

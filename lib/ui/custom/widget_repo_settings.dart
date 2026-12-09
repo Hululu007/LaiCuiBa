@@ -9,6 +9,7 @@ import '../../services/widgets/widget_models.dart';
 import '../widgets/confirm_dialog.dart' show showLcbConfirmDialog;
 import '../widgets/lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import '../widgets/remote_focusable.dart';
 
 /// 「组件日志」弹框断言锚点。
 const widgetLogsShellKey = Key('widget_repo_logs_shell');
@@ -261,7 +262,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
     String? value,
     String? iconUrl,
     required VoidCallback onTap,
-  }) => GestureDetector(
+  }) => ClickGestureDetector(
     behavior: HitTestBehavior.opaque,
     onTap: onTap,
     child: SizedBox(

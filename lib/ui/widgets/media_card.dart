@@ -138,7 +138,7 @@ class _LandscapeCardState extends State<LandscapeCard> {
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
+        child: ClickGestureDetector(
           onTap: widget.onTap,
           child: SizedBox(
             width: widget.width,
@@ -272,7 +272,7 @@ class _PosterCardState extends State<PosterCard> {
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
+        child: ClickGestureDetector(
           onTap: widget.onTap,
           child: SizedBox(
             width: widget.width,
@@ -331,7 +331,7 @@ class _PosterCardState extends State<PosterCard> {
                             key: const ValueKey('poster-more-button'),
                             right: 6,
                             top: 6,
-                            child: GestureDetector(
+                            child: ClickGestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onTapDown: (details) =>
                                   widget.onMore?.call(details.globalPosition),

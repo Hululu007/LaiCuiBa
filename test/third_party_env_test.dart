@@ -34,7 +34,7 @@ void main() {
     // 原版默认开；本版只保存用户选择，不伪造已经启动。
     final autoRow = find.ancestor(
       of: find.text('自动启动 TVBox 兼容环境'),
-      matching: find.byType(GestureDetector),
+      matching: find.bySubtype<GestureDetector>(),
     );
     await tester.tap(autoRow.first);
     await tester.pumpAndSettle();

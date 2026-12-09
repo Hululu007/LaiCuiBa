@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:lai_cui_ba/services/skip_rule.dart';
+import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart' show ClickGestureDetector;
 import 'package:lai_cui_ba/ui/widgets/skip_panel.dart';
 
 Widget _wrap(Widget child) => MaterialApp(
@@ -35,7 +36,7 @@ void main() {
     expect(find.textContaining('片头 90 秒'), findsOneWidget);
 
     // 片头一行里点 30，只该覆盖片头。
-    await tester.tap(find.widgetWithText(GestureDetector, '30').first);
+    await tester.tap(find.widgetWithText(ClickGestureDetector, '30').first);
     await tester.pump();
     expect(picked, const SkipOverride(introMs: 30000));
   });
@@ -120,7 +121,7 @@ void main() {
     );
 
     expect(find.textContaining('已关闭'), findsOneWidget);
-    await tester.tap(find.widgetWithText(GestureDetector, '90').first);
+    await tester.tap(find.widgetWithText(ClickGestureDetector, '90').first);
     await tester.pump();
     expect(picked, isNull);
   });

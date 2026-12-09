@@ -13,6 +13,7 @@ import '../widgets/media_badges.dart';
 import '../widgets/poster_art.dart';
 import '../widgets/shell_bottom_nav.dart';
 import '../widgets/simple_markdown.dart';
+import '../widgets/remote_focusable.dart';
 
 /// 详情页 — 影片详情（hero + 选集 + 演员阵容 + 分类）。
 ///
@@ -767,7 +768,7 @@ class _PillButtonState extends State<_PillButton> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: ClickGestureDetector(
         onTap: widget.onTap ?? () {},
         child: Container(
           height: 42,
@@ -1053,7 +1054,7 @@ class _RangePill extends StatelessWidget {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: ClickGestureDetector(
         onTap: onTap,
         child: Container(
           height: 36,
@@ -1194,7 +1195,7 @@ class _EpisodeChipState extends State<_EpisodeChip> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: ClickGestureDetector(
         onTap: widget.onTap,
         child: Container(
           width: width,
@@ -1353,7 +1354,7 @@ class _LineChipState extends State<_LineChip> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: ClickGestureDetector(
         onTap: () => _showMenu(context),
         child: _chip(onTap: () => _showMenu(context)),
       ),
@@ -1454,7 +1455,7 @@ class _FilterChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: ClickGestureDetector(
         onTap: onTap ?? () {},
         child: Container(
           height: 32,

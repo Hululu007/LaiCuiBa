@@ -8,6 +8,7 @@ import '../../services/store.dart';
 import 'confirm_dialog.dart' show showLcbConfirmDialog;
 import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import 'remote_focusable.dart';
 
 /// 管理收藏夹弹框的样式断言锚点。
 const manageFoldersShellKey = Key('manage_folders_shell');
@@ -129,7 +130,7 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
                   ),
                 ),
                 if (_controller.text.isNotEmpty)
-                  GestureDetector(
+                  ClickGestureDetector(
                     key: _CreateFolderDialog.clearKey,
                     behavior: HitTestBehavior.opaque,
                     onTap: () => setState(() => _controller.clear()),
@@ -322,7 +323,7 @@ class _FolderRow extends StatelessWidget {
             style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
           ),
           const SizedBox(width: 8),
-          GestureDetector(
+          ClickGestureDetector(
             key: manageFoldersRenameKey,
             behavior: HitTestBehavior.opaque,
             onTap: onRename,
@@ -336,7 +337,7 @@ padding: const EdgeInsets.all(4),
             ),
           ),
           const SizedBox(width: 4),
-          GestureDetector(
+          ClickGestureDetector(
             key: manageFoldersDeleteKey,
             behavior: HitTestBehavior.opaque,
             onTap: onDelete,

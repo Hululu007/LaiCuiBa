@@ -10,6 +10,7 @@ import 'follow_calendar_dialog.dart' show showShortDramaFollowDialog;
 import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'notice_dialog.dart' show showLcbNoticeDialog;
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import 'remote_focusable.dart';
 
 class FavoritePick {
   const FavoritePick({this.folderId, this.newFolderName});
@@ -740,7 +741,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
     required String label,
     Widget? trailing,
     required VoidCallback onTap,
-  }) => GestureDetector(
+  }) => ClickGestureDetector(
     key: key,
     behavior: HitTestBehavior.opaque,
     onTap: onTap,

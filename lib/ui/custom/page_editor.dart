@@ -362,7 +362,7 @@ padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
           ),
         const SizedBox(height: 18),
         Center(
-          child: GestureDetector(
+          child: ClickGestureDetector(
             onTap: _addSection,
             child: Container(
               width: 44,
@@ -396,7 +396,7 @@ padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
     String? value,
     Widget? trailing,
     required VoidCallback onTap,
-  }) => GestureDetector(
+  }) => ClickGestureDetector(
     behavior: HitTestBehavior.opaque,
     onTap: onTap,
     child: SizedBox(
@@ -505,7 +505,7 @@ class _PageNameDialogState extends State<_PageNameDialog> {
                     ),
                   ),
                   if (_controller.text.isNotEmpty)
-                    GestureDetector(
+                    ClickGestureDetector(
                       onTap: () => setState(() => _controller.clear()),
                       behavior: HitTestBehavior.opaque,
                       child: Padding(

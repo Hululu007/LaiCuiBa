@@ -486,7 +486,7 @@ padding: const EdgeInsets.fromLTRB(2, 8, 2, 20),
                 const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
             suffixIcon: _title.text.isEmpty
                 ? null
-                : GestureDetector(
+                : ClickGestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => setState(() => _title.clear()),
                     child: Padding(
@@ -563,7 +563,7 @@ class _ViewAdjustCard extends StatelessWidget {
     child: Column(
       children: [
         _adjustRow(
-          child: GestureDetector(
+          child: ClickGestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onViewTap,
             child: Row(
@@ -657,7 +657,7 @@ class _CardSizeChoice extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         for (final size in CardSize.values)
-          GestureDetector(
+          ClickGestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => onChanged(size),
             child: Container(
@@ -803,7 +803,7 @@ class _SheetAction extends StatelessWidget {
   final Color enabledColor;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
     behavior: HitTestBehavior.opaque,
     onTap: enabled ? onTap : null,
     child: Padding(
@@ -837,7 +837,7 @@ class _ViewChoice extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
     onTap: onTap,
     child: Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -972,7 +972,7 @@ class _ConfigRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
     onTap: onTap,
     child: Container(
       height: 48,

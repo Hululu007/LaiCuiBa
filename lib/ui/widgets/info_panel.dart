@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
 import 'player_panel_chrome.dart';
+import 'remote_focusable.dart';
 
 /// 原版「信息显示」面板：七行，每行可选 关 / 左上 / 右上 / 左下 / 右下。
 /// 迷你进度条只有 关 / 开。
@@ -143,7 +144,7 @@ class _Chip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
     onTap: onTap,
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'remote_focusable.dart';
 
 /// 竖向拖动：`left` 是按下时落在画面左半边，`dy` 为本次移动的纵向位移。
 typedef PictureVerticalDrag = ({bool left, double dy});
@@ -79,7 +80,7 @@ class _PictureGestureAreaState extends State<PictureGestureArea> {
       onPointerSignal: (event) {
         if (event is PointerScrollEvent) widget.onScroll(event.scrollDelta.dy);
       },
-      child: GestureDetector(
+      child: ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         // 桌面双击画面切全屏；手机端由调用方传小窗还原。

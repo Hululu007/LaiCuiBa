@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../widgets/l10n_text.dart' show LText;
+import 'remote_focusable.dart';
 
 /// 第一行入口卡「jar / JS 站点与扫码登录，环境插件单独安装」。
 const thirdPartyEnvEntry = 'TVBox 兼容环境';
@@ -248,7 +249,7 @@ padding: const EdgeInsets.only(left: 4),
       ),
     );
     if (onTap == null && onToggle == null) return content;
-    return GestureDetector(
+    return ClickGestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onToggle == null
           ? onTap

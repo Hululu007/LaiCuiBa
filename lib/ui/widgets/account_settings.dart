@@ -24,6 +24,7 @@ import 'confirm_dialog.dart' show showLcbConfirmDialog;
 import 'l10n_text.dart' show LText;
 import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'remote_dialog_scope.dart' show showRemoteDialog;
+import 'remote_focusable.dart';
 
 const _fill = Color(0xFFF6F6F8);
 /// 1.1.9 输入框底色比卡片深一档，边界靠这块底色而不是描边。
@@ -1196,7 +1197,7 @@ class _Row extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox(
@@ -1339,7 +1340,7 @@ class _SwitchRow extends StatelessWidget {
   final double leadingIndent;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => onChanged(!value),
         child: Padding(
@@ -1510,7 +1511,7 @@ class _Segmented extends StatelessWidget {
           children: [
             for (final option in options) ...[
               Expanded(
-                child: GestureDetector(
+                child: ClickGestureDetector(
                   onTap: () => onChanged(option),
                   child: Container(
                     alignment: Alignment.center,
@@ -1557,7 +1558,7 @@ class _ActionButton extends StatelessWidget {
   final Color textColor;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(

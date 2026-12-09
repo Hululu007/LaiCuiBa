@@ -252,7 +252,7 @@ class _PackIconTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
     onTap: onTap,
     child: Container(
       decoration: BoxDecoration(

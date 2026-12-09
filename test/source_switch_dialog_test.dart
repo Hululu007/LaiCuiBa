@@ -265,4 +265,32 @@ void main() {
     expect(store.currentSourceId, 'switch-b');
     expect(find.text('切换资源'), findsNothing);
   });
+
+  testWidgets('切换资源和平台的可点行、工具圆钮、关闭钮都有手型光标', (tester) async {
+    final store = await _store();
+    await _open(tester, store);
+
+    MouseRegion regionOf(ValueKey<String> key) => tester.widget<MouseRegion>(
+          find.descendant(
+            of: find.byKey(key),
+            matching: find.byType(MouseRegion),
+          ).first,
+        );
+
+    expect(regionOf(const ValueKey('source-switch-item-switch-b')).cursor,
+        SystemMouseCursors.click);
+    expect(regionOf(const ValueKey('source-switch-flip')).cursor,
+        SystemMouseCursors.click);
+    expect(regionOf(const ValueKey('source-switch-close')).cursor,
+        SystemMouseCursors.click);
+
+    await tester.tap(find.byKey(const ValueKey('source-switch-flip')));
+    await tester.pumpAndSettle();
+    expect(regionOf(const ValueKey('source-switch-site-nodejs_douban')).cursor,
+        SystemMouseCursors.click);
+    expect(regionOf(const ValueKey('source-switch-custom-fold')).cursor,
+        SystemMouseCursors.click);
+    expect(regionOf(const ValueKey('source-switch-locate')).cursor,
+        SystemMouseCursors.click);
+  });
 }

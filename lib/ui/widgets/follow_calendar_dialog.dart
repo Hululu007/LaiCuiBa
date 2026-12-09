@@ -15,6 +15,7 @@ import 'notice_dialog.dart' show showLcbNoticeDialog;
 import 'poster_art.dart';
 import 'remote_dialog_scope.dart';
 import 'show_follow_platform_dialog.dart';
+import 'remote_focusable.dart';
 
 /// 日历弹框的样式与行为断言锚点。
 const shortDramaFollowSheetKey = Key('short_drama_follow_sheet');
@@ -218,7 +219,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                GestureDetector(
+                                ClickGestureDetector(
                                   key: shortDramaFollowPlayKey,
                                   onTap: () {
                                     Navigator.of(context).pop();
@@ -239,7 +240,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                                   ),
                                 ),
                                 const SizedBox(width: 6),
-                                GestureDetector(
+                                ClickGestureDetector(
                                   key: shortDramaFollowSwitchKey,
                                   onTap: () => showFollowPlatformDialog(
                                     context,
@@ -356,7 +357,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                 SizedBox(
                   width: 48,
                   height: 48,
-                  child: GestureDetector(
+                  child: ClickGestureDetector(
                     key: shortDramaFollowCloseKey,
                     onTap: () => Navigator.of(context).pop(),
                     child: Container(

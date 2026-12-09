@@ -14,6 +14,7 @@ import '../../services/store.dart';
 import '../../services/tmdb.dart';
 import 'lcb_dialog_shell.dart';
 import 'remote_dialog_scope.dart';
+import 'remote_focusable.dart';
 
 const manualScrapeShellKey = Key('manual-scrape-shell');
 const manualScrapeSearchKey = Key('manual-scrape-search');
@@ -166,7 +167,7 @@ class _ManualScrapeDialogState extends State<_ManualScrapeDialog> {
               onChanged: (_) => setState(() {}),
               suffix: _search.text.isEmpty
                   ? null
-                  : GestureDetector(
+                  : ClickGestureDetector(
                       key: manualScrapeClearKey,
                       onTap: () => setState(() => _search.clear()),
                       child: Padding(
@@ -290,7 +291,7 @@ class _Chip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
     onTap: onTap,
     child: Container(
       height: 35,

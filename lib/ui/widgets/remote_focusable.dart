@@ -12,7 +12,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey, SystemMouseCursors;
 
 import '../../services/player/focus_navigation.dart' show isActivateKey;
 import 'focus_ring.dart' show showFocusRing;
@@ -192,6 +192,99 @@ class _RemoteFocusableState extends State<RemoteFocusable> {
   }
 }
 
+/// 裸 [GestureDetector] 的直接替身：参数完全一致，额外给可点区域补手型光标。
+///
+/// 弹框关闭钮、确认按钮、评论/搜索历史胶囊、设置行等大量点击区域原本用裸
+/// GestureDetector，鼠标移上去没有 click 光标。逐处补 MouseRegion 容易漏，
+/// 这里做成一个 drop-in 替身，统一在共用层补齐。
+class ClickGestureDetector extends GestureDetector {
+  ClickGestureDetector({
+    super.key,
+    super.child,
+    super.onTapDown,
+    super.onTapUp,
+    super.onTap,
+    super.onTapMove,
+    super.onTapCancel,
+    super.onSecondaryTap,
+    super.onSecondaryTapDown,
+    super.onSecondaryTapUp,
+    super.onSecondaryTapCancel,
+    super.onTertiaryTapDown,
+    super.onTertiaryTapUp,
+    super.onTertiaryTapCancel,
+    super.onDoubleTapDown,
+    super.onDoubleTap,
+    super.onDoubleTapCancel,
+    super.onLongPressDown,
+    super.onLongPressCancel,
+    super.onLongPress,
+    super.onLongPressStart,
+    super.onLongPressMoveUpdate,
+    super.onLongPressUp,
+    super.onLongPressEnd,
+    super.onSecondaryLongPressDown,
+    super.onSecondaryLongPressCancel,
+    super.onSecondaryLongPress,
+    super.onSecondaryLongPressStart,
+    super.onSecondaryLongPressMoveUpdate,
+    super.onSecondaryLongPressUp,
+    super.onSecondaryLongPressEnd,
+    super.onTertiaryLongPressDown,
+    super.onTertiaryLongPressCancel,
+    super.onTertiaryLongPress,
+    super.onTertiaryLongPressStart,
+    super.onTertiaryLongPressMoveUpdate,
+    super.onTertiaryLongPressUp,
+    super.onTertiaryLongPressEnd,
+    super.onVerticalDragDown,
+    super.onVerticalDragStart,
+    super.onVerticalDragUpdate,
+    super.onVerticalDragEnd,
+    super.onVerticalDragCancel,
+    super.onHorizontalDragDown,
+    super.onHorizontalDragStart,
+    super.onHorizontalDragUpdate,
+    super.onHorizontalDragEnd,
+    super.onHorizontalDragCancel,
+    super.onForcePressStart,
+    super.onForcePressPeak,
+    super.onForcePressUpdate,
+    super.onForcePressEnd,
+    super.onPanDown,
+    super.onPanStart,
+    super.onPanUpdate,
+    super.onPanEnd,
+    super.onPanCancel,
+    super.onScaleStart,
+    super.onScaleUpdate,
+    super.onScaleEnd,
+    super.behavior,
+    super.excludeFromSemantics,
+    super.dragStartBehavior,
+    super.trackpadScrollCausesScale,
+    super.trackpadScrollToScaleFactor,
+    super.supportedDevices,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final gesture = super.build(context);
+    final clickable = onTap != null ||
+        onTapDown != null ||
+        onSecondaryTap != null ||
+        onLongPress != null ||
+        onDoubleTap != null;
+    if (!clickable) return gesture;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      // 让光标铺满整行/整个按钮，包括 Row 的空白区；不拦截下层手势。
+      hitTestBehavior: HitTestBehavior.translucent,
+      child: gesture,
+    );
+  }
+}
+
 /// 顶栏那些 `MouseRegion > GestureDetector > Container` 小按钮的直接替身。
 /// 把 `GestureDetector(` 换成 `RemoteGestureDetector(` 即可进入焦点树，
 /// 不用把每个类的 build 重新缩进一遍。
@@ -219,18 +312,33 @@ class RemoteGestureDetector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final gesture = GestureDetector(
+      onTap: onTap,
+      onTapDown: onTapDown,
+      onSecondaryTap: onSecondaryTap,
+      onLongPress: onLongPress,
+      behavior: behavior,
+      child: child,
+    );
+    // 所有可点行共用这里的鼠标手型：切换资源/平台弹框、设置行、卡片等
+    // 走的都是 RemoteGestureDetector，逐个弹框补 MouseRegion 既容易漏也会
+    // 和外层用于 hover 底色的 MouseRegion 叠在一起。translucent 让光标覆盖
+    // 整行（包括 Row 的空白区），同时不拦截下面 GestureDetector 的手势。
+    final clickable = onTap != null ||
+        onTapDown != null ||
+        onSecondaryTap != null ||
+        onLongPress != null;
     return RemoteFocusable(
       onTap: onTap,
       debugLabel: debugLabel,
       borderRadius: borderRadius,
-      child: GestureDetector(
-        onTap: onTap,
-        onTapDown: onTapDown,
-        onSecondaryTap: onSecondaryTap,
-        onLongPress: onLongPress,
-        behavior: behavior,
-        child: child,
-      ),
+      child: clickable
+          ? MouseRegion(
+              cursor: SystemMouseCursors.click,
+              hitTestBehavior: HitTestBehavior.translucent,
+              child: gesture,
+            )
+          : gesture,
     );
   }
 }

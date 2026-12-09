@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
 import 'glass_surface.dart';
+import 'remote_focusable.dart';
 
 /// 播放页右下角那些浮层（字幕 / 轨道 / 画面比例 / 画面调节 / 选集）共用的外壳。
 ///
@@ -119,7 +120,7 @@ class _PanelRowState extends State<PanelRow> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: Container(

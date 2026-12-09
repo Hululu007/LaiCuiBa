@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
+import '../widgets/remote_focusable.dart';
 
 /// One searchable setting row, lifted from the real settings row builders so
 /// the index can never drift from what the settings page actually shows.
@@ -98,7 +99,7 @@ class _SettingsSearchViewState extends State<SettingsSearchView> {
                 ),
               ),
               if (_query.isNotEmpty)
-                GestureDetector(
+                ClickGestureDetector(
                   key: const ValueKey('settings-search-clear'),
                   onTap: () {
                     _controller.clear();
@@ -150,7 +151,7 @@ class _SettingsSearchResult extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return ClickGestureDetector(
       key: ValueKey('settings-search-result-${entry.title}'),
       onTap: () => onPick(entry),
       child: Container(

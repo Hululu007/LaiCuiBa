@@ -8,6 +8,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
+import 'remote_focusable.dart';
 
 class LcbDialogShell extends StatelessWidget {
   const LcbDialogShell({
@@ -112,7 +113,7 @@ class LcbDialogShell extends StatelessWidget {
                       ],
                     ],
                     const Spacer(),
-                    GestureDetector(
+                    ClickGestureDetector(
                       key: closeKey,
                       onTap: onClose ?? () => Navigator.of(context).pop(),
                       behavior: HitTestBehavior.opaque,

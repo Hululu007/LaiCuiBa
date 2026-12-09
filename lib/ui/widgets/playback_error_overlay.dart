@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
 import '../../services/player/playback_failure.dart';
+import 'remote_focusable.dart';
 
 /// 画面中间那块「这一集打不开」。
 ///
@@ -134,7 +135,7 @@ class _Action extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onTap != null;
-    return GestureDetector(
+    return ClickGestureDetector(
       onTap: onTap,
       child: Container(
         height: 36,

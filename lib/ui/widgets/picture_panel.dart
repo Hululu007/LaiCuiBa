@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../services/picture.dart';
 import 'player_panel_chrome.dart';
+import 'remote_focusable.dart';
 
 /// 播放页底栏「画面」按钮弹出的面板：亮度 / 对比度 / 饱和度 / 色相 / 伽马。
 ///
@@ -175,7 +176,7 @@ class _ResetRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return ClickGestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(

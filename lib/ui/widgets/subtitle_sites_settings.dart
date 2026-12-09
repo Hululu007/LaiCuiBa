@@ -6,6 +6,7 @@ import '../../core/theme.dart';
 import '../../services/subtitle/sites.dart';
 import 'lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import 'remote_focusable.dart';
 
 /// 设置里的「字幕网站」子页。原版没有内置可用站点，只有配置入口和一句说明；
 /// 没配时在播放页也说「没有可用的字幕网站，点这里设置」，而不是塞假结果。
@@ -107,7 +108,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
     required String subtitle,
     String? value,
     required VoidCallback onTap,
-  }) => GestureDetector(
+  }) => ClickGestureDetector(
     behavior: HitTestBehavior.opaque,
     onTap: onTap,
     child: SizedBox(

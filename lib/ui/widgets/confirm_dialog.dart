@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import 'lcb_dialog_shell.dart';
 import 'remote_dialog_scope.dart' show showRemoteDialog;
+import 'remote_focusable.dart';
 
 Future<bool?> showLcbConfirmDialog({
   required BuildContext context,
@@ -83,7 +84,7 @@ class _ConfirmButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Container(

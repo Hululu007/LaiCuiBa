@@ -14,6 +14,7 @@ import '../../services/search.dart';
 import '../../services/store.dart';
 import '../widgets/media_card.dart';
 import '../widgets/search_sources_dialog.dart';
+import '../widgets/remote_focusable.dart';
 
 /// The 搜索 page rendered into the content column while [LcbSearch.open] holds.
 ///
@@ -65,7 +66,7 @@ class _SourceFab extends StatelessWidget {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: ClickGestureDetector(
         onTap: () => showSearchSourcesSheet(context),
         child: Container(
           key: const ValueKey('search-sources-fab'),
@@ -168,7 +169,7 @@ class _SearchHistory extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              GestureDetector(
+              ClickGestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => store.clearSearchHistory(),
                 child: Padding(
@@ -227,7 +228,7 @@ class _HistoryChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return ClickGestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       onLongPress: onLongPress,
@@ -423,7 +424,7 @@ class _SuggestionRowState extends State<_SuggestionRow> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: Container(
@@ -782,7 +783,7 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: ClickGestureDetector(
         onTap: onTap,
         child: Container(
           height: 34,
@@ -870,7 +871,7 @@ class _ExpandButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: ClickGestureDetector(
         onTap: onTap,
         child: Container(
           width: 36,
@@ -916,7 +917,7 @@ class _ResultCardState extends State<_ResultCard> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: ClickGestureDetector(
         onTap: () => LcbDetailScope.openOf(context, item),
         child: Container(
           height: 108,

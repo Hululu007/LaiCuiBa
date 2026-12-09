@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../services/track_choice.dart';
 import 'player_panel_chrome.dart';
+import 'remote_focusable.dart';
 
 /// 播放页底栏 CC 按钮弹出的「字幕」抽屉。原版顶部有四个页签：
 /// 字幕 / 次字幕 / AI 翻译 / 样式；第一个页签里是关闭字幕、搜索在线字幕、
@@ -155,7 +156,7 @@ class _TabChip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
     onTap: onTap,
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

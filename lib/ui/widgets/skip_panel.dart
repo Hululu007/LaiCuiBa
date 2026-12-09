@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
 import '../../services/skip_rule.dart';
+import 'remote_focusable.dart';
 
 /// 播放页弹出的「本剧片头片尾」面板。
 ///
@@ -211,7 +212,7 @@ class _Chip extends StatelessWidget {
     final dim = onTap == null;
     return MouseRegion(
       cursor: dim ? SystemMouseCursors.basic : SystemMouseCursors.click,
-      child: GestureDetector(
+      child: ClickGestureDetector(
         onTap: onTap,
         child: Container(
           height: 26,

@@ -7,6 +7,7 @@ import '../../services/store.dart';
 import 'confirm_dialog.dart' show showLcbConfirmDialog;
 import 'lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import 'remote_focusable.dart';
 
 const _width = 558.0;
 
@@ -323,7 +324,7 @@ class _PrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return ClickGestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(

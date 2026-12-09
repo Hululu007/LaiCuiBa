@@ -7,6 +7,7 @@ import '../../services/widgets/widget_models.dart';
 import 'page_editor.dart';
 import 'widget_repo_settings.dart';
 import '../widgets/confirm_dialog.dart' show showLcbConfirmDialog;
+import '../widgets/remote_focusable.dart';
 
 /// 设置里的「自定义页面」子页，对应原版 `widgets_settings_page.dart`。
 class CustomPagesSettings extends StatefulWidget {
@@ -134,7 +135,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
     String? value,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
+    return ClickGestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: SizedBox(

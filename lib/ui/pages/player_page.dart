@@ -58,6 +58,7 @@ import '../widgets/playback_diagnose_sheet.dart';
 import '../widgets/playback_error_overlay.dart';
 import '../widgets/subtitle_panel.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import '../widgets/remote_focusable.dart';
 
 /// 窗口管理（最小化 / 最大化 / 全屏 / 小窗 / 关闭）是桌面专属能力，
 /// `window_manager` 在 Android/iOS/Web 没有 MethodChannel 实现，调用会抛
@@ -2255,7 +2256,7 @@ class _PlayerPageState extends State<PlayerPage> {
           // for all six: whichever is up, a click outside puts it away.
           if (_panel != null)
             Positioned.fill(
-              child: GestureDetector(
+              child: ClickGestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _closePanels,
               ),
@@ -2597,7 +2598,7 @@ class _TopBar extends StatelessWidget {
                     // 竖屏只留最常用的「自动跳过片头片尾」。内核/硬解在设置页
                     // 的「播放内核」「默认解码」里仍可改；批注在详情页有入口。
                     if (!phone) ...[
-                      GestureDetector(
+                      ClickGestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: onKernel,
                         child: const Text(
@@ -2716,7 +2717,7 @@ class _TopIconState extends State<_TopIcon> {
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
+        child: ClickGestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           child: Container(
@@ -2767,7 +2768,7 @@ class _SmallWinButtonState extends State<_SmallWinButton> {
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
+        child: ClickGestureDetector(
           onTap: widget.onTap,
           child: Container(
             width: 38,
@@ -2805,7 +2806,7 @@ class _BackArrowState extends State<_BackArrow> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: ClickGestureDetector(
         onTap: widget.onTap,
         child: Icon(
           Icons.arrow_back,

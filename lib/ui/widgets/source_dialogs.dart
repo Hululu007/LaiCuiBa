@@ -703,7 +703,7 @@ class _EditField extends StatelessWidget {
             ),
           ),
           if (onClear != null)
-            GestureDetector(
+            ClickGestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: onClear,
               child: const Padding(

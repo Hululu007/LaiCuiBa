@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:lai_cui_ba/core/theme.dart';
 import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
+import 'remote_focusable.dart';
 
 const commentsDialogShellKey = Key('comments-dialog-shell');
 const commentsDialogCloseKey = Key('comments-dialog-close');
@@ -125,7 +126,7 @@ class _Chip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
     behavior: HitTestBehavior.opaque,
     onTap: onTap,
     child: Container(
@@ -157,7 +158,7 @@ class _SortChip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ClickGestureDetector(
     behavior: HitTestBehavior.opaque,
     onTap: onTap,
     child: Text(

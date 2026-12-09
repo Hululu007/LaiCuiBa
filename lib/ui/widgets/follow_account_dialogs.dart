@@ -10,6 +10,7 @@ import '../../services/store.dart';
 import '../../services/system_browser.dart';
 import 'lcb_dialog_shell.dart';
 import 'remote_dialog_scope.dart';
+import 'remote_focusable.dart';
 
 const traktLoginShellKey = Key('trakt-login-shell');
 const traktLoginCloseKey = Key('trakt-login-close');
@@ -67,7 +68,7 @@ class _LoginPlatformDialog extends StatelessWidget {
         color: const Color(0xFFF6F6F8),
         borderRadius: BorderRadius.circular(14),
       ),
-      child: GestureDetector(
+      child: ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => Navigator.of(context).pop(platform),
         child: Padding(
@@ -356,7 +357,7 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
                   ),
                   const SizedBox(height: 12),
                   // 原版点验证码即复制（明文「已复制验证码」），不额外占按钮。
-                  GestureDetector(
+                  ClickGestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: _copyCode,
                     child: Text(
