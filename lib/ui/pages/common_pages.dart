@@ -878,13 +878,17 @@ class _FavoritesBody extends StatelessWidget {
       children: [
         if (searchOpen)
           Padding(
+            key: const ValueKey('favorites-search-pad'),
+            // 搜索框与胶囊统一 12px 顶部留白，胶囊不再紧贴搜索框。
             padding: EdgeInsets.fromLTRB(pad, 12, pad, 0),
             child: _FavoritesSearchBar(onQuery: onQuery),
           ),
         Padding(
+          key: const ValueKey('favorites-chips-pad'),
           // Keep the chips on the same 40px gutter as the 历史/收藏/追剧 tabs.
+          // 顶部统一 12px：搜索开关切换时胶囊不跳动，也不贴着搜索框。
           // 12px total chip-to-poster gap: 8 here + 4 grid top below.
-          padding: EdgeInsets.fromLTRB(pad, 5, pad, 8),
+          padding: EdgeInsets.fromLTRB(pad, 12, pad, 8),
           child: _FolderFilterRow(
             folders: folders,
             allFavorites: allFavorites,
