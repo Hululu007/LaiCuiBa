@@ -440,7 +440,7 @@ void main() {
 
     // 自定义背景 / 我的界面是真正的子页，内容按 1.1.9 形态落地。
     for (final (title, note) in [
-      ('自定义背景', '选一张图片垫在右边的主区域下面'),
+      ('自定义背景', '选一张图片垫在整个应用下面'),
       ('我的界面', '追剧'),
     ]) {
       await tester.ensureVisible(find.text(title));

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/search_state.dart';
 import '../models/models.dart';
+import 'background_images.dart';
 import 'catalog_sites.dart';
 import 'cms_source.dart';
 import 'config_fetcher.dart';
@@ -95,6 +96,9 @@ class AppStore extends ChangeNotifier {
   /// 本机字体索引，首次访问时从 prefs 读。可变字段避免改动构造签名，
   /// 让现有大量 `AppStore.load()` 测试不受影响。
   List<CustomFont>? _customFonts;
+
+  /// 1.1.9 自定义背景配置（两张图 + 遮挡/模糊），独立 prefs key，不进备份。
+  BackgroundConfig? _backgroundConfig;
 
   /// 搜索页「搜索历史」词条，最近的排最前。和字体索引一样懒加载，
   /// 避免在构造签名里加参数影响现有测试。
@@ -206,6 +210,7 @@ class AppStore extends ChangeNotifier {
   static const _kCodecCompat = 'codecCompatVideos';
   /// 本机导入的字体索引。字体文件只在磁盘，索引也不进备份（原版明文）。
   static const _kCustomFonts = 'customFonts';
+  static const _kCustomBackground = 'customBackground';
   static const _kSources = 'sources';
   static const _kCurrent = 'current';
   static const _kSettings = 'settings';
@@ -929,6 +934,63 @@ class AppStore extends ChangeNotifier {
     await _persistCustomFonts(
       customFonts.where((f) => f.family != font.family).toList(),
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // 1.1.9 自定义背景（图片文件与配置都不进备份）
+  // -------------------------------------------------------------------------
+
+  BackgroundStore get backgroundStore => BackgroundStore();
+
+  BackgroundConfig get backgroundConfig {
+    final cached = _backgroundConfig;
+    if (cached != null) return cached;
+    final parsed = backgroundStore.readConfig(
+      _prefs.getString(_kCustomBackground) ?? '',
+    );
+    _backgroundConfig = parsed;
+    return parsed;
+  }
+
+  Future<void> updateBackgroundConfig(BackgroundConfig next) async {
+    _backgroundConfig = next;
+    await _prefs.setString(_kCustomBackground, backgroundStore.encodeConfig(next));
+    notifyListeners();
+  }
+
+  /// 选图落盘：把 [sourcePath] 复制进私有目录，更新指定槽位的文件名。
+  /// [slot] 为 'main' 或 'sidebar'；[pickFileName] 便于测试注入。
+  Future<void> setBackgroundImage(
+    String sourcePath, {
+    required String slot,
+    String? Function(String path)? pickFileName,
+  }) async {
+    final name = await backgroundStore.importImage(
+      sourcePath,
+      slot: slot,
+      pickFileName: pickFileName,
+    );
+    final current = backgroundConfig;
+    final oldName = slot == 'main' ? current.mainFile : current.sidebarFile;
+    final next = slot == 'main'
+        ? current.copyWith(mainFile: name)
+        : current.copyWith(sidebarFile: name);
+    await updateBackgroundConfig(next);
+    // 清掉被替换的旧文件（复制成功之后才删，避免失败时丢失原背景）。
+    if (oldName.isNotEmpty && oldName != name) {
+      await backgroundStore.remove(oldName);
+    }
+  }
+
+  /// 清除指定槽位背景并删除私有目录文件。
+  Future<void> clearBackgroundImage(String slot) async {
+    final current = backgroundConfig;
+    final oldName = slot == 'main' ? current.mainFile : current.sidebarFile;
+    final next = slot == 'main'
+        ? current.copyWith(mainFile: '')
+        : current.copyWith(sidebarFile: '');
+    await updateBackgroundConfig(next);
+    if (oldName.isNotEmpty) await backgroundStore.remove(oldName);
   }
 
   /// What the viewer asked to have skipped at the head and tail of an episode.

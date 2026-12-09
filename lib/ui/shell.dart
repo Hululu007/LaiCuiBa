@@ -37,6 +37,7 @@ import 'widgets/l10n_text.dart';
 import 'widgets/manual_scrape_dialog.dart';
 import 'widgets/manage_folders_sheet.dart';
 import 'widgets/browse_dialog.dart';
+import 'widgets/background_image.dart';
 import 'widgets/shell_header.dart';
 import 'widgets/shell_bottom_nav.dart';
 import 'widgets/remote_nav_focus.dart';
@@ -1161,16 +1162,28 @@ class _ShellState extends State<Shell> {
                                       ),
                                     Expanded(
                                       key: _pageScrollKey,
-                                      child: Builder(
-                                        // Detail wins over search: tapping a result
-                                        // opens the detail page while the search
-                                        // stays open, so going back returns to the
-                                        // results.
-                                        builder: (ctx) => _detail != null
-                                            ? _body()
-                                            : (LcbSearchScope.of(ctx).isOpen
-                                                  ? const SearchPage()
-                                                  : _body()),
+                                      child: Stack(
+                                        children: [
+                                          Positioned.fill(
+                                            child: LcbBackgroundImage(
+                                              config: _store.backgroundConfig,
+                                              slot: 'main',
+                                            ),
+                                          ),
+                                          Positioned.fill(
+                                            child: Builder(
+                                              // Detail wins over search: tapping a result
+                                              // opens the detail page while the search
+                                              // stays open, so going back returns to the
+                                              // results.
+                                              builder: (ctx) => _detail != null
+                                                  ? _body()
+                                                  : (LcbSearchScope.of(ctx).isOpen
+                                                        ? const SearchPage()
+                                                        : _body()),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ],
@@ -1287,7 +1300,15 @@ class _Sidebar extends StatelessWidget {
         color: LcbColors.page,
         border: Border(right: BorderSide(color: LcbColors.topBarBorder)),
       ),
-      child: ListView(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: LcbBackgroundImage(
+              config: StoreScope.of(context).backgroundConfig,
+              slot: 'sidebar',
+            ),
+          ),
+          ListView(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
         children: [
           for (final (gi, group) in navGroups.indexed) ...[
@@ -1337,6 +1358,8 @@ class _Sidebar extends StatelessWidget {
                 }(),
               ),
           ],
+        ],
+          ),
         ],
       ),
     );

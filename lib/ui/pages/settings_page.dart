@@ -23,6 +23,7 @@ import '../../services/app_icons.dart' show loadAppIconPackName, loadAppIcons;
 import '../../services/app_update.dart' show AppUpdateChecker;
 import '../../services/badge_images.dart';
 import '../../services/badge_rule.dart';
+import '../../services/background_images.dart';
 import '../../services/custom_fonts.dart';
 import '../../services/danmaku/danmaku_api.dart';
 import '../../services/data_locale.dart';
@@ -695,7 +696,7 @@ class _SettingsPageState extends State<SettingsPage> {
       case '外观':
         return _appearanceRows(store);
       case '自定义背景':
-        return _customBackgroundRows();
+        return _customBackgroundRows(store);
       case '我的界面':
         return _myInterfaceRows(store);
       case '资料语言 / 地区':
@@ -811,34 +812,91 @@ class _SettingsPageState extends State<SettingsPage> {
     ),
   ];
 
-  /// 1.1.9「自定义背景」子页：主区域与侧边栏各一个选图入口。文案逐字取自
-  /// app.so 明文。图片选择与背景渲染本版未接入，所以两行给出诚实说明。
-  List<Widget> _customBackgroundRows() => [
-        const _GroupLabel('主区域'),
-        _Group(
-          rows: [
+  /// 1.1.9「自定义背景」子页：主区域与侧边栏各一张本机图片，各自的
+  /// 遮挡/模糊强度。图片复制到私有目录、配置写独立 prefs key，不进备份。
+  List<Widget> _customBackgroundRows(AppStore store) {
+    final config = store.backgroundConfig;
+    return [
+      const _GroupLabel('主区域'),
+      _Group(
+        rows: [
+          _Row(
+            icon: Icons.image_outlined,
+            color: LcbColors.sysGreen,
+            title: config.hasMain ? '更换背景图片' : '选择背景图片',
+            subtitle: '选一张图片垫在整个应用下面。只保存在本机，不随备份带走。',
+            value: config.hasMain ? '已设置' : null,
+            onTap: () => _pickBackgroundImage(store, 'main'),
+          ),
+          if (config.hasMain)
             _Row(
-              icon: Icons.image_outlined,
-              color: LcbColors.sysGreen,
-              title: '选择背景图片',
-              subtitle: '选一张图片垫在右边的主区域下面。只保存在本机，不随备份带走。',
-              onTap: () => _toast('当前构建没有背景图片设置，入口只做占位'),
+              icon: Icons.delete_outline,
+              color: LcbColors.sysRed,
+              title: '清除背景',
+              onTap: () => _clearBackground(store, 'main'),
             ),
-          ],
-        ),
-        const _GroupLabel('侧边栏'),
-        _Group(
-          rows: [
+        ],
+      ),
+      const _GroupLabel(
+        '遮挡：底色盖住背景图的程度，越大文字越清楚、背景越淡。',
+        topGap: 10,
+      ),
+      _Card(child: _BgSlider(store: store, slot: 'main')),
+      const _GroupLabel('侧边栏'),
+      _Group(
+        rows: [
+          _Row(
+            icon: Icons.image_outlined,
+            color: LcbColors.sysGreen,
+            title: config.hasSidebar ? '更换侧边栏背景' : '选择侧边栏背景',
+            subtitle: '左边侧边栏可以单独选一张背景图，和主区域互不影响。只保存在本机。',
+            value: config.hasSidebar ? '已设置' : null,
+            onTap: () => _pickBackgroundImage(store, 'sidebar'),
+          ),
+          if (config.hasSidebar)
             _Row(
-              icon: Icons.image_outlined,
-              color: LcbColors.sysGreen,
-              title: '选择侧边栏背景',
-              subtitle: '左边侧边栏可以单独选一张背景图，和主区域互不影响。只保存在本机。',
-              onTap: () => _toast('当前构建没有背景图片设置，入口只做占位'),
+              icon: Icons.delete_outline,
+              color: LcbColors.sysRed,
+              title: '清除侧边栏背景',
+              onTap: () => _clearBackground(store, 'sidebar'),
             ),
-          ],
+        ],
+      ),
+      const _GroupLabel('侧边栏遮挡', topGap: 10),
+      _Card(child: _BgSlider(store: store, slot: 'sidebar', kind: 'overlay')),
+      const _GroupLabel('模糊：数值越大越朦胧。', topGap: 10),
+      _Card(child: _BgSlider(store: store, slot: 'sidebar', kind: 'blur')),
+      const _Note(
+        '页面底色会变成半透明，背景图从下面透出来；首页的封面、剧照等内容仍盖在背景图上面。',
+      ),
+    ];
+  }
+
+  Future<void> _pickBackgroundImage(AppStore store, String slot) async {
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          label: '图片',
+          extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'],
         ),
-      ];
+      ],
+    );
+    if (file == null) return;
+    try {
+      await store.setBackgroundImage(file.path, slot: slot);
+      if (!mounted) return;
+      _toast('已设为背景');
+    } catch (_) {
+      if (!mounted) return;
+      _toast('背景图片设置失败，请换一张图片重试');
+    }
+  }
+
+  Future<void> _clearBackground(AppStore store, String slot) async {
+    await store.clearBackgroundImage(slot);
+    if (!mounted) return;
+    _toast('已清除背景');
+  }
 
   /// 1.1.9「我的界面」子页：历史 / 收藏 / 追剧三行带拖拽手柄，拖动即改变
   /// 「我的」页头 tab 的显示顺序，持久化到 AppSettings.mineTabOrder。
@@ -3711,6 +3769,81 @@ class _Note extends StatelessWidget {
 
 /// 1.1.9 的字号页把滑块直接摊在页面里：上方实时预览，下方「当前 N%」。
 /// 本组件用本地值驱动预览，设置写入走 store（异步持久化）避免滑块回弹。
+/// 1.1.9 自定义背景的强度滑块：遮挡（0..1，两槽都有）与侧边栏模糊（0..20）。
+/// 值写进 store.backgroundConfig（独立 prefs，不进备份）。
+class _BgSlider extends StatefulWidget {
+  const _BgSlider({
+    required this.store,
+    required this.slot,
+    this.kind = 'overlay',
+  });
+
+  final AppStore store;
+  final String slot; // 'main' / 'sidebar'
+  final String kind; // 'overlay' / 'blur'
+
+  @override
+  State<_BgSlider> createState() => _BgSliderState();
+}
+
+class _BgSliderState extends State<_BgSlider> {
+  double _valueOf(BackgroundConfig c) => switch ((widget.slot, widget.kind)) {
+        ('main', 'overlay') => c.mainOverlay,
+        ('sidebar', 'overlay') => c.sidebarOverlay,
+        _ => c.blur,
+      };
+
+  late double _value = _valueOf(widget.store.backgroundConfig);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = _valueOf(widget.store.backgroundConfig);
+    if (current != _value) setState(() => _value = current);
+  }
+
+  void _changed(double value) {
+    setState(() => _value = value);
+    final c = widget.store.backgroundConfig;
+    final next = switch ((widget.slot, widget.kind)) {
+      ('main', 'overlay') => c.copyWith(mainOverlay: value),
+      ('sidebar', 'overlay') => c.copyWith(sidebarOverlay: value),
+      _ => c.copyWith(blur: value),
+    };
+    widget.store.updateBackgroundConfig(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isBlur = widget.kind == 'blur';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Slider(
+            value: _value,
+            min: 0,
+            max: isBlur ? 20 : 1,
+            divisions: isBlur ? 20 : 20,
+            onChanged: _changed,
+          ),
+          Text(
+            isBlur
+                ? '模糊 ${_value.round()}'
+                : '遮挡 ${(_value * 100).round()}%',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: LcbColors.text,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _FontScaleSlider extends StatefulWidget {
   const _FontScaleSlider({required this.store});
 
@@ -3788,14 +3921,17 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
 }
 
 class _GroupLabel extends StatelessWidget {
-  const _GroupLabel(this.text);
+  const _GroupLabel(this.text, {this.topGap = 0});
 
   final String text;
+
+  /// 组标题上方的额外间距；默认 0 保持既有页面不变。
+  final double topGap;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(left: 10, bottom: 10),
+      padding: EdgeInsets.only(left: 10, top: topGap, bottom: 10),
       child: LText(
         text,
         style: TextStyle(
