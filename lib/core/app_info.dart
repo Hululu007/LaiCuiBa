@@ -6,4 +6,9 @@ abstract final class LcbAppInfo {
   static const name = 'LaiCuiBa';
   static const version = '0.4.6';
   static const build = 22;
+
+  /// 「设置 → 关于 → 联系我们」的 QQ 群，对齐 1.1.9 的点击加群 / 长按复制群号。
+  /// 两个值必须成对维护：副标题显示群号，点击打开对应的邀请链接。
+  static const qqGroupNumber = '1135140690';
+  static const qqInviteUrl = 'https://qm.qq.com/q/R1e0Bm4Nqe';
 }

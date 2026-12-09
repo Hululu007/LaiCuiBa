@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:lai_cui_ba/core/app_info.dart' show LcbAppInfo;
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
@@ -344,14 +345,10 @@ void main() {
     expect(find.text('用户协议'), findsOneWidget);
     expect(find.text('最后更新：2026-12-04'), findsOneWidget);
 
-    // 联系我们没有 onTap：点下去仍留在设置根页，不会开一个假子页。
-    for (final title in ['联系我们']) {
-      await tester.ensureVisible(find.text(title));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(title));
-      await tester.pumpAndSettle();
-      expect(find.text('外观'), findsOneWidget, reason: '$title 不应打开子页');
-    }
+    // 联系我们走真实加群链接（见 contact_us_test），不打开假子页。
+    // 这里不点它，避免测试进程真的拉起浏览器。
+    expect(find.text('QQ 群 ${LcbAppInfo.qqGroupNumber} · 点击加群，长按复制群号'),
+        findsOneWidget);
   });
 
   testWidgets('外观页只保留真实开关，假入口不再显示状态文字', (tester) async {

@@ -4,9 +4,10 @@ import 'package:file_selector/file_selector.dart'
     show XTypeGroup, getSaveLocation, openFile;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:path/path.dart' as p;
 
-import '../../core/app_info.dart';
+import '../../core/app_info.dart' show LcbAppInfo;
 import '../../core/nav.dart'
     show
         lcbCatSettingsSub,
@@ -39,6 +40,7 @@ import '../../services/node_release.dart';
 import '../../services/player/playback_log_store.dart';
 import '../../services/short_drama_preload.dart';
 import '../../services/store.dart';
+import '../../services/system_browser.dart' show openInSystemBrowser;
 import '../../services/tmdb_cache.dart';
 import '../../services/track_choice.dart';
 import '../../services/widgets/widget_center.dart';
@@ -91,6 +93,30 @@ import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 import '../widgets/l10n_text.dart';
 import '../widgets/shell_bottom_nav.dart';
 import '../widgets/remote_focusable.dart';
+
+/// 打开加群链接的方式。测试注入假实现，避免真的拉起浏览器。
+typedef ContactLauncher = Future<bool> Function(Uri uri);
+
+@visibleForTesting
+ContactLauncher? contactLauncherOverride;
+
+/// 1.1.9「设置 → 关于 → 联系我们」的点击行为：先把邀请链接交给系统，
+/// 打不开时如实兜底——复制群号，由调用方提示。返回是否已成功打开。
+Future<bool> openContactGroup() async {
+  final uri = Uri.tryParse(LcbAppInfo.qqInviteUrl);
+  if (uri == null) return false;
+  final opened = await (contactLauncherOverride ?? openInSystemBrowser)(uri);
+  if (opened) return true;
+  await Clipboard.setData(
+    const ClipboardData(text: LcbAppInfo.qqGroupNumber),
+  );
+  return false;
+}
+
+/// 长按行为：只复制群号，提示文案由调用方给出。
+Future<void> copyContactGroupNumber() => Clipboard.setData(
+      const ClipboardData(text: LcbAppInfo.qqGroupNumber),
+    );
 
 /// Settings root + the sub-pages reachable from it.
 ///
@@ -682,11 +708,14 @@ class _SettingsPageState extends State<SettingsPage> {
               title: '匿名启动统计',
               subtitle: '没有上报后端，本版不会发送任何统计',
             ),
-            _unavailableRow(
+            _Row(
               icon: CupertinoIcons.chat_bubble_2_fill,
               color: LcbColors.sysSky,
               title: '联系我们',
-              subtitle: '没有客服入口，本版不会拉起 QQ 或复制群号',
+              subtitle:
+                  'QQ 群 ${LcbAppInfo.qqGroupNumber} · 点击加群，长按复制群号',
+              onTap: _contactJoin,
+              onLongPress: _contactCopyGroup,
             ),
           ],
         ),
@@ -1679,6 +1708,31 @@ padding: const EdgeInsets.only(top: 168),
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
     );
+  }
+
+  /// 点击「联系我们」：能拉起加群页就不打扰；拉不起就复制群号并如实提示。
+  Future<void> _contactJoin() async {
+    final opened = await openContactGroup();
+    if (!mounted || opened) return;
+    _toast('没能打开加群页面，群号已复制');
+  }
+
+  /// 长按「联系我们」：复制群号，给出 1.1.9 的「群号已复制」提示。
+  Future<void> _contactCopyGroup() async {
+    await copyContactGroupNumber();
+    if (!mounted) return;
+    // 复制成功必须马上给反馈。SnackBar 默认排队，若上一条（例如点击加群
+    // 的兜底提示）还在显示，「群号已复制」会被顶到几秒后才出现，用户会
+    // 以为长按没反应。先清空队列再弹，保证提示立即可见。
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('群号已复制'),
+          duration: Duration(seconds: 2),
+        ),
+      );
   }
 
   void _bindWidgetHeaderActions() {
