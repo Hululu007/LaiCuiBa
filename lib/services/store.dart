@@ -728,6 +728,17 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Moves one favourite to another folder (null = uncategorised) and
+  /// persists it. Backs the 1.1.9 「移动到"XX"」 action on a favourite card's
+  /// ⋯ dialog; the entry keeps its key/title so it stays the same favourite.
+  Future<void> moveFavoriteToFolder(String key, String? folderId) async {
+    final i = _favorites.indexWhere((e) => e.key == key);
+    if (i < 0 || _favorites[i].folderId == folderId) return;
+    _favorites[i] = _favorites[i].copyWithFolder(folderId);
+    await _persistFavorites();
+    notifyListeners();
+  }
+
   /// Creates a folder and persists it. The id mirrors the original's
   /// 13-digit millisecond timestamp (e.g. `1795101875822513`).
   Future<void> createFavoriteFolder(String name) async {

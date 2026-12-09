@@ -220,6 +220,58 @@ void main() {
     expect(find.text('欢迎来龙餐馆'), findsOneWidget);
   });
 
+  testWidgets('empty favorite folder keeps chips and offers a way back', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1360, 860);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    // Reproduce the reported state: a real favourite that predates the folder,
+    // so it has no folderId and the folder itself is genuinely empty.
+    AppStore.seedSampleUserData = false;
+    addTearDown(() => AppStore.seedSampleUserData = true);
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    await store.createFavoriteFolder('好看的电影');
+    await store.toggleFavorite(
+      const FavoriteEntry(
+        key: 'src|detail|1',
+        sourceId: 'src',
+        title: '欢迎来龙餐馆',
+        poster: '',
+        latest: '',
+        folderId: null,
+        addedAt: 1,
+      ),
+    );
+
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.tap(find.text('我的').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收藏').last);
+    await tester.pumpAndSettle();
+
+    // Counts come from all favourites, not from the active filter.
+    expect(find.text('全部 1'), findsOneWidget);
+    expect(find.text('好看的电影 0'), findsOneWidget);
+
+    await tester.tap(find.text('好看的电影 0'));
+    await tester.pumpAndSettle();
+
+    // The chips stay mounted and the empty folder offers an exit.
+    expect(find.text('全部 1'), findsOneWidget);
+    expect(find.text('好看的电影 0'), findsOneWidget);
+    expect(find.text('「好看的电影」还是空的'), findsOneWidget);
+    expect(find.text('欢迎来龙餐馆'), findsNothing);
+
+    await tester.tap(find.text('查看全部'));
+    await tester.pumpAndSettle();
+    expect(find.text('欢迎来龙餐馆'), findsOneWidget);
+  });
+
   testWidgets('history row opens the detail page with the resume episode', (
     tester,
   ) async {

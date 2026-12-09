@@ -26,6 +26,7 @@ class LcbChoiceDialog<T> extends StatelessWidget {
     this.width = 558,
     this.showCheck = true,
     this.onPicked,
+    this.dangerValue,
   });
 
   static const shellKey = Key('lcb_choice_dialog_shell');
@@ -47,6 +48,10 @@ class LcbChoiceDialog<T> extends StatelessWidget {
   /// 动作型弹框用：点击选项后先 pop，再把这个值交给调用方执行副作用。
   /// 空则沿用原样，只把值作为 Navigator.pop 的返回值。
   final void Function(T value)? onPicked;
+
+  /// 破坏性动作（如「取消收藏」）用 #FF3B30 红字；1.1.9 量取。
+  /// 只影响颜色，不改动勾选与点击行为；为 null 时全部保持默认深色。
+  final T? dangerValue;
 
   @override
   Widget build(BuildContext context) => LcbDialogShell(
@@ -90,9 +95,12 @@ class LcbChoiceDialog<T> extends StatelessWidget {
                                   options[i].label,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 14,
-                                    color: Color(0xFF1D1D1F),
+                                    color: dangerValue != null &&
+                                            dangerValue == options[i].value
+                                        ? const Color(0xFFFF3B30)
+                                        : const Color(0xFF1D1D1F),
                                   ),
                                 ),
                                 if (options[i].hint != null &&
@@ -162,6 +170,7 @@ Future<T?> showLcbChoiceDialog<T>({
   String? footer,
   double width = 558,
   bool showCheck = true,
+  T? dangerValue,
 }) {
   return showRemoteDialog<T>(
     context: context,
@@ -173,6 +182,7 @@ Future<T?> showLcbChoiceDialog<T>({
       footer: footer,
       width: width,
       showCheck: showCheck,
+      dangerValue: dangerValue,
     ),
   );
 }

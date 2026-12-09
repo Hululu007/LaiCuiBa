@@ -11,6 +11,8 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/store.dart';
 import 'follow_calendar_page.dart';
+import '../widgets/choice_dialog.dart'
+    show LcbChoiceOption, showLcbChoiceDialog;
 import '../widgets/media_card.dart';
 import '../widgets/poster_art.dart';
 import '../widgets/remote_focusable.dart';
@@ -798,6 +800,7 @@ class FavoritesPage extends StatelessWidget {
     final store = StoreScope.of(context);
 
     final folders = store.favoriteFolders;
+    final allFavorites = store.favorites;
     final query = store.favoritesQuery.trim();
     final visible = query.isEmpty
         ? store.visibleFavorites
@@ -805,7 +808,9 @@ class FavoritesPage extends StatelessWidget {
 
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: true),
-      child: visible.isEmpty
+      // Only a genuinely empty collection replaces the whole page. An empty
+      // folder/search result must keep the chips so the user can get back.
+      child: allFavorites.isEmpty
           ? Center(
               child: Transform.translate(
                 offset: const Offset(0, -13),
@@ -819,7 +824,8 @@ class FavoritesPage extends StatelessWidget {
           : _FavoritesBody(
               folders: folders,
               favorites: visible,
-              total: store.favorites.length,
+              allFavorites: allFavorites,
+              total: allFavorites.length,
               selectedFolderId: store.favoriteFolderId,
               onFolderSelected: store.setFavoriteFolder,
               searchOpen: store.favoritesSearchOpen,
@@ -835,6 +841,7 @@ class _FavoritesBody extends StatelessWidget {
   const _FavoritesBody({
     required this.folders,
     required this.favorites,
+    required this.allFavorites,
     required this.total,
     required this.selectedFolderId,
     required this.onFolderSelected,
@@ -845,6 +852,10 @@ class _FavoritesBody extends StatelessWidget {
 
   final List<FavoriteFolder> folders;
   final List<FavoriteEntry> favorites;
+
+  /// Unfiltered collection. Folder chips must keep showing real counts even
+  /// while another folder or a search query is active.
+  final List<FavoriteEntry> allFavorites;
   final int total;
   final String? selectedFolderId;
   final ValueChanged<String?> onFolderSelected;
@@ -855,34 +866,158 @@ class _FavoritesBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pad = LcbMetrics.pagePaddingFor(MediaQuery.sizeOf(context).width);
+    String? folderName;
+    for (final folder in folders) {
+      if (folder.id == selectedFolderId) {
+        folderName = folder.name;
+        break;
+      }
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (searchOpen)
           Padding(
             padding: EdgeInsets.fromLTRB(pad, 12, pad, 0),
-            child: TextField(
-              autofocus: true,
-              onChanged: onQuery,
-              decoration: const InputDecoration(
-                hintText: '在收藏中查找',
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
-            ),
+            child: _FavoritesSearchBar(onQuery: onQuery),
           ),
         Padding(
-          padding: EdgeInsets.fromLTRB(pad, 18, pad, 14),
+          // Keep the chips on the same 40px gutter as the 历史/收藏/追剧 tabs.
+          // 12px total chip-to-poster gap: 8 here + 4 grid top below.
+          padding: EdgeInsets.fromLTRB(pad, 5, pad, 8),
           child: _FolderFilterRow(
             folders: folders,
-            favorites: favorites,
+            allFavorites: allFavorites,
             total: total,
             selectedFolderId: selectedFolderId,
             onSelected: onFolderSelected,
           ),
         ),
-        Expanded(child: _FavoritesGrid(entries: favorites)),
+        Expanded(
+          child: favorites.isEmpty
+              ? _FavoritesEmpty(
+                  folderName: folderName,
+                  query: query,
+                  onReset: () {
+                    onQuery('');
+                    onFolderSelected(null);
+                  },
+                )
+              : _FavoritesGrid(entries: favorites),
+        ),
       ],
+    );
+  }
+}
+
+/// Inline filter row opened by the favourites header's 放大镜. Shares the
+/// resource page's search-chrome (filled rounded tile, tinted magnifier,
+/// borderless dense field) so the two pages read as one control family.
+class _FavoritesSearchBar extends StatelessWidget {
+  const _FavoritesSearchBar({required this.onQuery});
+
+  final ValueChanged<String> onQuery;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 38,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: LcbColors.searchFill,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            CupertinoIcons.search,
+            size: 15,
+            color: LcbColors.textTertiary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              autofocus: true,
+              cursorColor: LcbColors.primary,
+              onChanged: onQuery,
+              style: const TextStyle(fontSize: 13.5, color: LcbColors.text),
+              decoration: const InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                hintText: '在收藏中查找',
+                hintStyle: TextStyle(
+                  fontSize: 13.5,
+                  color: LcbColors.textTertiary,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Empty result inside an otherwise populated collection. The filter row stays
+/// mounted so a user who taps an empty folder can always get back to 全部.
+class _FavoritesEmpty extends StatelessWidget {
+  const _FavoritesEmpty({
+    this.folderName,
+    required this.query,
+    required this.onReset,
+  });
+
+  final String? folderName;
+  final String query;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final searching = query.trim().isNotEmpty;
+    final title = searching
+        ? '没有找到匹配的收藏'
+        : folderName != null
+            ? '「$folderName」还是空的'
+            : '还没有收藏影片';
+    final subtitle = searching
+        ? '换个关键词，或清除筛选查看全部收藏。'
+        : folderName != null
+            ? '这部影片还没放进这个分组。点「全部」能看到未分组的收藏。'
+            : '在影片详情页点收藏后会放到这里';
+    return Center(
+      child: Transform.translate(
+        offset: const Offset(0, -13),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _EmptyHint(
+              icon: CupertinoIcons.heart,
+              title: title,
+              subtitle: subtitle,
+            ),
+            if (searching || folderName != null) ...[
+              const SizedBox(height: 16),
+              RemoteGestureDetector(
+                onTap: onReset,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: LcbColors.primaryDim,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: const Text(
+                    '查看全部',
+                    style: TextStyle(fontSize: 13, color: Colors.white),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -891,14 +1026,14 @@ class _FavoritesBody extends StatelessWidget {
 class _FolderFilterRow extends StatelessWidget {
   const _FolderFilterRow({
     required this.folders,
-    required this.favorites,
+    required this.allFavorites,
     required this.total,
     required this.selectedFolderId,
     required this.onSelected,
   });
 
   final List<FavoriteFolder> folders;
-  final List<FavoriteEntry> favorites;
+  final List<FavoriteEntry> allFavorites;
   final int total;
   final String? selectedFolderId;
   final ValueChanged<String?> onSelected;
@@ -917,10 +1052,12 @@ class _FolderFilterRow extends StatelessWidget {
           ),
           for (final folder in folders)
             Padding(
-              padding: const EdgeInsets.only(left: 24),
+              padding: const EdgeInsets.only(left: 10),
               child: _FolderChip(
                 label: folder.name,
-                count: favorites.where((e) => e.folderId == folder.id).length,
+                count: allFavorites
+                    .where((e) => e.folderId == folder.id)
+                    .length,
                 selected: selectedFolderId == folder.id,
                 onTap: () => onSelected(folder.id),
               ),
@@ -931,8 +1068,9 @@ class _FolderFilterRow extends StatelessWidget {
   }
 }
 
-/// A single filter chip. Selected = purple capsule with white text; unselected
-/// = plain dark text. Both carry a trailing count.
+/// A single filter chip. 1.1.9 gives both states a capsule: selected is the
+/// purple fill with white text, unselected is the same capsule in #F6F6F8
+/// with dark text. Both carry a trailing count.
 class _FolderChip extends StatelessWidget {
   const _FolderChip({
     required this.label,
@@ -952,10 +1090,11 @@ class _FolderChip extends StatelessWidget {
     return RemoteGestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        // 1.1.9 chip: 36px tall, 14px leading / 16px trailing inset.
+        padding: const EdgeInsets.fromLTRB(14, 7, 16, 7),
         decoration: BoxDecoration(
-          color: selected ? LcbColors.primaryDim : Colors.transparent,
-          borderRadius: BorderRadius.circular(17),
+          color: selected ? LcbColors.primaryDim : LcbColors.card,
+          borderRadius: BorderRadius.circular(18),
         ),
         child: Text(
           '$label $count',
@@ -970,37 +1109,45 @@ class _FolderChip extends StatelessWidget {
   }
 }
 
+/// 收藏卡片 ⋯ 的 1.1.9 弹框：标题是影片名，浅灰选项区列出「移动到"XX"」
+/// （每个其它收藏夹一行）与红色「取消收藏」，复用通用白色选择框外壳。
 Future<void> _showFavoriteMenu(
   BuildContext context,
   FavoriteEntry entry,
-  Offset position,
 ) async {
   final store = StoreScope.of(context);
-  final picked = await showMenu<String>(
+  final options = <LcbChoiceOption<String>>[
+    for (final folder in store.favoriteFolders)
+      if (folder.id != entry.folderId)
+        (
+          value: 'move:${folder.id}',
+          label: '移动到“${folder.name}”',
+          hint: null,
+        ),
+    (value: 'remove', label: '取消收藏', hint: null),
+  ];
+  final picked = await showLcbChoiceDialog<String>(
     context: context,
-    position: RelativeRect.fromLTRB(
-      position.dx,
-      position.dy,
-      position.dx,
-      position.dy,
-    ),
-    items: const [
-      PopupMenuItem<String>(
-        value: 'remove',
-        child: Text('取消收藏', style: TextStyle(color: Color(0xFFE5484D))),
-      ),
-    ],
+    title: entry.title,
+    options: options,
+    isCurrent: (_) => false,
+    showCheck: false,
+    dangerValue: 'remove',
   );
   if (picked == 'remove') {
     await store.toggleFavorite(entry);
+  } else if (picked != null && picked.startsWith('move:')) {
+    await store.moveFavoriteToFolder(entry.key, picked.substring(5));
   }
 }
 
 /// Responsive poster grid for the favourites page, reusing the home poster
-/// card. The original shows 169px-wide vertical cards; the column count adapts
-/// to the content width the same way the home sections do.
+/// card. 1.1.9 renders a 163x245 poster (x264..426, y122..366 at 1344x851);
+/// home rails keep their wider 196px card, so this width is local to 收藏.
 class _FavoritesGrid extends StatelessWidget {
   const _FavoritesGrid({required this.entries});
+
+  static const posterWidth = 163.0;
 
   final List<FavoriteEntry> entries;
 
@@ -1009,16 +1156,30 @@ class _FavoritesGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         const gutter = LcbMetrics.posterGap;
+        final pad = LcbMetrics.pagePaddingFor(constraints.maxWidth);
         final columns =
-            (constraints.maxWidth / (LcbMetrics.posterWidth + gutter))
+            ((constraints.maxWidth - pad * 2 + gutter) /
+                    (posterWidth + gutter))
                 .floor()
                 .clamp(3, 8);
-        final cellWidth =
-            (constraints.maxWidth - gutter * (columns - 1)) / columns;
 
-        final pad = LcbMetrics.pagePaddingFor(constraints.maxWidth);
+        // Keep the left gutter aligned with the page; spend the leftover width
+        // on the right so each cell is exactly the measured 163px. Narrow
+        // phones fall back to evenly stretched cells instead of overflowing.
+        final gridWidth = columns * posterWidth + (columns - 1) * gutter;
+        final rightPad = constraints.maxWidth - pad - gridWidth;
+        final fixed = rightPad >= 0;
+        final cellWidth = fixed
+            ? posterWidth
+            : (constraints.maxWidth - pad * 2 - gutter * (columns - 1)) /
+                columns;
         return GridView.builder(
-          padding: EdgeInsets.fromLTRB(pad, 4, pad, 40),
+          padding: EdgeInsets.fromLTRB(
+            pad,
+            4,
+            fixed ? rightPad : pad,
+            40,
+          ),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
             mainAxisSpacing: 24,
@@ -1036,7 +1197,7 @@ class _FavoritesGrid extends StatelessWidget {
               item: item,
               width: cellWidth,
               onTap: () => LcbDetailScope.openOf(context, item),
-              onMore: (position) => _showFavoriteMenu(context, entry, position),
+              onMore: (_) => _showFavoriteMenu(context, entry),
             );
           },
         );
