@@ -69,7 +69,7 @@ class LcbDialogShell extends StatelessWidget {
         width: expand ? double.maxFinite : width,
         padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPadding),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: LcbColors.dialogSurface,
           borderRadius: BorderRadius.circular(16),
           boxShadow: const [
             BoxShadow(
@@ -97,10 +97,10 @@ class LcbDialogShell extends StatelessWidget {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF1D1D1F),
+                          color: LcbColors.dialogTitle,
                         ),
                       ),
                     ),
@@ -119,14 +119,14 @@ class LcbDialogShell extends StatelessWidget {
                       child: Container(
                         width: 24,
                         height: 24,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFEFEFF2),
+                        decoration: BoxDecoration(
+                          color: LcbColors.dialogField,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.close,
                           size: 14,
-                          color: Color(0xFF6E6E73),
+                          color: LcbColors.dialogQuiet,
                         ),
                       ),
                     ),

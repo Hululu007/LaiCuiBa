@@ -760,7 +760,7 @@ class _PillButtonState extends State<_PillButton> {
   Widget build(BuildContext context) {
     final primary = widget.primary;
     final bg = primary
-        ? (_hover ? const Color(0xFF8678BC) : LcbColors.primaryDim)
+        ? (_hover ? LcbColors.primary : LcbColors.primaryDim)
         : (_hover ? const Color(0x33FFFFFF) : const Color(0x14FFFFFF));
 
     return MouseRegion(
@@ -1170,8 +1170,8 @@ class _EpisodeChipState extends State<_EpisodeChip> {
   Widget build(BuildContext context) {
     final selected = widget.selected;
     final bg = selected
-        ? const Color(0xFFEDEBF5)
-        : (_hover ? const Color(0xFFE6E6E6) : const Color(0xFFEFEFEF));
+        ? LcbColors.episodePillSelected
+        : (_hover ? LcbColors.hoverPill : LcbColors.episodePill);
     final style = TextStyle(
       fontSize: 12.5,
       fontWeight: FontWeight.w600,
@@ -1365,7 +1365,7 @@ class _LineChipState extends State<_LineChip> {
       height: 32,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: _hover ? const Color(0xFFE8E8EC) : LcbColors.searchFill,
+        color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
         borderRadius: BorderRadius.circular(9),
       ),
       child: Row(

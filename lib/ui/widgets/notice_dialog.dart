@@ -6,6 +6,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
 import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'remote_dialog_scope.dart' show showRemoteDialog;
 
@@ -38,10 +39,10 @@ class LcbNoticeDialog extends StatelessWidget {
           Text(
             message,
             key: messageKey,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13.5,
               height: 1.5,
-              color: Color(0xFF6E6E73),
+              color: LcbColors.dialogQuiet,
             ),
           ),
           const SizedBox(height: 22),
@@ -50,7 +51,7 @@ class LcbNoticeDialog extends StatelessWidget {
             height: 50,
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF9186C2),
+                backgroundColor: LcbColors.primaryDim,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(

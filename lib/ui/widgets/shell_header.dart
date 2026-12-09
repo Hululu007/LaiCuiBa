@@ -210,7 +210,7 @@ class _WinButtonState extends State<_WinButton> {
     final Color bg;
     final Color fg;
     if (_hover) {
-      bg = widget.danger ? const Color(0xFFE81123) : const Color(0xFFE8E8EC);
+      bg = widget.danger ? const Color(0xFFE81123) : LcbColors.hoverFill;
       fg = widget.danger ? Colors.white : LcbColors.text;
     } else {
       bg = Colors.transparent;

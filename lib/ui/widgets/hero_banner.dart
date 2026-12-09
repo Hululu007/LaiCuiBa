@@ -559,7 +559,7 @@ class _PillButtonState extends State<_PillButton> {
     // the artwork, not a white plate.
     final filled = widget.filled;
     final bg = filled
-        ? (_hover ? const Color(0xFFA196D0) : LcbColors.primaryDim)
+        ? (_hover ? LcbColors.primary : LcbColors.primaryDim)
         : (_hover ? const Color(0x26FFFFFF) : Colors.transparent);
     const fg = Colors.white;
 
@@ -580,11 +580,11 @@ class _PillButtonState extends State<_PillButton> {
                 ? null
                 : Border.all(color: const Color(0x59FFFFFF), width: 1),
             boxShadow: filled
-                ? const [
+                ? [
                     BoxShadow(
-                      color: Color(0x409186C2),
+                      color: LcbColors.primaryDim.withValues(alpha: 0.25),
                       blurRadius: 16,
-                      offset: Offset(0, 6),
+                      offset: const Offset(0, 6),
                     ),
                   ]
                 : null,

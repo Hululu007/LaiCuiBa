@@ -8,6 +8,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
 import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'remote_dialog_scope.dart' show showRemoteDialog;
 
@@ -66,7 +67,7 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
     min: widget.min,
     max: widget.max,
     divisions: widget.divisions,
-    activeColor: const Color(0xFF9186C2),
+    activeColor: LcbColors.primaryDim,
     inactiveColor: const Color(0xFFE4E4E6),
     onChanged: (v) {
       setState(() => _value = v);
@@ -106,7 +107,7 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
               style: TextStyle(
                 fontSize: widget.centeredValue ? 26 : 30,
                 fontWeight: FontWeight.w700,
-                color: const Color(0xFF1D1D1F),
+                color: LcbColors.dialogTitle,
               ),
             ),
           ),
@@ -121,9 +122,9 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
                   for (final t in widget.ticks)
                     Text(
                       t.label,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        color: Color(0xFF8E8E93),
+                        color: LcbColors.sysGray,
                       ),
                     ),
                 ],
@@ -134,7 +135,7 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
               padding: const EdgeInsets.only(top: 10),
               child: Text(
                 widget.footer!,
-                style: const TextStyle(fontSize: 12, color: Color(0xFF6E6E73)),
+                style: TextStyle(fontSize: 12, color: LcbColors.dialogQuiet),
               ),
             ),
           if (_hasConfirm) ...[
@@ -145,7 +146,7 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
               width: double.infinity,
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF9186C2),
+                  backgroundColor: LcbColors.primaryDim,
                   foregroundColor: Colors.white,
                   elevation: 0,
                   shape: RoundedRectangleBorder(

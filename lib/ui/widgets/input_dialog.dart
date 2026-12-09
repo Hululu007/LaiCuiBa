@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
 import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'remote_dialog_scope.dart' show showRemoteDialog;
 
@@ -65,7 +66,7 @@ class _LcbInputDialogState extends State<LcbInputDialog> {
             alignment: Alignment.centerLeft,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
-              color: const Color(0xFFEFEFF2),
+              color: LcbColors.dialogField,
               borderRadius: BorderRadius.circular(12),
             ),
             child: TextField(
@@ -75,15 +76,15 @@ class _LcbInputDialogState extends State<LcbInputDialog> {
               maxLines: 1,
               decoration: InputDecoration(
                 hintText: widget.hint,
-                hintStyle: const TextStyle(
+                hintStyle: TextStyle(
                   fontSize: 14,
-                  color: Color(0xFF98989D),
+                  color: LcbColors.sidebarLabel,
                 ),
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
               ),
-              style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+              style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
             ),
           ),
           const SizedBox(height: 17),
@@ -108,15 +109,15 @@ class _LcbInputDialogState extends State<LcbInputDialog> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFEFEFF2),
+                          color: LcbColors.dialogField,
                           borderRadius: BorderRadius.circular(16),
                         ),
                         alignment: Alignment.center,
                         child: Text(
                           widget.presets[i].label,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
-                            color: Color(0xFF3A3A3C),
+                            color: LcbColors.dialogFieldText,
                           ),
                         ),
                       ),
@@ -131,7 +132,7 @@ class _LcbInputDialogState extends State<LcbInputDialog> {
             height: 50,
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF9186C2),
+                backgroundColor: LcbColors.primaryDim,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(

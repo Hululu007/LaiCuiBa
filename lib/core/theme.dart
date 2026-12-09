@@ -28,6 +28,21 @@ class LcbPalette {
     required this.chevron,
     required this.switchOff,
     required this.settingsVersion,
+    required this.dialogSurface,
+    required this.dialogTitle,
+    required this.dialogGroup,
+    required this.dialogDivider,
+    required this.dialogQuiet,
+    required this.dialogField,
+    required this.dialogFieldText,
+    required this.dialogHover,
+    required this.hoverFill,
+    required this.hoverCircle,
+    required this.hoverPill,
+    required this.episodePill,
+    required this.episodePillSelected,
+    required this.snackBarBg,
+    required this.snackBarFg,
     required this.sysIndigo,
     required this.sysOrange,
     required this.sysGreen,
@@ -63,6 +78,40 @@ class LcbPalette {
   final Color chevron;
   final Color switchOff;
   final Color settingsVersion;
+
+  /// Dialog chrome. Light values are byte-identical to the original's sampled
+  /// colours so every pixel-aligned light dialog is unchanged; dark values
+  /// reuse the dark surface hierarchy so text stays legible on the card.
+  final Color dialogSurface;
+  final Color dialogTitle;
+  final Color dialogGroup;
+  final Color dialogDivider;
+  final Color dialogQuiet;
+  final Color dialogField;
+  final Color dialogFieldText;
+
+  /// Row hover inside dialogs: white on light (the original), a lifted grey on
+  /// dark so hovered text stays readable instead of light-on-light.
+  final Color dialogHover;
+
+  /// Generic row/chip hover fills. Light values are the exact originals; dark
+  /// values are lifted grey so hovered text stays readable instead of the
+  /// light-on-light wash the hardcoded light values caused in dark mode.
+  final Color hoverFill;
+  final Color hoverCircle;
+  final Color hoverPill;
+
+  /// Episode chip backgrounds (unselected / selected). Light values are the
+  /// exact originals; dark values keep them dark so chip text stays readable.
+  final Color episodePill;
+  final Color episodePillSelected;
+
+  /// Snackbar chrome. Both palettes keep a dark capsule with light text (the
+  /// original's toast look), so the bottom message stays legible and does not
+  /// flip to a light bar when the app goes dark.
+  final Color snackBarBg;
+  final Color snackBarFg;
+
   final Color sysIndigo;
   final Color sysOrange;
   final Color sysGreen;
@@ -127,9 +176,24 @@ class LcbPalette {
         cardDivider: cardDivider,
         topBarBorder: topBarBorder,
         chevron: chevron,
-        switchOff: switchOff,
-        settingsVersion: settingsVersion,
-        sysIndigo: sysIndigo,
+      switchOff: switchOff,
+      settingsVersion: settingsVersion,
+      dialogSurface: dialogSurface,
+      dialogTitle: dialogTitle,
+      dialogGroup: dialogGroup,
+      dialogDivider: dialogDivider,
+      dialogQuiet: dialogQuiet,
+      dialogField: dialogField,
+      dialogFieldText: dialogFieldText,
+      dialogHover: dialogHover,
+      hoverFill: hoverFill,
+      hoverCircle: hoverCircle,
+      hoverPill: hoverPill,
+      episodePill: episodePill,
+      episodePillSelected: episodePillSelected,
+      snackBarBg: snackBarBg,
+      snackBarFg: snackBarFg,
+      sysIndigo: sysIndigo,
         sysOrange: sysOrange,
         sysGreen: sysGreen,
         sysBlue: sysBlue,
@@ -168,6 +232,25 @@ const lightPalette = LcbPalette(
   chevron: Color(0xFFC7C7CC),
   switchOff: Color(0xFFE2E2E2),
   settingsVersion: Color(0xFFB3B3B6),
+  // Dialog chrome must stay byte-identical to the original in light mode:
+  // these are the exact literals that used to be scattered across dialogs.
+  dialogSurface: Color(0xFFFFFFFF),
+  dialogTitle: Color(0xFF1D1D1F),
+  dialogGroup: Color(0xFFF6F6F8),
+  dialogDivider: Color(0xFFEDEDF0),
+  dialogQuiet: Color(0xFF6E6E73),
+  dialogField: Color(0xFFEFEFF2),
+  dialogFieldText: Color(0xFF3A3A3C),
+  dialogHover: Color(0xFFFFFFFF),
+  hoverFill: Color(0xFFE8E8EC),
+  hoverCircle: Color(0xFFE4E4E8),
+  hoverPill: Color(0xFFE6E6E6),
+  episodePill: Color(0xFFEFEFEF),
+  episodePillSelected: Color(0xFFEDEBF5),
+  // Matches the Material 3 inverseSurface/onInverseSurface the light theme
+  // already renders today (measured #312F36 / #F4EFF7) — zero regression.
+  snackBarBg: Color(0xFF312F36),
+  snackBarFg: Color(0xFFF4EFF7),
   sysIndigo: Color(0xFF5856D6),
   sysOrange: Color(0xFFFF9500),
   sysGreen: Color(0xFF34C759),
@@ -207,6 +290,25 @@ const darkPalette = LcbPalette(
   chevron: Color(0xFF6E6E73),
   switchOff: Color(0xFF39393D),
   settingsVersion: Color(0xFF6E6E73),
+  // Dark dialogs invert the hierarchy: card body above the page, text and
+  // quiet labels lifted so they read on the dark card.
+  dialogSurface: Color(0xFF1C1C1E),
+  dialogTitle: Color(0xFFF5F5F7),
+  dialogGroup: Color(0xFF2C2C2E),
+  dialogDivider: Color(0xFF3A3A3C),
+  dialogQuiet: Color(0xFFA1A1A6),
+  dialogField: Color(0xFF2C2C2E),
+  dialogFieldText: Color(0xFFF5F5F7),
+  dialogHover: Color(0xFF3A3A3C),
+  hoverFill: Color(0xFF3A3A3C),
+  hoverCircle: Color(0xFF3A3A3C),
+  hoverPill: Color(0xFF3A3A3C),
+  episodePill: Color(0xFF2C2C2E),
+  episodePillSelected: Color(0xFF393253),
+  // Keep the same dark capsule in dark mode instead of letting Material flip
+  // inverseSurface to a light bar that clashes with the dark UI.
+  snackBarBg: Color(0xFF3A3A3C),
+  snackBarFg: Color(0xFFF5F5F7),
   sysIndigo: Color(0xFF7D7BFF),
   sysOrange: Color(0xFFFF9F0A),
   sysGreen: Color(0xFF30D158),
@@ -279,6 +381,21 @@ abstract final class LcbColors {
   static Color get switchOff => _active.switchOff;
   static Color get settingsQuiet => textTitle;
   static Color get settingsVersion => _active.settingsVersion;
+  static Color get dialogSurface => _active.dialogSurface;
+  static Color get dialogTitle => _active.dialogTitle;
+  static Color get dialogGroup => _active.dialogGroup;
+  static Color get dialogDivider => _active.dialogDivider;
+  static Color get dialogQuiet => _active.dialogQuiet;
+  static Color get dialogField => _active.dialogField;
+  static Color get dialogFieldText => _active.dialogFieldText;
+  static Color get dialogHover => _active.dialogHover;
+  static Color get hoverFill => _active.hoverFill;
+  static Color get hoverCircle => _active.hoverCircle;
+  static Color get hoverPill => _active.hoverPill;
+  static Color get episodePill => _active.episodePill;
+  static Color get episodePillSelected => _active.episodePillSelected;
+  static Color get snackBarBg => _active.snackBarBg;
+  static Color get snackBarFg => _active.snackBarFg;
   static Color get sysIndigo => _active.sysIndigo;
   static Color get sysOrange => _active.sysOrange;
   static Color get sysGreen => _active.sysGreen;
@@ -423,6 +540,14 @@ ThemeData buildBclTheme({
       labelLarge: body(13, FontWeight.w600, LcbColors.text),
       labelMedium: body(11.5, FontWeight.w500, LcbColors.textSecondary, spacing: 0.2),
       labelSmall: body(11, FontWeight.w500, LcbColors.textSecondary, spacing: 0.4),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: LcbColors.snackBarBg,
+      contentTextStyle: TextStyle(
+        fontFamily: bodyFont,
+        fontSize: 14,
+        color: LcbColors.snackBarFg,
+      ),
     ),
     scrollbarTheme: ScrollbarThemeData(
       // Deliberately wider than the platform default for easier dragging;

@@ -783,7 +783,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
     final selected = _selected == folder.id;
     final count = counts?[folder.id];
     return _row(
-      boxColor: const Color(0xFF007AFF),
+      boxColor: LcbColors.primary,
       icon: Icons.folder,
       label: folder.name,
       trailing: count == null

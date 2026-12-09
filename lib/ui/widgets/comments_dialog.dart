@@ -8,6 +8,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import 'package:lai_cui_ba/core/theme.dart';
 import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 
@@ -130,7 +131,7 @@ class _Chip extends StatelessWidget {
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       decoration: BoxDecoration(
-        color: selected ? const Color(0xFF9186C2) : const Color(0xFFEFEFF2),
+        color: selected ? LcbColors.primaryDim : LcbColors.dialogField,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Text(
@@ -164,8 +165,8 @@ class _SortChip extends StatelessWidget {
       style: TextStyle(
         fontSize: 12,
         color: selected
-            ? const Color(0xFF9186C2)
-            : const Color(0xFF98989D),
+            ? LcbColors.primaryDim
+            : LcbColors.sysGray,
         fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
       ),
     ),

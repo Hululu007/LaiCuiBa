@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
 import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'remote_dialog_scope.dart' show showRemoteDialog;
 
@@ -68,7 +69,7 @@ class LcbChoiceDialog<T> extends StatelessWidget {
           key: optionsKey,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: const Color(0xFFF6F6F8),
+            color: LcbColors.dialogGroup,
             borderRadius: BorderRadius.circular(16),
           ),
           child: Column(
@@ -104,8 +105,8 @@ class LcbChoiceDialog<T> extends StatelessWidget {
                                     fontWeight: FontWeight.w600,
                                     color: dangerValue != null &&
                                             dangerValue == options[i].value
-                                        ? const Color(0xFFFF3B30)
-                                        : const Color(0xFF1D1D1F),
+                                        ? LcbColors.sysRed
+                                        : LcbColors.dialogTitle,
                                   ),
                                 ),
                                 if (options[i].hint != null &&
@@ -115,10 +116,10 @@ class LcbChoiceDialog<T> extends StatelessWidget {
                                     child: Text(
                                       options[i].hint!,
                                       maxLines: 2,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12,
                                         height: 1.3,
-                                        color: Color(0xFF8E8E93),
+                                        color: LcbColors.sysGray,
                                       ),
                                     ),
                                   ),
@@ -126,10 +127,10 @@ class LcbChoiceDialog<T> extends StatelessWidget {
                             ),
                           ),
                           if (showCheck && isCurrent(options[i].value))
-                            const Icon(
+                            Icon(
                               Icons.check,
                               size: 18,
-                              color: Color(0xFF9186C2),
+                              color: LcbColors.primaryDim,
                             ),
                         ],
                       ),
@@ -143,7 +144,7 @@ class LcbChoiceDialog<T> extends StatelessWidget {
                     thickness: 1,
                     indent: 66,
                     endIndent: 16,
-                    color: const Color(0xFFEDEDF0),
+                    color: LcbColors.dialogDivider,
                   ),
               ],
             ],
@@ -154,9 +155,9 @@ class LcbChoiceDialog<T> extends StatelessWidget {
             padding: const EdgeInsets.only(top: 12),
             child: Text(
               footer!,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
-                color: Color(0xFF8E8E93),
+                color: LcbColors.sysGray,
                 height: 1.5,
               ),
             ),

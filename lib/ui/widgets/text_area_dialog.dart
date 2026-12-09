@@ -8,6 +8,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
 import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'remote_dialog_scope.dart' show showRemoteDialog;
 
@@ -58,10 +59,10 @@ class _LcbTextAreaDialogState extends State<LcbTextAreaDialog> {
           const SizedBox(height: 16),
           Text(
             widget.helper,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               height: 1.45,
-              color: Color(0xFF8E8E93),
+              color: LcbColors.sysGray,
             ),
           ),
           const SizedBox(height: 14),
@@ -70,12 +71,12 @@ class _LcbTextAreaDialogState extends State<LcbTextAreaDialog> {
             controller: _controller,
             maxLines: 7,
             minLines: 7,
-            style: const TextStyle(fontSize: 14, color: Color(0xFF1D1D1F)),
+            style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
             decoration: InputDecoration(
               hintText: widget.hint,
-              hintStyle: const TextStyle(fontSize: 14, color: Color(0xFFB0B0B5)),
+              hintStyle: TextStyle(fontSize: 14, color: LcbColors.textTertiary),
               filled: true,
-              fillColor: const Color(0xFFEFEFF2),
+              fillColor: LcbColors.dialogField,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 16,
                 vertical: 12,
@@ -100,7 +101,7 @@ class _LcbTextAreaDialogState extends State<LcbTextAreaDialog> {
             height: 50,
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF9186C2),
+                backgroundColor: LcbColors.primaryDim,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(

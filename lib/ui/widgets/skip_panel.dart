@@ -219,7 +219,9 @@ class _Chip extends StatelessWidget {
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 6),
           decoration: BoxDecoration(
-            color: selected ? const Color(0x337B68EE) : const Color(0x14FFFFFF),
+            color: selected
+                ? LcbColors.primary.withValues(alpha: 0.2)
+                : const Color(0x14FFFFFF),
             borderRadius: BorderRadius.circular(13),
             border: Border.all(
               color: selected ? LcbColors.primary : Colors.transparent,

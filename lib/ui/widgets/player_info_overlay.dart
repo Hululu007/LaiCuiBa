@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
 import '../../services/player_info.dart';
 
 /// 播放页的「信息显示」常驻浮层：一行小字钉在画面角落，不随操作菜单隐藏。
@@ -108,7 +109,7 @@ class MiniProgressBar extends StatelessWidget {
           FractionallySizedBox(
             alignment: Alignment.centerLeft,
             widthFactor: played,
-            child: ColoredBox(color: color ?? const Color(0xFF7B68EE)),
+            child: ColoredBox(color: color ?? LcbColors.primary),
           ),
         ],
       ),

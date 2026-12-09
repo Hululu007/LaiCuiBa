@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 
+import '../../core/theme.dart';
 import 'l10n_text.dart';
 
 /// 1.1.9「用户协议」子页结构（九节、卡片与项目符号）对齐原版。
@@ -135,10 +136,10 @@ class UserAgreementContent extends StatelessWidget {
                 color: const Color(0xFFEFEAF8),
                 borderRadius: BorderRadius.circular(7),
               ),
-              child: const Icon(
+              child: Icon(
                 CupertinoIcons.calendar,
                 size: 16,
-                color: Color(0xFF9186C2),
+                color: LcbColors.primaryDim,
               ),
             ),
             const SizedBox(width: 10),

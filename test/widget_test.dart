@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'dart:ui' show Offset, Size;
+import 'dart:ui' show Color, Offset, Size;
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons, CupertinoSwitch;
 import 'package:flutter/material.dart'
@@ -21,6 +21,7 @@ import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:lai_cui_ba/core/theme.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/backup.dart';
@@ -930,6 +931,19 @@ void main() {
     // Title counts are a first-screen sample that means nothing on a card;
     // the config's 59 sites are the stable, useful figure.
     expect(find.text('当前使用 · 59 个站点'), findsOneWidget);
+    // 状态行用主题色（强调色），切换强调色后跟着变，不再是固定蓝色。
+    expect(
+      tester.widget<Text>(find.text('当前使用 · 59 个站点')).style!.color,
+      LcbColors.primary,
+    );
+    LcbColors.applyAccent(const Color(0xFF007AFF).toARGB32());
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.text('当前使用 · 59 个站点')).style!.color,
+      LcbColors.primary,
+    );
+    LcbColors.applyAccent(0);
 
     // Even a 检测 that measured a title count does not replace the site count,
     // though its latency still shows on the card.

@@ -1991,7 +1991,7 @@ class _BackButtonState extends State<_BackButton> {
           height: isCircle ? widget.circle : 30,
           decoration: BoxDecoration(
             color: isCircle
-                ? (_hover ? const Color(0xFFE4E4E8) : LcbColors.searchFill)
+                ? (_hover ? LcbColors.hoverCircle : LcbColors.searchFill)
                 : (_hover ? LcbColors.hover : Colors.transparent),
             shape: isCircle ? BoxShape.circle : BoxShape.rectangle,
             borderRadius: isCircle ? null : BorderRadius.circular(8),
@@ -2089,7 +2089,7 @@ class _SourceChipState extends State<_SourceChip> {
           height: 32,
           padding: const EdgeInsets.only(left: 10, right: 9),
           decoration: BoxDecoration(
-            color: _hover ? const Color(0xFFE8E8EC) : LcbColors.searchFill,
+            color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Row(
@@ -2165,7 +2165,7 @@ class _IconGhostState extends State<_IconGhost> {
           width: 32,
           height: 32,
           decoration: BoxDecoration(
-            color: _hover ? const Color(0xFFE8E8EC) : LcbColors.searchFill,
+            color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Icon(
@@ -2213,7 +2213,7 @@ class _HeaderGlyphState extends State<_HeaderGlyph> {
           width: 32,
           height: 32,
           decoration: BoxDecoration(
-            color: _hover ? const Color(0xFFE8E8EC) : LcbColors.searchFill,
+            color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Icon(
@@ -2456,7 +2456,7 @@ class _HeaderIconButtonState extends State<_HeaderIconButton> {
           width: 32,
           height: 32,
           decoration: BoxDecoration(
-            color: _hover ? const Color(0xFFE8E8EC) : LcbColors.searchFill,
+            color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Icon(
@@ -2500,7 +2500,7 @@ class _HeaderToolIconState extends State<_HeaderToolIcon> {
       width: 32,
       height: 32,
       decoration: BoxDecoration(
-        color: _hover ? const Color(0xFFE8E8EC) : LcbColors.searchFill,
+        color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Icon(
@@ -2576,7 +2576,7 @@ class _SearchBoxState extends State<_SearchBox> {
           height: 36,
           padding: const EdgeInsets.only(left: 12, right: 12),
           decoration: BoxDecoration(
-            color: _hover ? const Color(0xFFE8E8EC) : LcbColors.searchFill,
+            color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
             borderRadius: BorderRadius.circular(9),
           ),
           child: Row(

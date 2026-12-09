@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
 import '../../services/danmaku/danmaku_api.dart' show DanmakuSource;
 import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'remote_dialog_scope.dart' show showRemoteDialog;
@@ -125,7 +126,7 @@ Widget _saveButton({
       child: ElevatedButton(
         onPressed: onPressed,
         style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF9186C2),
+          backgroundColor: LcbColors.primaryDim,
           foregroundColor: Colors.white,
           elevation: 0,
           shape: RoundedRectangleBorder(
@@ -322,7 +323,7 @@ class _DanmakuPluginDialogState extends State<_DanmakuPluginDialog> {
   @override
   Widget build(BuildContext context) {
     final buttonStyle = ElevatedButton.styleFrom(
-      backgroundColor: const Color(0xFF9186C2),
+      backgroundColor: LcbColors.primaryDim,
       foregroundColor: Colors.white,
       elevation: 0,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

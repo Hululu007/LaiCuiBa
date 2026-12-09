@@ -724,7 +724,7 @@ class _SourceCard extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 12.5,
                           color: selected
-                              ? LcbColors.sysBlueDark
+                              ? LcbColors.primary
                               : LcbColors.textTertiary,
                         ),
                       ),

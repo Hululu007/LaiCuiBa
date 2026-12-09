@@ -432,7 +432,7 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
             FilledButton(
               onPressed: _start,
               style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF9186C2),
+                backgroundColor: LcbColors.primaryDim,
                 foregroundColor: Colors.white,
               ),
               child: const Text('重试'),

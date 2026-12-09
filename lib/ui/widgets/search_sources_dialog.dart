@@ -42,7 +42,7 @@ class _SearchSourcesDialog extends StatelessWidget {
     final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
     final allIds = sources.map((s) => s.id).toList(growable: false);
     return Dialog(
-      backgroundColor: Colors.white,
+      backgroundColor: LcbColors.dialogSurface,
       // Centring happens inside the inset box, so reserving the sidebar on the
       // left pushes the sheet over the content column. On a phone there is no
       // sidebar to reserve, and a fixed 558px sheet would overflow a 411dp one.
@@ -293,7 +293,7 @@ class _SourceRow extends StatelessWidget {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: LcbColors.dialogField,
                   borderRadius: BorderRadius.circular(9),
                 ),
                 child: Icon(

@@ -7,6 +7,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import '../../core/theme.dart';
 import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 
@@ -136,10 +137,10 @@ class _LcbKeyCaptureDialogState extends State<LcbKeyCaptureDialog> {
             width: 40,
             height: 24,
             alignment: Alignment.center,
-            child: const Icon(
+            child: Icon(
               Icons.keyboard,
               size: 28,
-              color: Color(0xFF9186C2),
+              color: LcbColors.primaryDim,
             ),
           ),
           const SizedBox(height: 14),

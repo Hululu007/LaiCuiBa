@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
 import 'lcb_dialog_shell.dart';
 import 'remote_dialog_scope.dart' show showRemoteDialog;
 
@@ -31,10 +32,10 @@ Future<bool?> showLcbConfirmDialog({
             const SizedBox(height: 10),
             Text(
               message,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13.5,
                 height: 1.5,
-                color: Color(0xFF6E6E73),
+                color: LcbColors.dialogQuiet,
               ),
             ),
           ],
@@ -44,8 +45,8 @@ Future<bool?> showLcbConfirmDialog({
               Expanded(
                 child: _ConfirmButton(
                   label: '取消',
-                  color: const Color(0xFFEFEFF2),
-                  textColor: const Color(0xFF1D1D1F),
+                  color: LcbColors.dialogField,
+                  textColor: LcbColors.dialogTitle,
                   onTap: () => Navigator.of(context).pop(false),
                 ),
               ),
@@ -54,8 +55,8 @@ Future<bool?> showLcbConfirmDialog({
                 child: _ConfirmButton(
                   label: confirmLabel,
                   color: danger
-                      ? const Color(0xFFFF3B30)
-                      : const Color(0xFF9186C2),
+                      ? LcbColors.sysRed
+                      : LcbColors.primaryDim,
                   textColor: Colors.white,
                   onTap: () => Navigator.of(context).pop(true),
                 ),

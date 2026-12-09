@@ -880,7 +880,7 @@ class _MenuRowState extends State<_MenuRow> {
           // 单行行高约 68px；副标题折行的「粘贴站点」自然会更高。
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 16),
           decoration: BoxDecoration(
-            color: _hover ? Colors.white : null,
+            color: _hover ? LcbColors.dialogHover : null,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Row(

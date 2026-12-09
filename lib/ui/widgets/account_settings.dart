@@ -31,7 +31,6 @@ const _fieldFill = Color(0xFFEFEFF2);
 /// 1.1.9 卡片内部分割线：#EDEDF0，比卡底 #F6F6F8 有明显对比。
 const _rowDivider = Color(0xFFEDEDF0);
 const _placeholder = Color(0xFFA9A9AE);
-const _button = Color(0xFF9186C2);
 
 /// 账号管理里真正保存本机配置的新键都放在 AppSettings.extra：
 /// 它们是账号凭据 / 代理地址，既不参与界面语言，也不该被当成普通播放设置。
@@ -1406,7 +1405,7 @@ class _Switch extends StatelessWidget {
         height: 26,
         padding: const EdgeInsets.all(2),
         decoration: BoxDecoration(
-          color: value ? _button : LcbColors.switchOff,
+          color: value ? LcbColors.primaryDim : LcbColors.switchOff,
           borderRadius: BorderRadius.circular(13),
         ),
         child: Align(
@@ -1544,12 +1543,13 @@ class _Segmented extends StatelessWidget {
 }
 
 class _ActionButton extends StatelessWidget {
-  const _ActionButton({
+  // 非 const：默认按钮色取运行时主题色，切换强调色后跟着变。
+  _ActionButton({
     required this.label,
     required this.onTap,
-    this.color = _button,
+    Color? color,
     this.textColor = Colors.white,
-  });
+  }) : color = color ?? LcbColors.primaryDim;
 
   final String label;
   final VoidCallback onTap;

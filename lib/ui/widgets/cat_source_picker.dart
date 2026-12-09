@@ -9,6 +9,7 @@ library;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
 import '../../models/models.dart';
 import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'remote_dialog_scope.dart';
@@ -91,8 +92,8 @@ Future<CatSourcePick> showCatSourcePicker(
                             Container(
                               width: 36,
                               height: 36,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF9186C2),
+                              decoration: BoxDecoration(
+                                color: LcbColors.primaryDim,
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(
@@ -158,15 +159,15 @@ Future<CatSourcePick> showCatSourcePicker(
                     );
                     onManageRuntime();
                   },
-                  child: const Row(
+                  child: Row(
                     children: [
                       Icon(
                         CupertinoIcons.gear,
                         size: 18,
-                        color: Color(0xFF9186C2),
+                        color: LcbColors.primaryDim,
                       ),
-                      SizedBox(width: 16),
-                      Expanded(
+                      const SizedBox(width: 16),
+                      const Expanded(
                         child: Text(
                           'Node 运行时状态',
                           style: TextStyle(
@@ -176,7 +177,7 @@ Future<CatSourcePick> showCatSourcePicker(
                           ),
                         ),
                       ),
-                      Icon(
+                      const Icon(
                         CupertinoIcons.chevron_right,
                         size: 16,
                         color: Color(0xFF8E8E93),
