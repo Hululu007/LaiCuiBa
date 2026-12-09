@@ -64,11 +64,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(PosterCard), findsNothing);
     expect(find.text('第40集(全)'), findsWidgets);
+    // 1.1.9 像素对齐后列表态图标是 rectangle_grid_1x2，旧断言的 list_bullet
+    // 早已不再使用；反证它不会出现，防止视图切换退回旧图标。
+    expect(find.byIcon(CupertinoIcons.rectangle_grid_1x2), findsOneWidget);
+    expect(find.byIcon(CupertinoIcons.list_bullet), findsNothing);
 
     // 再切回宫格。
-    await tester.tap(find.byIcon(CupertinoIcons.list_bullet));
+    await tester.tap(find.byIcon(CupertinoIcons.rectangle_grid_1x2));
     await tester.pumpAndSettle();
     expect(find.byType(PosterCard), findsWidgets);
+    expect(find.byIcon(CupertinoIcons.square_grid_2x2), findsOneWidget);
 
     // 右下角悬浮按钮仍然是「搜索哪些资源」。
     await tester.tap(find.byKey(const ValueKey('search-sources-fab')));
