@@ -1961,8 +1961,12 @@ padding: const EdgeInsets.only(top: 168),
               color: LcbColors.sysBlue,
               title: '电视模式',
               subtitle: '顶部导航、遥控器方向键操作；盒子没被识别成电视时手动开启',
-              value: '自动（非电视）',
-              onTap: _pickTvMode,
+              value: switch (store.settings.tvMode) {
+                'on' => '开启',
+                'off' => '关闭',
+                _ => '自动（非电视）',
+              },
+              onTap: () => _pickTvMode(store),
             ),
             _Row(
               icon: Icons.auto_fix_high_outlined,
@@ -3277,9 +3281,15 @@ padding: const EdgeInsets.only(top: 168),
     );
   }
 
-  /// 1.1.9 电视模式弹框：标题「电视模式」，自动 / 开启 / 关闭三选一，当前自动。
-  /// 电视界面本版未接入（侧栏「我的」与 TV 布局已排期），点选给诚实说明。
-  Future<void> _pickTvMode() async {
+  /// 1.1.9 电视模式弹框：自动 / 开启 / 关闭三选一，写 AppSettings.tvMode。
+  /// 方向键焦点导航已全平台就绪；此设置控制焦点紫框：auto 按平台（桌面不画，
+  /// 零回归）、on 强制画（盒子没被识别成电视时手动开启）、off 强制不画。
+  Future<void> _pickTvMode(AppStore store) async {
+    final current = switch (store.settings.tvMode) {
+      'on' => 'on',
+      'off' => 'off',
+      _ => 'auto',
+    };
     final picked = await _choose<String>(
       '电视模式',
       [
@@ -3287,10 +3297,12 @@ padding: const EdgeInsets.only(top: 168),
         (value: 'on', label: '开启', hint: null),
         (value: 'off', label: '关闭', hint: null),
       ],
-      isCurrent: (v) => v == 'auto',
+      isCurrent: (v) => v == current,
     );
-    if (picked == null) return;
-    _toast('当前构建只有桌面与手机布局，电视模式尚未接入');
+    if (picked == null || picked == current) return;
+    await store.updateSettings(
+      store.settings.copyWith(tvMode: picked),
+    );
   }
 
   /// 1.1.9 外观模式弹框：浅色 / 深色 / 自动三选一。真实写入 themeMode，

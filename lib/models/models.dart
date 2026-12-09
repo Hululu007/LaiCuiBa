@@ -830,6 +830,8 @@ class FavoriteFolder {
 class AppSettings {
   const AppSettings({
     this.themeMode = 'system',
+    // 1.1.9「电视模式」：auto(默认,按平台) / on(强制显示焦点框,盒子未被识别成电视时手动开启) / off。
+    this.tvMode = 'auto',
     this.accent = '自定义',
     this.customAccent = 0,
     this.fontScale = 1.0,
@@ -930,6 +932,9 @@ class AppSettings {
   });
 
   final String themeMode;
+
+  /// 1.1.9「电视模式」三态：auto / on / off。控制焦点紫框是否绘制。
+  final String tvMode;
   final String accent;
   final int customAccent;
   final double fontScale;
@@ -1152,6 +1157,7 @@ class AppSettings {
 
   AppSettings copyWith({
     String? themeMode,
+    String? tvMode,
     String? accent,
     int? customAccent,
     double? fontScale,
@@ -1248,6 +1254,7 @@ class AppSettings {
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
+      tvMode: tvMode ?? this.tvMode,
       accent: accent ?? this.accent,
       customAccent: customAccent ?? this.customAccent,
       fontScale: fontScale ?? this.fontScale,
@@ -1347,6 +1354,7 @@ class AppSettings {
   Map<String, dynamic> toJson() => {
     ...extra,
     'themeMode': themeMode,
+    'tvMode': tvMode,
     'accent': accent,
     'customAccent': customAccent,
     'fontScale': fontScale,
@@ -1464,6 +1472,11 @@ class AppSettings {
 
     return AppSettings(
       themeMode: pop('themeMode', 'system'),
+      // 非法值（类型错 / 不在三态内）回退 auto，避免脏数据让焦点框策略失效。
+      tvMode: () {
+        final v = pop('tvMode', 'auto');
+        return const {'auto', 'on', 'off'}.contains(v) ? v : 'auto';
+      }(),
       accent: pop('accent', '自定义'),
       customAccent: pop('customAccent', 0),
       fontScale: pop('fontScale', 1.0),

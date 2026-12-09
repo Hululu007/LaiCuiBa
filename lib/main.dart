@@ -23,6 +23,7 @@ import 'services/ui_locale.dart';
 import 'services/widgets/widget_models.dart';
 import 'services/widgets/widget_runtime.dart';
 import 'ui/shell.dart';
+import 'ui/widgets/focus_ring.dart';
 import 'ui/widgets/update_dialog.dart' show showUpdateDialog;
 import 'services/app_update.dart' show AppUpdateChecker;
 
@@ -214,6 +215,7 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
   late bool _hideStatusBar;
   late int _accent;
   late String _themeMode;
+  late String _tvMode;
   late Brightness _platformBrightness;
   Timer? _updateTimer;
 
@@ -230,6 +232,7 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     // 强调色与外观模式是全局色板，启动时先落到 LcbColors，构造首帧 ThemeData 前就绪。
     _accent = widget.store.settings.customAccent;
     _themeMode = widget.store.settings.themeMode;
+    _tvMode = widget.store.settings.tvMode;
     _platformBrightness =
         widget.platformBrightness ?? WidgetsBinding.instance.platformDispatcher.platformBrightness;
     LcbColors.applyTheme(
@@ -237,6 +240,7 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
       platformBrightness: _platformBrightness,
       accent: _accent,
     );
+    applyTvMode(_tvMode);
     widget.store.addListener(_onStoreChanged);
     WidgetsBinding.instance.addObserver(this);
     // 原版启动时检查更新并弹窗。延迟到首帧后，避免拖慢启动；widget test
@@ -304,18 +308,26 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     final wantedFont = widget.store.settings.customFontFamily;
     final accent = widget.store.settings.customAccent;
     final themeMode = widget.store.settings.themeMode;
+    final tvMode = widget.store.settings.tvMode;
     // 强调色/外观模式与字体一样需要新 ThemeData：色板是运行时 getter，
     // ColorScheme 只在 buildBclTheme 里生成一次，切换时必须重建整棵 MaterialApp。
     final accentChanged = accent != _accent;
     final themeModeChanged = themeMode != _themeMode;
+    final tvModeChanged = tvMode != _tvMode;
     if (accentChanged || themeModeChanged) {
       _accent = accent;
       _themeMode = themeMode;
     }
+    // 电视模式改的是全局焦点框策略，apply 后随本次（或下次）重建生效。
+    if (tvModeChanged) {
+      _tvMode = tvMode;
+      applyTvMode(tvMode);
+    }
     if (scale == _fontScale &&
         wantedFont == _fontFamily &&
         !accentChanged &&
-        !themeModeChanged) {
+        !themeModeChanged &&
+        !tvModeChanged) {
       return;
     }
     // 选中的字体已在设置页加载过，这里只切换 theme 指向它；清空则回系统字体。

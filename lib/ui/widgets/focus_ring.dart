@@ -16,7 +16,25 @@ import 'dart:io' show Platform;
 bool focusRingVisibleByPlatform() =>
     Platform.isAndroid || Platform.isFuchsia || Platform.isIOS;
 
+/// 1.1.9「电视模式」三态：auto / on / off。默认 auto 保持平台规则不变（零回归）。
+/// on 让桌面也画焦点框（盒子没被识别成电视时手动开启，遥控器才看得见落点）；
+/// off 在任何平台都不画。全局状态由 main.dart 在启动与设置变化时写入。
+String _tvMode = 'auto';
+
+void applyTvMode(String? mode) {
+  _tvMode = (mode == 'on' || mode == 'off') ? mode! : 'auto';
+}
+
+/// 当前生效的电视模式，供测试断言与诊断。
+String get tvMode => _tvMode;
+
 /// Resolves the ring for one widget: an explicit override wins, otherwise the
-/// platform default applies.
-bool showFocusRing(bool? override) =>
-    override ?? focusRingVisibleByPlatform();
+/// 电视模式策略覆盖平台规则。auto = 平台规则；on/off = 强制显示/隐藏。
+bool showFocusRing(bool? override) {
+  if (override != null) return override;
+  return switch (_tvMode) {
+    'on' => true,
+    'off' => false,
+    _ => focusRingVisibleByPlatform(),
+  };
+}
