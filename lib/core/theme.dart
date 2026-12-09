@@ -9,6 +9,7 @@ abstract final class LcbColors {
   static const primaryContainer = Color(0xFFE7E5F0);
   static const onPrimaryContainer = primaryDim;
   static const text = Color(0xFF1C1C1E);
+  static const textTitle = Color(0xFF6E6E73);
   /// Slightly darker than [textTertiary]: the sidebar's group captions sample
   /// as #98989D, while settings captions really are #B0B0B6.
   static const sidebarLabel = Color(0xFF98989D);
@@ -29,11 +30,11 @@ abstract final class LcbColors {
   static const chevron = Color(0xFFC7C7CC);
   static const switchOff = Color(0xFFE2E2E2);
 
-  /// Group captions, row subtitles, trailing values and chevrons inside the
-  /// settings list all sample as #6E6E73 -- noticeably darker than the
-  /// sidebar's captions, so they get their own token instead of reusing
-  /// [textSecondary].
-  static const settingsQuiet = Color(0xFF6E6E73);
+  /// Legacy name for [textTitle], kept as an alias so existing call sites keep
+  /// working. Settings captions, row subtitles, trailing values and chevrons
+  /// sample the same #6E6E73 as the search-page titles. New code should use
+  /// [textTitle] directly.
+  static const settingsQuiet = textTitle;
 
   /// The version line under the settings list samples lighter than the row
   /// captions: #B3B3B6.

@@ -3712,7 +3712,7 @@ class _GroupLabel extends StatelessWidget {
         text,
         style: const TextStyle(
           fontSize: 13,
-          fontWeight: FontWeight.w400,
+          fontWeight: FontWeight.w600,
           color: LcbColors.settingsQuiet,
         ),
       ),

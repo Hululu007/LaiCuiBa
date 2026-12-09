@@ -161,9 +161,10 @@ class _SearchHistory extends StatelessWidget {
               const Text(
                 '搜索历史',
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                   height: 1.0,
-                  color: LcbColors.text,
+                  color: LcbColors.textTitle,
                 ),
               ),
               const Spacer(),
@@ -175,7 +176,7 @@ class _SearchHistory extends StatelessWidget {
                   child: Text(
                     '清空',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 14,
                       height: 1.0,
                       color: LcbColors.primaryDim,
                     ),
@@ -201,7 +202,7 @@ class _SearchHistory extends StatelessWidget {
           const Text(
             '长按可删除单条',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 12,
               height: 1.0,
               color: LcbColors.textTertiary,
             ),
@@ -232,17 +233,17 @@ class _HistoryChip extends StatelessWidget {
       onLongPress: onLongPress,
       child: Container(
         constraints: const BoxConstraints(maxWidth: 240),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         decoration: BoxDecoration(
           color: LcbColors.card,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(18),
         ),
         child: Text(
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
-            fontSize: 12,
+            fontSize: 14,
             height: 1.0,
             color: LcbColors.text,
           ),

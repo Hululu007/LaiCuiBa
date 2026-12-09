@@ -1308,7 +1308,7 @@ class _Sidebar extends StatelessWidget {
                       group.$1,
                       style: const TextStyle(
                         fontSize: 11,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w600,
                         color: LcbColors.sidebarLabel,
                         height: 1,
                       ),
@@ -2036,6 +2036,7 @@ class _SourceChipState extends State<_SourceChip> {
                 widget.label,
                 style: const TextStyle(
                   fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
                   letterSpacing: -0.5,
                   color: LcbColors.text,
                 ),
@@ -2295,6 +2296,7 @@ class _MineHeaderTabs extends StatelessWidget {
               icon: store.historyGrid
                   ? CupertinoIcons.list_bullet
                   : CupertinoIcons.square_grid_2x2,
+              active: store.historyGrid,
               onTap: store.toggleHistoryView,
             ),
           ),
@@ -2310,6 +2312,7 @@ class _MineHeaderTabs extends StatelessWidget {
         if (activeTab == lcbMineTabFavorites) ...[
           _HeaderIconButton(
             icon: CupertinoIcons.search,
+            active: store.favoritesSearchOpen,
             onTap: store.toggleFavoritesSearch,
           ),
           const SizedBox(width: 8),
@@ -2344,10 +2347,18 @@ class _MineHeaderTabs extends StatelessWidget {
 /// create folder, manage folders). Same tile and glyph size as the home page
 /// entries so all four pages read as one control family.
 class _HeaderIconButton extends StatefulWidget {
-  const _HeaderIconButton({required this.icon, required this.onTap});
+  const _HeaderIconButton({
+    required this.icon,
+    required this.onTap,
+    this.active = false,
+  });
 
   final IconData icon;
   final VoidCallback onTap;
+
+  /// Tints the glyph [LcbColors.primaryDim] while the toggled view is on, so
+  /// the grid/list switch reads as a state rather than a plain action.
+  final bool active;
 
   @override
   State<_HeaderIconButton> createState() => _HeaderIconButtonState();
@@ -2371,7 +2382,11 @@ class _HeaderIconButtonState extends State<_HeaderIconButton> {
             color: _hover ? const Color(0xFFE8E8EC) : LcbColors.searchFill,
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(widget.icon, size: 15, color: LcbColors.text),
+          child: Icon(
+            widget.icon,
+            size: 15,
+            color: widget.active ? LcbColors.primaryDim : LcbColors.text,
+          ),
         ),
       ),
     );
@@ -2529,16 +2544,19 @@ class _SearchHeader extends StatelessWidget {
     final search = LcbSearchScope.of(context);
     return Padding(
       // 16 = the content gutter; the trailing 8 matches the page headers.
+      // The right-hand gaps are redistributed (17 + 23) rather than the field
+      // being shortened, so the Expanded field keeps its original width.
       padding: const EdgeInsets.only(left: 16, right: 8, top: 2),
       child: Row(
         children: [
           Expanded(child: _SearchField(search: search)),
           const SizedBox(width: 12),
           _StrictPill(search: search),
-          const SizedBox(width: 21),
+          const SizedBox(width: 12),
           const _SearchViewToggle(),
-          const SizedBox(width: 20),
+          const SizedBox(width: 12),
           _CancelButton(onTap: onClose),
+          const SizedBox(width: 16),
         ],
       ),
     );
@@ -2563,8 +2581,8 @@ class _SearchField extends StatelessWidget {
         children: [
           const Icon(
             CupertinoIcons.search,
-            size: 15,
-            color: LcbColors.textSecondary,
+            size: 18,
+            color: LcbColors.textTitle,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -2576,7 +2594,7 @@ class _SearchField extends StatelessWidget {
               cursorColor: LcbColors.primary,
               cursorWidth: 1.5,
               style: const TextStyle(
-                fontSize: 15,
+                fontSize: 16,
                 height: 1.2,
                 color: LcbColors.text,
               ),
@@ -2585,7 +2603,7 @@ class _SearchField extends StatelessWidget {
                 border: InputBorder.none,
                 hintText: '全网搜索影视',
                 hintStyle: TextStyle(
-                  fontSize: 15,
+                  fontSize: 16,
                   height: 1.2,
                   color: LcbColors.textSecondary,
                 ),
@@ -2633,12 +2651,12 @@ class _StrictPill extends StatelessWidget {
       child: RemoteGestureDetector(
         onTap: search.toggleStrict,
         child: Container(
-          width: 42,
-          height: 26,
+          width: 44,
+          height: 28,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: on ? LcbColors.primaryDim : LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(13),
+            borderRadius: BorderRadius.circular(14),
           ),
           child: Text(
             '严格',
@@ -2670,15 +2688,19 @@ class _SearchViewToggle extends StatelessWidget {
       child: RemoteGestureDetector(
         onTap: search.toggleGrid,
         child: Padding(
-          padding: const EdgeInsets.all(4),
-          child: Icon(
-            // 图标跟随当前视图：宫格模式显示田字，列表模式显示列表线。
-            search.grid
-                ? CupertinoIcons.square_grid_2x2
-                : CupertinoIcons.list_bullet,
-            size: 16,
-            color: LcbColors.text,
-          ),
+          padding: const EdgeInsets.all(0),
+          // 图标跟随当前视图：宫格模式显示田字，列表模式显示列表线。
+          child: search.grid
+              ? const Icon(
+                  CupertinoIcons.square_grid_2x2,
+                  size: 21,
+                  color: LcbColors.textTitle,
+                )
+              : const Icon(
+                  CupertinoIcons.rectangle_grid_1x2,
+                  size: 21,
+                  color: LcbColors.primaryDim,
+                ),
         ),
       ),
     );
@@ -2732,8 +2754,9 @@ class _KeyCap extends StatelessWidget {
         label,
         style: const TextStyle(
           fontSize: 11,
+          fontWeight: FontWeight.w600,
           height: 1,
-          color: LcbColors.textSecondary,
+          color: LcbColors.textTitle,
         ),
       ),
     );
