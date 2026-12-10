@@ -117,10 +117,18 @@ String? nodeSetupReason(Object? error) {
   final text = error?.toString() ?? '';
   if (text.contains('还没有安装 Node.js 运行环境')) return nodeMissingNotice;
   if (text.contains('没有对应的 Node.js')) return nodeUnsupportedNotice;
-  if (text.contains('NODE')) {
-    // PlatformException(NODE, ...): the native host reported a setup failure
-    // whose detail we could not classify. Still an environment problem.
-    if (text.contains('PlatformException')) return nodeMissingNotice;
+  // A PlatformException(NODE, ...) is NOT necessarily a missing install. The
+  // runtime file can be present and verified yet fail to start — dlopen of
+  // libnode/libnodeshim, dlsym of node::Start, missing c++_shared, a 15s ping
+  // timeout, or the process exiting. The old blanket translation turned all
+  // of those into "还没安装", which contradicted the settings page showing
+  // 已安装 and sent users to re-download a runtime they already had. Surface
+  // the native detail verbatim (minus the PlatformException wrapper) so the
+  // real failure is actionable. It intentionally does not match
+  // isNodeSetupError, so the home page no longer offers a useless reinstall.
+  if (error is PlatformException && error.code == 'NODE') {
+    final detail = error.message?.toString().trim() ?? '';
+    if (detail.isNotEmpty) return detail;
   }
   return null;
 }
