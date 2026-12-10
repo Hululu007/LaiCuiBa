@@ -33,6 +33,10 @@ class _EpisodePanelState extends State<EpisodePanel> {
   bool _searching = false;
 
   String _labelOf(int index) {
+    // 单集电影和详情页保持一致：网盘文件名塞进选集抽屉也是一长串，
+    // 统一显示「正片」，点选仍用原始 index。
+    final filmLabel = TitleCleanDisplay.filmOrEmpty(widget.episodes.length);
+    if (filmLabel.isNotEmpty) return filmLabel;
     final raw = widget.episodes[index].trim();
     final settings = widget.settings;
     final shown = settings == null

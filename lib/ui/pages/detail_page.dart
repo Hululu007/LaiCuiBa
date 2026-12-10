@@ -122,6 +122,11 @@ class _DetailPageState extends State<DetailPage> {
   /// Label for the primary button: 「继续 第N集」 for series, 「播放」 for films.
   String get _resumeLabel {
     if (episodes.isEmpty) return '播放';
+    // 单集电影的「集名」是整串网盘文件名，塞进按钮会溢出/截断成难看的串。
+    // 按电影处理：有观看进度写「继续播放」，否则「播放」。
+    if (episodes.length == 1) {
+      return widget.episodeIndex != null ? '继续播放' : '播放';
+    }
     final i = widget.episodeIndex;
     if (i != null && i < episodes.length) return '继续 ${episodes[i]}';
     return '继续 ${episodes.first}';
@@ -212,14 +217,15 @@ class _DetailPageState extends State<DetailPage> {
     final cleanSettings = StoreScope.of(context).settings;
     final pageItems = [
       for (final i in pageIndices)
-        _originalNames
-            ? '${item.title} S01E${i + 1}'
-            : TitleCleanDisplay.episode(
-                cleanSettings,
-                episodes[i],
-                index: i,
-                aiItems: _aiEpisodes,
-              ),
+        TitleCleanDisplay.episodeForGrid(
+          cleanSettings,
+          episodes[i],
+          index: i,
+          episodeCount: episodes.length,
+          originalNames: _originalNames,
+          title: item.title,
+          aiItems: _aiEpisodes,
+        ),
     ];
 
     return ScrollConfiguration(
@@ -788,12 +794,18 @@ class _PillButtonState extends State<_PillButton> {
             children: [
               Icon(widget.icon, size: 15, color: Colors.white),
               const SizedBox(width: 9),
-              Text(
-                widget.label,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.white,
+              // TVBox 卡片的集名可能是整串文件名（「继续 [1.52GB]（2026）…」）。
+              // Flexible + 省略号让长文字在按钮内收住，短标签仍按内容宽贴合。
+              Flexible(
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ],

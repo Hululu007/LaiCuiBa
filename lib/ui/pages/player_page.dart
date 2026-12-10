@@ -1882,6 +1882,9 @@ class _PlayerPageState extends State<PlayerPage> {
 
   String get _currentLabel {
     final i = widget.episodeIndex;
+    // 单集电影的集名是整串网盘文件名，顶栏副标题显示「正片」即可；
+    // 弹幕匹配仍走 _episodeLabel 的原始集名，两件事分开。
+    if (widget.episodes.length == 1) return '正片';
     if (i != null && i < widget.episodes.length) return widget.episodes[i];
     return '';
   }

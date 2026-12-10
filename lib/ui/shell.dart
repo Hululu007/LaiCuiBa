@@ -1578,7 +1578,12 @@ class _HeaderContent extends StatelessWidget {
         ),
       );
       return Padding(
-        padding: EdgeInsets.only(left: compact ? 12 : 24),
+        padding: EdgeInsets.only(
+          left: compact ? 12 : 24,
+          // 手机端标题是 Expanded，TMDB 胶囊是最后一个孩子；没有右边距时
+          // 它会齐平贴住屏幕右缘。桌面端后面还有拖拽占位，不需要补。
+          right: compact && detail && !grid ? 12 : 0,
+        ),
         child: Row(
           children: [
             _BackButton(onTap: onBack, circle: 36, iconSize: 19),

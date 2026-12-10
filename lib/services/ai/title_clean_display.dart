@@ -61,6 +61,18 @@ class TitleCleanDisplay {
     return true;
   }
 
+  /// 单集片源（电影）的集名。
+  ///
+  /// TVBox/网盘源常把整串文件名当唯一一集的集名（如
+  /// `[1.54GB]（2026）美国 Holy.Father.2026.1080p`），按钮和选集格都塞不下，
+  /// 加省略号也只是截断难看的字符串。单集统一显示「正片」——没丢信息：
+  /// 片名/年份/地区已在详情头部，集号对电影本就没有意义。
+  static const filmLabel = '正片';
+
+  /// 只有一集时返回 [filmLabel]；多集返回空串，调用方继续走原净化逻辑。
+  static String filmOrEmpty(int episodeCount) =>
+      episodeCount == 1 ? filmLabel : '';
+
   /// 详情页选集列表的显示文案。
   static String episode(
     AppSettings s,
@@ -77,6 +89,27 @@ class TitleCleanDisplay {
       index: index,
       onlyEpisodeNumber: s.titleCleanOnlyNumber,
     );
+  }
+
+  /// 详情页选集格文案，含「原集名 / 整理后」切换。
+  ///
+  /// 单集电影的「整理后」用 [filmLabel] 保持简洁（长串网盘文件名塞不下），
+  /// 但「原集名」必须返回真实集名——否则切换按钮两边一模一样、失去意义。
+  /// 多集沿用原逻辑：原集名拼片名+集号，整理后走本地/AI 净化。
+  static String episodeForGrid(
+    AppSettings s,
+    String raw, {
+    required int index,
+    required int episodeCount,
+    required bool originalNames,
+    required String title,
+    List<String>? aiItems,
+  }) {
+    if (episodeCount == 1) {
+      return originalNames ? raw : filmLabel;
+    }
+    if (originalNames) return '$title S01E${index + 1}';
+    return episode(s, raw, index: index, aiItems: aiItems);
   }
 
   /// 搜索结果标题。

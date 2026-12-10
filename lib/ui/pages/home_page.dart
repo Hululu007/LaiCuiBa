@@ -331,7 +331,9 @@ class _HomePageState extends State<HomePage> {
                 // carry that gutter as their own leading padding so the last
                 // cover stays visible under the right edge.
                 return Padding(
-                  padding: const EdgeInsets.only(top: 17, bottom: 44),
+                  // 手机端轮播图自带底部渐变和指示点，紧接的 17+35 会叠成
+                  // 52px 空白；把第一段的顶部间距收窄，桌面端保持原样。
+                  padding: EdgeInsets.only(top: phone ? 4 : 17, bottom: 44),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -387,26 +389,33 @@ class _HomePageState extends State<HomePage> {
                           },
                         ),
                       ],
-                      for (final section in sections) ...[
-                        const SizedBox(height: 35),
+                      for (var si = 0; si < sections.length; si++) ...[
+                        // 手机端第一段紧跟轮播图，不需要再留 35px 的分隔带；
+                        // 后续片单之间仍按 35px 分节。
+                        SizedBox(
+                          height:
+                              phone && si == 0 && continueWatching.isEmpty
+                                  ? 8
+                                  : 35,
+                        ),
                         Padding(
                           padding: EdgeInsets.symmetric(horizontal: pad),
                           child: SectionHeader(
-                            title: section.title,
+                            title: sections[si].title,
                             // 影院库（挂载）这类不是站点分类，没有 id 就不该
                             // 假装点得进去；直播分组虽然没有站点分类，频道
                             // 却已经随首页拿到了，可以把整组铺成网格。
-                            onMore: section.typeId != null
+                            onMore: sections[si].typeId != null
                                 ? () => LcbGridScope.openOf(
                                     context,
-                                    section.title,
-                                    section.typeId,
+                                    sections[si].title,
+                                    sections[si].typeId,
                                   )
                                 : store.hasLiveHome
                                 ? () => LcbGridScope.openLocalOf(
                                     context,
-                                    section.title,
-                                    section.items,
+                                    sections[si].title,
+                                    sections[si].items,
                                   )
                                 : null,
                           ),
@@ -418,13 +427,13 @@ class _HomePageState extends State<HomePage> {
                           cardWidth: posterWidth,
                           gap: railGap,
                           leading: pad,
-                          itemCount: section.items.length,
+                          itemCount: sections[si].items.length,
                           itemBuilder: (_, i) => PosterCard(
-                            item: section.items[i],
+                            item: sections[si].items[i],
                             width: posterWidth,
                             onTap: () => LcbDetailScope.openOf(
                               context,
-                              section.items[i],
+                              sections[si].items[i],
                             ),
                           ),
                         ),
