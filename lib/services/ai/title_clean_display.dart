@@ -93,9 +93,11 @@ class TitleCleanDisplay {
 
   /// 详情页选集格文案，含「原集名 / 整理后」切换。
   ///
+  /// 这里是**完整文案**，只进长按 Tooltip；格子上显示的是 [episodeBadge]。
   /// 单集电影的「整理后」用 [filmLabel] 保持简洁（长串网盘文件名塞不下），
   /// 但「原集名」必须返回真实集名——否则切换按钮两边一模一样、失去意义。
-  /// 多集沿用原逻辑：原集名拼片名+集号，整理后走本地/AI 净化。
+  /// 多集的「原集名」同样返回源站真实集名，不再合成 `片名 S01E序号`：
+  /// 合成名五集前缀全同，在窄 chip 里截断后变成一模一样的串。
   static String episodeForGrid(
     AppSettings s,
     String raw, {
@@ -108,8 +110,47 @@ class TitleCleanDisplay {
     if (episodeCount == 1) {
       return originalNames ? raw : filmLabel;
     }
-    if (originalNames) return '$title S01E${index + 1}';
+    if (originalNames) return raw;
     return episode(s, raw, index: index, aiItems: aiItems);
+  }
+
+  /// 从源站原名里取出原样的集号 token（S01E01 / 第1集 / E01 等）。
+  /// 只取集号本身，不带片名与体积标签。
+  static final RegExp _episodeToken = RegExp(
+    r'S\d{1,3}\s*E(?:P)?\s*\d{1,4}|第\s*\d{1,4}\s*集|\bE(?:P)?\s*\d{1,4}\b',
+    caseSensitive: false,
+  );
+
+  static String? _rawEpisodeToken(String raw) =>
+      _episodeToken.firstMatch(raw)?.group(0)?.replaceAll(RegExp(r'\s'), '');
+
+  /// 详情页选集 chip 上的短集号——手机上 chip 只有约 92px，装不下网盘源的
+  /// 超长文件名（`[2.65GB]云初令.S01E01.4K.国语中字.mp4`），必须只显示能一眼
+  /// 辨认的集号。完整名字由 [episodeForGrid] 放进长按 Tooltip。
+  ///
+  /// 两个状态用不同写法保留切换意义：
+  /// - 「原集名」取源站原名的集号原文（S01E01 / 第1集 / E01），取不到按序号兜底；
+  /// - 「整理后」走 [TitleCleaner] 的规范集号（有季 SxxExx，无季 第N集）。
+  static String episodeBadge(
+    AppSettings s,
+    String raw, {
+    required int index,
+    required int episodeCount,
+    required bool originalNames,
+    List<String>? aiItems,
+  }) {
+    if (episodeCount == 1) return originalNames ? '原片' : filmLabel;
+    if (originalNames) {
+      final token = _rawEpisodeToken(raw);
+      return token ?? '第${index + 1}集';
+    }
+    final parsed = TitleCleaner.parse(raw);
+    final ep = parsed.episode ?? index + 1;
+    if (parsed.season != null) {
+      return 'S${parsed.season.toString().padLeft(2, '0')}E'
+          '${ep.toString().padLeft(2, '0')}';
+    }
+    return '第$ep集';
   }
 
   /// 搜索结果标题。

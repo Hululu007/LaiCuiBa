@@ -110,13 +110,57 @@ void main() {
       expect(cleaned == original, isFalse, reason: '切换要产生两种不同文案');
     });
 
-    test('多集仍按片名+集号显示原集名，整理后走净化逻辑', () {
-      final original = grid('第1集 1080p', count: 12, original: true);
-      expect(original, 'Holy Father S01E1');
+    test('多集原集名返回真实源站文案，不再合成同前缀的假集名', () {
+      const raw = '[2.65GB]云初令.S01E01.4K.国语中字.mp4';
+      final original = grid(raw, count: 5, original: true);
+      expect(original, raw,
+          reason: '原集名必须是源站真实文案；合成「片名 S01E序号」会让各集前缀全同、'
+              '在窄 chip 里截断成一模一样的串');
 
       final cleaned = grid('第1集 1080p', count: 12, original: false);
       expect(cleaned, isNot('正片'), reason: '多集不能被当成电影');
       expect(cleaned, isNot(fileName));
+    });
+
+    test('chip 显示可辨认短集号：原集名取源站写法，整理后走规范写法', () {
+      const settings = AppSettings();
+      String badge(String raw, {required bool original}) =>
+          TitleCleanDisplay.episodeBadge(
+            settings,
+            raw,
+            index: 0,
+            episodeCount: 5,
+            originalNames: original,
+          );
+
+      const raw = '[2.65GB]云初令.S01E01.4K.国语中字.mp4';
+      expect(badge(raw, original: true), 'S01E01');
+      expect(badge(raw, original: false), 'S01E01');
+
+      // 源站用中文集号时，原集名保留原写法，整理后归一成规范集号。
+      const cn = '云初令 第3集 4K';
+      expect(badge(cn, original: true), '第3集');
+      expect(badge(cn, original: false), '第3集');
+
+      // 无集号的网盘文件按序号兜底，不能露出整串文件名。
+      expect(badge('[2.65GB]云初令.完整版.mp4', original: false), '第1集');
+      expect(badge('[2.65GB]云初令.完整版.mp4', original: true), '第1集');
+
+      // 单集电影两种状态也不同：原片 vs 正片。
+      expect(
+        TitleCleanDisplay.episodeBadge(
+          settings, fileName,
+          index: 0, episodeCount: 1, originalNames: true,
+        ),
+        '原片',
+      );
+      expect(
+        TitleCleanDisplay.episodeBadge(
+          settings, fileName,
+          index: 0, episodeCount: 1, originalNames: false,
+        ),
+        '正片',
+      );
     });
 
     test('零集返回原样（不显示正片，交给空态处理）', () {

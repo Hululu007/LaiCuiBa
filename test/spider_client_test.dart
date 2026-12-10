@@ -127,6 +127,41 @@ void main() {
     expect(item.actors, ['SkyKawa', '李昀锐', '孟子义']);
   });
 
+  test('space-separated Chinese actors split; Latin full names stay whole', () {
+    // 饭太硬/玩偶等源把中文演员用空格隔开；此前分隔符只有 [/,,，、]，
+    // 于是「虞书欣 张凌赫」被当成一个演员，两人共用一个头像。
+    final item = SpiderClient.vodToItem({
+      'vod_id': 'spaces',
+      'vod_name': '云初令',
+      'vod_actor': '虞书欣 张凌赫 丁禹兮',
+    }, null);
+    expect(item.actors, ['虞书欣', '张凌赫', '丁禹兮']);
+
+    // 英文名中间的空格是姓名的一部分，不能拦腰截断。
+    final western = SpiderClient.vodToItem({
+      'vod_id': 'western',
+      'vod_name': 'Test',
+      'vod_actor': 'Tom Hanks, Tim Robbins',
+    }, null);
+    expect(western.actors, ['Tom Hanks', 'Tim Robbins']);
+
+    // 中文与英文混排：中文之间的空格拆，英文名整体保留。
+    final mixed = SpiderClient.vodToItem({
+      'vod_id': 'mixed',
+      'vod_name': 'Test',
+      'vod_actor': '虞书欣 Tom Hanks',
+    }, null);
+    expect(mixed.actors, ['虞书欣', 'Tom Hanks']);
+
+    // 分类字段同样用空格分隔：「动作 动画 奇幻」应是三个 chip，不是一个。
+    final cats = SpiderClient.vodToItem({
+      'vod_id': 'cats',
+      'vod_name': '斗破苍穹剧场版 双帝之战',
+      'type_name': '动作 动画 奇幻',
+    }, null);
+    expect(cats.categories, ['动作', '动画', '奇幻']);
+  });
+
   test('home maps the class list to SpiderClass rows', () async {
     await serve((request) async {
       request.response.headers.contentType = ContentType.json;

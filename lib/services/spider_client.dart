@@ -21,12 +21,20 @@ import 'play_target.dart';
 ///
 /// Catvod sites are not consistent about list separators: most use `/`, but
 /// some send `type_name` / `vod_actor` as a comma-joined string (ASCII or
-/// full-width). [_splitNames] normalises both so the detail page renders one
-/// chip per genre/actor instead of a single comma-joined chip.
+/// full-width), and many separate Chinese actors with a plain space
+/// (`虞书欣 张凌赫`). [_splitNames] normalises all of these so the detail page
+/// renders one chip per genre/actor instead of one glued string.
 final RegExp _nameSeparators = RegExp(r'[/,，、]');
+/// A space next to a CJK character is a separator (Chinese actor names),
+/// but a space between two Latin words (`Tom Hanks`) is part of the name.
+/// Splitting on either side being CJK also handles mixed lists such as
+/// `Tom Hanks 虞书欣`.
+final RegExp _cjkSpace =
+    RegExp(r'(?<=[\u4e00-\u9fff])\s+|\s+(?=[\u4e00-\u9fff])');
 
 List<String> _splitNames(String raw) => raw
     .split(_nameSeparators)
+    .expand((part) => part.split(_cjkSpace))
     .map((e) => e.trim())
     .where((e) => e.isNotEmpty)
     .toList(growable: false);

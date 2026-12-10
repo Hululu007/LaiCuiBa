@@ -224,16 +224,29 @@ class _DetailPageState extends State<DetailPage> {
     if (_descending) ordered.sort((a, b) => b.compareTo(a));
     final pageIndices = ordered.skip(start).take(_rangeSize).toList();
     final cleanSettings = StoreScope.of(context).settings;
+    // Narrow phone chips show only a readable episode number; the full source
+    // name lives in the long-press tooltip. Both are derived from the same raw
+    // label so a tap still picks the exact same index.
     final pageItems = [
       for (final i in pageIndices)
-        TitleCleanDisplay.episodeForGrid(
-          cleanSettings,
-          episodes[i],
-          index: i,
-          episodeCount: episodes.length,
-          originalNames: _originalNames,
-          title: item.title,
-          aiItems: _aiEpisodes,
+        (
+          badge: TitleCleanDisplay.episodeBadge(
+            cleanSettings,
+            episodes[i],
+            index: i,
+            episodeCount: episodes.length,
+            originalNames: _originalNames,
+            aiItems: _aiEpisodes,
+          ),
+          tooltip: TitleCleanDisplay.episodeForGrid(
+            cleanSettings,
+            episodes[i],
+            index: i,
+            episodeCount: episodes.length,
+            originalNames: _originalNames,
+            title: item.title,
+            aiItems: _aiEpisodes,
+          ),
         ),
     ];
 
@@ -1204,7 +1217,8 @@ class _EpisodeGrid extends StatelessWidget {
     this.indices,
   });
 
-  final List<String> labels;
+  /// The short number shown on the chip plus the full name for long-press.
+  final List<({String badge, String tooltip})> labels;
   final List<int>? indices;
   final int? current;
 
@@ -1233,7 +1247,8 @@ class _EpisodeGrid extends StatelessWidget {
             for (final (i, label) in labels.indexed)
               _EpisodeChip(
                 key: ValueKey('episode-chip-${indices?[i] ?? i + offset}'),
-                label: label,
+                label: label.badge,
+                tooltip: label.tooltip,
                 width: chipWidth,
                 selected:
                     current != null && current == (indices?[i] ?? i + offset),
@@ -1250,12 +1265,16 @@ class _EpisodeChip extends StatefulWidget {
   const _EpisodeChip({
     super.key,
     required this.label,
+    required this.tooltip,
     required this.selected,
     required this.onTap,
     this.width,
   });
 
+  /// Short episode number rendered on the chip.
   final String label;
+  /// Full source name revealed on long press.
+  final String tooltip;
   final bool selected;
   final VoidCallback onTap;
 
@@ -1315,7 +1334,7 @@ class _EpisodeChipState extends State<_EpisodeChip> {
             borderRadius: BorderRadius.circular(12),
           ),
           child: Tooltip(
-            message: widget.label,
+            message: widget.tooltip,
             child: Text(
               widget.label,
               maxLines: 1,
