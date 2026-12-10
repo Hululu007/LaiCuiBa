@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import 'poster_art.dart';
 import 'remote_focusable.dart';
+import 'score_badge.dart';
 import 'shell_bottom_nav.dart';
 
 /// Full-bleed hero carousel.
@@ -293,7 +294,7 @@ class _HeroBannerState extends State<HeroBanner> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 if (item.score != null)
-                                  _ScoreBadge(score: item.score!),
+                                  ScoreBadge(score: item.score!),
                                 if (item.tag != null)
                                   _MetaTag(label: item.tag!),
                               ],
@@ -426,7 +427,7 @@ class _HeroCopy extends StatelessWidget {
         const SizedBox(height: 16),
         Row(
           children: [
-            if (item.score != null) _ScoreBadge(score: item.score!),
+            if (item.score != null) ScoreBadge(score: item.score!),
             if (item.tag != null) _MetaTag(label: item.tag!),
           ],
         ),
@@ -449,51 +450,6 @@ class _HeroCopy extends StatelessWidget {
               onTap: () => LcbDetailScope.openOf(context, item),
             ),
           ],
-        ),
-      ],
-    );
-  }
-}
-
-class _ScoreBadge extends StatelessWidget {
-  const _ScoreBadge({required this.score});
-
-  final double score;
-
-  @override
-  Widget build(BuildContext context) {
-    // Measured: a 16x17 green tile holding the 豆 mark, 4px then the number in
-    // plain white — the score is not inside the tile.
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 16,
-          height: 17,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: LcbColors.scoreGreen,
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: const Text(
-            '豆',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-              height: 1,
-            ),
-          ),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          score.toStringAsFixed(1),
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: Colors.white,
-            height: 1,
-          ),
         ),
       ],
     );

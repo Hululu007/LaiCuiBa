@@ -14,6 +14,7 @@ import '../widgets/poster_art.dart';
 import '../widgets/shell_bottom_nav.dart';
 import '../widgets/simple_markdown.dart';
 import '../widgets/remote_focusable.dart';
+import '../widgets/score_badge.dart';
 
 /// 详情页 — 影片详情（hero + 选集 + 演员阵容 + 分类）。
 ///
@@ -649,6 +650,8 @@ class _MetaChips extends StatelessWidget {
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        // 原版把豆瓣评分放在标签行最前：绿底「豆」+ 分数，无评分时不占位。
+        if (item.score != null) ScoreBadge(score: item.score!),
         for (final label in chips)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
