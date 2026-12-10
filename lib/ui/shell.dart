@@ -1548,25 +1548,29 @@ class _HeaderContent extends StatelessWidget {
     // category from the ⊞ button, shows the back-arrow bar, not the search
     // field and not the source chips.
     if ((detail || grid) && onBack != null) {
+      final title = LText(
+        header.title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+          color: LcbColors.text,
+        ),
+      );
       return Padding(
         padding: EdgeInsets.only(left: compact ? 12 : 24),
         child: Row(
           children: [
             _BackButton(onTap: onBack, circle: 36, iconSize: 19),
             const SizedBox(width: 15),
-            Flexible(
-              flex: 0,
-              child: LText(
-                header.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: LcbColors.text,
-                ),
-              ),
-            ),
+            // 手机上标题必须占满剩余宽度并省略超长部分：原来的 Flexible(flex: 0)
+            // 是无约束布局，Text 取完整片名，长标题会把右侧 TMDB 胶囊挤出屏幕。
+            // 桌面端保持 flex: 0 + 拖拽区，让标题按内容宽紧贴返回按钮。
+            if (compact)
+              Expanded(child: title)
+            else
+              Flexible(flex: 0, child: title),
             // 1.1.9 详情页标题右侧的 TMDB 胶囊：点开手动刮削，真实搜索并落库。
             // 分类网格沿用「← 分类名」，没有这个按钮。
             if (detail && !grid) ...[
@@ -1582,7 +1586,8 @@ class _HeaderContent extends StatelessWidget {
                 },
               ),
             ],
-            const Expanded(child: HeaderDragGap()),
+            // 手机没有可拖拽的无边框窗口，这个占位只会在标题省略后抢走空间。
+            if (!compact) const Expanded(child: HeaderDragGap()),
           ],
         ),
       );
