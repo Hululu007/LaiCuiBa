@@ -88,6 +88,12 @@ class _HomePageState extends State<HomePage> {
   /// instead of either hiding the failure or wiping the page for it.
   String? _staleError;
 
+  /// Script sources paint only the first few categories, then append more as
+  /// the page reaches the bottom. These two drive that footer: one guards
+  /// against double fetches, the other says when every category has arrived.
+  bool _loadingMore = false;
+  bool _feedComplete = true;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -147,6 +153,8 @@ class _HomePageState extends State<HomePage> {
           : store.homeFeed.siteNameOf(key!);
       _failed = false;
       _staleError = null;
+      _loadingMore = false;
+      _feedComplete = true;
       _mount = id != null && store.hasMount;
     });
     if (id != null) _loadFeed(store, id, site);
@@ -210,7 +218,41 @@ class _HomePageState extends State<HomePage> {
       _feedSite = siteName.isEmpty ? _feedSite : siteName;
       _staleError = null;
       _feedError = feed.error ?? feed.note;
+      // Only script sources hold a category cursor; every other source already
+      // answered in full, so there is nothing left to append.
+      _feedComplete = !store.hasScriptHome || !store.scriptFeedHasMore;
     });
+  }
+
+  /// Appends the next batch of categories when the page reaches the bottom.
+  /// Only script sources paginate; the guard keeps a single in-flight fetch so
+  /// a fling cannot stack duplicate requests on the serial JNI worker.
+  Future<void> _loadMore(AppStore store) async {
+    if (_loadingMore || _feedComplete || !store.hasScriptHome) return;
+    setState(() => _loadingMore = true);
+    try {
+      final more = await store.scriptCatalogueMore();
+      if (!mounted) return;
+      if (more == null || more.sections.isEmpty) {
+        setState(() => _feedComplete = true);
+        return;
+      }
+      final merged = [...?_sections, ...more.sections];
+      final id = _askedId;
+      if (id != null) {
+        store.homeFeed.put(
+          HomeFeedCache.keyOf(id, _askedSite),
+          sections: merged,
+          siteName: _feedSite,
+        );
+      }
+      setState(() {
+        _sections = merged;
+        _feedComplete = !store.scriptFeedHasMore;
+      });
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
   }
 
   /// The active source's name, for the notices that name who did not answer.
@@ -291,11 +333,28 @@ class _HomePageState extends State<HomePage> {
         ],
       );
     }
+    // The end-of-feed note replaces the page's old bottom breathing room
+    // instead of stacking underneath it. Otherwise the 44px that used to sit
+    // before the screen edge lands between the last poster row and the note.
+    final showFooter =
+        store.hasScriptHome && answered != null && answered.isNotEmpty;
+    // One source of truth for the gap between sections. The end-of-feed note
+    // is laid out as if it were just another section, so it uses this same
+    // gap instead of a hand-picked number that drifts when sections change.
+    const sectionGap = 35.0;
 
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: true),
-      child: SingleChildScrollView(
-        child: Column(
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification is ScrollEndNotification &&
+              notification.metrics.extentAfter < 200) {
+            _loadMore(store);
+          }
+          return false;
+        },
+        child: SingleChildScrollView(
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (hero.isNotEmpty && store.settings.homeBannerEnabled)
@@ -350,7 +409,13 @@ class _HomePageState extends State<HomePage> {
                 return Padding(
                   // 手机端轮播图自带底部渐变和指示点，紧接的 17+35 会叠成
                   // 52px 空白；把第一段的顶部间距收窄，桌面端保持原样。
-                  padding: EdgeInsets.only(top: phone ? 4 : 17, bottom: 44),
+                  padding: EdgeInsets.only(
+                    top: phone ? 4 : 17,
+                    // With the end-of-feed note showing, keep the bottom
+                    // clearance below the note, not between the last rail
+                    // and it. Other sources still need the old clearance.
+                    bottom: showFooter ? 0 : 44,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -413,7 +478,7 @@ class _HomePageState extends State<HomePage> {
                           height:
                               phone && si == 0 && continueWatching.isEmpty
                                   ? 8
-                                  : 35,
+                                  : sectionGap,
                         ),
                         Padding(
                           padding: EdgeInsets.symmetric(horizontal: pad),
@@ -485,8 +550,49 @@ class _HomePageState extends State<HomePage> {
                 );
               },
             ),
+            // Script sources load categories in batches on scroll. Centered so
+            // it reads as the end of the feed rather than a stray row;
+            // only script sources show it, and only once rails are on screen.
+            if (showFooter)
+              SizedBox(
+                width: double.infinity,
+                child: Padding(
+                  // Same gap the sections use, so the note reads as one more
+                  // section. The page's bottom clearance lives below it.
+                  padding: const EdgeInsets.fromLTRB(0, sectionGap, 0, 44),
+                  child: _loadingMore
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: LcbColors.primaryDim,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text('正在加载更多…',
+                                style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: LcbColors.textSecondary)),
+                          ],
+                        )
+                      : _feedComplete
+                          ? Text(
+                              '已经到底了',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: LcbColors.textTertiary),
+                            )
+                          : const SizedBox(height: 0),
+                ),
+              ),
           ],
         ),
+      ),
       ),
     );
   }

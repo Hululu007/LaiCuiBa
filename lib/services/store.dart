@@ -181,6 +181,13 @@ class AppStore extends ChangeNotifier {
   /// 测试之间不会互相喂片单。
   final HomeFeedCache homeFeed = HomeFeedCache();
 
+  /// The in-progress lazy home feed for the script source+site currently on
+  /// screen. Holds the category list and cursor so scrolling to the bottom
+  /// continues where the first paint stopped. Dropped whenever the source or
+  /// site changes, the same events that invalidate [homeFeed].
+  TvBoxCatalogue? _scriptFeed;
+  String? _scriptFeedKey;
+
   /// 详情页剧集列表的上一次成功答案。跟 [homeFeed] 一样挂在 store 上，
   /// 每次 AppStore.load() 都是新实例，测试之间不会互相喂详情。
   final DetailCache detailCache = DetailCache();
@@ -1632,7 +1639,33 @@ class AppStore extends ChangeNotifier {
         siteName: site.name,
       );
     }
-    return TvBoxCatalogue(client, siteName: site.name).load();
+    final key = '${source.id}|${site.key}';
+    // Only reuse the cursor for the same source+site; a switch must start a
+    // fresh feed rather than continue the previous one's category list.
+    final existing = _scriptFeedKey == key ? _scriptFeed : null;
+    final feed = existing ?? TvBoxCatalogue(client, siteName: site.name);
+    _scriptFeedKey = key;
+    _scriptFeed = feed;
+    return feed.load();
+  }
+
+  /// Fetches the next batch of categories for the home page and returns only
+  /// the new rails, or null when every category has been loaded. Callers append
+  /// these to what [scriptCatalogue] already painted.
+  Future<CatalogueFeed?> scriptCatalogueMore() async {
+    final feed = _scriptFeed;
+    if (feed == null) return null;
+    return feed.loadMore();
+  }
+
+  /// True when the current script feed still has categories left to fetch.
+  bool get scriptFeedHasMore => _scriptFeed?.hasMore ?? false;
+
+  /// Forget the lazy feed so the next [scriptCatalogue] starts from the first
+  /// category. Paired with the homeFeed drop on source changes.
+  void _dropScriptFeed() {
+    _scriptFeed = null;
+    _scriptFeedKey = null;
   }
 
   /// The script client behind one [site] of the active source.
@@ -2737,6 +2770,7 @@ class AppStore extends ChangeNotifier {
     // 「重新选择一次这个源即可刷新」——切走再切回时详情缓存也要跟着失效，
     // 否则用户按提示操作后仍看到上一次的剧集列表。
     detailCache.drop(id);
+    _dropScriptFeed();
     _current = id;
     await _prefs.setString(_kCurrent, jsonEncode(id));
     notifyListeners();
@@ -3106,6 +3140,7 @@ class AppStore extends ChangeNotifier {
     if (index < 0) return;
     // 重新检测意味着站点/线路可能变了，旧详情里的 playLines 不再可信。
     detailCache.drop(sourceId);
+    _dropScriptFeed();
     _sources[index] = _sources[index].copyWith(
       latencyMs: report.latencyMs,
       movieCount: report.ok ? report.movieCount : 0,
@@ -3198,6 +3233,7 @@ class AppStore extends ChangeNotifier {
     final index = _sources.indexWhere((existing) => existing.id == source.id);
     if (index < 0) return;
     detailCache.drop(source.id);
+    _dropScriptFeed();
     _sources[index] = source;
     await _persistSources();    notifyListeners();
   }
@@ -3227,6 +3263,7 @@ class AppStore extends ChangeNotifier {
     for (final removed in gone) {
       homeFeed.drop(removed);
       detailCache.drop(removed);
+      _dropScriptFeed();
     }
     if (_current == null || gone.contains(_current)) {
       _current = _sources.isNotEmpty ? _sources.first.id : null;
@@ -3248,6 +3285,7 @@ class AppStore extends ChangeNotifier {
     for (final id in gone) {
       homeFeed.drop(id);
       detailCache.drop(id);
+      _dropScriptFeed();
     }
     if (_current == null || gone.contains(_current)) {
       _current = _sources.isNotEmpty ? _sources.first.id : null;
