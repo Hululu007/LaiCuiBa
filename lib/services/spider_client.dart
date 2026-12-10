@@ -23,7 +23,9 @@ import 'play_target.dart';
 /// some send `type_name` / `vod_actor` as a comma-joined string (ASCII or
 /// full-width), and many separate Chinese actors with a plain space
 /// (`虞书欣 张凌赫`). [_splitNames] normalises all of these so the detail page
-/// renders one chip per genre/actor instead of one glued string.
+/// renders one chip per genre/actor instead of one glued string. Some sources
+/// scrape the field straight out of a page, so [_cleanNameField] also removes
+/// leaked markup before the split — see below.
 final RegExp _nameSeparators = RegExp(r'[/,，、]');
 /// A space next to a CJK character is a separator (Chinese actor names),
 /// but a space between two Latin words (`Tom Hanks`) is part of the name.
@@ -32,12 +34,95 @@ final RegExp _nameSeparators = RegExp(r'[/,，、]');
 final RegExp _cjkSpace =
     RegExp(r'(?<=[\u4e00-\u9fff])\s+|\s+(?=[\u4e00-\u9fff])');
 
-List<String> _splitNames(String raw) => raw
-    .split(_nameSeparators)
-    .expand((part) => part.split(_cjkSpace))
-    .map((e) => e.trim())
-    .where((e) => e.isNotEmpty)
-    .toList(growable: false);
+/// A source once leaked `<a href="/v/?id=42">吴京</a>` into `vod_actor`; the
+/// URL's `/` was treated as a separator and the detail page rendered `id=` and
+/// `42">吴京</a>` as actor names. Strip markup *before* splitting so the real
+/// name inside the tag survives, then drop any fragment that still carries
+/// markup punctuation. The CJK guard stops a truncated tag from eating the
+/// Chinese name that follows it.
+final RegExp _htmlMarkup = RegExp(r'<[^>\u4e00-\u9fff]*>?');
+final RegExp _htmlEntity = RegExp(r'&#?[A-Za-z0-9]+;');
+// Quotes are written as \x22 / \x27 so these stay single-quoted raw strings
+// (a backslash before ' does not escape it inside r'...').
+final RegExp _linkValue = RegExp(
+  r'(?:https?:)?//[^\s<>\x22\x27]+|[\w./-]+\.(?:html?|php|shtml|asp|aspx)(?:\?[^\s<>\x22\x27]*)?',
+  caseSensitive: false,
+);
+/// Consumes the whole `id=42">` / `class="x">` assignment including the
+/// closing quote and `>`, so a truncated tag cannot leave `">` glued to the
+/// real name that followed it.
+final RegExp _attrPair =
+    RegExp(r'\b[a-zA-Z][\w-]*\s*=\s*[\x22\x27]?[^\x22\x27<>\s]*[\x22\x27]?>?');
+final RegExp _bracketMarkup = RegExp(r'\[[^\]]*\]');
+final RegExp _markupPunctuation = RegExp(r'[<>=/\\{}\[\]&\x22\x27]');
+/// `"name":"爱德华·诺顿"` inside a (possibly malformed) actor JSON object.
+final RegExp _jsonName = RegExp(r'"name"\s*:\s*"([^"]+)"');
+
+String _cleanNameField(String raw) => raw
+    .replaceAll(_htmlMarkup, ' ')
+    .replaceAll(_htmlEntity, ' ')
+    .replaceAll(_linkValue, ' ')
+    .replaceAll(_attrPair, ' ')
+    .replaceAll(_bracketMarkup, ' ');
+
+/// Pull `name` values out of an object array, including arrays wrapped in a
+/// little site-specific prefix/suffix that makes strict [jsonDecode] fail.
+List<String> _namesFromJson(String raw) {
+  Object? decoded;
+  try {
+    decoded = jsonDecode(raw);
+  } catch (_) {
+    // 有些源在数组外裹了一层前缀（截图里可见 `[a:cr:`），严格解析会失败；
+    // 退一步直接抓所有 `"name":"..."` 的值，仍能把真人名救回来。
+    final loose = <String>[];
+    for (final match in _jsonName.allMatches(raw)) {
+      final name = match.group(1)?.trim();
+      if (name != null && name.isNotEmpty) loose.add(name);
+    }
+    return loose;
+  }
+  final values = decoded is List
+      ? decoded
+      : (decoded is Map ? [decoded] : const <Object?>[]);
+  final names = <String>[];
+  for (final value in values) {
+    if (value is String) {
+      names.add(value);
+      continue;
+    }
+    if (value is Map) {
+      for (final key in const ['name', 'nm', 'actor', 'title']) {
+        final candidate = value[key];
+        if (candidate is String && candidate.trim().isNotEmpty) {
+          names.add(candidate.trim());
+          break;
+        }
+      }
+    }
+  }
+  return names;
+}
+
+/// Some sources (e.g. 荐片 csp_JPJGuard on 《无敌浩克》) put a JSON array in
+/// `vod_actor`, one object per performer with the real name under `name`.
+/// Splitting that string on `/` / `,` turned `{"id":..}` and `"name":..`
+/// into actor chips. Detect the shape first and pull the names out; fall back
+/// to plain marking-up splitting only when it is not JSON.
+List<String> _splitNames(String raw) {
+  final trimmed = raw.trim();
+  // A JSON object array (possibly with a site-specific prefix, as seen on
+  // 无敌浩克) is the only shape carrying `"name":`. A plain name never has it.
+  if (trimmed.contains('"name"') && trimmed.contains('{')) {
+    final jsonNames = _namesFromJson(trimmed);
+    if (jsonNames.isNotEmpty) return jsonNames;
+  }
+  return _cleanNameField(raw)
+      .split(_nameSeparators)
+      .expand((part) => part.split(_cjkSpace))
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty && !_markupPunctuation.hasMatch(e))
+      .toList(growable: false);
+}
 
 class SpiderClient {
   SpiderClient(this.port, {HttpClient? client})

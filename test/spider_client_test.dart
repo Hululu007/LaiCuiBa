@@ -162,6 +162,71 @@ void main() {
     expect(cats.categories, ['动作', '动画', '奇幻']);
   });
 
+  test('HTML markup in actor/category fields never becomes a chip', () {
+    // 有的源直接把网页里抠出来的 HTML 塞进 vod_actor：URL 里的 `/` 会被当成
+    // 分隔符，`id=` / `42">吴京</a>` 这类标签碎片曾被人当成演员名画成头像。
+    final item = SpiderClient.vodToItem({
+      'vod_id': 'html',
+      'vod_name': '标签源',
+      'type_name': '<span class="t">剧情</span> / 爱情',
+      'vod_actor':
+          '<a href="/v/?id=42">吴京</a>/<a href="/v/?id=43">章子怡 甄子丹</a>',
+    }, null);
+
+    expect(item.categories, ['剧情', '爱情']);
+    expect(item.actors, ['吴京', '章子怡', '甄子丹']);
+  });
+
+  test('truncated tags, bracket placeholders and entities are dropped', () {
+    // 标签被截断时保留其后的中文名，独立的 id= / [xxx] / &nbsp; 碎片整片丢弃。
+    final item = SpiderClient.vodToItem({
+      'vod_id': 'debris',
+      'vod_name': '碎片源',
+      'vod_actor': 'id=42">吴京</a> / class=actor] 章子怡 / &nbsp; / [广告]',
+    }, null);
+
+    expect(item.actors, ['吴京', '章子怡']);
+    // 全被清成空时宁可没有演员，也不画一个标点碎片当头像。
+    final onlyDebris = SpiderClient.vodToItem({
+      'vod_id': 'only-debris',
+      'vod_name': '只有碎片',
+      'vod_actor': 'id= / class= / [广告] / &nbsp;',
+    }, null);
+    expect(onlyDebris.actors, isEmpty);
+  });
+
+  test('JSON actor array yields the real names, not markup fragments', () {
+    // 真机《无敌浩克》（荐片 csp_JPJGuard）的 vod_actor 是一段 JSON 数组，
+    // 旧逻辑按逗号/斜杠切开后把 {"id":..} / "name":.. / ]爱德华·诺 当成人名。
+    final item = SpiderClient.vodToItem({
+      'vod_id': '13471',
+      'vod_name': '无敌浩克',
+      'vod_actor':
+          '[{"a":"cr","id":11549,"pg":"oXX.jpg","name":"爱德华·诺顿"},'
+          '{"a":"cr","id":12482,"pg":"oYY.jpg","name":"丽芙·泰勒"},'
+          '{"a":"cr","id":13651,"pg":"oZZ.jpg","name":"蒂姆·罗斯"},'
+          '{"a":"cr","id":14012,"pg":"oQQ.jpg","name":"威廉·赫特"}]',
+    }, null);
+
+    expect(item.actors, [
+      '爱德华·诺顿',
+      '丽芙·泰勒',
+      '蒂姆·罗斯',
+      '威廉·赫特',
+    ]);
+
+    // 真机上数组外还有一层 `a:cr:` 前缀，严格 jsonDecode 会失败，
+    // 仍要从 "name":"..." 里把人名抠出来。
+    final wrapped = SpiderClient.vodToItem({
+      'vod_id': '13471',
+      'vod_name': '无敌浩克',
+      'vod_actor':
+          '[a:cr:{"id":1,"pg":"x","name":"爱德华·诺顿"},'
+          '{"id":2,"pg":"y","name":"丽芙·泰勒"}]',
+    }, null);
+    expect(wrapped.actors, ['爱德华·诺顿', '丽芙·泰勒']);
+  });
+
   test('home maps the class list to SpiderClass rows', () async {
     await serve((request) async {
       request.response.headers.contentType = ContentType.json;
