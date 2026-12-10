@@ -11,7 +11,14 @@
     <application
         android:label="LaiCuiBa"
         android:name=".LcbApplication"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true">
+        <!-- NodeRuntime / cat_host / spider_client all talk to the in-process
+             host over http://127.0.0.1:<port>, and sources may be plain http.
+             Android 9+ blocks cleartext by default. The original 1.1.9 APK
+             declares usesCleartextTraffic too; debug/profile builds get it
+             from Flutter tooling, so only a release install exposes the gap
+             ("Cleartext HTTP traffic to 127.0.0.1 not permitted"). -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -21,5 +21,19 @@ void main() {
         reason: 'release APK needs INTERNET for sources, Node downloads and playback',
       );
     });
+
+    test('allows cleartext so 127.0.0.1 Node control and http sources work', () {
+      // NodeRuntime drives cat_host over http://127.0.0.1:<port>; Dart's
+      // HttpClient, spider_client and plain-http sources are all cleartext.
+      // targetSdk 36 makes Android 9+ block them by default. The original
+      // 1.1.9 APK declares this too. Without it a release install fails with
+      // "Cleartext HTTP traffic to 127.0.0.1 not permitted".
+      final xml = manifest.readAsStringSync();
+      expect(
+        xml.contains('android:usesCleartextTraffic="true"'),
+        isTrue,
+        reason: 'cleartext is required for in-process Node host and http sources',
+      );
+    });
   });
 }
