@@ -48,6 +48,7 @@ android {
         val singleAbi = when (project.findProperty("target-platform")?.toString()) {
             "android-arm64" -> "arm64-v8a"
             "android-arm" -> "armeabi-v7a"
+            "android-x64" -> "x86_64"
             else -> null
         }
         val buildAbis = singleAbi?.let { listOf(it) }
