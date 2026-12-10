@@ -21,6 +21,7 @@ import 'source_catalogue.dart';
 import 'source_import.dart' show countLiveChannels;
 import 'source_probe.dart';
 import 'site_probe.dart';
+import 'detail_cache.dart';
 import 'home_feed_cache.dart';
 import 'media_mount.dart';
 import 'picture.dart';
@@ -176,6 +177,10 @@ class AppStore extends ChangeNotifier {
   /// 它挂在 store 上而不是做成全局单例：每次 `AppStore.load()` 都是一份新的，
   /// 测试之间不会互相喂片单。
   final HomeFeedCache homeFeed = HomeFeedCache();
+
+  /// 详情页剧集列表的上一次成功答案。跟 [homeFeed] 一样挂在 store 上，
+  /// 每次 AppStore.load() 都是新实例，测试之间不会互相喂详情。
+  final DetailCache detailCache = DetailCache();
 
   /// Active tab inside 我的 (0 = 历史, 1 = 收藏, 2 = 追剧). Kept here so the
   /// header tabs and the body stay in sync without threading a controller.
@@ -2004,7 +2009,26 @@ class AppStore extends ChangeNotifier {
 
   /// Fetches the full record for [item] from its site. Returns null when the
   /// item carries no site key / vod id or the runtime is unavailable.
-  Future<MediaItem?> detailReal(MediaItem item) async {
+  ///
+  /// A successful answer with play lines is kept in [detailCache] for 15
+  /// minutes, so leaving and re-entering the same detail page costs no second
+  /// source round-trip. Failures are never cached. [force] bypasses and
+  /// refreshes the entry -- that is what the detail page's retry button uses.
+  Future<MediaItem?> detailReal(MediaItem item, {bool force = false}) async {
+    final key = DetailCache.keyOf(currentSource?.id ?? '', item.siteKey, item.id);
+    if (!force) {
+      final cached = detailCache.read(key);
+      if (cached != null) return cached;
+    }
+    final full = await _detailRealUncached(item);
+    if (full != null && full.playLines.isNotEmpty) {
+      detailCache.put(key, full);
+    }
+    return full;
+  }
+
+  /// The uncached source round-trip behind [detailReal].
+  Future<MediaItem?> _detailRealUncached(MediaItem item) async {
     final stub = detailStub;
     if (stub != null) return stub(item);
 
@@ -2684,6 +2708,9 @@ class AppStore extends ChangeNotifier {
   /// and only quote it when it is read back from disk.
   Future<void> selectSource(String id) async {
     if (id == _current) return;
+    // 「重新选择一次这个源即可刷新」——切走再切回时详情缓存也要跟着失效，
+    // 否则用户按提示操作后仍看到上一次的剧集列表。
+    detailCache.drop(id);
     _current = id;
     await _prefs.setString(_kCurrent, jsonEncode(id));
     notifyListeners();
@@ -3051,6 +3078,8 @@ class AppStore extends ChangeNotifier {
   Future<void> applyProbe(String sourceId, ProbeReport report) async {
     final index = _sources.indexWhere((source) => source.id == sourceId);
     if (index < 0) return;
+    // 重新检测意味着站点/线路可能变了，旧详情里的 playLines 不再可信。
+    detailCache.drop(sourceId);
     _sources[index] = _sources[index].copyWith(
       latencyMs: report.latencyMs,
       movieCount: report.ok ? report.movieCount : 0,
@@ -3076,6 +3105,7 @@ class AppStore extends ChangeNotifier {
   Future<void> updateSource(SourceInfo source) async {
     final index = _sources.indexWhere((existing) => existing.id == source.id);
     if (index < 0) return;
+    detailCache.drop(source.id);
     _sources[index] = source;
     await _persistSources();    notifyListeners();
   }
@@ -3087,6 +3117,7 @@ class AppStore extends ChangeNotifier {
     if (index < 0) return;
     _sources.removeAt(index);
     homeFeed.drop(id);
+    detailCache.drop(id);
     if (_current == id) {
       _current = _sources.isNotEmpty ? _sources.first.id : null;
       await _prefs.setString(_kCurrent, jsonEncode(_current));
@@ -3105,6 +3136,7 @@ class AppStore extends ChangeNotifier {
     _sources.removeWhere((source) => gone.contains(source.id));
     for (final id in gone) {
       homeFeed.drop(id);
+      detailCache.drop(id);
     }
     if (_current == null || gone.contains(_current)) {
       _current = _sources.isNotEmpty ? _sources.first.id : null;

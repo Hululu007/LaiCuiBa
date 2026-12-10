@@ -307,6 +307,7 @@ class _DetailPageState extends State<DetailPage> {
                       onLocate: () => setState(
                         () => _range = _rangeOf(widget.episodeIndex),
                       ),
+                      onRefresh: widget.onRetryDetail,
                       // The real site the record came from; the original shows
                       // the same chip, only there it is `「直」荐片` because its
                       // home feed was drawn from that site.
@@ -871,6 +872,7 @@ class _EpisodeHeader extends StatelessWidget {
     required this.descending,
     required this.onDescending,
     required this.onLocate,
+    this.onRefresh,
   });
 
   final List<int> ranges;
@@ -898,6 +900,9 @@ class _EpisodeHeader extends StatelessWidget {
   final VoidCallback onDescending;
   final VoidCallback onLocate;
 
+  /// 强制刷新剧集（绕过详情缓存）。null 时不画刷新钮。
+  final VoidCallback? onRefresh;
+
   static const _pageSize = 20;
 
   @override
@@ -919,6 +924,10 @@ class _EpisodeHeader extends StatelessWidget {
                   color: LcbColors.textSecondary,
                 ),
               ),
+              if (onRefresh != null) ...[
+                const SizedBox(width: 8),
+                _RefreshButton(onTap: onRefresh!),
+              ],
             ],
           ),
           const SizedBox(height: 14),
@@ -1040,6 +1049,10 @@ class _EpisodeHeader extends StatelessWidget {
                   color: LcbColors.textSecondary,
                 ),
               ),
+              if (onRefresh != null) ...[
+                const SizedBox(width: 8),
+                _RefreshButton(onTap: onRefresh!),
+              ],
             ],
           ),
         ),
@@ -1535,6 +1548,36 @@ class _LineChipState extends State<_LineChip> {
 
 /// A grey pill used by the 选集 filter row. Inert in Phase 1 — the values come
 /// from the source's play-URL flags.
+/// 24px 灰色刷新圆钮，强制绕过详情缓存重拉剧集。尺寸/配色沿用弹框工具钮。
+class _RefreshButton extends StatelessWidget {
+  const _RefreshButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: ClickGestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(
+            color: LcbColors.searchFill,
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Icon(
+            CupertinoIcons.refresh,
+            size: 14,
+            color: LcbColors.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _FilterChip extends StatelessWidget {
   const _FilterChip({
     required this.label,

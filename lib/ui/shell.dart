@@ -428,7 +428,8 @@ class _ShellState extends State<Shell> {
       _detailLoading = true;
       _detailError = null;
     });
-    _store.detailReal(raw).then((full) {
+    // 重试是「强制刷新」：绕过 15 分钟的详情缓存，直接问源站拿最新剧集。
+    _store.detailReal(raw, force: true).then((full) {
       if (!mounted) return;
       if (_detail?.id != raw.id) return;
       if (full == null) {
