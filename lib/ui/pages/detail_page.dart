@@ -33,6 +33,9 @@ class DetailPage extends StatefulWidget {
     this.episodeIndex,
     this.onPlay,
     this.initialLine = 0,
+    this.detailLoading = false,
+    this.detailError,
+    this.onRetryDetail,
   });
 
   final MediaItem item;
@@ -49,6 +52,12 @@ class DetailPage extends StatefulWidget {
 
   /// 上次实际能播的线路，由 Shell 从设置/历史解析后传入。
   final int initialLine;
+
+  /// 轻量卡（收藏/历史）进详情时还要补拉一次剧集。这一跳可能很慢或失败，
+  /// 用三态替代「海报下方一片空白」：加载中 / 失败可重试 / 确实无剧集。
+  final bool detailLoading;
+  final String? detailError;
+  final VoidCallback? onRetryDetail;
 
   @override
   State<DetailPage> createState() => _DetailPageState();
@@ -314,7 +323,12 @@ class _DetailPageState extends State<DetailPage> {
                       offset: start,
                       onEpisode: _onPlayEpisode,
                     ),
-                  ],
+                  ] else
+                    _DetailLoadState(
+                      loading: widget.detailLoading,
+                      error: widget.detailError,
+                      onRetry: widget.onRetryDetail,
+                    ),
                   if (item.actors.isNotEmpty) ...[
                     const SizedBox(height: 26),
                     const _SectionTitle('演员阵容'),
@@ -1105,6 +1119,69 @@ class _RangePill extends StatelessWidget {
 /// 没问题，但源站给的「模范家庭47号：AK47」这类长名字会在 chip 里折成
 /// 两行、看起来像被压变形。现在改成按文字实测宽度取 92~180px，单行显示，
 /// 超过上限才省略，长名字整体也能读完整。
+/// 剧集未就绪时的说明区。电视盒子/jar 源补拉这一跳可能很慢或失败，
+/// 没有它就只剩海报下方一片空白，用户分不清加载中、失败还是真没剧集。
+class _DetailLoadState extends StatelessWidget {
+  const _DetailLoadState({
+    required this.loading,
+    required this.error,
+    required this.onRetry,
+  });
+
+  final bool loading;
+  final String? error;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final dim = LcbColors.textSecondary;
+    return SizedBox(
+      height: 240,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (loading) ...[
+              SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: dim.withValues(alpha: 0.5),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                '正在获取剧集…',
+                style: TextStyle(fontSize: 14, color: dim),
+              ),
+            ] else ...[
+              Icon(
+                CupertinoIcons.exclamationmark_triangle,
+                size: 28,
+                color: dim.withValues(alpha: 0.45),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                error ?? '这个平台没有提供剧集列表',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, color: dim),
+              ),
+              if (onRetry != null) ...[
+                const SizedBox(height: 14),
+                TextButton(
+                  onPressed: onRetry,
+                  child: const Text('重试'),
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _EpisodeGrid extends StatelessWidget {
   const _EpisodeGrid({
     required this.labels,

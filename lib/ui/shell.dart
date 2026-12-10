@@ -133,6 +133,12 @@ class _ShellState extends State<Shell> {
   MediaItem? _detailRaw;
   int? _detailEpisode;
 
+  /// 详情页补拉剧集（收藏/历史这类轻量卡才需要）的加载/失败状态。
+  /// 电视盒子/jar 源这一跳可能很慢或失败，没有它页面就是一片空白，
+  /// 用户分不清是在加载、失败还是真的没剧集。
+  bool _detailLoading = false;
+  String? _detailError;
+
   /// Non-null while a home rail's 「查看全部」 grid is open. The detail page
   /// can be pushed on top of it, so going back from a poster returns to the
   /// grid rather than to 首页.
@@ -312,6 +318,8 @@ class _ShellState extends State<Shell> {
       _detail = null;
       _detailRaw = null;
       _detailEpisode = null;
+      _detailLoading = false;
+      _detailError = null;
       _grid = null;
     });
     _search.close();
@@ -333,6 +341,8 @@ class _ShellState extends State<Shell> {
       _detail = null;
       _detailRaw = null;
       _detailEpisode = null;
+      _detailLoading = false;
+      _detailError = null;
     });
     _search.open();
     _header.push('', () {}, showSearch: false);
@@ -371,6 +381,9 @@ class _ShellState extends State<Shell> {
       // 否则详情页「继续」永远停在「第01集」，要回首页继续观看轨道
       // 再点进来才对。显式传值（轨道卡片、历史行）仍然优先。
       _detailEpisode = episodeIndex ?? _store.startEpisodeFor(raw);
+      // 补拉前先清掉上一部片残留的错误；是否需要 loading 由下面决定。
+      _detailError = null;
+      _detailLoading = AppStore.needsDetailLookup(resolved);
     });
     _header.push(resolved.title, _closeDetail, showSearch: false);
 
@@ -387,13 +400,50 @@ class _ShellState extends State<Shell> {
     if (!AppStore.needsDetailLookup(resolved)) return;
     _store.detailReal(item).then((full) {
       if (!mounted) return;
-      if (full == null) return;
       if (_detail?.id != resolved.id) return; // user navigated away already
+      if (full == null) {
+        // 同一部片仍在页面上才算这次补拉失败；切走后不写旧片的状态。
+        setState(() {
+          _detailLoading = false;
+          _detailError = '这个平台没有返回剧集列表，可能是暂时不可用。';
+        });
+        return;
+      }
       final rawFull = full.withPosterFrom(resolved);
       if (!mounted) return;
       setState(() {
         _detailRaw = rawFull;
         _detail = _withManualTmdb(rawFull);
+        _detailLoading = false;
+        _detailError = null;
+      });
+    });
+  }
+
+  /// 详情页「重试」按钮：对当前详情原件重新补拉一次剧集。
+  void _retryDetail() {
+    final raw = _detailRaw;
+    if (raw == null) return;
+    setState(() {
+      _detailLoading = true;
+      _detailError = null;
+    });
+    _store.detailReal(raw).then((full) {
+      if (!mounted) return;
+      if (_detail?.id != raw.id) return;
+      if (full == null) {
+        setState(() {
+          _detailLoading = false;
+          _detailError = '这个平台没有返回剧集列表，可能是暂时不可用。';
+        });
+        return;
+      }
+      final rawFull = full.withPosterFrom(raw);
+      setState(() {
+        _detailRaw = rawFull;
+        _detail = _withManualTmdb(rawFull);
+        _detailLoading = false;
+        _detailError = null;
       });
     });
   }
@@ -412,6 +462,8 @@ class _ShellState extends State<Shell> {
       _detail = null;
       _detailRaw = null;
       _detailEpisode = null;
+      _detailLoading = false;
+      _detailError = null;
     });
     if (grid != null) {
       // Came from a grid: back lands on that category, not on 首页.
@@ -428,6 +480,8 @@ class _ShellState extends State<Shell> {
       _detail = null;
       _detailRaw = null;
       _detailEpisode = null;
+      _detailLoading = false;
+      _detailError = null;
       _grid = (title: title, typeId: typeId, filters: filters, items: null);
     });
     _header.push(title, _closeGrid, showSearch: false);
@@ -440,6 +494,8 @@ class _ShellState extends State<Shell> {
       _detail = null;
       _detailRaw = null;
       _detailEpisode = null;
+      _detailLoading = false;
+      _detailError = null;
       _grid = (
         title: title,
         typeId: '',
@@ -886,6 +942,9 @@ class _ShellState extends State<Shell> {
         item: detail,
         episodeIndex: _detailEpisode,
         initialLine: _store.playLineFor(detail),
+        detailLoading: _detailLoading,
+        detailError: _detailError,
+        onRetryDetail: _retryDetail,
         onPlay: (i, line) => _openPlayer(detail, i, line),
       );
     }
