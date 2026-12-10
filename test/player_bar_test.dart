@@ -20,6 +20,13 @@ Future<void> _wide(WidgetTester tester) async {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
+Future<void> _phone(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(393, 852);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
 PlayerBar _bar({
   VoidCallback? onSubtitle,
   VoidCallback? onAspect,
@@ -28,6 +35,7 @@ PlayerBar _bar({
   VoidCallback? onSkipPanel,
   VoidCallback? onBack10,
   VoidCallback? onForward10,
+  VoidCallback? onNext,
   int episodeCount = 3,
   bool iconMode = false,
   bool live = false,
@@ -63,6 +71,7 @@ PlayerBar _bar({
   onSkipPanel: onSkipPanel ?? () {},
   onBack10: onBack10,
   onForward10: onForward10,
+  onNext: onNext,
   iconMode: iconMode,
   volume: 80,
   onFullScreen: () {},
@@ -157,6 +166,33 @@ void main() {
 
     await tester.tap(find.text('画面'));
     expect(picture, 1);
+  });
+
+  testWidgets('竖屏收起音量控件，选集按钮完整不被裁片', (tester) async {
+    await _phone(tester);
+    await tester.pumpWidget(
+      _wrap(
+        _bar(
+          iconMode: true,
+          onBack10: () {},
+          onForward10: () {},
+          onNext: () {},
+        ),
+      ),
+    );
+
+    // 音量图标和滑杆都不在竖屏底栏：手机用纵滑手势/物理键调音量。
+    expect(find.byIcon(Icons.volume_up), findsNothing);
+    expect(find.byIcon(Icons.volume_off), findsNothing);
+    // 只剩进度条那一根滑杆。
+    expect(find.byType(Slider), findsOneWidget);
+    // 选集按钮仍在，且完整落在滚动栏可视区内（修复前会被裁成残片）。
+    final episodes = find.byKey(const ValueKey('player-episodes'));
+    expect(episodes, findsOneWidget);
+    final rect = tester.getRect(episodes);
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+    expect(rect.left, greaterThanOrEqualTo(0));
+    expect(rect.right, lessThanOrEqualTo(screen.width));
   });
 
   testWidgets('右键进度条打开本剧片头片尾', (tester) async {

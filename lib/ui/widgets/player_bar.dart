@@ -404,9 +404,14 @@ class PlayerBar extends StatelessWidget {
                                   iconMode: true,
                                 ),
                               ],
-                              const SizedBox(width: 6),
-                              _volumeControl(context, compact: phone),
-                              const SizedBox(width: 6),
+                              // 竖屏音量交给手势/物理键：底栏这根 44px 滑杆
+                              // 会把滚动栏里的「选集」挤出可视区，只剩一个
+                              // 显示不全的残片。桌面保持原版那一排不变。
+                              if (!phone) ...[
+                                const SizedBox(width: 6),
+                                _volumeControl(context),
+                                const SizedBox(width: 6),
+                              ],
                               _BarButton(
                                 key: const ValueKey('player-fullscreen'),
                                 label: '全屏',
@@ -433,7 +438,7 @@ class PlayerBar extends StatelessWidget {
     );
   }
 
-  Widget _volumeControl(BuildContext context, {required bool compact}) {
+  Widget _volumeControl(BuildContext context) {
     final icon = volume <= 0 ? Icons.volume_off : Icons.volume_up;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -441,7 +446,7 @@ class PlayerBar extends StatelessWidget {
         Icon(icon, size: 18, color: Colors.white),
         const SizedBox(width: 6),
         SizedBox(
-          width: compact ? 44 : 64,
+          width: 64,
           height: 22,
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
