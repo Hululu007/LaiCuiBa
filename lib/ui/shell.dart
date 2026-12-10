@@ -374,8 +374,17 @@ class _ShellState extends State<Shell> {
     });
     _header.push(resolved.title, _closeDetail, showSearch: false);
 
-    // Swap in the real record when the source has one; the row's own fields
-    // render until then.
+    // A TVBox/jar card already carries the full detail payload: vodToItem
+    // parses vod_play_url / vod_content / vod_actor straight off the home,
+    // category and search rows. The original TV app renders its detail page
+    // from that card too and only calls detailContent when playback starts.
+    // Asking again here is a redundant source round-trip — on jar sources it
+    // is the wait the viewer feels on first entry — so skip it when the card
+    // already has play lines.
+    //
+    // Lightweight cards (收藏/历史) carry only id/title/poster, so they still
+    // need one detail call to fill in the lines and synopsis.
+    if (!AppStore.needsDetailLookup(resolved)) return;
     _store.detailReal(item).then((full) {
       if (!mounted) return;
       if (full == null) return;
@@ -470,6 +479,16 @@ class _ShellState extends State<Shell> {
   /// it the work resumes the episode it was last watched on -- pressing 播放 on
   /// a series used to always start 第1集, even with 第39集 in the history.
   void _playItem(MediaItem item, {int? episodeIndex}) {
+    // As with _openDetail, a TVBox/jar card already carries its play lines;
+    // re-asking the source here just delays 播放 by one detailContent round-trip.
+    // Lightweight cards (history/favourite) have no lines and still need the
+    // lookup before they can pick an episode.
+    if (!AppStore.needsDetailLookup(item)) {
+      final index = episodeIndex ?? _store.startEpisodeFor(item);
+      final at = item.episodes.isEmpty && index == 0 ? null : index;
+      _openPlayer(item, at, _store.playLineFor(item));
+      return;
+    }
     _store.detailReal(item).then((full) {
       if (!mounted) return;
       final record = full ?? item;

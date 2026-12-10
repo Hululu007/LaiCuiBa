@@ -1,3 +1,10 @@
+/// String-list fields read back from a persisted cache. Source payloads are
+/// loosely typed, so coerce rather than trust the cast.
+List<String> _lcbStrings(Object? raw) => (raw as List?)
+        ?.map((e) => '$e')
+        .toList(growable: false) ??
+    const <String>[];
+
 /// A playable title: movie, series, variety show or anime.
 class MediaItem {
   const MediaItem({
@@ -183,9 +190,57 @@ class MediaItem {
     live: live,
   );
 
+  /// Persisted only for the home feed cache: cold start paints last week's
+  /// real answer before the source is asked again. Detail-only fields
+  /// ([overview], [playLines]) are kept too so a cached card still opens into a
+  /// complete record while the fresh detail is in flight.
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    if (subtitle != null) 'subtitle': subtitle,
+    if (score != null) 'score': score,
+    if (tag != null) 'tag': tag,
+    if (year != null) 'year': year,
+    if (overview != null) 'overview': overview,
+    'posterSeed': posterSeed,
+    if (image != null) 'image': image,
+    if (latest != null) 'latest': latest,
+    if (area != null) 'area': area,
+    'categories': categories,
+    'actors': actors,
+    'episodes': episodes,
+    'playLines': playLines.map((e) => e.toJson()).toList(),
+    if (siteKey != null) 'siteKey': siteKey,
+    if (sourceName != null) 'sourceName': sourceName,
+    if (live != null) 'live': live,
+  };
+
+  factory MediaItem.fromJson(Map<String, dynamic> json) => MediaItem(
+    id: '${json['id'] ?? ''}',
+    title: '${json['title'] ?? ''}',
+    subtitle: json['subtitle'] as String?,
+    score: (json['score'] as num?)?.toDouble(),
+    tag: json['tag'] as String?,
+    year: json['year'] as int?,
+    overview: json['overview'] as String?,
+    posterSeed: json['posterSeed'] as int? ?? 0,
+    image: json['image'] as String?,
+    latest: json['latest'] as String?,
+    area: json['area'] as String?,
+    categories: _lcbStrings(json['categories']),
+    actors: _lcbStrings(json['actors']),
+    episodes: _lcbStrings(json['episodes']),
+    playLines: (json['playLines'] as List?)
+            ?.map((e) => PlayLine.fromJson((e as Map).cast<String, dynamic>()))
+            .toList(growable: false) ??
+        const [],
+    siteKey: json['siteKey'] as String?,
+    sourceName: json['sourceName'] as String?,
+    live: json['live'] as bool?,
+  );
 }
 
-  /// One playable line (线路) of a title, e.g. 「直」蓝光 / 「盘」夸克. A source
+/// One playable line (线路) of a title, e.g. 「直」蓝光 / 「盘」夸克. A source
 /// detail payload lists every line in `vod_play_from` (separated by `$$$`) and
 /// each line's episodes in the parallel `vod_play_url` field.
 class PlayLine {
@@ -197,6 +252,21 @@ class PlayLine {
   /// Playable episodes inside the line. Empty for a film, which carries a
   /// single entry (itself).
   final List<PlayEpisode> episodes;
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'episodes': episodes.map((e) => e.toJson()).toList(),
+  };
+
+  factory PlayLine.fromJson(Map<String, dynamic> json) => PlayLine(
+    name: '${json['name'] ?? ''}',
+    episodes: (json['episodes'] as List?)
+            ?.map(
+              (e) => PlayEpisode.fromJson((e as Map).cast<String, dynamic>()),
+            )
+            .toList(growable: false) ??
+        const [],
+  );
 }
 
 /// One playable episode: a display label (第1集 / 正片) plus the URL that plays.
@@ -205,6 +275,13 @@ class PlayEpisode {
 
   final String label;
   final String url;
+
+  Map<String, dynamic> toJson() => {'label': label, 'url': url};
+
+  factory PlayEpisode.fromJson(Map<String, dynamic> json) => PlayEpisode(
+    label: '${json['label'] ?? ''}',
+    url: '${json['url'] ?? ''}',
+  );
 }
 
 class Episode {
@@ -285,6 +362,21 @@ class HomeSection {
   /// by id, not by the rail's display name -- names repeat across sites and are
   /// localised. Null for a rail that is not a real category (a mount's 影片库).
   final String? typeId;
+
+  Map<String, dynamic> toJson() => {
+    'title': title,
+    'items': items.map((e) => e.toJson()).toList(),
+    if (typeId != null) 'typeId': typeId,
+  };
+
+  factory HomeSection.fromJson(Map<String, dynamic> json) => HomeSection(
+    title: '${json['title'] ?? ''}',
+    items: (json['items'] as List?)
+            ?.map((e) => MediaItem.fromJson((e as Map).cast<String, dynamic>()))
+            .toList(growable: false) ??
+        const [],
+    typeId: json['typeId'] as String?,
+  );
 }
 
 enum LcbPage { home, resources, favorites, history, mine, settings }

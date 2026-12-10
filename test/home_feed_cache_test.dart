@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/home_feed_cache.dart';
@@ -46,5 +47,90 @@ void main() {
     expect(cache.sectionsOf(HomeFeedCache.keyOf('gone', 'a')), isNull);
     expect(cache.sectionsOf(HomeFeedCache.keyOf('gone', 'b')), isNull);
     expect(cache.sectionsOf(HomeFeedCache.keyOf('keep', 'a'))?.single.title, '留着的');
+  });
+
+  test('MediaItem/HomeSection 序列化往返保住首页要显示的字段', () {
+    const original = HomeSection(
+      title: '热播',
+      typeId: '1',
+      items: [
+        MediaItem(
+          id: 'v-1',
+          title: '片子',
+          subtitle: '副标题',
+          score: 9.3,
+          tag: '国语',
+          year: 2025,
+          overview: '简介',
+          image: 'https://img/p.jpg',
+          latest: '第8集',
+          area: '中国大陆',
+          categories: ['剧情', '爱情'],
+          actors: ['甲', '乙'],
+          episodes: ['第1集'],
+          siteKey: 'site-a',
+          sourceName: '荐片',
+          live: false,
+          playLines: [
+            PlayLine(
+              name: '线路一',
+              episodes: [PlayEpisode(label: '第1集', url: 'https://e/1')],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final restored = HomeSection.fromJson(original.toJson());
+
+    expect(restored.title, original.title);
+    expect(restored.typeId, '1');
+    final item = restored.items.single;
+    expect(item.id, 'v-1');
+    expect(item.title, '片子');
+    expect(item.score, 9.3);
+    expect(item.year, 2025);
+    expect(item.image, 'https://img/p.jpg');
+    expect(item.latest, '第8集');
+    expect(item.categories, ['剧情', '爱情']);
+    expect(item.actors, ['甲', '乙']);
+    expect(item.siteKey, 'site-a');
+    expect(item.live, false);
+    expect(item.playLines.single.episodes.single.url, 'https://e/1');
+  });
+
+  test('冷启动：新实例 bind 同一份 prefs 能恢复上次真实片单', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+
+    final first = HomeFeedCache()..bind(prefs);
+    final key = HomeFeedCache.keyOf('src-1', 'jianpian');
+    first.put(
+      key,
+      sections: [
+        const HomeSection(
+          title: '昨天的片单',
+          items: [MediaItem(id: 'v-9', title: '昨天那部')],
+        ),
+      ],
+      siteName: '荐片',
+    );
+    await prefs.reload();
+
+    // 模拟进程重启：内存是全新的，只有 prefs 还在。
+    final cold = HomeFeedCache()..bind(prefs);
+    expect(cold.sectionsOf(key)?.single.title, '昨天的片单');
+    expect(cold.sectionsOf(key)?.single.items.single.title, '昨天那部');
+    expect(cold.siteNameOf(key), '荐片');
+  });
+
+  test('冷启动恢复遇到损坏的缓存不会崩，只是空着', () async {
+    SharedPreferences.setMockInitialValues({
+      HomeFeedCache.storageKey: '{ not json',
+    });
+    final prefs = await SharedPreferences.getInstance();
+
+    final cache = HomeFeedCache()..bind(prefs);
+    expect(cache.length, 0);
   });
 }

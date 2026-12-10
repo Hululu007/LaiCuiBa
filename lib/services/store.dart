@@ -74,7 +74,11 @@ class AppStore extends ChangeNotifier {
     Set<String>? codecNoticePending,
   })  : _selectedFollowPlatform = selectedFollowPlatform,
         _codecCompat = codecCompat,
-        _codecNoticePending = codecNoticePending ?? const <String>{};
+        _codecNoticePending = codecNoticePending ?? const <String>{} {
+    // Cold start restores last session's real home rails so the first frame is
+    // filled before any source asks for a fresh (slow) answer.
+    homeFeed.bind(_prefs);
+  }
 
   final SharedPreferences _prefs;
 
@@ -1374,6 +1378,16 @@ class AppStore extends ChangeNotifier {
   MediaItem detailOf(MediaItem item) => demo.lcbDemoCatalogue
       ? demo.detailFor(item).withSiteKey(item.siteKey)
       : item;
+
+  /// Whether a card needs one detailContent round-trip before it can render.
+  ///
+  /// TVBox/jar home, category and search rows already carry the full payload —
+  /// `vodToItem` parses vod_play_url / vod_content / vod_actor off them — so
+  /// asking the source again just adds a slow network hop (the original TV app
+  /// renders detail from the card and only calls detailContent on play).
+  /// Lightweight cards (收藏/历史) keep only id/title/poster and still need the
+  /// lookup to fill in lines and synopsis.
+  static bool needsDetailLookup(MediaItem item) => item.playLines.isEmpty;
 
   /// Pins a fixture to the site the home feed is supposed to come from.
   ///
