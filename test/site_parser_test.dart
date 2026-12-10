@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
@@ -293,5 +294,14 @@ void main() {
       expect(result.lives.single.ua, 'okHttp/1.2');
       expect(result.lives.single.timeout, 10);
     });
+  });
+
+  test('a real 饭太硬 JSONC config yields every site, not line-parser garbage', () {
+    final raw = File('test/fixtures/fty_config.jsonc').readAsStringSync();
+    final result = parseConfig(raw);
+    expect(result.ok, isTrue, reason: result.error);
+    expect(result.count, greaterThanOrEqualTo(48));
+    expect(result.invalid, 0);
+    expect(result.sites.firstWhere((s) => s.key == '玩偶').api, 'csp_WoGGGuard');
   });
 }

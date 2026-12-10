@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../models/models.dart';
+import 'jsonc.dart';
 
 /// Turns a TVBox / catvod config document into the site list a source carries.
 ///
@@ -221,15 +222,33 @@ SiteParseResult parseConfig(String raw) {
   try {
     decoded = jsonDecode(text);
   } on FormatException {
-    final base58 = _decodeBase58Json(text);
-    if (base58 != null) {
-      try {
-        return _fromDecoded(jsonDecode(base58));
-      } on FormatException {
-        return const SiteParseResult.failure('Base58 解出来的内容不是合法 JSON');
+    // TVBox subscriptions are parsed by Gson's lenient JsonParser upstream,
+    // which accepts `//` / `/* */` comments and trailing commas. Dart is
+    // strict, so retry with JSONC comment/comma stripping before giving up on
+    // the document and dropping into the per-line `$` fallback. Without this,
+    // a config with commented-out sites degrades into a couple of garbage
+    // sites instead of the real list.
+    if (text.startsWith('{') || text.startsWith('[')) {
+      final lenient = jsoncToJson(text);
+      if (lenient != text) {
+        try {
+          decoded = jsonDecode(lenient);
+        } on FormatException {
+          // fall through to base58 / line parser
+        }
       }
     }
-    return _parseLines(text);
+    if (decoded == null) {
+      final base58 = _decodeBase58Json(text);
+      if (base58 != null) {
+        try {
+          return _fromDecoded(jsonDecode(base58));
+        } on FormatException {
+          return const SiteParseResult.failure('Base58 解出来的内容不是合法 JSON');
+        }
+      }
+      return _parseLines(text);
+    }
   }
 
   return _fromDecoded(decoded);

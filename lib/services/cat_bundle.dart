@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
 
 import '../models/models.dart';
+import 'idna_host.dart';
 import 'network_settings.dart';
 
 /// The `meta:{key,name,type}` block each spider module in a catvod bundle opens
@@ -191,7 +192,7 @@ class CatBundle {
 
   Future<_Bytes> _fetchBytes(String url) async {
     try {
-      final uri = Uri.parse(url);
+      final uri = normalizeUriHost(Uri.parse(url));
       final request = await _client.getUrl(uri).timeout(const Duration(seconds: 60));
       request.headers.set(
         HttpHeaders.userAgentHeader,

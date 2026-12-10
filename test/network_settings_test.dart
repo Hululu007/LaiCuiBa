@@ -109,7 +109,9 @@ void main() {
       seen.clear();
       NetworkSettings.browserUA = '';
       expect((await fetchConfig('$base/config.json')).ok, isTrue);
-      expect(seen.single, contains('LaiCuiBa/0.1'));
+      // Config subscriptions default to OkHttp's UA: UA-split providers such
+      // as 饭太硬 only hand over the real config to an okhttp client.
+      expect(seen.single, 'okhttp/3.14.9');
     },
   );
 }
