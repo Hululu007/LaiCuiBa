@@ -13,5 +13,7 @@ class LcbApplication : Application() {
         if (!Python.isStarted()) {
             Python.start(AndroidPlatform(this))
         }
+        // QuickJS sources need an Android Context for the catvod Spider base.
+        app.laicuiba.quickjs.QuickJsBridge.init(this)
     }
 }

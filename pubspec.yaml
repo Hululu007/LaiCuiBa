@@ -1,6 +1,6 @@
 name: lai_cui_ba
 description: "LaiCuiBa - a self-maintained Flutter desktop media client."
-license: MIT
+license: GPL-3.0
 homepage: https://github.com/zhujinrun/LaiCuiBa
 repository: https://github.com/zhujinrun/LaiCuiBa
 publish_to: 'none'

@@ -110,6 +110,7 @@ class ScriptRuntime implements ScriptSources {
     this.jsHostScript,
     this.jsDataDir,
     this.hostFactory,
+    this.androidJsHost = false,
   });
 
   final String pythonPath;
@@ -123,9 +124,10 @@ class ScriptRuntime implements ScriptSources {
   final String? jsHostScript;
   final String? jsDataDir;
 
-  /// Overrides how a child is built, for tests that drive a fake host. Null
-  /// means the real host for the requested runtime.
-  final SourceHost Function()? hostFactory;
+  /// Overrides how a child is built, for tests that drive a fake host and for
+  /// Android's in-process runtimes. Null means the real host for the requested
+  /// runtime. [kind] is `py` or `js`.
+  final SourceHost Function(String kind)? hostFactory;
 
   /// A source file larger than this is not a source. Bounded so a URL that
   /// points at a video cannot fill the disk.
@@ -162,8 +164,18 @@ class ScriptRuntime implements ScriptSources {
   bool get isRunning => _hosts.isNotEmpty;
 
   /// Whether a `.js` site can run at all.
-  bool get supportsJs =>
-      nodePath != null && jsHostScript != null && jsDataDir != null;
+  ///
+  /// On Android the GPLv3 QuickJS runtime is bundled in the app, so there is
+  /// no node.exe to probe: [hostFactory] supplies the in-process host instead.
+  /// Desktop still needs the synced Node binary and js_site_host.js.
+  bool get supportsJs => androidJsHost
+      ? hostFactory != null
+      : nodePath != null && jsHostScript != null && jsDataDir != null;
+
+  /// True when `.js` sites are served by the in-process Android QuickJS host
+  /// rather than a Node child process. Set through the constructor so desktop
+  /// tests keep the old path and its assertions.
+  final bool androidJsHost;
 
   @override
   Future<TvBoxSource?> sourceFor({
@@ -351,7 +363,7 @@ class ScriptRuntime implements ScriptSources {
     LocalProxyServer? server;
     SourceHost? host;
     try {
-      host = hostFactory?.call() ?? _buildHost(kind);
+      host = hostFactory?.call(kind) ?? _buildHost(kind);
       if (host == null) {
         _lastError = '没有可用的 ${kind == 'js' ? 'Node' : 'Python'} 运行时';
         _failedAt[kind] = DateTime.now();

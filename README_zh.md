@@ -5,7 +5,7 @@
 **一个能指向你自己的片源、而且真的能播的媒体客户端。**
 这是从零用 Flutter 重写的「别催了」1.0.6（BieCuiLe，Windows），保留你熟悉的界面与导航，同时修复原版绕不开的播放失败问题。
 
-[![CI](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml/badge.svg)](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml) ![Flutter](https://img.shields.io/badge/Flutter-3.44.9-02569B?logo=flutter) ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android-lightgrey) ![Tests](https://img.shields.io/badge/tests-1634%20passing-brightgreen) ![Version](https://img.shields.io/badge/version-0.5.1-blue) ![License](https://img.shields.io/badge/license-MIT-blue)
+[![CI](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml/badge.svg)](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml) ![Flutter](https://img.shields.io/badge/Flutter-3.44.9-02569B?logo=flutter) ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android-lightgrey) ![Tests](https://img.shields.io/badge/tests-1634%20passing-brightgreen) ![Version](https://img.shields.io/badge/version-0.5.1-blue) ![License](https://img.shields.io/badge/license-GPLv3-blue)
 
 ![LaiCuiBa 首页 —— 轮播、继续观看、直播分类](docs/screenshots/home.jpg)
 
@@ -199,4 +199,4 @@ assets/fonts/  LcbSerif（SIL OFL 1.1）
 
 ## 许可证
 
-MIT —— 见 [LICENSE](LICENSE)。来催吧独立于原版「别催了」1.0.6，与其不共享代码。随包分发的第三方组件保留各自许可：media_kit 的 `libmpv`、OFL 授权的标题字体，以及组装的 Node / Python 运行时。
+GPLv3 —— 见 [LICENSE](LICENSE)。来催吧独立于原版「别催了」1.0.6，与其不共享代码。安卓端的 TVBox js 运行时（`android/catvod` 与 `android/quickjs`）源自 FongMi/TV（GPLv3），来源与义务见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。随包分发的其他第三方组件保留各自许可：media_kit 的 `libmpv`、OFL 授权的标题字体，以及组装的 Node / Python 运行时。

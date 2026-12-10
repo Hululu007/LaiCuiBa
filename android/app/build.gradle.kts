@@ -9,12 +9,17 @@ plugins {
 
 android {
     namespace = "app.laicuiba"
-    compileSdk = flutter.compileSdkVersion
+    // okhttp 5.5.1 (from the GPLv3 catvod runtime) requires compileSdk 37.
+    // targetSdk stays on Flutter's default so runtime behaviour is unchanged.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
+    // QuickJS runtime (imported from FongMi/TV) uses Java 21 pattern matching
+    // for instanceof and records, which javac 17 cannot compile.
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     defaultConfig {
@@ -116,7 +121,7 @@ android {
 
 kotlin {
     compilerOptions {
-        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
     }
 }
 
@@ -127,6 +132,14 @@ flutter {
 // Python sources run in-process via Chaquopy. Versions mirror the original
 // BieCuiLe 1.1.4 APK so TVBox `.py` sites work unchanged. `buildPython` must
 // be the same 3.11 minor; override with LAI_CUI_BA_BUILD_PYTHON if relocated.
+dependencies {
+    // GPLv3 spider runtimes: QuickJS hosts single-file TVBox .js sources,
+    // with the catvod runtime providing the shared Spider contract/network.
+    implementation(project(":quickjs"))
+    implementation(project(":catvod"))
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+}
+
 chaquopy {
     defaultConfig {
         version = "3.11"

@@ -147,10 +147,36 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
+      # QuickJS/catvod (the GPLv3 runtimes) compile Java 21 pattern-matching
+      # and records, so javac 17 fails with "invalid source/release: 21".
+      # Keep the runner JDK in sync with sourceCompatibility/jvmTarget in all
+      # three module builds (app, catvod, quickjs).
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
+
+      # okhttp 5.5.1 from the GPLv3 catvod runtime forces compileSdk 37, newer
+      # than the SDK platform preinstalled on hosted runners. AGP does not
+      # auto-install it in CI, so install it explicitly (and accept licenses)
+      # before the build. Guard with a directory check to keep it idempotent.
+      - name: Install Android SDK platform 37
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "Android SDK root: $SDK_ROOT"
+          if [ ! -d "$SDK_ROOT/platforms/android-37" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "$SDKMANAGER" ]; then
+              SDKMANAGER=$(find "$SDK_ROOT" -path '*/bin/sdkmanager' -type f 2>/dev/null | head -1)
+            fi
+            if [ -z "$SDKMANAGER" ]; then
+              echo "::error::sdkmanager not found under $SDK_ROOT"
+              exit 1
+            fi
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-37"
+          fi
+          test -d "$SDK_ROOT/platforms/android-37"
 
       # Chaquopy compiles the bundled .py sources (and its pip dependencies)
       # with a matching CPython at build time. build.gradle.kts pins 3.11 and

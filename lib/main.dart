@@ -9,6 +9,7 @@ import 'package:window_manager/window_manager.dart';
 import 'core/app_info.dart';
 import 'core/store_scope.dart';
 import 'core/theme.dart';
+import 'services/android_quickjs_host.dart';
 import 'services/chaquopy_py_host.dart';
 import 'services/custom_fonts.dart';
 import 'services/data_locale.dart';
@@ -115,28 +116,37 @@ Future<void> main() async {
     debugPrint('LcbSpider: runtime absent, spider features unavailable');
   }
 
-  // The TVBox script runtimes: CPython serves `.py` sites, Node serves `.js`
-  // sites. Either can be missing without disabling the other. Sources pulled
-  // from a config are fetched once and kept under `pysrc/`.
+  // The TVBox script runtimes: CPython serves `.py` sites, Node (desktop) or
+  // the bundled GPLv3 QuickJS runtime (Android) serves `.js` sites. Either can
+  // be missing without disabling the other. Sources pulled from a config are
+  // fetched once and kept under `pysrc/`.
   final pyPaths = PyRuntimePaths.resolve(executableDir: executableDir);
   final jsAvailable = runtime != null && runtime.jsAvailable;
-  // On Android Python sources run inside Chaquopy (no python.exe to probe).
-  // 猫源 also runs in-process via the JNI Node host above. Single-file TVBox
-  // `.js` sites still need js_site_host.js, which is not bundled on Android,
-  // so they stay honestly unavailable there.
+  // On Android both Python and js run in-process: Chaquopy for `.py`, the
+  // QuickJS/catvod runtime bundled in the APK for single-file `.js` sites.
+  // Neither needs node.exe, so js is always available on Android.
   final pyReady = Platform.isAndroid || pyPaths.available;
-  if (pyReady || jsAvailable) {
+  final jsReady = Platform.isAndroid || jsAvailable;
+  if (pyReady || jsReady) {
     store.scripts = ScriptRuntime(
       pythonPath: pyPaths.python,
       hostScript: pyPaths.hostScript,
       cacheDir: Directory('$dataRoot${sep}pysrc'),
-      nodePath: jsAvailable ? runtime.node : null,
-      jsHostScript: jsAvailable ? runtime.jsSiteHost : null,
-      jsDataDir: jsAvailable ? '$dataRoot${sep}jssrc' : null,
-      hostFactory: Platform.isAndroid ? () => ChaquopyPyHost() : null,
+      nodePath: jsAvailable && !Platform.isAndroid ? runtime.node : null,
+      jsHostScript: jsAvailable && !Platform.isAndroid
+          ? runtime.jsSiteHost
+          : null,
+      jsDataDir:
+          jsAvailable && !Platform.isAndroid ? '$dataRoot${sep}jssrc' : null,
+      androidJsHost: Platform.isAndroid,
+      hostFactory: Platform.isAndroid
+          ? (kind) => kind == 'js'
+              ? AndroidQuickJsHost()
+              : ChaquopyPyHost()
+          : null,
     );
     debugPrint(
-      'LcbScript: python=$pyReady js=$jsAvailable',
+      'LcbScript: python=$pyReady js=$jsReady',
     );
   } else {
     debugPrint('LcbScript: runtime absent, TVBox sources unavailable');
