@@ -599,9 +599,8 @@ class _ShellState extends State<Shell> {
       return;
     }
 
-    // Fallback: ask the source's play action. 豆儿猫源 answers {parse:1} here
-    // (its detail already carried the URLs), so this mainly serves other
-    // source shapes.
+    // Fallback: ask the current source's play action when detail carried no
+    // playable URL (some bundles answer {parse:1} here).
     _store.playReal(item, flag: line?.name, nid: episodeIndex).then((resolved) {
       if (!mounted || resolved == null || resolved.isEmpty) return;
       if (_navigatedAway(item)) return;

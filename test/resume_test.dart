@@ -21,7 +21,10 @@ import 'package:lai_cui_ba/ui/shell.dart';
 /// 去问详情必然空手而归），点进去落在第1集；历史行右边的圆钮 onTap 是空的；
 /// 首页大图的播放一律从第1集开始，哪怕历史里记着第39集。
 void main() {
-  setUpAll(() => AppStore.seedSampleUserData = true);
+  setUpAll(() {
+    AppStore.seedSampleUserData = true;
+    AppStore.seedSampleSource = true;
+  });
 
   Future<AppStore> seededStore() async {
     SharedPreferences.setMockInitialValues({});

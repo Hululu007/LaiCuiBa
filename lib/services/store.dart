@@ -9,7 +9,6 @@ import '../core/nav.dart' show lcbNavEntryHideKey;
 import '../core/search_state.dart';
 import '../models/models.dart';
 import 'background_images.dart';
-import 'catalog_sites.dart';
 import 'cms_source.dart';
 import 'config_fetcher.dart';
 import 'custom_fonts.dart';
@@ -17,7 +16,6 @@ import 'danmaku/danmaku_api.dart';
 import 'danmaku/source_danmaku.dart';
 import 'demo_data.dart' as demo;
 import 'emby_client.dart';
-import 'github_mirrors.dart';
 import 'live_catalogue.dart';
 import 'source_catalogue.dart';
 import 'source_import.dart' show countLiveChannels;
@@ -238,6 +236,12 @@ class AppStore extends ChangeNotifier {
   @visibleForTesting
   static bool seedSampleUserData = demo.lcbSeedSampleUserData;
 
+  /// Test-only seam: seed one neutral source so source-backed pages can be
+  /// exercised. Always false in the app -- shipping a source is exactly what
+  /// this shell must not do. The fixture has no real name, URL or site list.
+  @visibleForTesting
+  static bool seedSampleSource = false;
+
   // -------------------------------------------------------------------------
   // Load
   // -------------------------------------------------------------------------
@@ -312,9 +316,10 @@ class AppStore extends ChangeNotifier {
       SourceInfo.fromJson,
     );
 
-    // Installs that predate site lists keep a source with no sites at all,
-    // which would leave the whole fan-out empty after the upgrade.
-    final sitesBackfilled = _migrateDemoSource(sources);
+    // This is a shell: no source ships with the app. Earlier builds seeded one
+    // subscription, so remove just that stored row on upgrade. Anything the
+    // user added himself is left untouched.
+    final bundledSourceRemoved = await _removeBundledSource(sources, prefs);
     // 猫源 used to be stored as `tvbox` and told apart only by its .md5 address.
     // Give those sources their true identity so the stored type matches what
     // the runtime actually does; every other source keeps its chosen type.
@@ -345,17 +350,17 @@ class AppStore extends ChangeNotifier {
     // history/favourites, so the flag is authoritative.
     final isFirstLaunch = !(prefs.getBool(_kSeeded) ?? false);
     if (isFirstLaunch) {
-      // The sample source is kept: it is a real subscription, not invented
-      // content, and a fresh install needs something to point at.
-      if (sources.isEmpty) {
-        sources.add(_demoSource());
+      // 壳应用：首启不带任何源。资源页在无源时给出「去添加」的空态，用户
+      // 自行添加的源与本项目无关。只有测试显式打开 seam 才塞一条中性源。
+      if (seedSampleSource && sources.isEmpty) {
+        sources.add(_sampleSourceForTests());
       }
       // A sample watch history and favourite are not kept: they read exactly
       // like something the user did, and there is no way to tell them apart on
       // the page.
       if (AppStore.seedSampleUserData) {
         if (history.isEmpty) {
-          history.add(_demoHistoryEntry(sources.first.id, sources.first.name));
+          history.add(_demoHistoryEntry());
         }
         if (folders.isEmpty) {
           folders.add(_demoFolder());
@@ -383,7 +388,7 @@ class AppStore extends ChangeNotifier {
         jsonEncode(favorites.map((e) => e.toJson()).toList()),
       );
       await prefs.setBool(_kSeeded, true);
-    } else if (sitesBackfilled || typesFixed) {
+    } else if (bundledSourceRemoved || typesFixed) {
       await prefs.setString(
         _kSources,
         jsonEncode(sources.map((e) => e.toJson()).toList()),
@@ -2697,7 +2702,7 @@ class AppStore extends ChangeNotifier {
 
   /// The site the home feed claims to come from.
   ///
-  /// The original stores this as `homeSite` on the source (`nodejs_jianpian`);
+  /// The original stores this as `homeSite` on the source;
   /// when the config has not named one -- or the user disabled it -- the first
   /// enabled site stands in, which is also what the original does. Null means
   /// there is nothing to show a name for.
@@ -3361,106 +3366,29 @@ class AppStore extends ChangeNotifier {
     );
   }
 
-  /// The seeded source, carrying the site list its config bundle declares.
-  ///
-  /// 豆儿猫源 ships no JSON: its `index.js` is the catvod spider bundle itself,
-  /// and every site is a `meta:{key,name,type}` block inside it. `tool/
-  /// extract_config_sites.py` pulls those 61 blocks out and drops the two that
-  /// are not content sites (`baseset` = the 「设」配置 panel, `webpage` = type 7
-  /// 网页入口), leaving the 59 the original lists. Keys get the host's
-  /// `nodejs_` prefix, exactly like the `homeSite: nodejs_jianpian` the original
-  /// stores in its own preferences.
-  static const _demoSourceId = '1794457036493149';
+  /// Earlier builds shipped one bundled subscription. This is a shell app: no
+  /// source is bundled, and anything the user adds later is his own and stays
+  /// untouched. Remove only that one stored row on upgrade, once.
+  static const _bundledSourceId = '1794457036493149';
+  static const _kBundledSourceRemoved = 'bundledSourceRemoved';
 
-  static SourceInfo _demoSource() => const SourceInfo(
-    id: _demoSourceId,
-    type: 'cat',
-    name: '豆儿猫源',
-    url:
-        '${GitHubMirrors.primary}raw.githubusercontent.com/Darklessing/catvod/refs/heads/main/douer/index.js.md5',
-    latencyMs: 5000,
-    movieCount: 58,
-    showCount: 1,
-    sites: catalogSites,
-    homeSite: _demoHomeSite,
-  );
+  static Future<bool> _removeBundledSource(
+    List<SourceInfo> sources,
+    SharedPreferences prefs,
+  ) async {
+    if (prefs.getBool(_kBundledSourceRemoved) ?? false) return false;
+    await prefs.setBool(_kBundledSourceRemoved, true);
 
-  /// Keys of the dozen made-up names that shipped before the real list above
-  /// was extracted. Only used to recognise (and drop) that placeholder data.
-  static const Set<String> _legacyPlaceholderKeys = {
-    'wanou',
-    'muou',
-    'shandian',
-    'duoduo',
-    'ouge',
-    'huajuan',
-    'huban',
-    'xiaoban',
-    'woniu',
-    'naixi',
-    'xiaomao',
-    'paopao',
-  };
+    final before = sources.length;
+    sources.removeWhere((s) => s.id == _bundledSourceId);
 
-  /// The site the original keeps in `homeSite` for 豆儿猫源: its cached home
-  /// feed (banners, 电影/电视剧 rows) was drawn from 荐片.
-  static const _demoHomeSite = 'nodejs_jianpian';
-
-  /// Brings the seeded source up to date on installs that already ran.
-  ///
-  /// Three shapes have shipped, and none of them may lose user intent:
-  ///   * no `sites` at all -- seed the real list, or search goes blank;
-  ///   * the twelve placeholder names -- swap in the real 59, keeping whichever
-  ///     switches were flipped and any site the user added himself;
-  ///   * no `homeSite` -- point it at 荐片, the site the fixture feed came from.
-  ///
-  /// Returns true when something changed so the caller can persist.
-  static bool _migrateDemoSource(List<SourceInfo> sources) {
-    var changed = false;
-    for (var index = 0; index < sources.length; index++) {
-      final before = sources[index];
-      if (before.id != _demoSourceId) continue;
-      var source = before;
-
-      if (source.sites.isEmpty) {
-        source = source.copyWith(sites: catalogSites);
-      } else {
-        final legacy = source.sites
-            .where((site) => _legacyPlaceholderKeys.contains(site.key))
-            .toList();
-        final alreadyReal = source.sites.any(
-          (site) => site.key.startsWith('nodejs_'),
-        );
-        if (legacy.isNotEmpty && !alreadyReal) {
-          final off = {
-            for (final site in legacy)
-              if (!site.enabled) site.key,
-          };
-          final extras = source.sites
-              .where((site) => !_legacyPlaceholderKeys.contains(site.key))
-              .toList();
-          source = source.copyWith(
-            sites: [
-              for (final site in catalogSites)
-                off.contains(site.key.substring('nodejs_'.length))
-                    ? site.copyWith(enabled: false)
-                    : site,
-              ...extras,
-            ],
-          );
-        }
-      }
-
-      if (source.homeSite.isEmpty && source.sites.isNotEmpty) {
-        source = source.copyWith(homeSite: _demoHomeSite);
-      }
-
-      if (!identical(source, before)) {
-        sources[index] = source;
-        changed = true;
-      }
+    // `current` is stored as a JSON string and may still point at the row we
+    // just removed; clear it so the normal fallback picks a real source.
+    final raw = prefs.getString(_kCurrent);
+    if (raw != null && raw.startsWith('"') && jsonDecode(raw) == _bundledSourceId) {
+      await prefs.remove(_kCurrent);
     }
-    return changed;
+    return sources.length != before;
   }
 
   /// One-time identity repair for 猫源 stored as `tvbox`.
@@ -3486,22 +3414,53 @@ class AppStore extends ChangeNotifier {
     return changed;
   }
 
-  static HistoryEntry _demoHistoryEntry(String sourceId, String sourceName) =>
-      HistoryEntry(
-        key: '$sourceId|nodejs_jianpian|575857',
-        sourceId: sourceId,
-        title: '尚公主',
-        poster: 'assets/demo/cont0.webp',
-        episode: '第39集',
-        episodeIndex: 38,
-        positionMs: 31840,
-        durationMs: 2905400,
-        updatedAt: DateTime.now().millisecondsSinceEpoch,
-        siteKey: 'nodejs_jianpian',
-        vodId: '575857',
-        flag: 'LZ线路',
-        sourceName: sourceName,
-      );
+  // Test-only fixture rows: they exercise 历史/收藏 pages without a real
+  // source. IDs are neutral so no source name, site key or URL ships with them.
+  static const _fixtureSourceId = 'sample-source';
+
+  static List<SiteInfo> _sampleSitesForTests() {
+    const named = {
+      'nodejs_duoduo': '「盘」多多',
+      'nodejs_jianpian': '「直」荐片',
+      'nodejs_guazi': '「直」瓜子',
+      'nodejs_myquark': '「盘」夸克',
+      'nodejs_wanou': '「盘」玩偶',
+    };
+    final sites = [
+      for (final entry in named.entries)
+        SiteInfo(key: entry.key, name: entry.value, type: '3', api: entry.key),
+    ];
+    for (var i = sites.length; i < 59; i++) {
+      final key = 'nodejs_sample_$i';
+      sites.add(SiteInfo(key: key, name: '「盘」测试站点$i', type: '3', api: key));
+    }
+    return sites;
+  }
+
+  static SourceInfo _sampleSourceForTests() => SourceInfo(
+    id: _fixtureSourceId,
+    type: 'cat',
+    name: '示例源',
+    url: 'https://example.invalid/cat/index.js.md5',
+    sites: _sampleSitesForTests(),
+    homeSite: 'nodejs_jianpian',
+  );
+
+  static HistoryEntry _demoHistoryEntry() => HistoryEntry(
+    key: '$_fixtureSourceId|nodejs_jianpian|575857',
+    sourceId: _fixtureSourceId,
+    title: '尚公主',
+    poster: 'assets/demo/cont0.webp',
+    episode: '第39集',
+    episodeIndex: 38,
+    positionMs: 31840,
+    durationMs: 2905400,
+    updatedAt: DateTime.now().millisecondsSinceEpoch,
+    siteKey: 'nodejs_jianpian',
+    vodId: '575857',
+    flag: 'LZ线路',
+    sourceName: '示例源',
+  );
 
   static const _demoFolderId = '1795101875822513';
 
@@ -3509,11 +3468,11 @@ class AppStore extends ChangeNotifier {
       const FavoriteFolder(id: _demoFolderId, name: '好看的电影');
 
   static FavoriteEntry _demoFavorite(String folderId) => FavoriteEntry(
-    key: '1794457036493149|nodejs_jianpian|575252',
-    sourceId: '1794457036493149',
+    key: '$_fixtureSourceId|nodejs_duoduo|575252',
+    sourceId: _fixtureSourceId,
     title: '欢迎来龙餐馆',
     poster: 'assets/demo/b0.jpg',
-    siteKey: 'nodejs_jianpian',
+    siteKey: 'nodejs_duoduo',
     vodId: '575252',
     folderId: folderId,
     latest: '共 2 集',

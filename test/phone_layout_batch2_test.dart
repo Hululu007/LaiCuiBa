@@ -102,7 +102,11 @@ void main() {
   testWidgets('手机历史行宽度占满内容列（与资源页一致）', (tester) async {
     _phone(tester);
     AppStore.seedSampleUserData = true;
-    addTearDown(() => AppStore.seedSampleUserData = false);
+    AppStore.seedSampleSource = true;
+    addTearDown(() {
+      AppStore.seedSampleUserData = false;
+      AppStore.seedSampleSource = false;
+    });
     final store = await _store();
     expect(store.history, isNotEmpty);
 

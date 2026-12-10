@@ -189,22 +189,15 @@ CHANGELOG.md            发布正文来源（Keep a Changelog 格式）
 `insetPadding` 左边保留 sidebar 宽度实现）；标题墨迹距顶 25，源行高 58，
 下面那行提示紧跟最后一个源，弹窗剩余高度留空（原版就是这样，不是我们少画了）。
 
-数据来源：`lib/services/search.dart` 的 `searchCatalogue()` 从本地片单出结果，
-站点名取自 `catalogSites`（`services/catalog_sites.dart`，配置 bundle 里的 59 个真实
-站点），每个标题按稳定哈希分摊到约 70% 的站点。Phase 2 只需把 `searchCatalogue`
-换成真实站点搜索，UI 与状态机不动。
+数据来源：`lib/services/search.dart` 的 `searchCatalogue()` 从用户自己添加的源和站点出
+结果，每个标题按稳定哈希分摊到约 70% 的站点。UI 与状态机不依赖任何预置清单。
 
-#### 站点清单是真的，不是编的
+#### 站点清单来自用户添加的源
 
-猫源这类"js 源"没有 JSON 配置：`index.config.js` 只有主题，站点全在 9MB 的
-`index.js` 里，每条 spider 以 `meta:{key:"duoduo",name:"\u300C\u76D8\u300D\u591A\u591A",type:3}`
-开头，宿主再加 `nodejs_` 前缀（所以原版 preferences 里是 `homeSite: nodejs_jianpian`）。
-`tool/extract_config_sites.py` 把 61 条 `meta` 抽出来，去掉两条非影视站点
-（`baseset` =「设」配置面板、`webpage` = type 7 网页入口），正好剩 **59 个** ——
-与用户在资源页看到的数字一致。`--write` 直接重写 `lib/services/catalog_sites.dart`
-（清单单独一个文件，刷清单不动 store 的逻辑）。名字自带 `「盘」/「直」/「荐」` 前缀，所以
-chip 与结果胶囊**直接显示 name，不再自己拼前缀**（之前写死 `'「盘」 $site'`，
-真实名字一来就变成"「盘」 「盘」多多"）。
+壳应用不预置任何源或站点。用户添加 catvod 订阅后，`parseCatSites()`（`services/
+cat_bundle.dart`）从该 bundle 的 `meta:{key,name,type}` 块读出站点，宿主加 `nodejs_`
+前缀；TVBox 配置则走 `config_fetcher` / `source_catalogue`。站点名自带的前缀
+（`「盘」/「直」/「荐」`）原样显示，不再自己拼。源支持能力完整保留，只是没有默认值。
 
 ### Phase 2 — 源接入（灵魂）
 
@@ -232,18 +225,12 @@ chip 与结果胶囊**直接显示 name，不再自己拼前缀**（之前写死
 - **`_siteCarries` 用显示名做 hash**，不用 key。store 已经按显示名去重，显示名就是
   chip 的真实身份；用 key 会让之前从原版量到的分布全部变掉。
 - **站点要有去处，不能只在搜索页出现**：`SourceInfo.homeSite` 存"首页从哪个站点取数"
-  （原版同一个字段，值为 `nodejs_jianpian`），顶栏第二枚 chip 显示它的真实名字、
-  点开是带搜索框的站点选择器（59 行不靠滚动找）；`MediaItem.siteKey` 让卡片记住出处，
-  详情页「选集」第一个 chip、历史行的时间副标题都读它。缺 `homeSite` 的老数据在
-  load 时补一次，否则 chip 会掉到"第一个启用站点"（曾显示成「盘」多多）。
-- **44px 的列表不要拿去放 59 行**：源编辑面板与站点选择器都加了过滤框 + `1/59` 计数。
-  `dart format` 会把 59 条 `SiteInfo` 摊成 300 行，所以清单搬进了 `catalog_sites.dart`。
-- **默认站点种子要迁移**：上一版写进 `flutter.sources` 的源没有 `sites` 字段，
-  不补种的话升级后 fan-out 是空的（搜索一片空白）。`_backfillDemoSites` 在 load 时
-  补一次并写回，有专门的回归测试。
-- **12 个占位站点也要迁移**：更早的构建塞了 12 个手写名字（`wanou`/`naixi`/…），
-  库里已有数据的安装不会走"空列表"分支，所以同一函数还会认出这批 key、换成真实
-  59 个，并保留用户关掉的开关与他自己加的站点。两个分支都有回归测试。
+  （原版同名字段），顶栏第二枚 chip 显示它的真实名字、点开是带搜索框的站点选择器；
+  `MediaItem.siteKey` 让卡片记住出处，详情页「选集」第一个 chip、历史行的时间副标题
+  都读它。没有 `homeSite` 时 chip 会落到"第一个启用站点"。
+- **44px 的列表不要拿去放几十行**：源编辑面板与站点选择器都加了过滤框 + `1/N` 计数。
+- **不预置源**：首启 `flutter.sources` 为空，资源页给出「去添加」空态。早期构建曾写入
+  一条默认订阅，升级时由一次性迁移删除，用户自己添加的源不受影响。
 - **资源页状态行改成"当前使用 · N 个站点"**，不再显示存死的"58 部"。原版能显示部数
   是因为它真的抓过目录，我们没抓，编一个数字只会在验收时变成 bug 报告。等真实抓取
   落地再换回"部"。

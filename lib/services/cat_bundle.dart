@@ -9,9 +9,8 @@ import '../models/models.dart';
 import 'network_settings.dart';
 
 /// The `meta:{key,name,type}` block each spider module in a catvod bundle opens
-/// with. Mirrors `tool/extract_config_sites.py` so the runtime resolves exactly
-/// the list the generator writes into `catalog_sites.dart` -- including the
-/// `\uXXXX` / `\xNN` escapes the names carry.
+/// with. The runtime reads these straight from the bundle a user adds, including
+/// the `\uXXXX` / `\xNN` escapes the names carry.
 final RegExp _catMetaRe = RegExp(
   r'meta:\{key:"([^"]+)",name:"((?:[^"]|\\.)*)",type:([0-9]+)',
 );
@@ -35,7 +34,7 @@ String _decodeCatName(String raw) => raw.replaceAllMapped(
 ///
 /// Used when a source is added by subscription address only: it has no sites
 /// yet, and 检测 must fetch them before it can run anything. Keys get the host's
-/// `nodejs_` prefix, matching [catalogSites] and the original's stored keys.
+/// `nodejs_` prefix, matching the keys the runtime stores for that source.
 List<SiteInfo> parseCatSites(String indexJs) {
   final sites = <SiteInfo>[];
   final seen = <String>{};

@@ -9,6 +9,7 @@ import 'package:lai_cui_ba/services/danmaku/danmaku_api.dart';
 import 'package:lai_cui_ba/services/playback_clock.dart';
 import 'package:lai_cui_ba/services/picture.dart';
 import 'package:lai_cui_ba/services/player_info.dart';
+import 'package:lai_cui_ba/services/script_runtime.dart';
 import 'package:lai_cui_ba/services/skip_rule.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/services/track_choice.dart';
@@ -63,7 +64,11 @@ FavoriteEntry _fav({
 void main() {
   // The app does not seed a sample history or favourite any more; these tests
   // need rows to exercise those pages, so they opt in explicitly.
-  setUpAll(() => AppStore.seedSampleUserData = true);
+  setUpAll(() {
+    AppStore.seedSampleUserData = true;
+    // 壳应用不播种默认源；这些用例需要一条源才能跑，显式打开中性测试源。
+    AppStore.seedSampleSource = true;
+  });
 
   group('HistoryEntry', () {
     test('round-trips through json preserving all fields', () {
@@ -311,13 +316,13 @@ void main() {
 
   group('AppStore', () {
     test(
-      'seeds a sample source, history and favourite when the seam asks for them',
+      'seeds a neutral source, history and favourite when the seams ask',
       () async {
         SharedPreferences.setMockInitialValues({});
         final store = await AppStore.load();
 
         expect(store.sources, isNotEmpty);
-        expect(store.sources.first.name, '豆儿猫源');
+        expect(store.sources.first.name, '示例源');
         expect(store.history, isNotEmpty);
         expect(store.history.first.title, '尚公主');
         expect(store.favorites, isNotEmpty);
@@ -341,19 +346,46 @@ void main() {
       expect(reloaded.currentSourceId, reloaded.sources.first.id);
     });
 
-    test('a real first launch starts with a source but no history', () async {
-      // The shipping default: no sample history or favourite, because a row the
-      // user never watched is indistinguishable from one they did.
+    test('a real first launch is an empty shell: no source, no history', () async {
+      // The shipping default: both seams off. This is the shell guarantee --
+      // no source or fabricated row ships with the app.
       AppStore.seedSampleUserData = false;
-      addTearDown(() => AppStore.seedSampleUserData = true);
+      AppStore.seedSampleSource = false;
+      addTearDown(() {
+        AppStore.seedSampleUserData = true;
+        AppStore.seedSampleSource = true;
+      });
 
       SharedPreferences.setMockInitialValues({});
       final store = await AppStore.load();
 
-      expect(store.sources, hasLength(1), reason: 'a source to point at');
+      expect(store.sources, isEmpty, reason: 'shell ships with no source');
+      expect(store.currentSourceId, isNull);
       expect(store.history, isEmpty);
       expect(store.favorites, isEmpty);
       expect(store.favoriteFolders, isEmpty);
+    });
+
+    test('an old install keeps its bundled source removed once', () async {
+      AppStore.seedSampleSource = false;
+      addTearDown(() => AppStore.seedSampleSource = true);
+      final bundled = {
+        'id': '1794457036493149',
+        'type': 'cat',
+        'name': '内置订阅',
+        'url': 'https://example.invalid/cat/index.js.md5',
+      };
+      SharedPreferences.setMockInitialValues({
+        'seeded': true,
+        'sources': jsonEncode([bundled]),
+        'current': jsonEncode('1794457036493149'),
+      });
+      final store = await AppStore.load();
+      expect(store.sources, isEmpty, reason: 'bundled source is gone');
+      expect(store.currentSourceId, isNull);
+      // A source the user added himself is never removed.
+      final reloaded = await AppStore.load();
+      expect(reloaded.sources, isEmpty);
     });
 
     test('fixture rows left by an older build are dropped, real ones stay', () async {
@@ -1159,19 +1191,20 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = await AppStore.load();
 
+      // A real site key resolves to that site's own name from the source.
       final name = store.siteNameOf(
-        '1794457036493149',
-        'nodejs_jianpian',
-        fallback: '豆儿猫源',
+        'sample-source',
+        'nodejs_duoduo',
+        fallback: '示例源',
       );
-      expect(name, '「直」荐片');
+      expect(name, '「盘」多多');
       // Unknown key / unknown source keep the fallback instead of a raw key.
       expect(
-        store.siteNameOf('1794457036493149', 'gone', fallback: '豆儿猫源'),
-        '豆儿猫源',
+        store.siteNameOf('sample-source', 'gone', fallback: '示例源'),
+        '示例源',
       );
       expect(
-        store.siteNameOf('no-such-source', 'nodejs_jianpian', fallback: '源'),
+        store.siteNameOf('no-such-source', 'nodejs_duoduo', fallback: '源'),
         '源',
       );
     });
@@ -1294,97 +1327,88 @@ void main() {
       expect(after.movieCount, before.movieCount);
     });
 
-    test(
-      'a source written before sites existed is backfilled on upgrade',
-      () async {
-        // Legacy shape: the seeded id, no `sites` key, and the seed flag already
-        // set so the first-launch path does not run. Without the migration the
-        // fan-out would be empty for anyone who had run the previous build.
-        SharedPreferences.setMockInitialValues({
-          'seeded': true,
-          'sources': jsonEncode([
-            {
-              'id': '1794457036493149',
-              'type': 'tvbox',
-              'name': '豆儿猫源',
-              'url': 'https://example.com/douer/index.js.md5',
-            },
-          ]),
-        });
-
-        final store = await AppStore.load();
-        expect(store.sources.first.sites, hasLength(59));
-        expect(store.activeSites, hasLength(59));
-
-        // The backfill is written back rather than recomputed every launch.
-        final reloaded = await AppStore.load();
-        expect(reloaded.sources.first.sites, hasLength(59));
-        expect(reloaded.currentSourceId, '1794457036493149');
-      },
-    );
-
-    test('a source stored before homeSite existed gets one', () async {
-      // Install that already has the real 59 sites but no `homeSite`: without
-      // the backfill the home chip falls back to 「盘」多多 instead of the site
-      // the fixture feed actually came from.
+    test('upgrade drops the old bundled source but keeps user-added ones', () async {
+      // Old installs persisted the seeded subscription by its fixed id. The
+      // shell must remove exactly that row, and never touch a source the user
+      // added himself -- even when both are in storage together.
+      AppStore.seedSampleSource = false;
+      addTearDown(() => AppStore.seedSampleSource = true);
       SharedPreferences.setMockInitialValues({
         'seeded': true,
         'sources': jsonEncode([
           {
             'id': '1794457036493149',
-            'type': 'tvbox',
-            'name': '豆儿猫源',
+            'type': 'cat',
+            'name': '内置订阅',
             'url': 'https://example.com/douer/index.js.md5',
             'sites': [
               {'key': 'nodejs_duoduo', 'name': '「盘」多多', 'type': '3'},
-              {'key': 'nodejs_jianpian', 'name': '「直」荐片', 'type': '3'},
             ],
           },
-        ]),
-      });
-
-      final store = await AppStore.load();
-      expect(store.sources.first.homeSite, 'nodejs_jianpian');
-      expect(store.homeSite?.name, '「直」荐片');
-      // Written back, so the chip does not flip again on the next launch.
-      final reloaded = await AppStore.load();
-      expect(reloaded.sources.first.homeSite, 'nodejs_jianpian');
-    });
-
-    test('the twelve placeholder sites are upgraded, switches intact', () async {
-      // Builds before the config bundle was mined seeded a dozen made-up names
-      // (`wanou`, `naixi`, ...). They have to be replaced by the real 59 or the
-      // user keeps searching a list that never existed.
-      SharedPreferences.setMockInitialValues({
-        'seeded': true,
-        'sources': jsonEncode([
           {
-            'id': '1794457036493149',
+            'id': 'mine',
             'type': 'tvbox',
-            'name': '豆儿猫源',
-            'url': 'https://example.com/douer/index.js.md5',
+            'name': '我加的源',
+            'url': 'https://example.com/config.json',
             'sites': [
-              {'key': 'wanou', 'name': '玩偶', 'type': '3', 'enabled': false},
-              {'key': 'muou', 'name': '木偶', 'type': '3'},
               {'key': 'my-own', 'name': '我加的站', 'type': '3'},
             ],
           },
         ]),
+        'current': jsonEncode('1794457036493149'),
       });
 
       final store = await AppStore.load();
-      final sites = store.sources.first.sites;
-      expect(sites, hasLength(60)); // 59 real + the one the user added
-      expect(sites.last.name, '我加的站');
-      expect(
-        sites.firstWhere((site) => site.key == 'nodejs_wanou').enabled,
-        isFalse,
-        reason: 'a site the user silenced has to stay silenced',
+      expect(store.sources, hasLength(1));
+      expect(store.sources.first.id, 'mine');
+      // Selection falls back to the surviving user source, not the removed id.
+      expect(store.currentSourceId, 'mine');
+      expect(store.activeSites.single.name, '我加的站');
+
+      // The cleanup is one-shot and idempotent across relaunches.
+      final reloaded = await AppStore.load();
+      expect(reloaded.sources, hasLength(1));
+      expect(reloaded.sources.first.id, 'mine');
+    });
+
+    test('用户自行添加豆儿猫源后，加源/选中/spider 识别全链路正常', () async {
+      // 壳应用不预置任何源，但用户自己加的同形态订阅必须完全可用：
+      // 这是「移除内置源不等于移除源支持」的直接反证。
+      AppStore.seedSampleSource = false;
+      addTearDown(() => AppStore.seedSampleSource = true);
+      SharedPreferences.setMockInitialValues({});
+
+      final store = await AppStore.load();
+      expect(store.sources, isEmpty, reason: '首启壳应用无内置源');
+
+      const url = 'https://example.com/douer/index.js.md5';
+      final id = await store.addSource(
+        const SourceInfo(
+          id: 'user-douer',
+          type: 'cat',
+          name: '豆儿猫源',
+          url: url,
+        ),
       );
-      expect(
-        sites.firstWhere((site) => site.key == 'nodejs_muou').enabled,
-        isTrue,
-      );
+      expect(id, 'user-douer');
+      expect(store.sources, hasLength(1));
+      expect(store.sources.first.name, '豆儿猫源');
+
+      // 用户选中后即成为当前源，且按 md5 地址被识别成 spider 首页源
+      // （hasSpiderHome 与内置源时代用的是同一条判定路径）。
+      await store.selectSource(id);
+      expect(store.currentSourceId, id);
+      expect(store.currentSource?.url, url);
+      expect(isCatBundleAddress(store.currentSource!.url), isTrue);
+      expect(store.hasSpiderHome, isTrue,
+          reason: '用户加的豆儿猫源仍应驱动首页 spider 列表');
+
+      // 持久化后重载能力不丢；一次性内置源清理也不会误删它。
+      final reloaded = await AppStore.load();
+      expect(reloaded.sources, hasLength(1));
+      expect(reloaded.sources.first.id, id);
+      await reloaded.selectSource(id);
+      expect(reloaded.hasSpiderHome, isTrue);
     });
   });
 

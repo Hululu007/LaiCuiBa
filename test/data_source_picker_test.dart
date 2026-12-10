@@ -10,6 +10,8 @@ import 'package:lai_cui_ba/services/widgets/widget_models.dart';
 import 'package:lai_cui_ba/ui/custom/section_wizard.dart';
 
 void main() {
+  setUpAll(() => AppStore.seedSampleSource = true);
+  tearDownAll(() => AppStore.seedSampleSource = false);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets('资源卡片显示源名与源分组，且顶栏动作是纯文字单行', (tester) async {
@@ -41,8 +43,8 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    // 示例源 name=豆儿猫源、type=cat，未设 groupName，按类型回退成 CatVod。
-    expect(find.text('豆儿猫源'), findsOneWidget);
+    // 中性测试源 name=示例源、type=cat，未设 groupName，按类型回退成 CatVod。
+    expect(find.text('示例源'), findsOneWidget);
     expect(find.text('CatVod'), findsOneWidget);
     // 不再是首页「「直」荐片」站点名和类型编号「3」。
     expect(find.text('「直」荐片'), findsNothing);

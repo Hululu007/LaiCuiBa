@@ -3,7 +3,8 @@
 /// 原版截图（1344×850）逐像素量取：顶部多行输入框高 107、底色 `#EFEFF2`、
 /// 左边回形针图标；下面两颗等宽按钮各占一半、间距 15、高约 44；再往下是
 /// 「解析」「来源」两组各一行入口卡 + 一段说明。弹框「推送解析用哪个资源」
-/// 走项目统一单选弹框，选项「自动（当前资源优先）」与「豆儿猫源」。
+/// 走项目统一单选弹框，选项「自动（当前资源优先）」与「手动指定」；
+/// 壳应用不预置任何具体资源。
 ///
 /// 真实能力边界：读剪贴板、从粘贴文本里提取 http(s) 链接并用系统浏览器打开、
 /// 选择解析资源、自动识别开关都写成真偏好；原版的 push_agent（从网盘分享里
@@ -108,7 +109,7 @@ class _PushRecognitionPageState extends State<PushRecognitionPage> {
       title: '推送解析用哪个资源',
       options: const [
         (value: 'auto', label: '自动（当前资源优先）', hint: null),
-        (value: 'douer', label: '豆儿猫源', hint: null),
+        (value: 'manual', label: '手动指定', hint: null),
       ],
       isCurrent: (value) => value == current,
     );
@@ -205,9 +206,7 @@ class _PushRecognitionPageState extends State<PushRecognitionPage> {
             icon: Icons.layers,
             color: LcbColors.sysViolet,
             title: _resourceTitle,
-            value: resourceChoice == 'auto'
-                ? _resourceSubtitle
-                : '豆儿猫源',
+            value: resourceChoice == 'auto' ? _resourceSubtitle : '手动指定',
             onTap: _pickResource,
           ),
         ),

@@ -10,6 +10,8 @@ import 'package:lai_cui_ba/services/store.dart';
 /// 卡片 558×561；pill 与资源行左距 16；标题旁搜索圆钮 32；资源行高 68、图标方块 36。
 /// 这些值都不该在后续重构里漂移。
 void main() {
+  setUpAll(() => AppStore.seedSampleSource = true);
+  tearDownAll(() => AppStore.seedSampleSource = false);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   Future<void> openSheet(WidgetTester tester, {AppStore? store}) async {

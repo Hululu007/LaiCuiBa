@@ -12,7 +12,10 @@ import 'package:lai_cui_ba/main.dart';
 /// 1.1.9 详情页标题栏的 TMDB 按钮：点开「手动刮削」，真搜索、真落库，
 /// 底部红按钮「不使用 TMDB」清除关联。
 void main() {
-  setUpAll(() => AppStore.seedSampleUserData = true);
+  setUpAll(() {
+    AppStore.seedSampleUserData = true;
+    AppStore.seedSampleSource = true;
+  });
 
   Future<AppStore> seededStore() async {
     SharedPreferences.setMockInitialValues({});

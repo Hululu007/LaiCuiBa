@@ -13,7 +13,7 @@ import 'play_target.dart';
 /// `init / home / category / detail / play / search`. This client turns those
 /// calls into typed results and maps the vod rows onto [MediaItem].
 ///
-/// The shapes were verified against the live 豆儿猫源 (jianpian/3) on 2026-11-20:
+/// Catvod spider shapes (verified against live bundles on 2026-11-20):
 ///   * `search {wd}`  -> `{page, pagecount, total, list:[vod...]}` (reliable)
 ///   * `detail {id}`  -> `{list:[vod...]}` (note: `id`, singular, not `ids`)
 ///   * `home {}`      -> `{class:[{type_id,type_name}], filters:{}}` (categories
@@ -40,8 +40,7 @@ class SpiderClient {
   final HttpClient _client;
 
   /// Strips the host's `nodejs_` prefix off a store site key. The store keeps
-  /// `nodejs_jianpian` (matching the original's `homeSite`), but the spider
-  /// registry keys on the bare `jianpian`.
+  /// the prefixed key, but the spider registry keys on the bare name.
   static String spiderKey(String storeKey) => storeKey.startsWith('nodejs_')
       ? storeKey.substring('nodejs_'.length)
       : storeKey;
@@ -60,8 +59,8 @@ class SpiderClient {
   ///
   /// `filters` is keyed by the category's `type_id` and each group looks like
   /// `{key:'class'|'area'|'year'|'by', init:'time', value:[{n:'全部', v:''}]}`.
-  /// Verified against the live 豆儿猫源: group `by` ships no "全部" option, so
-  /// the panel adds one rather than inventing a default the source never had.
+  /// Some bundles ship no "全部" option in group `by`, so the panel adds one
+  /// rather than inventing a default the source never had.
   Future<SpiderHome?> homeFull(String storeKey, String type) async {
     final json = await _call(storeKey, type, 'home');
     if (json == null || !json.containsKey('class')) return null;

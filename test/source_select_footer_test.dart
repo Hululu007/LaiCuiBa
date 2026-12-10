@@ -7,6 +7,9 @@ import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
 
 void main() {
+  setUpAll(() => AppStore.seedSampleSource = true);
+  tearDownAll(() => AppStore.seedSampleSource = false);
+
   testWidgets('资源页多选底栏钉在窗口底部，不随卡片增减上移', (tester) async {
     tester.view.physicalSize = const Size(1920, 1040);
     tester.view.devicePixelRatio = 1.0;

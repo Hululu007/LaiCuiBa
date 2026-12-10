@@ -89,13 +89,14 @@ void main() {
       expect(store.hasSpiderHome, isTrue);
     });
 
-    test('the shipped default source is one of them', () async {
+    test('a fresh shell has no source and no spider home', () async {
+      AppStore.seedSampleSource = false;
+      addTearDown(() => AppStore.seedSampleSource = true);
       SharedPreferences.setMockInitialValues({});
       final store = await AppStore.load();
-      // The seeded 豆儿猫源 is a bundle subscription, so the front page will try
-      // it on first launch. That is why the page keeps the catalogue until the
-      // source answers instead of blanking the screen while it tries.
-      expect(store.hasSpiderHome, isTrue);
+      // 壳应用不预置源，首启没有可跑的订阅，首页走空源态而不是假装取数。
+      expect(store.sources, isEmpty);
+      expect(store.hasSpiderHome, isFalse);
     });
 
     test('a config address keeps the bundled catalogue', () async {

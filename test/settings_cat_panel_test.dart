@@ -8,6 +8,9 @@ import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart'
     show LcbDialogShell;
 
 void main() {
+  setUpAll(() => AppStore.seedSampleSource = true);
+  tearDownAll(() => AppStore.seedSampleSource = false);
+
   testWidgets('设置入口先进二级页露出 Node 安装，点猫源配置网页才弹选源框', (
     tester,
   ) async {
@@ -47,9 +50,9 @@ void main() {
       find.text('选择猫源，在浏览器中登录网盘或调整站点配置。登录由源自行保存。'),
       findsOneWidget,
     );
-    expect(find.text('豆儿猫源'), findsOneWidget);
+    expect(find.text('示例源'), findsOneWidget);
 
-    await tester.tap(find.text('豆儿猫源'));
+    await tester.tap(find.text('示例源'));
     await tester.pumpAndSettle();
 
     expect(find.descendant(

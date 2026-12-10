@@ -115,7 +115,11 @@ Stream<SpiderSearchSite>? Function(String, {bool strict}) fakeSearch(
 void main() {
   // The app does not seed a sample history or favourite any more; these tests
   // need rows to exercise those pages, so they opt in explicitly.
-  setUpAll(() => AppStore.seedSampleUserData = true);
+  setUpAll(() {
+    AppStore.seedSampleUserData = true;
+    // 壳应用不播种默认源；页面用例需要一条源，显式打开中性测试源。
+    AppStore.seedSampleSource = true;
+  });
 
   testWidgets('shell renders sidebar groups and hero headline', (tester) async {
     tester.view.physicalSize = const Size(1360, 860);
@@ -150,7 +154,7 @@ void main() {
     expect(find.text('继续观看'), findsOneWidget);
     // The header's two chips name the real source and the site the feed was
     // drawn from; both come from the store, not from string literals.
-    expect(find.text('豆儿猫源'), findsOneWidget);
+    expect(find.text('示例源'), findsOneWidget);
     expect(find.text('「直」荐片'), findsOneWidget);
   });
 
@@ -900,7 +904,7 @@ void main() {
     // No sites are invented: the address is all that was given.
     expect(added.sites, isEmpty);
     expect(added.homeSite, isEmpty);
-    // 种子豆儿猫源现在是 cat 组（默认展开），新加的 config.json 源在 tvbox
+    // 中性测试源现在是 cat 组（默认展开），新加的 config.json 源在 tvbox
     // 组（第二个，默认折叠），先点开再断言卡片。
     await tester.tap(find.byKey(const ValueKey('resource-group-TVBox')));
     await tester.pumpAndSettle();
@@ -976,7 +980,7 @@ void main() {
     await tester.tap(find.text('资源').last);
     await tester.pumpAndSettle();
 
-    // 种子豆儿猫源现在是 cat 身份：组标题叫「猫源」，第一组默认展开，卡片可见。
+    // 中性测试源是 cat 身份：组标题叫「猫源」，第一组默认展开，卡片可见。
     expect(find.text('CatVod'), findsWidgets);
     expect(find.text('当前使用 · 59 个站点'), findsOneWidget);
 
@@ -1621,8 +1625,8 @@ void main() {
 
     SharedPreferences.setMockInitialValues({});
     final store = await AppStore.load();
-    // The seeded 豆儿猫源 is a bundle subscription, so the home page asks it for
-    // rails. No session is attached under the test binding, so it cannot answer.
+    // 中性测试源是 bundle 订阅，首页会向它取片单。测试环境下没有会话，
+    // 所以它答不上来。
     expect(store.hasSpiderHome, isTrue);
 
     await tester.pumpWidget(LcbApp(store: store));
@@ -1631,7 +1635,7 @@ void main() {
     // No fixture stands in for the missing answer: the page names the source
     // that failed, offers a retry, and keeps the spinner out of the way.
     expect(find.text(demo.homeSections.first.title), findsNothing);
-    expect(find.text('豆儿猫源 没有答上来'), findsOneWidget);
+    expect(find.text('示例源 没有答上来'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
     expect(find.textContaining('的首页没有取到片单'), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);

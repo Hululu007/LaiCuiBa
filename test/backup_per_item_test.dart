@@ -30,7 +30,10 @@ Future<void> _openBackup(WidgetTester tester) async {
 }
 
 void main() {
-  setUpAll(() => AppStore.seedSampleUserData = true);
+  setUpAll(() {
+    AppStore.seedSampleUserData = true;
+    AppStore.seedSampleSource = true;
+  });
 
   late Directory scratch;
   setUp(() {

@@ -57,7 +57,15 @@ void main() {
   });
 
   test('every other source needs no playback headers', () async {
-    await store.selectSource(store.sources.first.id);
+    final plainId = await store.addSource(
+      const SourceInfo(
+        id: 'plain-1',
+        type: 'tvbox',
+        name: '普通源',
+        url: 'https://example.invalid/config.json',
+      ),
+    );
+    await store.selectSource(plainId);
     expect(store.playbackHeaders, isEmpty);
   });
 

@@ -40,10 +40,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('推送解析用哪个资源'), findsOneWidget);
     expect(find.text('自动（当前资源优先）'), findsOneWidget);
-    expect(find.text('豆儿猫源'), findsOneWidget);
-    await tester.tap(find.text('豆儿猫源'));
+    expect(find.text('手动指定'), findsOneWidget);
+    await tester.tap(find.text('手动指定'));
     await tester.pumpAndSettle();
-    expect(store.settings.extra[pushResourceKey], 'douer');
+    expect(store.settings.extra[pushResourceKey], 'manual');
   });
 
   testWidgets('空链接给诚实提示，不伪造解析结果', (tester) async {

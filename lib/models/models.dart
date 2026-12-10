@@ -67,7 +67,7 @@ class MediaItem {
   /// demo catalogue has none.
   final List<PlayLine> playLines;
 
-  /// Which site this record came from (`nodejs_jianpian`, …). Every card the
+  /// Which site this record came from (the key its source declared). Every card the
   /// pages render carries it, so the detail page can name the site in its
   /// 选集 filter row and history can say where a title was watched. Null only
   /// for fixtures that predate the source layer.
@@ -707,7 +707,7 @@ class SourceInfo {
   final String iconPath;
 
   /// The site the home feed is drawn from, matching the original's
-  /// `homeSite` (`nodejs_jianpian`). Empty when the config has not named one;
+  /// `homeSite` field. Empty when the config has not named one;
   /// the store then falls back to the first active site.
   final String homeSite;
 
