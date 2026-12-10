@@ -35,9 +35,22 @@ bool isJsApi(String api) {
   return !path.endsWith('/index.js') && !path.endsWith(r'\index.js');
 }
 
+/// True when [api] names a jar-backed TVBox spider, e.g. `csp_WoGGGuard`.
+///
+/// The name after `csp_` is a class inside the config's `spider` jar; it is not
+/// a file path, so it must never be handed to [_localFileFor]. On Android the
+/// jar is dex-loaded in-process; other platforms have no DexClassLoader.
+bool isCspApi(String api) => api.trim().toLowerCase().startsWith('csp_');
+
 /// True when [api] is handled by a script runtime at all (Python or js), i.e.
 /// not by the 猫源 host and not a jar.
 bool isScriptApi(String api) => isPyApi(api) || isJsApi(api);
+
+/// True when [api] is served by [ScriptRuntime] in any form -- Python, a
+/// single-file js site, or a `csp_*` jar spider. The store uses this to decide
+/// whether a source has sites the script/jar hosts can answer, as opposed to a
+/// CMS interface, a mount or a cat bundle.
+bool isRuntimeApi(String api) => isScriptApi(api) || isCspApi(api);
 
 /// True when [url] is a catvod (猫源) bundle subscription address: a remote
 /// `.../index.js.md5` checksum or the `.../index.js` entry itself.
@@ -111,6 +124,7 @@ class ScriptRuntime implements ScriptSources {
     this.jsDataDir,
     this.hostFactory,
     this.androidJsHost = false,
+    this.androidJarHost = false,
   });
 
   final String pythonPath;
@@ -177,22 +191,54 @@ class ScriptRuntime implements ScriptSources {
   /// tests keep the old path and its assertions.
   final bool androidJsHost;
 
+  /// True when `csp_*` sites are served by the in-process Android jar host.
+  /// Desktop has no DexClassLoader, so such sites report "unsupported" there
+  /// instead of being mistaken for a broken local file.
+  final bool androidJarHost;
+
+  /// Whether a `csp_*` jar site can run at all.
+  bool get supportsJar => androidJarHost && hostFactory != null;
+
   @override
   Future<TvBoxSource?> sourceFor({
     required SourceInfo source,
     required SiteInfo site,
   }) async {
-    final kind = isJsApi(site.api) ? 'js' : 'py';
+    final jarSite = isCspApi(site.api);
+    final kind = jarSite ? 'jar' : isJsApi(site.api) ? 'js' : 'py';
     if (kind == 'js' && !supportsJs) {
       _lastError = '这个源是 js 站点，但内置的 Node 运行时没有同步进来';
       return null;
     }
-    final path = await _localFileFor(site.api);
-    if (path == null) return null;
+    if (jarSite && !supportsJar) {
+      _lastError = '这个源是 jar 站点（${site.api}），当前平台不支持 jar 运行时';
+      return null;
+    }
+
+    // A `csp_*` api is a spider class inside the config's `spider` jar, not a
+    // file. Its "path" is the jar address on the source; the Java host downloads
+    // and dex-caches it. Without the address the config was imported from a
+    // client that dropped `spider`, so say so instead of forging a local path.
+    final String path;
+    if (jarSite) {
+      final jar = source.spider.trim();
+      if (jar.isEmpty) {
+        _lastError = '这个源缺少 jar 地址（配置里的 spider 字段），请重新导入配置';
+        return null;
+      }
+      path = jar;
+    } else {
+      final local = await _localFileFor(site.api);
+      if (local == null) return null;
+      path = local;
+    }
     final host = await _ensureHost(kind);
     if (host == null) return null;
 
     final key = '${source.id}|${site.key}';
+    if (jarSite) {
+      host.bind(key, jar: path, api: site.api.trim());
+    }
     final existing = _sources[key];
     if (existing != null && existing.path == path) {
       _activeHost = host;
@@ -365,7 +411,8 @@ class ScriptRuntime implements ScriptSources {
     try {
       host = hostFactory?.call(kind) ?? _buildHost(kind);
       if (host == null) {
-        _lastError = '没有可用的 ${kind == 'js' ? 'Node' : 'Python'} 运行时';
+        final runtime = kind == 'js' ? 'Node' : kind == 'jar' ? 'jar' : 'Python';
+        _lastError = '没有可用的 $runtime 运行时';
         _failedAt[kind] = DateTime.now();
         _starting.remove(kind);
         return null;
@@ -393,6 +440,9 @@ class ScriptRuntime implements ScriptSources {
   }
 
   SourceHost? _buildHost(String kind) {
+    // A jar host can only come from the injected Android factory; the desktop
+    // build has no DexClassLoader and therefore no local fallback.
+    if (kind == 'jar') return null;
     if (kind == 'js') {
       final node = nodePath;
       final script = jsHostScript;

@@ -14,6 +14,7 @@ class FetchResult {
   const FetchResult({
     this.sites = const [],
     this.lives = const [],
+    this.spider = '',
     this.latencyMs = 0,
     this.error,
     this.note,
@@ -23,6 +24,7 @@ class FetchResult {
   const FetchResult.failure(String message, {this.latencyMs = 0})
     : sites = const [],
       lives = const [],
+      spider = '',
       error = message,
       note = null,
       raw = null;
@@ -33,6 +35,8 @@ class FetchResult {
   /// separate 直播 sources; carried here so the caller can do the same without
   /// fetching the address twice.
   final List<LiveEntry> lives;
+  /// The config's top-level `spider` jar address for `csp_*` sites.
+  final String spider;
 
   /// The fetched document before parsing. Kept so a caller that recognises a
   /// different kind of subscription (an uzVideo extension catalogue, say) can
@@ -154,6 +158,7 @@ Future<FetchResult> fetchConfig(
     return FetchResult(
       sites: parsed.sites,
       lives: parsed.lives,
+      spider: parsed.spider,
       latencyMs: latency,
       note: parsed.silenced > 0 ? '其中 ${parsed.silenced} 个默认不参与搜索' : null,
       raw: body,
@@ -162,7 +167,12 @@ Future<FetchResult> fetchConfig(
   // A subscription that only carries `lives` is still a valid source: the
   // caller splits it into live cards just like a mixed config.
   if (parsed.ok && parsed.lives.isNotEmpty) {
-    return FetchResult(lives: parsed.lives, latencyMs: latency, raw: body);
+    return FetchResult(
+      lives: parsed.lives,
+      spider: parsed.spider,
+      latencyMs: latency,
+      raw: body,
+    );
   }
 
   if (_looksLikeJs(body)) {

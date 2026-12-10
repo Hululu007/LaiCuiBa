@@ -663,6 +663,7 @@ class SourceInfo {
     this.groupName = '',
     this.iconId = '',
     this.iconPath = '',
+    this.spider = '',
   });
 
   final String id;
@@ -671,6 +672,12 @@ class SourceInfo {
   final String url;
   final String username;
   final String password;
+
+  /// The config's top-level `spider` address -- a jar holding the `csp_*`
+  /// spiders the config's sites name in their `api`. Empty for configs that
+  /// need no jar (CMS, live, a script site). Kept on the source, not per site:
+  /// one TVBox config ships one jar shared by all of its sites.
+  final String spider;
 
   /// The access token an Emby / Jellyfin login returned, plus the user id it
   /// belongs to. The password is never persisted -- a token is what the server
@@ -733,6 +740,7 @@ class SourceInfo {
     String? groupName,
     String? iconId,
     String? iconPath,
+    String? spider,
   }) => SourceInfo(
     id: id,
     type: type ?? this.type,
@@ -752,6 +760,7 @@ class SourceInfo {
     groupName: groupName ?? this.groupName,
     iconId: iconId ?? this.iconId,
     iconPath: iconPath ?? this.iconPath,
+    spider: spider ?? this.spider,
   );
 
   /// Replaces one site by key, leaving the rest in order. Used by the editor to
@@ -786,6 +795,7 @@ class SourceInfo {
     if (groupName.isNotEmpty) 'groupName': groupName,
     if (iconId.isNotEmpty) 'iconId': iconId,
     if (iconPath.isNotEmpty) 'iconPath': iconPath,
+    if (spider.isNotEmpty) 'spider': spider,
   };
 
   factory SourceInfo.fromJson(Map<String, dynamic> json) => SourceInfo(
@@ -810,6 +820,7 @@ class SourceInfo {
     groupName: json['groupName'] as String? ?? '',
     iconId: json['iconId'] as String? ?? '',
     iconPath: json['iconPath'] as String? ?? '',
+    spider: json['spider'] as String? ?? '',
   );
 }
 

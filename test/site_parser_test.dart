@@ -303,5 +303,27 @@ void main() {
     expect(result.count, greaterThanOrEqualTo(48));
     expect(result.invalid, 0);
     expect(result.sites.firstWhere((s) => s.key == '玩偶').api, 'csp_WoGGGuard');
+    // The jar every csp_ site needs is carried from the config's `spider` field.
+    expect(result.spider, contains('.jpg;md5;'));
+    expect(result.spider, contains('260ed9feb9da3e76147be7ee9e017005'));
+  });
+
+  test('a config with no spider field reports an empty jar address', () {
+    final result = parseConfig('{"sites":[{"key":"a","name":"甲","api":"https://a/x"}]}');
+    expect(result.ok, isTrue);
+    expect(result.spider, '');
+  });
+
+  test('SourceInfo keeps the jar address across a JSON round-trip', () {
+    const source = SourceInfo(
+      id: 's',
+      type: 'tvbox',
+      name: 'x',
+      url: '',
+      spider: 'https://x/spider.jpg;md5;abc',
+    );
+    final restored = SourceInfo.fromJson(source.toJson());
+    expect(restored.spider, 'https://x/spider.jpg;md5;abc');
+    expect(source.copyWith(name: 'y').spider, source.spider);
   });
 }

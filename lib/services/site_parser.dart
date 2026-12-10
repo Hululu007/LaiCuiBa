@@ -46,6 +46,7 @@ class SiteParseResult {
   const SiteParseResult({
     required this.sites,
     this.lives = const [],
+    this.spider = '',
     this.silenced = 0,
     this.invalid = 0,
     this.error,
@@ -54,6 +55,7 @@ class SiteParseResult {
   const SiteParseResult.failure(String message)
     : sites = const [],
       lives = const [],
+      spider = '',
       silenced = 0,
       invalid = 0,
       error = message;
@@ -67,6 +69,21 @@ class SiteParseResult {
   SiteParseResult withLives(List<LiveEntry> entries) => SiteParseResult(
     sites: sites,
     lives: entries,
+    spider: spider,
+    silenced: silenced,
+    invalid: invalid,
+    error: error,
+  );
+
+  /// The config's top-level `spider` address (a jar for `csp_*` sites). Empty
+  /// when the document does not ship one. Parsed alongside [sites] so a single
+  /// `parseConfig` call hands the caller everything needed to boot the config.
+  final String spider;
+
+  SiteParseResult withSpider(String address) => SiteParseResult(
+    sites: sites,
+    lives: lives,
+    spider: address,
     silenced: silenced,
     invalid: invalid,
     error: error,
@@ -356,18 +373,22 @@ SiteParseResult _fromDecoded(Object? decoded) {
   if (decoded is Map) {
     final map = Map<String, dynamic>.from(decoded);
     final lives = _collectLives(map['lives']);
+    // One jar per config: FongMi reads the top-level `spider` field and uses it
+    // for every `csp_*` site. Carry it alongside the sites so the runtime can
+    // dex the jar once instead of treating `csp_X` as a broken file path.
+    final spider = map['spider'] is String ? (map['spider'] as String).trim() : '';
     final sites = map['sites'];
     if (sites is List) {
       final result = _collect(sites);
       if (result.sites.isNotEmpty || result.invalid > 0) {
-        return result.withLives(lives);
+        return result.withLives(lives).withSpider(spider);
       }
     }
 
     // A config that only declares `lives` (no playable sites) is still a
     // valid live subscription -- hand it back so the caller can split it.
     if (lives.isNotEmpty) {
-      return SiteParseResult(sites: const [], lives: lives);
+      return SiteParseResult(sites: const [], lives: lives, spider: spider);
     }
 
     // MoonTV-style configs publish CMS interfaces as an `api_site` map keyed
@@ -388,7 +409,12 @@ SiteParseResult _fromDecoded(Object? decoded) {
         final sub = Map<String, dynamic>.from(inner);
         if (sub['sites'] is List) {
           final result = _collect(sub['sites'] as List);
-          if (result.sites.isNotEmpty) return result;
+          if (result.sites.isNotEmpty) {
+            final innerSpider = sub['spider'] is String
+                ? (sub['spider'] as String).trim()
+                : spider;
+            return result.withSpider(innerSpider);
+          }
         }
       }
     }

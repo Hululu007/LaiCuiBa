@@ -6,6 +6,10 @@ import com.github.catvod.Runtime
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * In-process QuickJS host for single-file TVBox `.js` sources.
@@ -22,6 +26,24 @@ object QuickJsBridge {
     private var context: Context? = null
     private val spiders = ConcurrentHashMap<String, Spider>()
     private val initialized = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * JNI calls arrive on Flutter's UI thread (Android main thread). Script
+     * spiders make network calls, which StrictMode rejects on the main thread.
+     * Like JarBridge, work is routed by spider key across a small pool of
+     * single-thread executors: one spider is never entered concurrently, but
+     * different sites/categories fetch in parallel (the original's fixed(5)).
+     */
+    private val workers = Array(WORKER_POOL_SIZE) { idx ->
+        Executors.newSingleThreadExecutor { r ->
+            Thread(r, "LcbQuickJsBridge-$idx").apply { isDaemon = true }
+        }
+    }
+    private const val WORKER_POOL_SIZE = 5
+    private const val WORKER_TIMEOUT_SECONDS = 22L
+
+    private fun executorFor(route: String) =
+        workers[(route.hashCode() and Int.MAX_VALUE) % WORKER_POOL_SIZE]
 
     /** Called once from LcbApplication, where an Android Context exists. */
     @JvmStatic
@@ -53,6 +75,40 @@ object QuickJsBridge {
      */
     @JvmStatic
     fun exec(requestJson: String): String {
+        val route = try {
+            val request = JSONObject(requestJson)
+            when (request.optString("op")) {
+                "call", "release" -> request.optString("key")
+                else -> ""
+            }
+        } catch (e: Throwable) {
+            ""
+        }
+        val future = executorFor(route).submit<String> { execOnWorker(requestJson) }
+        return try {
+            future.get(WORKER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        } catch (e: TimeoutException) {
+            JSONObject()
+                .put("ok", false)
+                .put("error", "QuickJS 宿主处理超时（${WORKER_TIMEOUT_SECONDS}s）")
+                .toString()
+        } catch (e: ExecutionException) {
+            val cause = e.cause ?: e
+            JSONObject()
+                .put("ok", false)
+                .put("error", "QuickJS 宿主异常: ${cause.javaClass.name}: ${cause.message ?: "(no message)"}")
+                .toString()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            JSONObject()
+                .put("ok", false)
+                .put("error", "QuickJS 宿主被中断")
+                .toString()
+        }
+    }
+
+    /** Runs on a pooled worker, never on the JNI/main thread. */
+    private fun execOnWorker(requestJson: String): String {
         val request = try {
             JSONObject(requestJson)
         } catch (e: Throwable) {

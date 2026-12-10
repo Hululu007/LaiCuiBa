@@ -9,6 +9,7 @@ import 'package:window_manager/window_manager.dart';
 import 'core/app_info.dart';
 import 'core/store_scope.dart';
 import 'core/theme.dart';
+import 'services/android_jar_host.dart';
 import 'services/android_quickjs_host.dart';
 import 'services/chaquopy_py_host.dart';
 import 'services/custom_fonts.dart';
@@ -139,8 +140,11 @@ Future<void> main() async {
       jsDataDir:
           jsAvailable && !Platform.isAndroid ? '$dataRoot${sep}jssrc' : null,
       androidJsHost: Platform.isAndroid,
+      androidJarHost: Platform.isAndroid,
       hostFactory: Platform.isAndroid
-          ? (kind) => kind == 'js'
+          ? (kind) => kind == 'jar'
+              ? AndroidJarHost()
+              : kind == 'js'
               ? AndroidQuickJsHost()
               : ChaquopyPyHost()
           : null,

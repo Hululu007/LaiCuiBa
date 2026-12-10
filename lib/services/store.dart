@@ -1571,7 +1571,7 @@ class AppStore extends ChangeNotifier {
     if (source == null) return const [];
     if (source.type == 'py' || source.type == 'js') {
       if (source.sites.isNotEmpty) return source.sites;
-      if (!isScriptApi(source.url)) return const [];
+      if (!isRuntimeApi(source.url)) return const [];
       return [
         SiteInfo(key: source.id, name: source.name, api: source.url),
       ];
@@ -1579,7 +1579,7 @@ class AppStore extends ChangeNotifier {
     if (source.type == 'tvbox') {
       return [
         for (final site in source.sites)
-          if (isScriptApi(site.api)) site,
+          if (isRuntimeApi(site.api)) site,
       ];
     }
     return const [];
@@ -2940,7 +2940,7 @@ class AppStore extends ChangeNotifier {
         } finally {
           client.close();
         }
-      } else if (scripts != null && isScriptApi(site.api)) {
+      } else if (scripts != null && isRuntimeApi(site.api)) {
         final client = await _scriptClientFor(source, site);
         if (client == null) {
           error = scripts!.lastError ?? '脚本宿主没有启动';
@@ -3092,7 +3092,7 @@ class AppStore extends ChangeNotifier {
 
   static String? _firstScriptKey(List<SiteInfo> sites) {
     for (final site in sites) {
-      if (isScriptApi(site.api)) return site.key;
+      if (isRuntimeApi(site.api)) return site.key;
     }
     return null;
   }

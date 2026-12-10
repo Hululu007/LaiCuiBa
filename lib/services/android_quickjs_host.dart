@@ -1,7 +1,6 @@
 import 'dart:convert';
 
-import 'package:jni/jni.dart';
-
+import 'jni_bridge.dart';
 import 'source_host.dart';
 
 /// In-process QuickJS host for single-file TVBox `.js` sources on Android.
@@ -21,6 +20,9 @@ class AndroidQuickJsHost extends SourceHost {
   final Future<String> Function(String request) _exec;
   int _id = 0;
   bool _started = false;
+
+  /// Real reason [ping] failed, surfaced in [start] instead of a bare message.
+  String? _lastError;
 
   @override
   bool get isRunning => _started;
@@ -52,7 +54,9 @@ class AndroidQuickJsHost extends SourceHost {
     if (_started) return;
     final version = await ping();
     if (version == null || version.isEmpty) {
-      throw const SourceHostException('QuickJS 宿主没有应答');
+      throw SourceHostException(
+        'QuickJS 宿主没有应答${_lastError == null ? '' : '：$_lastError'}',
+      );
     }
     _started = true;
     if (dartPort > 0) {
@@ -62,6 +66,7 @@ class AndroidQuickJsHost extends SourceHost {
 
   @override
   Future<String?> ping() async {
+    _lastError = null;
     try {
       final reply = await _dispatch(
         'ping',
@@ -69,7 +74,8 @@ class AndroidQuickJsHost extends SourceHost {
         timeout: const Duration(seconds: 8),
       );
       return '${reply['result'] ?? ''}';
-    } on Object {
+    } on Object catch (e) {
+      _lastError = '$e';
       return null;
     }
   }
@@ -161,21 +167,7 @@ class AndroidQuickJsHost extends SourceHost {
   }
 }
 
-/// Calls the Java bridge through `dart_lang.jni`. Only safe on Android: the
-/// Windows build never constructs an [AndroidQuickJsHost].
-Future<String> jniExec(String request) async {
-  final bridge = JClass.forName('app/laicuiba/quickjs/QuickJsBridge');
-  final jRequest = request.toJString();
-  try {
-    const signature = '(Ljava/lang/String;)Ljava/lang/String;';
-    final result = bridge.staticMethodId('exec', signature).call(
-          bridge,
-          JString.type,
-          [jRequest],
-        );
-    return result.toDartString(releaseOriginal: true);
-  } finally {
-    jRequest.release();
-    bridge.release();
-  }
-}
+/// Calls the Java bridge on a background isolate so the synchronous JNI call
+/// never blocks the UI. Only safe on Android: Windows never builds this host.
+Future<String> jniExec(String request) =>
+    callJniBridge('app/laicuiba/quickjs/QuickJsBridge', request);

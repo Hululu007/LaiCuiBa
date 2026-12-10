@@ -200,6 +200,14 @@ class SourceHost {
     );
   }
 
+  /// Associates a source key with the runtime-specific coordinates needed to
+  /// load it. Script hosts ignore this; a jar host overrides it to remember
+  /// which jar (and which `csp_*` class) a key must be resolved against.
+  ///
+  /// Kept as a no-op default so adding a new host kind never forces every
+  /// existing host and test fake to grow the same parameter.
+  void bind(String key, {String jar = '', String api = ''}) {}
+
   /// Drops the source instance so the next call re-runs its `init`.
   Future<void> release(String key) async {
     if (_process == null) return;

@@ -136,6 +136,7 @@ Future<SourceInfo> _adoptFetchedSites(
     homeSite: home,
     latencyMs: fetched.latencyMs,
     checkedAt: DateTime.now().millisecondsSinceEpoch,
+    spider: fetched.spider.isNotEmpty ? fetched.spider : source.spider,
   );
   await store.updateSource(updated);
   // FongMi splits a config's `lives` into separate 直播 cards beside the VOD
@@ -273,6 +274,13 @@ Future<({String line, bool ok})> probeSourceQuietly(
       homeSite: home,
       latencyMs: result.latencyMs,
       checkedAt: DateTime.now().millisecondsSinceEpoch,
+      // A brand-new URL source reaches this branch with no sites and no jar
+      // address: the config's top-level `spider` is the only place the csp_*
+      // spiders' jar lives. Without carrying it, 检测 fills in the site list
+      // but every csp_ site then fails with "缺少 jar 地址" in home/detail.
+      // Mirror _adoptFetchedSites: take the fresh address when present, keep
+      // an existing one when the new document does not declare a spider.
+      spider: result.spider.isNotEmpty ? result.spider : source.spider,
     ),
   );
   if (result.lives.isNotEmpty) {
@@ -541,6 +549,7 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
           name: parentName,
           url: '',
           sites: parsed.sites,
+          spider: parsed.spider,
         ),
       );
       if (parsed.lives.isNotEmpty) {

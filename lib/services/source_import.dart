@@ -243,6 +243,7 @@ Future<void> _importOne(
           url: path,
           sites: parsed.sites,
           homeSite: parsed.sites.first.key,
+          spider: parsed.spider,
         ),
       );
       outcome.sources.addAll(

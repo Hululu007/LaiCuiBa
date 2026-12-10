@@ -15,5 +15,7 @@ class LcbApplication : Application() {
         }
         // QuickJS sources need an Android Context for the catvod Spider base.
         app.laicuiba.quickjs.QuickJsBridge.init(this)
+        // Jar-backed spiders (`csp_*`) share the same Runtime/Context setup.
+        app.laicuiba.jar.JarBridge.init(this)
     }
 }
