@@ -3,9 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../core/detail_nav.dart';
+import '../../core/nav.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
+import '../widgets/live_card.dart';
 import '../widgets/media_card.dart';
 
 /// One category, as a paged poster grid.
@@ -229,20 +231,34 @@ class _GridPageState extends State<GridPage> {
           ((available + gap) / (target + gap)).round(),
         );
         final width = (available - gap * (columns - 1)) / columns;
+        // A live grid is a row of wide channel tiles, not tall posters. The
+        // whole grid is one kind or the other (a local 频道 group vs a VOD
+        // category), so the first item decides both tile shape and spacing.
+        final live = _items.isNotEmpty && isLiveCard(_items.first);
         final delegate = SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
           crossAxisSpacing: gap,
-          // The original's rows sit 333px apart at this size: a 262.5 cover,
-          // a 30 caption block and 40 of air.
-          mainAxisSpacing: 40,
-          // Poster is 3:2 tall plus its caption.
-          childAspectRatio: width / (width * 3 / 2 + 30),
+          // The original's VOD rows sit 333px apart; live tiles are shorter.
+          mainAxisSpacing: live ? 22 : 40,
+          childAspectRatio: live
+              ? width / liveRailHeight(width)
+              : width / (width * 3 / 2 + 30),
         );
-        Widget card(int i) => PosterCard(
-          item: _items[i],
-          width: width,
-          onTap: () => LcbDetailScope.openOf(context, _items[i]),
-        );
+        Widget card(int i) {
+          final item = _items[i];
+          return live
+              ? LiveCard(
+                  item: item,
+                  width: width,
+                  // 直播点卡片直接起播，不经详情页；item 自带 playLines。
+                  onTap: () => LcbPlayScope.playOf(context, item),
+                )
+              : PosterCard(
+                  item: item,
+                  width: width,
+                  onTap: () => LcbDetailScope.openOf(context, item),
+                );
+        }
         Widget? footer() => _loading
             ? SizedBox(
                 width: 20,

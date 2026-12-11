@@ -41,6 +41,45 @@ void main() {
       expect(channels.single.name, 'cdn.example');
       expect(channels.single.group, isNull);
     });
+
+    test('tvg-logo 落到频道上，供卡片画台标', () {
+      final channels = parseLiveChannels(
+        '#EXTM3U\n'
+        '#EXTINF:-1 tvg-logo="https://cdn.example/icon/CCTV1.png" '
+        'group-title="央视频道",CCTV1\n'
+        'https://cdn.example/cctv1.m3u8\n',
+      );
+      expect(channels.single.logo, 'https://cdn.example/icon/CCTV1.png');
+    });
+
+    test('同名频道的多条线路合并成一张卡，副标题记线路数', () {
+      final channels = parseLiveChannels(
+        '#EXTM3U\n'
+        '#EXTINF:-1 tvg-logo="https://cdn.example/i/CCTV1.png" '
+        'group-title="央视频道",CCTV1\n'
+        'https://cdn.example/a.m3u8\n'
+        '#EXTINF:-1 group-title="央视频道",CCTV1\n'
+        'https://cdn.example/b.m3u8\n',
+      );
+      expect(channels, hasLength(1));
+      expect(channels.single.lineCount, 2);
+      expect(channels.single.urls, [
+        'https://cdn.example/a.m3u8',
+        'https://cdn.example/b.m3u8',
+      ]);
+      // 第一条带的台标不能被第二条（无 logo）冲掉。
+      expect(channels.single.logo, 'https://cdn.example/i/CCTV1.png');
+    });
+
+    test('不同分组的同名频道仍然是两条', () {
+      final channels = parseLiveChannels(
+        '#EXTINF:-1 group-title="央视频道",CCTV4\n'
+        'https://cdn.example/a.m3u8\n'
+        '#EXTINF:-1 group-title="地方",CCTV4\n'
+        'https://cdn.example/b.m3u8\n',
+      );
+      expect(channels, hasLength(2));
+    });
   });
 
   group('LiveCatalogue.load', () {
@@ -64,10 +103,43 @@ void main() {
       final item = feed.sections.first.items.single;
       expect(item.title, '甲频道');
       expect(item.live, isTrue);
+      // 单线路不给「线路1」这种没意义的名字，选集面板显示「直播」。
+      expect(item.episodes, ['直播']);
       expect(item.playLines.single.episodes.single.url, 'https://cdn.example/a.m3u8');
       // 拷贝路径不能把直播标记丢掉，否则详情页换图后会按点播画进度条。
       expect(item.withPosterFrom(item).live, isTrue);
       expect(item.withDetail(title: '新标题').live, isTrue);
+    });
+
+    test('台标和多线路传到 MediaItem，详情页能逐条切换', () async {
+      final catalogue = LiveCatalogue(
+        fetch: (url) async => (
+          text: '#EXTM3U\n'
+              '#EXTINF:-1 tvg-logo="https://cdn.example/i/CCTV1.png" '
+              'group-title="央视频道",CCTV1\n'
+              'https://cdn.example/a.m3u8\n'
+              '#EXTINF:-1 group-title="央视频道",CCTV1\n'
+              'https://cdn.example/b.m3u8\n',
+          latencyMs: 8,
+          error: null,
+        ),
+      );
+      final feed = await catalogue.load(_source());
+      final item = feed.sections.single.items.single;
+
+      expect(item.image, 'https://cdn.example/i/CCTV1.png');
+      expect(item.subtitle, '2 条线路');
+      // 播放页选集面板读 episodes、起播读 PlayEpisode.label，两处要同源，
+      // 否则选集里两条线路都显示成「直播」。
+      expect(item.episodes, ['线路1', '线路2']);
+      expect(item.playLines.single.episodes.map((e) => e.label), [
+        '线路1',
+        '线路2',
+      ]);
+      expect(item.playLines.single.episodes.map((e) => e.url), [
+        'https://cdn.example/a.m3u8',
+        'https://cdn.example/b.m3u8',
+      ]);
     });
 
     test('一组的频道全部留下，不再截到 200 个', () async {

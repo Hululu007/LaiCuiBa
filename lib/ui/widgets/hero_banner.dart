@@ -389,6 +389,10 @@ class _HeroPoster extends StatelessWidget {
         seed: item.posterSeed,
         image: item.image,
         title: item.title,
+        // 直播台标和影视海报形态不同：横条台标用 cover 会被裁切放大，
+        // contain 完整居中才和原版一致。
+        fit: item.live == true ? BoxFit.contain : BoxFit.cover,
+        alignment: item.live == true ? Alignment.center : Alignment.topCenter,
         // The cached artwork already carries its own title lock-up, so the
         // overlay is only needed for the generated stand-in.
         showTitle: item.image == null,

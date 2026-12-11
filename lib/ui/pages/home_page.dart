@@ -14,6 +14,7 @@ import '../../services/source_catalogue.dart';
 import '../../services/store.dart';
 import '../widgets/hero_banner.dart';
 import '../widgets/l10n_text.dart';
+import '../widgets/live_card.dart';
 import '../widgets/media_card.dart';
 import '../widgets/rail.dart';
 import '../widgets/shell_bottom_nav.dart';
@@ -421,22 +422,47 @@ class _HomePageState extends State<HomePage> {
                           ),
                         ),
                         const SizedBox(height: 17),
-                        LcbRail(
-                          height: posterWidth * 1.5 + 10 + 20,
-                          artHeight: posterWidth * 1.5,
-                          cardWidth: posterWidth,
-                          gap: railGap,
-                          leading: pad,
-                          itemCount: sections[si].items.length,
-                          itemBuilder: (_, i) => PosterCard(
-                            item: sections[si].items[i],
-                            width: posterWidth,
-                            onTap: () => LcbDetailScope.openOf(
-                              context,
-                              sections[si].items[i],
-                            ),
-                          ),
-                        ),
+                        Builder(builder: (_) {
+                          // 直播分组用原版的横向台标卡，影视仍是 2:3 海报；
+                          // 一个分组里全是直播或全是点播，按第一条判定即可。
+                          final firstItem = sections[si].items.isEmpty
+                              ? null
+                              : sections[si].items.first;
+                          final live = firstItem != null && isLiveCard(firstItem);
+                          final artHeight = live
+                              ? LiveCard.artHeightFor(posterWidth)
+                              : posterWidth * 1.5;
+                          return LcbRail(
+                            height: live
+                                ? liveRailHeight(posterWidth)
+                                : posterWidth * 1.5 + 10 + 20,
+                            artHeight: artHeight,
+                            cardWidth: posterWidth,
+                            gap: railGap,
+                            leading: pad,
+                            itemCount: sections[si].items.length,
+                            itemBuilder: (_, i) {
+                              final item = sections[si].items[i];
+                              if (live) {
+                                return LiveCard(
+                                  item: item,
+                                  width: posterWidth,
+                                  // 直播没有详情页的意义（没有剧集/选集），
+                                  // 点卡片直接起播；item 自带 playLines，
+                                  // _playItem 不会再走一次详情补拉。
+                                  onTap: () =>
+                                      LcbPlayScope.playOf(context, item),
+                                );
+                              }
+                              return PosterCard(
+                                item: item,
+                                width: posterWidth,
+                                onTap: () =>
+                                    LcbDetailScope.openOf(context, item),
+                              );
+                            },
+                          );
+                        }),
                       ],
                     ],
                   ),

@@ -5,11 +5,14 @@ import 'package:flutter/material.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:lai_cui_ba/core/detail_nav.dart';
+import 'package:lai_cui_ba/core/nav.dart';
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/core/theme.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/grid_page.dart';
+import 'package:lai_cui_ba/ui/widgets/live_card.dart';
 
 import 'support/fake_py_host.dart';
 
@@ -94,10 +97,82 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('频道5'), findsOneWidget);
+    // 无封面频道封面区与标题各显示一次频道名，故 findsWidgets。
+    expect(find.text('频道5'), findsWidgets);
     expect(find.text('共 5 个频道'), findsOneWidget);
     // IPTV 分组没有站点分类， grid 不该把它的标题当 id 去问源。
     expect(fake.pages, isEmpty);
+  });
+
+  testWidgets('直播卡点击直接起播，不打开详情页', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final fake = _PagedHost();
+    final store = await storeWith(fake);
+    const channel = MediaItem(id: 'ch-live', title: '直播频道', live: true);
+
+    final played = <MediaItem>[];
+    final detailed = <MediaItem>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StoreScope(
+          store: store,
+          child: LcbDetailScope(
+            open: (item, {int? episodeIndex}) => detailed.add(item),
+            child: LcbPlayScope(
+              play: (item, {int? episodeIndex}) => played.add(item),
+              child: const GridPage(title: '卫视', typeId: '', items: [channel]),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // 卡片里「直播频道」出现两次（封面兜底字 + 标题），按卡片类型点。
+    await tester.tap(find.byType(LiveCard));
+    await tester.pump();
+
+    expect(played, [channel]);
+    expect(detailed, isEmpty);
+  });
+
+  testWidgets('影视卡点击仍走详情页，不起播', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final fake = _PagedHost();
+    final store = await storeWith(fake);
+    const film = MediaItem(id: 'vod-1', title: '影视片');
+
+    final played = <MediaItem>[];
+    final detailed = <MediaItem>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StoreScope(
+          store: store,
+          child: LcbDetailScope(
+            open: (item, {int? episodeIndex}) => detailed.add(item),
+            child: LcbPlayScope(
+              play: (item, {int? episodeIndex}) => played.add(item),
+              child: const GridPage(title: '电影', typeId: '', items: [film]),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('影视片'));
+    await tester.pump();
+
+    expect(detailed, [film]);
+    expect(played, isEmpty);
   });
 
   testWidgets('嵌在首页时网格沿首页 gutter，不贴边', (tester) async {

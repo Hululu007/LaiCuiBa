@@ -9,6 +9,8 @@ import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/detail_page.dart';
 import 'package:lai_cui_ba/ui/pages/grid_page.dart';
 import 'package:lai_cui_ba/ui/pages/home_page.dart';
+import 'package:lai_cui_ba/ui/widgets/live_card.dart';
+import 'package:lai_cui_ba/ui/widgets/media_card.dart';
 
 /// The live list's channels are the front page. A source can be detected as
 /// "9 个频道" on its card and still leave the home screen saying there is no
@@ -48,6 +50,9 @@ void main() {
     expect(find.text('还没有可用的来源'), findsNothing);
     expect(find.text('测试频道'), findsWidgets);
     expect(find.text('测试分组'), findsWidgets);
+    // 直播分组铺横向台标卡，不能退回影视的 2:3 海报卡。
+    expect(find.byType(LiveCard), findsWidgets);
+    expect(find.byType(PosterCard), findsNothing);
   });
 
   testWidgets('直播分组的查看全部打开整组频道网格', (tester) async {
@@ -92,10 +97,10 @@ void main() {
       tester.widget<GridPage>(find.byType(GridPage)).items,
       hasLength(230),
     );
-    // 点击网格里的频道仍走原有的详情/播放路径。
-    await tester.tap(find.text('频道1'));
-    await tester.pumpAndSettle();
-    expect(find.byType(DetailPage), findsOneWidget);
+    // 直播网格里的频道是 LiveCard（点它直接起播，不经详情页）——这条接线
+    // 由 grid_page_test 用 spy scope 钉住；这里只确认整组频道铺开且用直播卡。
+    expect(find.byType(LiveCard), findsWidgets);
+    expect(find.byType(DetailPage), findsNothing);
   });
 
   testWidgets('直播源拉不到列表时说明原因，不回落空态', (tester) async {
