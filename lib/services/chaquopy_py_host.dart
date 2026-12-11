@@ -1,7 +1,6 @@
 import 'dart:convert';
 
-import 'package:jni/jni.dart';
-
+import 'jni_bridge.dart';
 import 'source_host.dart';
 
 /// In-process Python host for Android.
@@ -82,6 +81,7 @@ class ChaquopyPyHost extends SourceHost {
     required String method,
     String ext = '',
     List<Object?> args = const [],
+    Duration? timeout,
   }) async {
     final reply = await _dispatch('call', {
       'key': key,
@@ -89,7 +89,7 @@ class ChaquopyPyHost extends SourceHost {
       'ext': ext,
       'method': method,
       'args': jsonEncode(args),
-    });
+    }, timeout: timeout);
     final result = reply['result'];
     return result is String ? result : (result == null ? '' : '$result');
   }
@@ -156,21 +156,7 @@ class ChaquopyPyHost extends SourceHost {
   }
 }
 
-/// Calls the Java bridge through `dart_lang.jni`. Only safe on Android: the
-/// Windows build never constructs a [ChaquopyPyHost].
-Future<String> jniExec(String request) async {
-  final bridge = JClass.forName('app/laicuiba/chaquo/PyBridge');
-  final jRequest = request.toJString();
-  try {
-    const signature = '(Ljava/lang/String;)Ljava/lang/String;';
-    final result = bridge.staticMethodId('exec', signature).call(
-          bridge,
-          JString.type,
-          [jRequest],
-        );
-    return result.toDartString(releaseOriginal: true);
-  } finally {
-    jRequest.release();
-    bridge.release();
-  }
-}
+/// Calls the Java bridge on a background isolate so the synchronous JNI call
+/// never blocks the UI. Only safe on Android: Windows never builds this host.
+Future<String> jniExec(String request) =>
+    callJniBridge('app/laicuiba/chaquo/PyBridge', request);

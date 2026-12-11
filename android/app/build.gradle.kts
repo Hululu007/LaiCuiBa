@@ -102,6 +102,14 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+            // The Python bridge is referenced only by name from Dart. Keep it
+            // through R8 instead of shipping a release APK that silently loses
+            // its Python runtime while debug still works.
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }
