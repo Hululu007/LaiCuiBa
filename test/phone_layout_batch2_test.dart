@@ -134,4 +134,36 @@ void main() {
     // empty gutter on each side of a phone.
     expect(tester.getSize(card).width, 411 - 32);
   });
+
+  testWidgets('轮播项变少后旧索引不再越界', (tester) async {
+    _phone(tester);
+    Widget banner(List<MediaItem> items) => MaterialApp(
+      home: Scaffold(body: HeroBanner(items: items)),
+    );
+    final four = [
+      _item('a', '第一部'),
+      _item('b', '第二部'),
+      _item('c', '第三部'),
+      _item('d', '第四部'),
+    ];
+    await tester.pumpWidget(banner(four));
+    await tester.pump();
+
+    // 滑到最后一格（_index = 3），此时 State 记住的是旧位置。
+    final rect = tester.getRect(find.byType(HeroBanner));
+    final start = Offset(rect.center.dx, rect.top + 8);
+    for (var i = 0; i < 3; i++) {
+      await tester.flingFrom(start, const Offset(-160, 0), 1200);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('第四部'), findsOneWidget);
+
+    // 热重载/数据刷新后源返回的片单变短：items 只剩 3 个，_index 仍是 3。
+    await tester.pumpWidget(banner(four.sublist(0, 3)));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('第三部'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox()); // flush the 7s autoplay timer
+  });
 }

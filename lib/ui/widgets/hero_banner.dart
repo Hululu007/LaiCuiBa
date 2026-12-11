@@ -45,11 +45,21 @@ class _HeroBannerState extends State<HeroBanner> {
     _startAutoPlay();
   }
 
+  /// The item list is rebuilt on every hot reload / feed refresh and can
+  /// shrink between frames. `_index` lives in the State and survives that
+  /// rebuild, so it may point past the new list — clamp at the point of use
+  /// rather than assume the two stay in sync.
+  int get _safeIndex {
+    final length = widget.items.length;
+    if (length == 0) return 0;
+    return _index < 0 ? 0 : (_index >= length ? length - 1 : _index);
+  }
+
   void _startAutoPlay() {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 7), (_) {
-      if (!mounted) return;
-      setState(() => _index = (_index + 1) % widget.items.length);
+      if (!mounted || widget.items.isEmpty) return;
+      setState(() => _index = (_safeIndex + 1) % widget.items.length);
     });
   }
 
@@ -73,17 +83,18 @@ class _HeroBannerState extends State<HeroBanner> {
     if (velocity.abs() < 120) return;
     // Drag left (negative velocity) shows the next item, like a gallery.
     final step = velocity < 0 ? 1 : -1;
-    _goTo((_index + step + widget.items.length) % widget.items.length);
+    _goTo((_safeIndex + step + widget.items.length) % widget.items.length);
   }
 
   @override
   Widget build(BuildContext context) {
-    final item = widget.items[_index];
+    final index = _safeIndex;
+    final item = widget.items[index];
 
     return LayoutBuilder(
       builder: (context, constraints) {
         if (shellUsesBottomNav(constraints.maxWidth)) {
-          return _phoneHero(context, item, constraints.maxWidth);
+          return _phoneHero(context, item, index, constraints.maxWidth);
         }
         final height = _heroHeight(constraints.maxWidth, context);
 
@@ -186,7 +197,7 @@ class _HeroBannerState extends State<HeroBanner> {
                       children: [
                         for (var i = 0; i < widget.items.length; i++)
                           _Dot(
-                            active: i == _index,
+                            active: i == index,
                             onTap: () => _goTo(i),
                             activeColor: widget.adaptiveColor
                                 ? PosterPalette.of(item.posterSeed).accent
@@ -208,7 +219,12 @@ class _HeroBannerState extends State<HeroBanner> {
   /// and shows a lone poster in a wide dark band. Keep the same carousel, but
   /// lay it out as a real banner: cover on the left, title/actions on the
   /// right, dots at the bottom.
-  Widget _phoneHero(BuildContext context, MediaItem item, double width) {
+  Widget _phoneHero(
+    BuildContext context,
+    MediaItem item,
+    int index,
+    double width,
+  ) {
     final height = (width * 0.42).clamp(154.0, 190.0);
     final posterHeight = height - 30;
     return SizedBox(
@@ -337,7 +353,7 @@ class _HeroBannerState extends State<HeroBanner> {
                     children: [
                       for (var i = 0; i < widget.items.length; i++)
                         _Dot(
-                          active: i == _index,
+                          active: i == index,
                           onTap: () => _goTo(i),
                           activeColor: widget.adaptiveColor
                               ? PosterPalette.of(item.posterSeed).accent
