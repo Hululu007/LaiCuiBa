@@ -4,15 +4,27 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/models/models.dart';
+import 'package:lai_cui_ba/services/image_disk_cache.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/detail_page.dart';
 import 'package:lai_cui_ba/ui/widgets/poster_art.dart';
 
 /// 真实猫源给的是 `vod_pic` 网络地址。详情页以前用 Image.asset 画它，
 /// 于是首页「继续观看」卡片有封面、点进详情却是一块灰底。
-/// 海报位和模糊背景都必须走 PosterArt（内部按 http(s) 选 Image.network）。
+/// 海报位和模糊背景都必须走 PosterArt（网络地址交给磁盘缓存 / 网络图）。
 void main() {
-  testWidgets('详情页把网络 vod_pic 当网络图渲染', (tester) async {
+  setUp(() {
+    ImageDiskCache.testFetcher = (_, _) async => null;
+    ImageDiskCache.testDirectory = null;
+    ImageDiskCache.resetForTesting();
+  });
+  tearDown(() {
+    ImageDiskCache.testFetcher = null;
+    ImageDiskCache.testDirectory = null;
+    ImageDiskCache.resetForTesting();
+  });
+
+  testWidgets('详情页把网络 vod_pic 交给 PosterArt 而非本地资源', (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -40,11 +52,6 @@ void main() {
 
     expect(find.byType(PosterArt), findsNWidgets(2));
     final images = tester.widgetList<Image>(find.byType(Image)).toList();
-    expect(
-      images.where((i) => i.image is NetworkImage).length,
-      greaterThanOrEqualTo(1),
-      reason: '详情页必须让 Image.network 拿到真实 vod_pic',
-    );
     expect(
       images.where((i) => i.image is AssetImage),
       isEmpty,

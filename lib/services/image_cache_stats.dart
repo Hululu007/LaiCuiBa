@@ -1,18 +1,33 @@
 import 'package:flutter/painting.dart' show PaintingBinding;
 
-/// 网络海报/头像走的是 Flutter 的进程内图片缓存（`Image.network`），不是磁盘
-/// 文件。「清除图片缓存」因此读真正的 imageCache，而不是摆一个假的 0 KB。
+import 'image_disk_cache.dart';
+
+/// 图片缓存占用 = Flutter 进程内 imageCache + 海报磁盘缓存。
+///
+/// 网络海报先落到磁盘缓存（`ImageDiskCache`，对应原版 `libCachedImageData`），
+/// 再以文件形式显示，所以设置页统计与清除都要同时覆盖这两层，否则「清除」
+/// 后海报仍从磁盘读出，用户看不到任何变化。
 class ImageCacheStats {
-  int get bytes => PaintingBinding.instance.imageCache.currentSizeBytes;
+  final ImageDiskCache disk;
 
-  int get count => PaintingBinding.instance.imageCache.currentSize;
+  ImageCacheStats({ImageDiskCache? disk}) : disk = disk ?? ImageDiskCache.instance;
 
-  /// 清掉已完成和正在使用的图片，返回清理前占用的字节数用于提示。
+  int get memoryBytes => PaintingBinding.instance.imageCache.currentSizeBytes;
+  int get memoryCount => PaintingBinding.instance.imageCache.currentSize;
+
+  int get diskBytes => disk.stats().bytes;
+  int get diskCount => disk.stats().files;
+
+  int get bytes => memoryBytes + diskBytes;
+  int get count => memoryCount + diskCount;
+
+  /// 清掉内存与磁盘两层，返回清理前占用的字节数用于提示。
   int clear() {
     final before = bytes;
     final cache = PaintingBinding.instance.imageCache;
     cache.clear();
     cache.clearLiveImages();
+    disk.clear();
     return before;
   }
 }

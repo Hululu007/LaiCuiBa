@@ -10,6 +10,7 @@ import 'package:lai_cui_ba/core/nav.dart';
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/core/theme.dart';
 import 'package:lai_cui_ba/models/models.dart';
+import 'package:lai_cui_ba/services/image_disk_cache.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/grid_page.dart';
 import 'package:lai_cui_ba/ui/widgets/live_card.dart';
@@ -21,6 +22,17 @@ import 'support/fake_py_host.dart';
 /// 一组测分页真的按 page 请求、并且到底就停；一组测第一页失败时说清楚而不是
 /// 摆一个空网格。
 void main() {
+  setUp(() {
+    ImageDiskCache.testFetcher = (_, _) async => null;
+    ImageDiskCache.testDirectory = null;
+    ImageDiskCache.resetForTesting();
+  });
+  tearDown(() {
+    ImageDiskCache.testFetcher = null;
+    ImageDiskCache.testDirectory = null;
+    ImageDiskCache.resetForTesting();
+  });
+
   Future<AppStore> storeWith(FakePyHost host, {String homeSite = 'a'}) async {
     SharedPreferences.setMockInitialValues({});
     final store = await AppStore.load();

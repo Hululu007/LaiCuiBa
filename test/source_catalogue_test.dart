@@ -225,8 +225,8 @@ void main() {
       expect(feed.ok, isTrue, reason: feed.error);
       expect(
         feed.sections.map((s) => s.title).toList(),
-        ['电影', '剧集', '综艺', '动漫', '短剧', 'AI漫剧', '少儿'],
-        reason: '源声明的七个分类都应渲染，不能只留前五个',
+        ['热门推荐', '电影', '剧集', '综艺', '动漫', '短剧', 'AI漫剧', '少儿'],
+        reason: '源声明的七个分类都应渲染，且空 tid 的推荐位排在前面',
       );
       expect(SourceCatalogue.maxSections, greaterThanOrEqualTo(7));
     });

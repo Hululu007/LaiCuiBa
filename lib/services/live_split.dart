@@ -11,6 +11,13 @@ import 'site_parser.dart';
 /// Ids are derived from the parent source id and the entry index so a
 /// re-check can find and refresh them instead of duplicating them. The group
 /// name matches 原版's 「饭太硬 直播」; the card itself shows the playlist name.
+/// For a ZIP package the parent's group is the package name (小虎斑), not the
+/// config file name (tvbox), so the live card lands in 「小虎斑 直播」.
+String liveGroupBase(String name, String groupName) {
+  final group = groupName.trim();
+  return group.isEmpty ? name.trim() : group;
+}
+
 List<SourceInfo> liveSourcesFrom(
   List<LiveEntry> entries, {
   required String parentId,
@@ -39,3 +46,9 @@ List<SourceInfo> liveSourcesFrom(
 /// Stable id of the live card the [index]-th playlist of [parentId] becomes.
 /// Exposed so the import path can recognise sources it created earlier.
 String liveSourceId(String parentId, int index) => '${parentId}_live_$index';
+
+/// Parent id encoded in a live card id, or null for a standalone live source.
+String? liveParentIdOf(String id) {
+  final match = RegExp(r'^(.*)_live_(\d+)$').firstMatch(id);
+  return match?.group(1);
+}

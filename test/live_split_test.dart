@@ -4,6 +4,12 @@ import 'package:lai_cui_ba/services/site_parser.dart';
 import 'package:lai_cui_ba/services/live_split.dart';
 
 void main() {
+  test('live group base prefers the package group over the config file name', () {
+    expect(liveGroupBase('tvbox', '小虎斑'), '小虎斑');
+    expect(liveGroupBase('饭太硬', ''), '饭太硬');
+    expect(liveGroupBase('  ', '  '), '');
+  });
+
   group('liveSourcesFrom', () {
     test('one 直播 card per playlist, grouped under the parent name', () {
       final lives = [

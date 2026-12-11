@@ -82,7 +82,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('删除“豆儿猫源”？'), findsOneWidget);
-    expect(find.text('只会移除这条配置，不影响服务器上的内容。'), findsOneWidget);
+    expect(find.text('会一并移除这条配置拆分出的直播，不影响服务器上的内容。'), findsOneWidget);
     expect(find.text('删除资源'), findsNothing);
     expect(find.text('收藏和历史不受影响'), findsNothing);
     expect(dialogButton('取消'), findsOneWidget);
@@ -129,7 +129,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('删除选中的 2 个资源？'), findsOneWidget);
-    expect(find.text('只会移除这些配置，不影响服务器上的内容。'), findsOneWidget);
+    expect(find.text('会一并移除这些配置拆分出的直播，不影响服务器上的内容。'), findsOneWidget);
     expect(find.text('删除 2 个'), findsNothing);
     expect(dialogButton('取消'), findsOneWidget);
     expect(dialogButton('删除'), findsOneWidget);

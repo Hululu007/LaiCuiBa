@@ -182,14 +182,43 @@ class SourceCatalogue {
         error: '首页加载失败：${picked.name} ${home.error ?? '没有答上来'}',
       );
     }
+    // 1.1.9 also asks the site for its untyped (`tid: ''`) recommendation
+    // list and calls that rail 热门推荐. It is not declared in `class`, and
+    // its first few titles are the banners -- that is why the original's top
+    // row and carousel show 后会友期/云初令 while a category-only feed starts
+    // at 热门电影. Start it now so the extra rail costs no extra round-trip.
+    final recommendation = _attempt(
+      () => session.category(
+        sourceId: source.id,
+        md5Url: md5Url,
+        site: picked,
+        tid: '',
+      ),
+    );
+
     if (classes.isEmpty) {
-      // The site answered; it just has no recommendation to give. That is not
-      // a failure to reach it, so it reads as an empty catalogue with the
-      // original's advice rather than as an error.
+      final recommended = (await recommendation).value?.items ?? const [];
+      if (recommended.isEmpty) {
+        // The site answered; it just has no recommendation to give. That is
+        // not a failure to reach it, so it reads as an empty catalogue with
+        // the original's advice rather than as an error.
+        return CatalogueFeed(
+          sections: const [],
+          siteName: picked.name,
+          note: noContent,
+        );
+      }
       return CatalogueFeed(
-        sections: const [],
+        sections: [
+          HomeSection(
+            title: '热门推荐',
+            items: recommended
+                .take(maxItemsPerSection)
+                .map((item) => item.withSiteKey(picked.key))
+                .toList(growable: false),
+          ),
+        ],
         siteName: picked.name,
-        note: noContent,
       );
     }
 
@@ -210,6 +239,20 @@ class SourceCatalogue {
     ]);
 
     final sections = <HomeSection>[];
+    final recommended = (await recommendation).value?.items ?? const [];
+    if (recommended.isNotEmpty &&
+        !rails.any((category) => category.name == '热门推荐')) {
+      sections.add(
+        HomeSection(
+          title: '热门推荐',
+          items: recommended
+              .take(maxItemsPerSection)
+              .map((item) => item.withSiteKey(picked.key))
+              .toList(growable: false),
+          typeId: '',
+        ),
+      );
+    }
     for (var i = 0; i < rails.length; i++) {
       final page = pages[i].value;
       if (page == null) continue;

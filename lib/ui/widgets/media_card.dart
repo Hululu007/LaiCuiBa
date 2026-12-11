@@ -30,14 +30,20 @@ class SectionHeader extends StatelessWidget {
         // Measured ink height 18-19px for both 继续观看 and 电影, and the 电影
         // run is 35x18 — a 18px bold 微软雅黑 exactly, not the serif the hero
         // headline uses.
-        Text(
-          title,
-          style: TextStyle(
-            fontFamily: LcbText.body,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: LcbColors.text,
-            height: 1.15,
+        // A long section name must not push the "查看全部" affordance off a
+        // narrow (bottom-nav) layout; keep the row inside its constraints.
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontFamily: LcbText.body,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: LcbColors.text,
+              height: 1.15,
+            ),
           ),
         ),
         const Spacer(),

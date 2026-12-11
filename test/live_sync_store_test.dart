@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -10,6 +12,94 @@ List<SourceInfo> liveCards(AppStore store) =>
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('existing live cards follow the parent package group on load', () async {
+    const parent = SourceInfo(
+      id: 'parent',
+      type: 'tvbox',
+      name: 'tvbox',
+      url: '',
+      groupName: '小虎斑',
+    );
+    const live = SourceInfo(
+      id: 'parent_live_0',
+      type: 'live',
+      name: '钵钵鸡(四网通用)',
+      url: 'http://x/live.m3u',
+      groupName: 'tvbox 直播',
+    );
+    SharedPreferences.setMockInitialValues({
+      'flutter.sources': jsonEncode([parent.toJson(), live.toJson()]),
+    });
+    final store = await AppStore.load();
+    expect(
+      store.sources.firstWhere((s) => s.id == 'parent_live_0').groupName,
+      '小虎斑 直播',
+    );
+  });
+
+  test('deleting the parent takes its live cards with it', () async {
+    final store = await AppStore.load();
+    await store.addSource(const SourceInfo(
+      id: 'parent',
+      type: 'tvbox',
+      name: 'tvbox',
+      url: '',
+      groupName: '小虎斑',
+    ));
+    await store.syncLiveSources('parent', '小虎斑', const [
+      LiveEntry(name: 'A', url: 'http://a/x'),
+      LiveEntry(name: 'B', url: 'http://b/y'),
+    ]);
+    await store.selectSource('parent_live_0');
+
+    await store.removeSource('parent');
+
+    expect(store.sources, isEmpty);
+    expect(store.currentSource, isNull);
+  });
+
+  test('bulk delete cascades live cards of the ticked parents only', () async {
+    final store = await AppStore.load();
+    for (final id in ['p1', 'p2']) {
+      await store.addSource(SourceInfo(
+        id: id,
+        type: 'tvbox',
+        name: id,
+        url: '',
+      ));
+      await store.syncLiveSources(
+        id,
+        id,
+        const [LiveEntry(name: 'A', url: 'http://a/x')],
+      );
+    }
+
+    await store.removeSources(['p1']);
+
+    expect(store.sources.map((s) => s.id).toList(), ['p2', 'p2_live_0']);
+  });
+
+  test('deleting one live card leaves the parent and its sibling', () async {
+    final store = await AppStore.load();
+    await store.addSource(const SourceInfo(
+      id: 'parent',
+      type: 'tvbox',
+      name: 'tvbox',
+      url: '',
+    ));
+    await store.syncLiveSources('parent', '小虎斑', const [
+      LiveEntry(name: 'A', url: 'http://a/x'),
+      LiveEntry(name: 'B', url: 'http://b/y'),
+    ]);
+
+    await store.removeSource('parent_live_0');
+
+    expect(store.sources.map((s) => s.id).toList(), [
+      'parent',
+      'parent_live_1',
+    ]);
+  });
 
   test('syncLiveSources creates one card per playlist', () async {
     final store = await AppStore.load();

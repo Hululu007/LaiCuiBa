@@ -331,6 +331,10 @@ class AppStore extends ChangeNotifier {
     // Give those sources their true identity so the stored type matches what
     // the runtime actually does; every other source keeps its chosen type.
     final typesFixed = _migrateSourceTypes(sources);
+    // Live cards from a config used the config file name (tvbox) as their
+    // group instead of the package name (小虎斑). Repair stored rows so they
+    // join the same group as the VOD source without a re-import.
+    final liveGroupsFixed = _migrateLiveGroupNames(sources);
 
     var current = prefs.getString(_kCurrent);
     if (current != null && current.length >= 2 && current.startsWith('"')) {
@@ -395,7 +399,7 @@ class AppStore extends ChangeNotifier {
         jsonEncode(favorites.map((e) => e.toJson()).toList()),
       );
       await prefs.setBool(_kSeeded, true);
-    } else if (bundledSourceRemoved || typesFixed) {
+    } else if (bundledSourceRemoved || typesFixed || liveGroupsFixed) {
       await prefs.setString(
         _kSources,
         jsonEncode(sources.map((e) => e.toJson()).toList()),
@@ -3104,6 +3108,28 @@ class AppStore extends ChangeNotifier {
     return source.id;
   }
 
+  /// Repairs live cards whose stored group came from the config file name
+  /// (`tvbox 直播`) rather than the parent source's package group (`小虎斑`).
+  /// Ids still carry the parent id (`<parent>_live_<index>`), so the right
+  /// group can be derived without touching standalone live subscriptions.
+  static bool _migrateLiveGroupNames(List<SourceInfo> sources) {
+    final byId = {for (final source in sources) source.id: source};
+    var changed = false;
+    for (var index = 0; index < sources.length; index++) {
+      final source = sources[index];
+      if (source.type != 'live') continue;
+      final parentId = liveParentIdOf(source.id);
+      if (parentId == null) continue;
+      final parent = byId[parentId];
+      if (parent == null) continue;
+      final group = '${liveGroupBase(parent.name, parent.groupName)} 直播';
+      if (source.groupName == group) continue;
+      sources[index] = source.copyWith(groupName: group);
+      changed = true;
+    }
+    return changed;
+  }
+
   /// Creates (or refreshes) the 直播 cards declared in a config's `lives`.
   ///
   /// Ids are stable (`<parent>_live_<index>`), so re-checking a source updates
@@ -3156,15 +3182,33 @@ class AppStore extends ChangeNotifier {
     await _persistSources();    notifyListeners();
   }
 
-  /// Removes a source. When it was the active one the next source (or nothing)
-  /// takes over, so [currentSource] never points at a missing id.
+  /// Live cards split from a config carry `<parent>_live_<index>` ids. When a
+  /// parent is deleted its children go with it; deleting a live card on its
+  /// own leaves the parent and its siblings alone.
+  Set<String> _liveChildrenOf(Iterable<String> parentIds) {
+    final parents = parentIds.toSet();
+    final out = <String>{};
+    for (final source in _sources) {
+      final parentId = liveParentIdOf(source.id);
+      if (parentId != null && parents.contains(parentId)) {
+        out.add(source.id);
+      }
+    }
+    return out;
+  }
+
+  /// Removes a source (and the live cards split from it). When the active one
+  /// is gone the next source (or nothing) takes over, so [currentSource] never
+  /// points at a missing id.
   Future<void> removeSource(String id) async {
-    final index = _sources.indexWhere((source) => source.id == id);
-    if (index < 0) return;
-    _sources.removeAt(index);
-    homeFeed.drop(id);
-    detailCache.drop(id);
-    if (_current == id) {
+    if (!_sources.any((source) => source.id == id)) return;
+    final gone = _liveChildrenOf([id])..add(id);
+    _sources.removeWhere((source) => gone.contains(source.id));
+    for (final removed in gone) {
+      homeFeed.drop(removed);
+      detailCache.drop(removed);
+    }
+    if (_current == null || gone.contains(_current)) {
       _current = _sources.isNotEmpty ? _sources.first.id : null;
       await _prefs.setString(_kCurrent, jsonEncode(_current));
     }
@@ -3173,11 +3217,12 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Removes several sources in one step, the way 勾选要删除的资源 does.
+  /// Parents also take their split live cards with them.
   ///
   /// One persist and one notify: removing them one by one would rebuild the
   /// list once per card and flash the page while the checkboxes are still up.
   Future<void> removeSources(Iterable<String> ids) async {
-    final gone = ids.toSet();
+    final gone = _liveChildrenOf(ids)..addAll(ids);
     if (gone.isEmpty) return;
     _sources.removeWhere((source) => gone.contains(source.id));
     for (final id in gone) {

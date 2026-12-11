@@ -9,6 +9,7 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/config_fetcher.dart';
+import '../../services/live_split.dart';
 import '../../services/script_runtime.dart';
 import '../../services/site_parser.dart';
 import '../../services/site_probe.dart';
@@ -141,7 +142,11 @@ Future<SourceInfo> _adoptFetchedSites(
   // source. Keep those in sync on every check; ids are stable so a re-check
   // refreshes instead of duplicating them.
   if (fetched.lives.isNotEmpty) {
-    await store.syncLiveSources(source.id, source.name, fetched.lives);
+    await store.syncLiveSources(
+      source.id,
+      liveGroupBase(source.name, source.groupName),
+      fetched.lives,
+    );
   }
   return updated;
 }
@@ -271,7 +276,11 @@ Future<({String line, bool ok})> probeSourceQuietly(
     ),
   );
   if (result.lives.isNotEmpty) {
-    await store.syncLiveSources(source.id, source.name, result.lives);
+    await store.syncLiveSources(
+      source.id,
+      liveGroupBase(source.name, source.groupName),
+      result.lives,
+    );
   }
   return (
     line: '${source.name}：${result.sites.length} 个站点，${result.latencyMs} ms',
@@ -1747,7 +1756,7 @@ class _DeleteSourceDialog extends StatelessWidget {
     final store = StoreScope.of(context);
     return _DeleteConfirmDialog(
       title: '删除“${source.name}”？',
-      message: '只会移除这条配置，不影响服务器上的内容。',
+      message: '会一并移除这条配置拆分出的直播，不影响服务器上的内容。',
       onConfirm: () async {
         await store.removeSource(source.id);
         if (!context.mounted) return;
@@ -1772,7 +1781,7 @@ class _DeleteSourcesDialog extends StatelessWidget {
     ];
     return _DeleteConfirmDialog(
       title: '删除选中的 ${picked.length} 个资源？',
-      message: '只会移除这些配置，不影响服务器上的内容。',
+      message: '会一并移除这些配置拆分出的直播，不影响服务器上的内容。',
       onConfirm: () async => Navigator.of(context).pop(true),
     );
   }
