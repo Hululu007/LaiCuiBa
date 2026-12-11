@@ -19,12 +19,14 @@ import 'remote_focusable.dart';
 /// 原版没有「轨道」按钮，也没有片头胶囊；这两件事分别放在画面面板和右键进度条里。
 /// 弹幕开关也已从底栏拿掉：横屏时长显示到 `01:31:00` 这种带时分秒的长串后，
 /// 多一个按钮就会把滚动栏最边上的图标挤出可视区；弹幕仍由设置页配置、播放页渲染。
+/// 缓冲转圈同样不画：media_kit 的 buffering 事件在部分源上播放全程都报 true，
+/// 一圈转个不停还把右侧滚动栏里的字幕键挤出可视区。播放/暂停键与进度条已经
+/// 是足够的播放态反馈，诊断面板仍会记录原始 buffering 值。不要再加回来。
 /// 竖屏按「只留常用」收起：上一集、投屏、比例、画面、信息不显示；桌面端保持原版一排。
 class PlayerBar extends StatelessWidget {
   const PlayerBar({
     super.key,
     required this.playing,
-    required this.buffering,
     required this.position,
     required this.duration,
     this.live = false,
@@ -69,7 +71,6 @@ class PlayerBar extends StatelessWidget {
   });
 
   final bool playing;
-  final bool buffering;
   final Duration position;
   final Duration duration;
 
@@ -294,17 +295,6 @@ class PlayerBar extends StatelessWidget {
                             icon: Icons.skip_next,
                             onTap: onNext,
                             compact: phone,
-                          ),
-                        ],
-                        if (buffering) ...[
-                          const SizedBox(width: 8),
-                          const SizedBox(
-                            width: 13,
-                            height: 13,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white70,
-                            ),
                           ),
                         ],
                       ],

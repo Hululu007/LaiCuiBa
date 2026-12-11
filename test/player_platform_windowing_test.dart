@@ -27,7 +27,6 @@ Widget _wrap(Widget child) => MaterialApp(
 
 PlayerBar _bar({VoidCallback? onMiniWindow}) => PlayerBar(
   playing: true,
-  buffering: false,
   position: const Duration(minutes: 2, seconds: 25),
   duration: const Duration(minutes: 49),
   rate: 1.0,

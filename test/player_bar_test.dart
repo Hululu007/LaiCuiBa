@@ -43,7 +43,6 @@ PlayerBar _bar({
   Duration? duration,
 }) => PlayerBar(
   playing: true,
-  buffering: false,
   position: position ?? const Duration(minutes: 2, seconds: 25),
   duration: duration ?? const Duration(minutes: 49),
   live: live,
@@ -100,7 +99,31 @@ void main() {
     // 弹幕开关已从底栏拿掉，横屏长时长下不再挤掉别的按钮。
     expect(find.text('弹幕'), findsNothing);
     expect(find.byKey(const ValueKey('player-danmaku')), findsNothing);
+    // 缓冲转圈已移除：它在部分源上播放全程都转，还挤掉右侧滚动栏的图标。
+    expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.text('02:25 / 49:00'), findsOneWidget);
+  });
+
+  testWidgets('手机上字幕键完整可见，不会被转圈挤出可视区', (tester) async {
+    await _phone(tester);
+    await tester.pumpWidget(
+      _wrap(
+        _bar(
+          iconMode: true,
+          position: const Duration(minutes: 35, seconds: 40),
+          duration: const Duration(hours: 1, minutes: 52, seconds: 10),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    final subtitle = tester.getRect(find.byKey(const ValueKey('player-subtitle')));
+    final screen = tester.view.physicalSize;
+    expect(subtitle.right, lessThanOrEqualTo(screen.width),
+        reason: '字幕键不能跑到屏幕外');
+    expect(subtitle.left, greaterThanOrEqualTo(0),
+        reason: '字幕键不能被裁到屏幕左边');
   });
 
   testWidgets('时长从 00 加载成 01:31:00 后，按钮栏位置纹丝不动', (tester) async {

@@ -2075,6 +2075,25 @@ class _PlayerPageState extends State<PlayerPage> {
               ),
             ),
           ),
+          // 缓冲指示放在画面正中央，不再占底栏宽度——底栏那一圈曾被滚动栏
+          // 挤到可视区外，连字幕键一起挡掉。失败态 (_openError) 交给下面的
+          // PlaybackErrorOverlay 独占中央，不叠转圈。IgnorePointer 保证它
+          // 不吃点击和手势。
+          if (_buffering && _openError == null)
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: Center(
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 3,
+                      color: Colors.white70,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           // 弹幕压在画面上、控制条之下：开关关掉或者没要到时这一层根本不存在，
           // 不留一个透明的空壳在上面对着手势层捣乱。
           if (_danmakuOn && _danmaku.isNotEmpty)
@@ -2393,7 +2412,6 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
           PlayerBar(
             playing: _playing,
-            buffering: _buffering,
             position: _position,
             duration: _duration,
             live: widget.isLive,
