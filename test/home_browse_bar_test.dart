@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/core/theme.dart';
 import 'package:lai_cui_ba/main.dart';
+import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/spider_client.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/widgets/browse_dialog.dart';
@@ -207,5 +208,47 @@ void main() {
       ),
     );
     expect(idleIcon.color, LcbColors.text);
+  });
+
+  testWidgets('直播源隐藏 ⊞ 分类入口，切回点播源后恢复', (tester) async {
+    tester.view.physicalSize = const Size(1920, 1040);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final store = await AppStore.load();
+    store.liveTextStub = (url) async => (
+          text: '#EXTM3U\n#EXTINF:-1,测试频道\nhttps://cdn.example/live/t.m3u8\n',
+          latencyMs: 10,
+          error: null,
+        );
+    final liveId = await store.addSource(
+      const SourceInfo(
+        id: 'live-browse',
+        type: 'live',
+        name: '测试直播',
+        url: 'https://example.com/live.m3u',
+      ),
+    );
+    await store.selectSource(liveId);
+
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+
+    // 直播源没有站点分类/筛选，⊞ 入口不该出现，免得点开只报「没有答上来」。
+    expect(find.byKey(const ValueKey('home-category-button')), findsNothing);
+
+    // 反证：切回点播源后入口恢复，隐藏只针对直播源。
+    final vodId = await store.addSource(
+      const SourceInfo(
+        id: 'cat-browse',
+        type: 'cat',
+        name: '点播源',
+        url: 'https://example.com/spider.js',
+      ),
+    );
+    await store.selectSource(vodId);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-category-button')), findsOneWidget);
   });
 }

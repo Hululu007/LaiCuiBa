@@ -970,11 +970,15 @@ class _ShellState extends State<Shell> {
         // in place of the rails, matching 1.1.9's layout.
         if (custom != null) return CustomHomePage(pageId: custom.id);
         final gutter = LcbMetrics.pagePaddingFor(MediaQuery.sizeOf(context).width);
+        // 直播源没有站点分类/筛选（browseHome 只认 CMS/脚本/猫源），给它留
+        // 分类栏只会报「没有答上来」。源切换后这里会重建，残留的展开态/选择
+        // 也一并忽略，直播频道直接从首页分组 rail 浏览。
+        final canBrowse = !_store.hasLiveHome;
         return HomePage(
-          browseBar: _homeBrowseOpen
+          browseBar: canBrowse && _homeBrowseOpen
               ? HomeBrowseBar(selection: choice, onPick: _onHomeBrowsePick)
               : null,
-          inlineContent: choice == null
+          inlineContent: !canBrowse || choice == null
               ? null
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1745,7 +1749,10 @@ class _HeaderContent extends StatelessWidget {
         return ListenableBuilder(
           listenable: StoreScope.of(context),
           builder: (context, _) {
-            final settings = StoreScope.of(context).settings;
+            final store = StoreScope.of(context);
+            final settings = store.settings;
+            // 直播源没有分类/筛选，隐藏 ⊞ 入口，免得点开只报「没有答上来」。
+            final canBrowse = !store.hasLiveHome;
             // 「首页布局」的三个开关只隐藏入口，不改能力：资源/平台仍可从
             // 资源页切换，分类仍可从资源页进入。第一个可见入口前留 16px。
             var firstChip = true;
@@ -1795,7 +1802,7 @@ class _HeaderContent extends StatelessWidget {
                       ),
                     ),
                   ],
-                  if (settings.homeCategoryButton) ...[
+                  if (settings.homeCategoryButton && canBrowse) ...[
                     gap(),
                     KeyedSubtree(
                       key: const ValueKey('home-category-button'),
@@ -1843,7 +1850,7 @@ class _HeaderContent extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (settings.homeCategoryButton && !compact) ...[
+                if (settings.homeCategoryButton && canBrowse && !compact) ...[
                   gap(),
                   KeyedSubtree(
                     key: const ValueKey('home-category-button'),
