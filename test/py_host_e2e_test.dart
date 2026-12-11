@@ -75,6 +75,25 @@ void main() {
       expect(json['pagecount'], 5);
     });
 
+    test('并行请求不会互相挤掉 stdin（首页多个分类同时取）', () async {
+      // 首页把多个分类放进 Future.wait；宿主如果让写操作重叠，后来的请求会
+      // 报 StreamSink is bound to a stream，那几个分类就静默消失了。
+      final replies = await Future.wait([
+        for (var i = 0; i < 6; i++)
+          host!.call(
+            key: key,
+            path: sourcePath,
+            method: 'category',
+            args: ['2', '$i', true, <String, dynamic>{}],
+          ),
+      ]);
+      for (var i = 0; i < replies.length; i++) {
+        final json = jsonDecode(replies[i]) as Map<String, dynamic>;
+        expect(json['page'], i, reason: '第 $i 个并发请求丢了');
+        expect((json['list'] as List).length, 2);
+      }
+    });
+
     test('search 把关键词、严格开关和页码都送到源里', () async {
       final body = await host!.call(
         key: key,

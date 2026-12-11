@@ -173,17 +173,22 @@ void main() {
     expect(outcome.sources.single.channelCount, 2);
   });
 
-  test('a spider file is kept as a file-backed source', () async {
+  test('a spider file is copied into the data dir and becomes one site',
+      () async {
     final file = write('spider/我的源.py', 'class Spider:\n  pass\n');
+    final staged = Directory('${root.path}${Platform.pathSeparator}stored');
 
-    final outcome = await importPaths([file.path]);
+    final outcome = await importPaths([file.path], scriptDir: staged);
 
     final source = outcome.sources.single;
     expect(source.type, 'py');
     expect(source.name, '我的源');
-    expect(source.url, file.path);
-    // Nothing is claimed about its sites: only a runtime can know them.
-    expect(source.sites, isEmpty);
+    // The runtime reads the app's copy, not the Desktop original.
+    expect(source.url, isNot(file.path));
+    expect(File(source.url).existsSync(), isTrue);
+    expect(source.sites, hasLength(1));
+    expect(source.sites.single.key, source.id);
+    expect(source.sites.single.api, source.url);
   });
 
   test('unknown and empty files are reported, not imported', () async {

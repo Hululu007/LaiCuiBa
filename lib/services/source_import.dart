@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 
 import '../models/models.dart';
 import 'live_split.dart';
+import 'local_script_store.dart' show stageLocalScript;
 import 'site_parser.dart';
 import 'source_package.dart';
 import 'uz_video_split.dart';
@@ -57,10 +58,16 @@ const importableExtensions = [
 ];
 
 /// Imports each path independently and collects what worked.
-Future<ImportOutcome> importPaths(Iterable<String> paths) async {
+///
+/// [scriptDir] only injects the copy destination in tests; production uses
+/// `localScriptDirectory()` inside [stageLocalScript].
+Future<ImportOutcome> importPaths(
+  Iterable<String> paths, {
+  Directory? scriptDir,
+}) async {
   final outcome = ImportOutcome();
   for (final path in paths) {
-    await _importOne(path, outcome);
+    await _importOne(path, outcome, scriptDir: scriptDir);
   }
   return outcome;
 }
@@ -69,7 +76,11 @@ Future<ImportOutcome> importPaths(Iterable<String> paths) async {
 ///
 /// This is the original's 导入文件夹里的源: a folder that holds a TVBox config
 /// plus its `py` spiders becomes one config source and one source per spider.
-Future<ImportOutcome> importDirectory(String dir, {int limit = 400}) async {
+Future<ImportOutcome> importDirectory(
+  String dir, {
+  int limit = 400,
+  Directory? scriptDir,
+}) async {
   final directory = Directory(dir);
   if (!directory.existsSync()) {
     final outcome = ImportOutcome()..skipped.add('文件夹不存在：$dir');
@@ -84,14 +95,18 @@ Future<ImportOutcome> importDirectory(String dir, {int limit = 400}) async {
     if (files.length >= limit) break;
   }
   files.sort();
-  return importPaths(files);
+  return importPaths(files, scriptDir: scriptDir);
 }
 
 /// Unpacks [zipPath] into the app's own folder, then imports the result.
 ///
 /// Entries with `..` or an absolute path are dropped so a hostile archive cannot
 /// write outside the target directory.
-Future<ImportOutcome> importZip(String zipPath, {Directory? unpackTo}) async {
+Future<ImportOutcome> importZip(
+  String zipPath, {
+  Directory? unpackTo,
+  Directory? scriptDir,
+}) async {
   final file = File(zipPath);
   if (!file.existsSync()) {
     final outcome = ImportOutcome()..skipped.add('ZIP 不存在：$zipPath');
@@ -129,7 +144,7 @@ Future<ImportOutcome> importZip(String zipPath, {Directory? unpackTo}) async {
     out.writeAsBytesSync(Uint8List.fromList(entry.content));
     written++;
   }
-  final outcome = await importDirectory(target.path);
+  final outcome = await importDirectory(target.path, scriptDir: scriptDir);
   if (written == 0 && outcome.skipped.isEmpty) {
     // A file that is not a zip decodes to an empty archive rather than throwing.
     outcome.skipped.add('ZIP 里没有可导入的文件：${_baseName(zipPath)}');
@@ -173,7 +188,11 @@ int countLiveChannels(String text) {
   return tagged > 0 ? tagged : urls;
 }
 
-Future<void> _importOne(String path, ImportOutcome outcome) async {
+Future<void> _importOne(
+  String path,
+  ImportOutcome outcome, {
+  Directory? scriptDir,
+}) async {
   final base = _baseName(path);
   final file = File(path);
   if (!file.existsSync()) {
@@ -268,8 +287,27 @@ Future<void> _importOne(String path, ImportOutcome outcome) async {
     return;
   }
 
-  // py / php / js: kept as a file-backed source. Which sites it declares is only
-  // knowable once a spider host runs it, so the card says so instead of guessing.
+  // py / js: the file is copied into the app's data directory so deleting the
+  // original (e.g. on the Desktop) cannot break the source. The copy becomes a
+  // single site, which is exactly what `scriptSitesOf()` would otherwise
+  // synthesise at runtime -- writing it back makes the card ("1 个站点"), 检测
+  // and search agree instead of showing "待联网拉取" on one hand and a working
+  // home feed on the other. php has no runtime and stays file-backed as before.
+  if (ext == 'py' || ext == 'js') {
+    final staged = await stageLocalScript(path, directory: scriptDir);
+    final id = _newId(outcome);
+    final name = _stem(base);
+    outcome.sources.add(
+      SourceInfo(
+        id: id,
+        type: ext,
+        name: name,
+        url: staged.path,
+        sites: [SiteInfo(key: id, name: name, api: staged.path)],
+      ),
+    );
+    return;
+  }
   outcome.sources.add(
     SourceInfo(id: _newId(outcome), type: ext, name: _stem(base), url: path),
   );

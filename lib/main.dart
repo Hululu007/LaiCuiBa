@@ -12,6 +12,7 @@ import 'core/theme.dart';
 import 'services/chaquopy_py_host.dart';
 import 'services/custom_fonts.dart';
 import 'services/data_locale.dart';
+import 'services/local_script_store.dart' show appDataRoot;
 import 'services/network_settings.dart';
 import 'services/node_channel.dart';
 import 'services/script_runtime.dart';
@@ -86,14 +87,7 @@ Future<void> main() async {
   final sep = Platform.pathSeparator;
   // Android has neither APPDATA nor a meaningful resolvedExecutable. Use the
   // app's own files dir for caches there; desktop keeps its known layout.
-  final dataRoot = Platform.isAndroid
-      ? '${Directory.systemTemp.path}${sep}lcb_data'
-      : () {
-          final appData = Platform.environment['APPDATA'];
-          return appData != null && appData.isNotEmpty
-              ? '$appData${sep}LaiCuiBa${sep}LaiCuiBa'
-              : '${Directory.systemTemp.path}${sep}lcb_data';
-        }();
+  final dataRoot = appDataRoot();
   final executableDir = Platform.isAndroid
       ? dataRoot
       : File(Platform.resolvedExecutable).parent.path;

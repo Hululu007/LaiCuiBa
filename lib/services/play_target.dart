@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// What the player needs to open one episode: the URL and whatever headers the
 /// source requires alongside it.
 ///
@@ -50,10 +52,23 @@ class PlayTarget {
     return '';
   }
 
+  /// TVBox 源常把 `header` 写成 JSON 字符串（例如
+  /// `'{"User-Agent":"okhttp/4.12.0"}'`），而不是已经解码的对象。播放器只
+  /// 接收 Map，所以在这里统一解码；非 JSON 的字符串按「没有请求头」处理。
   static Map<String, String> headersOf(Object? raw) {
-    if (raw is! Map) return const {};
+    var value = raw;
+    if (value is String) {
+      final text = value.trim();
+      if (!text.startsWith('{') && !text.startsWith('[')) return const {};
+      try {
+        value = jsonDecode(text);
+      } on FormatException {
+        return const {};
+      }
+    }
+    if (value is! Map) return const {};
     return {
-      for (final entry in raw.entries) '${entry.key}': '${entry.value}',
+      for (final entry in value.entries) '${entry.key}': '${entry.value}',
     };
   }
 }

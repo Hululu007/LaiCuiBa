@@ -44,6 +44,24 @@ class SourceHost {
   int _nextId = 0;
   final Map<int, Completer<Map<String, dynamic>>> _pending = {};
 
+  /// Serialises writes into the child's stdin. Several callers legitimately ask
+  /// for categories in parallel, but an `IOSink` cannot take overlapping
+  /// `writeln`/`flush` pairs: the second writer fails with "Bad state:
+  /// StreamSink is bound to a stream", and that rail silently disappears.
+  /// Replies still come back out of order and are matched by [id]; only the
+  /// write needs a queue.
+  Future<void> _writeTail = Future<void>.value();
+
+  Future<void> _writeLine(Process process, String line) {
+    final previous = _writeTail;
+    final next = previous.then((_) async {
+      process.stdin.writeln(line);
+      await process.stdin.flush().catchError((Object _) {});
+    }).catchError((Object _) {});
+    _writeTail = next;
+    return next;
+  }
+
   /// The last handful of stderr lines, kept so a failed call can quote what the
   /// source printed instead of just "exit code 1".
   final List<String> _log = [];
@@ -203,6 +221,8 @@ class SourceHost {
     }
     _pending.clear();
     if (process == null) return;
+    // Let queued writes finish before closing the sink underneath them.
+    await _writeTail.catchError((Object _) {});
     // The host reads stdin until EOF: closing it is the clean shutdown signal.
     await process.stdin.close().catchError((Object _) {});
     try {
@@ -224,8 +244,7 @@ class SourceHost {
     final completer = Completer<Map<String, dynamic>>();
     _pending[id] = completer;
     try {
-      process.stdin.writeln(jsonEncode({'id': id, 'op': op, ...body}));
-      await process.stdin.flush().catchError((Object _) {});
+      await _writeLine(process, jsonEncode({'id': id, 'op': op, ...body}));
       final reply = await completer.future.timeout(timeout ?? callTimeout);
       if (reply['ok'] == true) return reply;
       throw SourceHostException('${reply['error'] ?? '调用失败'}');

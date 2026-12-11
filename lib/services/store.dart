@@ -18,6 +18,7 @@ import 'demo_data.dart' as demo;
 import 'emby_client.dart';
 import 'live_catalogue.dart';
 import 'live_split.dart';
+import 'local_script_store.dart' show stageLocalScript;
 import 'site_parser.dart' show LiveEntry;
 import 'source_catalogue.dart';
 import 'source_import.dart' show countLiveChannels;
@@ -229,6 +230,11 @@ class AppStore extends ChangeNotifier {
   /// Set once the fixture rows left behind by earlier builds are gone.
   static const _kPurgedFixtures = 'purgedFixtureRows';
 
+  /// Set once local py/js files still pointing at their original folder (e.g.
+  /// the Desktop) have been copied into the app's data directory. Without the
+  /// marker the copy would be re-attempted on every launch.
+  static const _kLocalScriptsStaged = 'localScriptsStaged';
+
   /// Earlier builds shipped `danmakuEnabled = true`, so real installs persisted
   /// a true the code-level default can no longer undo (fromJson only falls back
   /// when the key is missing). Flip that stored value off exactly once; after
@@ -242,6 +248,12 @@ class AppStore extends ChangeNotifier {
   /// fixtures out of the app while leaving the pages covered.
   @visibleForTesting
   static bool seedSampleUserData = demo.lcbSeedSampleUserData;
+
+  /// Test seam for where [stageLocalScript] copies local sources. Null in the
+  /// app (the data directory); tests point it at a temp folder so migration
+  /// tests never write into the real user data root.
+  @visibleForTesting
+  static Directory? localScriptDirOverride;
 
   /// Test-only seam: seed one neutral source so source-backed pages can be
   /// exercised. Always false in the app -- shipping a source is exactly what
@@ -331,6 +343,11 @@ class AppStore extends ChangeNotifier {
     // Give those sources their true identity so the stored type matches what
     // the runtime actually does; every other source keeps its chosen type.
     final typesFixed = _migrateSourceTypes(sources);
+    // Older builds stored local py/js paths verbatim (e.g. a Desktop file) and
+    // left `sites` empty, so the card said 待联网拉取 while the runtime quietly
+    // synthesised a site. Copy such files into the data directory once and
+    // write the site back; 检测/search/detail then read the same source record.
+    final scriptsStaged = await _migrateLocalScripts(sources, prefs);
     // Live cards from a config used the config file name (tvbox) as their
     // group instead of the package name (小虎斑). Repair stored rows so they
     // join the same group as the VOD source without a re-import.
@@ -399,7 +416,10 @@ class AppStore extends ChangeNotifier {
         jsonEncode(favorites.map((e) => e.toJson()).toList()),
       );
       await prefs.setBool(_kSeeded, true);
-    } else if (bundledSourceRemoved || typesFixed || liveGroupsFixed) {
+    } else if (bundledSourceRemoved ||
+        typesFixed ||
+        scriptsStaged ||
+        liveGroupsFixed) {
       await prefs.setString(
         _kSources,
         jsonEncode(sources.map((e) => e.toJson()).toList()),
@@ -3534,6 +3554,38 @@ class AppStore extends ChangeNotifier {
       sources[index] = source.copyWith(type: 'cat');
       changed = true;
     }
+    return changed;
+  }
+
+  /// One-time copy of local py/js source files into the app's data directory.
+  ///
+  /// Only sources that still point at their original folder (Desktop, Downloads,
+  /// an unpacked bundle) are touched. A source whose `sites` is empty gets one
+  /// site written back so the card, 检测 and search all read the same record;
+  /// one that already declares sites (a new import, or an aggregate file the
+  /// user configured) keeps its site list and only has its url/copy updated.
+  /// Remote `.py` addresses are skipped -- `ScriptRuntime` caches those itself.
+  static Future<bool> _migrateLocalScripts(
+    List<SourceInfo> sources,
+    SharedPreferences prefs,
+  ) async {
+    if (prefs.getBool(_kLocalScriptsStaged) ?? false) return false;
+    var changed = false;
+    for (var index = 0; index < sources.length; index++) {
+      final source = sources[index];
+      if (source.type != 'py' && source.type != 'js') continue;
+      final staged = await stageLocalScript(
+        source.url,
+        directory: localScriptDirOverride,
+      );
+      if (!staged.copied) continue;
+      final sites = source.sites.isEmpty
+          ? [SiteInfo(key: source.id, name: source.name, api: staged.path)]
+          : source.sites;
+      sources[index] = source.copyWith(url: staged.path, sites: sites);
+      changed = true;
+    }
+    await prefs.setBool(_kLocalScriptsStaged, true);
     return changed;
   }
 
