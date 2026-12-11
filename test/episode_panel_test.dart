@@ -55,7 +55,7 @@ void main() {
     expect(picked, [4]);
   });
 
-  testWidgets('没有集号的作品用下标兜底，长名字截断而不是撑破格子', (tester) async {
+  testWidgets('没有集号的作品用下标兜底，长名字省略中间保留首尾', (tester) async {
     await _wide(tester);
     await tester.pumpWidget(
       _wrap(
@@ -68,8 +68,9 @@ void main() {
     );
 
     expect(find.text('1'), findsOneWidget);
-    // 12 个字截断：多出来的「的标题」不会顶破 64 宽的格子。
-    expect(find.text('第十二集：一个特别特别长'), findsOneWidget);
+    // 超过 14 字时省略中间：保留开头「第十二集：一个」和结尾「特别长的标题」，
+    // 比只砍尾部更能认出是哪一集，也不会顶破 64 宽的格子。
+    expect(find.text('第十二集：一个…特别长的标题'), findsOneWidget);
   });
 
   testWidgets('选集抽屉能搜索并能倒序', (tester) async {
