@@ -127,6 +127,28 @@ void main() {
     expect(item.actors, ['SkyKawa', '李昀锐', '孟子义']);
   });
 
+  test('market action is kept from either catvod key, trimmed', () {
+    final fromAction = SpiderClient.vodToItem({
+      'vod_id': 'm1',
+      'vod_name': '小虎斑本地更新',
+      'action': '  http://host/a.zip  ',
+    }, null);
+    expect(fromAction.action, 'http://host/a.zip');
+
+    final fromVodAction = SpiderClient.vodToItem({
+      'vod_id': 'm2',
+      'vod_name': '资源分享',
+      'vod_action': '说明-https://hb.xn--yet24tmq1a.site/',
+    }, null);
+    expect(fromVodAction.action, '说明-https://hb.xn--yet24tmq1a.site/');
+
+    final ordinary = SpiderClient.vodToItem({
+      'vod_id': 'm3',
+      'vod_name': '普通电影',
+    }, null);
+    expect(ordinary.action, isNull);
+  });
+
   test('space-separated Chinese actors split; Latin full names stay whole', () {
     // 饭太硬/玩偶等源把中文演员用空格隔开；此前分隔符只有 [/,,，、]，
     // 于是「虞书欣 张凌赫」被当成一个演员，两人共用一个头像。

@@ -108,4 +108,25 @@ void main() {
     expect(restored.homePageId, 'p');
     expect(restored.customPages.single['name'], '第一页');
   });
+
+  test('导航源的 msearch 条目标记为去搜索，普通影视不是', () {
+    const nav = MediaItem(id: 'msearch:37154591', title: '泥面人');
+    const vod = MediaItem(id: '37154591', title: '泥面人');
+    expect(nav.isSearchLink, isTrue);
+    expect(vod.isSearchLink, isFalse);
+  });
+
+  test('市场条目的 action 经首页缓存往返不丢', () {
+    const item = MediaItem(
+      id: '',
+      title: '小虎斑本地更新',
+      action: 'http://host/a.zip',
+    );
+    final restored = MediaItem.fromJson(item.toJson());
+    expect(restored.action, 'http://host/a.zip');
+
+    // copy 方法也要带上，刮削/补海报后不能把动作弄丢。
+    expect(item.withSiteKey('测试').action, 'http://host/a.zip');
+    expect(item.withDetail(title: '新名').action, 'http://host/a.zip');
+  });
 }

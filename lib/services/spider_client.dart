@@ -364,6 +364,15 @@ class SpiderClient {
     total: 0,
   );
 
+  /// MarketCAT 的动作字段在不同 catvod 版本里叫 action 或 vod_action。
+  static String? _vodAction(Map<String, dynamic> vod) {
+    for (final key in const ['action', 'vod_action']) {
+      final raw = vod[key] as String?;
+      if (raw != null && raw.trim().isNotEmpty) return raw.trim();
+    }
+    return null;
+  }
+
   SpiderList _listFrom(Map<String, dynamic> json) {
     final list = (json['list'] as List?) ?? const [];
     final items = <MediaItem>[];
@@ -423,6 +432,10 @@ class SpiderClient {
       episodes: firstLineEpisodes,
       playLines: lines,
       siteKey: siteKey,
+      // 应用市场类源（csp_MarketCAT）用 action 下发点击指令：zip 直链 /
+      // `说明-<url>` / 纯文字开关。不同版本 catvod 的键名在 action 与
+      // vod_action 之间变过，两个都认；普通影视源没有这个字段。
+      action: _vodAction(vod),
     );
   }
 

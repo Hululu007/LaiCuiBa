@@ -34,6 +34,26 @@ void main() {
     expect(search.outcome.sites, isEmpty);
   });
 
+  test('导航条目跳搜索：打开后写入片名并提交，query 与历史都带上它', () {
+    final recorded = <String>[];
+    final search = LcbSearch(
+      sitesProvider: (_) => sites,
+      realSearchStream: null,
+      onRecordHistory: recorded.add,
+    );
+    // 与 shell 的 _openSearchFor 同一调用顺序。
+    search.open();
+    search.text.text = '泥面人';
+    search.setQuery('泥面人');
+    search.submit();
+
+    expect(search.isOpen, isTrue);
+    expect(search.query, '泥面人');
+    expect(search.submitted, isTrue);
+    expect(search.text.text, '泥面人');
+    expect(recorded, ['泥面人']);
+  });
+
   test('strict defaults on and toggleExpanded flips the chip row', () {
     final search = LcbSearch(
       sitesProvider: (_) => sites,

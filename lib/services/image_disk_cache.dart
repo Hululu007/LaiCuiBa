@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import 'idna_host.dart' show normalizeUriHost;
 import 'source_import.dart' show appDataDirectory;
 
 final Dio _dio = Dio(BaseOptions(
@@ -15,9 +16,10 @@ final Dio _dio = Dio(BaseOptions(
   receiveTimeout: const Duration(seconds: 20),
 ));
 
-/// 把封面地址解析成 dio 可用的 Uri。TVBox 源的中文域名需要先转 punycode，
-/// 那一步由 tvbox 分支的 IDNA 规范化补上；master 上都是 ASCII 域名。
-Uri coverUri(String url) => Uri.parse(url);
+/// 中文域名（如 `https://hb.小虎斑.site/...`）必须先转 punycode 再交给 dio，
+/// 否则 Dart 会把 host 里的 `%E5...` 当成 IPv6 link-local zone id 抛
+/// FormatException。复用配置拉取那条链路已有的 IDNA 规范化。
+Uri coverUri(String url) => normalizeUriHost(Uri.parse(url));
 
 Future<List<int>?> _dioFetch(String url, Map<String, String> headers) async {
   final response = await _dio.getUri<List<int>>(

@@ -24,6 +24,13 @@ void main() {
   ImageDiskCache cacheWith(Future<List<int>?> Function(String, Map<String, String>) fetch) =>
       ImageDiskCache(fetcher: fetch, gapOverride: ImageDiskCache.downloadGap);
 
+  test('中文域名转成 punycode，Dart socket 不再把 % 当 zone id', () {
+    final uri = coverUri('https://hb.小虎斑.site/assets/logo.jpg');
+    expect(uri.host, 'hb.xn--yet24tmq1a.site');
+    expect(uri.host, isNot(contains('%')));
+    expect(uri.path, '/assets/logo.jpg');
+  });
+
   test('ASCII 域名与非 http 部分原样保留', () {
     final uri = coverUri('https://img9.doubanio.com/p/照片.jpg?x=1');
     expect(uri.host, 'img9.doubanio.com');

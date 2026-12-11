@@ -26,6 +26,7 @@ class MediaItem {
     this.siteKey,
     this.sourceName,
     this.live = false,
+    this.action,
   });
 
   final String id;
@@ -84,6 +85,17 @@ class MediaItem {
   /// 可空是为了热重载：新增字段时旧对象读回来是 null，读取处一律按 false 兜底。
   final bool? live;
 
+  /// 应用市场类源（`csp_MarketCAT`）条目的动作指令。源用这个字段告诉宿主
+  /// 点按后该做什么：zip 直链表示下载并更新本地源包，`说明-<url>` 表示打开
+  /// 网站，纯文字（如 更新提示开关）是应用内动作。空值表示普通影视卡片。
+  /// 可空是为了热重载：旧对象读回来是 null，读取处一律当普通卡片兜底。
+  final String? action;
+
+  /// 导航/推荐源（如「导航|万事顺遂」的 `csp_DoubanCAT`）给出的条目本身没有
+  /// 播放地址，源用 `msearch:<站外id>` 前缀明确告诉宿主「这是去别处搜的入口」。
+  /// 原版点这类条目直接跳搜索页按片名搜，不进没有选集的详情页。
+  bool get isSearchLink => id.startsWith('msearch:');
+
   /// Same record, re-tagged with [siteKey]. Used when the store attributes
   /// fixture cards to the sites the config declared.
   MediaItem withSiteKey(String? siteKey) => MediaItem(
@@ -105,6 +117,7 @@ class MediaItem {
     siteKey: siteKey ?? this.siteKey,
     sourceName: sourceName,
     live: live,
+    action: action,
   );
 
   /// Keeps a usable poster from [other] when a fresh detail response has none.
@@ -127,6 +140,7 @@ class MediaItem {
     siteKey: siteKey,
     sourceName: sourceName,
     live: live,
+    action: action,
   );
 
   /// Same record with the fields only a detail fetch can supply. Every
@@ -160,6 +174,7 @@ class MediaItem {
     siteKey: siteKey,
     sourceName: sourceName,
     live: live,
+    action: action,
   );
 
   /// Same record with manually scraped TMDB artwork/meta applied. Only the
@@ -188,6 +203,7 @@ class MediaItem {
     siteKey: siteKey,
     sourceName: sourceName,
     live: live,
+    action: action,
   );
 
   /// Persisted only for the home feed cache: cold start paints last week's
@@ -213,6 +229,7 @@ class MediaItem {
     if (siteKey != null) 'siteKey': siteKey,
     if (sourceName != null) 'sourceName': sourceName,
     if (live != null) 'live': live,
+    if (action != null) 'action': action,
   };
 
   factory MediaItem.fromJson(Map<String, dynamic> json) => MediaItem(
@@ -237,6 +254,7 @@ class MediaItem {
     siteKey: json['siteKey'] as String?,
     sourceName: json['sourceName'] as String?,
     live: json['live'] as bool?,
+    action: json['action'] as String?,
   );
 }
 

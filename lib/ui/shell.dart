@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../core/detail_nav.dart';
@@ -14,6 +15,9 @@ import '../core/store_scope.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../services/awake.dart';
+import '../services/idna_host.dart' show normalizeUriHost;
+import '../services/market_action.dart';
+import '../services/system_browser.dart' show openInSystemBrowser;
 import '../services/player/boss_key.dart';
 import '../services/player/keyboard_shortcuts.dart' as shortcuts;
 import '../services/player/line_auto_switch.dart';
@@ -351,6 +355,74 @@ class _ShellState extends State<Shell> {
     );
   }
 
+  /// 导航/推荐源（如「导航|万事顺遂」）的条目用 `msearch:` 前缀标明它没有
+  /// 播放地址、是去别处搜的入口。原版点这类卡片直接跳搜索页并按片名搜；这里
+  /// 复用搜索模式，把标题写进输入框后立刻提交，全局搜索所有有播放地址的源。
+  void _openSearchFor(String keyword) {
+    if (keyword.trim().isEmpty) return;
+    setState(() {
+      _detail = null;
+      _detailRaw = null;
+      _detailEpisode = null;
+      _detailLoading = false;
+      _detailError = null;
+      if (_search.isOpen) _search.close();
+      _search.open();
+    });
+    _header.push('', () {}, showSearch: false);
+    // TextField 的输入框控制器由用户输入时自己维护；这里代码触发跳转，必须
+    // 同步写一次，搜索框才会显示片名（setQuery 只更新状态，不碰控制器）。
+    _search.text.text = keyword;
+    _search.setQuery(keyword);
+    _search.submit();
+  }
+
+  /// 应用市场源（`csp_MarketCAT`）条目的 action 指令。原版点这类卡片会按动作
+  /// 分派：zip 直链下载并更新本地源、`说明-<url>` 打开网站、开关文字翻转开关。
+  /// 返回 true 表示点击已被消费，调用方不要再进详情/播放。
+  Future<bool> _handleMarketAction(MediaItem item) async {
+    final action = parseMarketAction(item.action);
+    switch (action.kind) {
+      case MarketActionKind.none:
+        return false;
+
+      case MarketActionKind.website:
+        final uri = normalizeUriHost(Uri.parse(action.value!));
+        final opened = await openInSystemBrowser(uri);
+        if (!opened && mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(content: Text('无法打开网站：${action.value}')),
+          );
+        }
+        return true;
+
+      case MarketActionKind.localUpdate:
+        _toast('正在下载更新包…');
+        final file = await downloadMarketZip(action.value!);
+        if (!mounted) return true;
+        if (file == null) {
+          _toast('更新包下载失败，请检查网络后重试');
+          return true;
+        }
+        // 与市场包走同一条「选配置 → 导入 → 切换」流程，行为与原版一致。
+        await importZipPath(context, file.path);
+        return true;
+
+      case MarketActionKind.noticeToggle:
+        final prefs = await SharedPreferences.getInstance();
+        final on = await toggleMarketNotice(prefs);
+        _toast(on ? '更新提示已开启' : '更新提示已关闭');
+        return true;
+    }
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
   void _closeSearch() {
     if (!_search.isOpen) return;
     setState(() => _search.close());
@@ -372,6 +444,18 @@ class _ShellState extends State<Shell> {
   /// Pushes the detail page into the content column; the sidebar keeps its
   /// selection so the back arrow returns exactly where the user came from.
   void _openDetail(MediaItem item, {int? episodeIndex}) {
+    // 应用市场条目的 action 指令优先：这类卡片进详情没有意义。
+    if (parseMarketAction(item.action).kind != MarketActionKind.none) {
+      unawaited(_handleMarketAction(item));
+      return;
+    }
+    // 导航源的条目（id = msearch:<站外id>）自身没有播放地址：进详情只会得到
+    // 一个没有选集、点播放没反应的空页。原版对这类条目直接跳搜索页按片名搜，
+    // 这里对齐同一行为，且对所有入口（首页/轮播/网格/收藏）统一生效。
+    if (item.isSearchLink) {
+      _openSearchFor(item.title);
+      return;
+    }
     final raw = _store.detailOf(item);
     final resolved = _withManualTmdb(raw);
     setState(() {
@@ -536,6 +620,17 @@ class _ShellState extends State<Shell> {
   /// it the work resumes the episode it was last watched on -- pressing 播放 on
   /// a series used to always start 第1集, even with 第39集 in the history.
   void _playItem(MediaItem item, {int? episodeIndex}) {
+    // 应用市场条目的 action 指令优先于播放：这类卡片没有播放地址。
+    if (parseMarketAction(item.action).kind != MarketActionKind.none) {
+      unawaited(_handleMarketAction(item));
+      return;
+    }
+    // 轮播/网格/继续观看的「播放」按钮与卡片点击一样：导航源（msearch:）条目
+    // 本身没有播放地址，原版是跳搜索页按片名搜，而不是开一个空播放器。
+    if (item.isSearchLink) {
+      _openSearchFor(item.title);
+      return;
+    }
     // As with _openDetail, a TVBox/jar card already carries its play lines;
     // re-asking the source here just delays 播放 by one detailContent round-trip.
     // Lightweight cards (history/favourite) have no lines and still need the
