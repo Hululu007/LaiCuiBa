@@ -36,6 +36,23 @@ void main() {
       expect(attempts.next(0, 0), isNull);
     });
 
+    test('解析不出地址也算死线，自动接上下一条', () {
+      final attempts = LineAutoSwitch();
+      expect(attempts.nextAfterFailure(0, 4), 1);
+      expect(attempts.tried, {0});
+
+      // 第 1 条同样只返回空 url，接着试第 2 条，不回跳到第 0 条。
+      expect(attempts.nextAfterFailure(1, 4), 2);
+      expect(attempts.tried, {0, 1});
+    });
+
+    test('解析失败试完所有线路后停下', () {
+      final attempts = LineAutoSwitch();
+      expect(attempts.nextAfterFailure(0, 2), 1);
+      expect(attempts.nextAfterFailure(1, 2), isNull);
+      expect(attempts.tried, {0, 1});
+    });
+
     test('用户手动重新选线路会重置尝试表', () {
       final attempts = LineAutoSwitch()
         ..markTried(0)

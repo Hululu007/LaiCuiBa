@@ -629,8 +629,15 @@ class _ShellState extends State<Shell> {
       _store.playTargetReal(item, flag: line?.name, nid: episodeIndex).then((
         target,
       ) {
-        if (!mounted || target == null || target.url.isEmpty) return;
+        if (!mounted) return;
         if (_navigatedAway(item)) return;
+        // Some TVBox sources answer parse=0 with an empty url when their own
+        // parse API fails. That used to be a silent no-op on tap -- the button
+        // looked broken. Treat it like any other dead line instead.
+        if (target == null || target.url.isEmpty) {
+          _nextPlayLine(item, episodeIndex, lineIndex, carry);
+          return;
+        }
         _showPlayer(
           item,
           episodeIndex,
@@ -670,6 +677,32 @@ class _ShellState extends State<Shell> {
         live: live,
       );
     });
+  }
+
+  /// A line that never produced a URL is a dead line. Try the next one the
+  /// same way playback failures are handled, so a single bad parse API does
+  /// not make the play button look inert. Only report when all lines failed.
+  void _nextPlayLine(
+    MediaItem item,
+    int? episode,
+    int lineIndex,
+    ResumePoint? carry,
+  ) {
+    final attempts = _autoLineAttempts.putIfAbsent(
+      _lineAttemptKey(item, episode),
+      () => LineAutoSwitch(),
+    );
+    final next = attempts.nextAfterFailure(lineIndex, item.playLines.length);
+    if (next == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('这条片源暂时拿不到播放地址，换一条线路试试'),
+          duration: Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
+    _openPlayer(item, episode, next, carry: carry);
   }
 
   void _showPlayer(

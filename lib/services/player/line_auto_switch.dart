@@ -18,6 +18,14 @@ class LineAutoSwitch {
 
   void reset() => _tried.clear();
 
+  /// [current] 连播放地址都没拿到（`playerContent` 返回了空 url）时，把它记成
+  /// 死线并直接给出下一条可试的。和播放中失败的切换共用同一张表，自动换线
+  /// 就不会在「解析失败」和「播放失败」之间来回跳回同一条坏线路。
+  int? nextAfterFailure(int current, int lineCount) {
+    markTried(current);
+    return next(current, lineCount);
+  }
+
   /// 从 [current] 往后找第一条还没自动试过的线路；全试完（或只有一条）返回
   /// null，让失败态老老实实留在屏幕上。
   int? next(int current, int lineCount) {
