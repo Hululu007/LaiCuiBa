@@ -4,8 +4,8 @@ abstract final class LcbAppInfo {
   /// Product name shown to users. Dart package names stay snake_case, so the
   /// display name is kept here rather than derived from `package:` metadata.
   static const name = 'LaiCuiBa';
-  static const version = '0.4.8';
-  static const build = 24;
+  static const version = '0.4.9';
+  static const build = 25;
 
   /// 「设置 → 关于 → 联系我们」的 QQ 群，对齐 1.1.9 的点击加群 / 长按复制群号。
   /// 两个值必须成对维护：副标题显示群号，点击打开对应的邀请链接。
