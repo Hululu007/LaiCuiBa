@@ -137,6 +137,12 @@ Future<SourceInfo> _adoptFetchedSites(
     checkedAt: DateTime.now().millisecondsSinceEpoch,
   );
   await store.updateSource(updated);
+  // FongMi splits a config's `lives` into separate 直播 cards beside the VOD
+  // source. Keep those in sync on every check; ids are stable so a re-check
+  // refreshes instead of duplicating them.
+  if (fetched.lives.isNotEmpty) {
+    await store.syncLiveSources(source.id, source.name, fetched.lives);
+  }
   return updated;
 }
 
@@ -243,7 +249,7 @@ Future<({String line, bool ok})> probeSourceQuietly(
   final split = await _splitUzVideoIfNeeded(store, source, fetched: result);
   if (split != null) return split;
 
-  if (!result.ok) {
+  if (!result.ok && !result.isLiveOnly) {
     await store.updateSource(source.copyWith(latencyMs: result.latencyMs));
     return (
       line: '${source.name}：${result.error ?? result.note ?? '没有拉到站点'}',
@@ -264,6 +270,9 @@ Future<({String line, bool ok})> probeSourceQuietly(
       checkedAt: DateTime.now().millisecondsSinceEpoch,
     ),
   );
+  if (result.lives.isNotEmpty) {
+    await store.syncLiveSources(source.id, source.name, result.lives);
+  }
   return (
     line: '${source.name}：${result.sites.length} 个站点，${result.latencyMs} ms',
     ok: true,
@@ -514,15 +523,20 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
       }
     } else {
       final parsed = result!;
+      final parentId = DateTime.now().millisecondsSinceEpoch.toString();
+      final parentName = name.isEmpty ? '粘贴的源' : name;
       await store.addSource(
         SourceInfo(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
+          id: parentId,
           type: parsed.isPureCms ? 'cms' : 'tvbox',
-          name: name.isEmpty ? '粘贴的源' : name,
+          name: parentName,
           url: '',
           sites: parsed.sites,
         ),
       );
+      if (parsed.lives.isNotEmpty) {
+        await store.syncLiveSources(parentId, parentName, parsed.lives);
+      }
     }
     if (!mounted) return;
     Navigator.of(context).pop();

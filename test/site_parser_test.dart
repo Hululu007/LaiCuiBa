@@ -207,5 +207,48 @@ void main() {
       expect(sourceTypeLabelOf('cms'), 'CMS');
       expect(sourceTypeSearchAliases['cms'], '影视接口');
     });
+
+    test('a 饭太硬 config yields its five live playlists', () {
+      // The five lives from 饭太硬 /tv, verbatim in shape (the feed marks all
+      // of them type:0 although every url is an m3u / iptv.php list).
+      const raw = '''
+{"sites":[{"key":"荐片","name":"荐片","api":"csp_JPJGuard"}],
+ "lives":[
+  {"name":"综合","type":0,"url":"http://193.123.86.190:14888/TV/iptv.php","ua":"bingcha/1.1 (mianfeifenxiang)","playerType":2},
+  {"name":"Kimentanm","type":0,"url":"https://ghproxy.net/https://raw.githubusercontent.com/Kimentanm/aptv/master/m3u/iptv.m3u","playerType":2},
+  {"name":"虎牙一起看","type":0,"url":"https://sub.ottiptv.cc/huyayqk.m3u","playerType":2,"timeout":10},
+  {"name":"斗鱼一起看","type":0,"url":"https://sub.ottiptv.cc/douyuyqk.m3u","playerType":2,"timeout":10},
+  {"name":"YY轮播","type":0,"url":"https://sub.ottiptv.cc/yylunbo.m3u","playerType":2,"timeout":10}
+ ]}''';
+      final result = parseConfig(raw);
+      expect(result.ok, isTrue);
+      expect(result.lives.length, 5);
+      expect(
+        result.lives.map((e) => e.name).toList(),
+        ['综合', 'Kimentanm', '虎牙一起看', '斗鱼一起看', 'YY轮播'],
+      );
+      expect(
+        result.lives.first.url,
+        'http://193.123.86.190:14888/TV/iptv.php',
+      );
+      expect(result.lives.first.ua, contains('bingcha'));
+      expect(result.lives.first.playerType, 2);
+      // The feed type is unreliable (all zero here); what matters is the url.
+      expect(result.lives.every((e) => e.url.isNotEmpty), isTrue);
+    });
+
+    test('a lives-only config is valid and keeps ua / timeout', () {
+      const raw =
+          '{"lives":[{"name":"央视","url":"https://x.example/a.m3u",'
+          '"ua":"okHttp/1.2","timeout":10},'
+          '{"name":"","url":"https://x.example/bad.m3u"}]}';
+      final result = parseConfig(raw);
+      expect(result.ok, isTrue);
+      expect(result.sites, isEmpty);
+      expect(result.lives.length, 1);
+      expect(result.lives.single.name, '央视');
+      expect(result.lives.single.ua, 'okHttp/1.2');
+      expect(result.lives.single.timeout, 10);
+    });
   });
 }

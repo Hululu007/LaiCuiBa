@@ -17,6 +17,8 @@ import 'danmaku/source_danmaku.dart';
 import 'demo_data.dart' as demo;
 import 'emby_client.dart';
 import 'live_catalogue.dart';
+import 'live_split.dart';
+import 'site_parser.dart' show LiveEntry;
 import 'source_catalogue.dart';
 import 'source_import.dart' show countLiveChannels;
 import 'source_probe.dart';
@@ -3100,6 +3102,50 @@ class AppStore extends ChangeNotifier {
     await _persistSources();
     notifyListeners();
     return source.id;
+  }
+
+  /// Creates (or refreshes) the 直播 cards declared in a config's `lives`.
+  ///
+  /// Ids are stable (`<parent>_live_<index>`), so re-checking a source updates
+  /// the same cards instead of adding duplicates. An address change is kept
+  /// up to date. The config is the source of truth: a card the user removed
+  /// comes back on the next check as long as its playlist is still declared.
+  /// Returns the number of valid entries declared by the config.
+  Future<int> syncLiveSources(
+    String parentId,
+    String parentName,
+    List<LiveEntry> entries,
+  ) async {
+    if (entries.isEmpty) return 0;
+    var changed = false;
+    for (var i = 0; i < entries.length; i++) {
+      final entry = entries[i];
+      if (!entry.valid) continue;
+      final id = liveSourceId(parentId, i);
+      final index = _sources.indexWhere((s) => s.id == id);
+      if (index >= 0) {
+        final existing = _sources[index];
+        if (existing.url == entry.url && existing.name == entry.name) continue;
+        _sources[index] = existing.copyWith(name: entry.name, url: entry.url);
+        changed = true;
+        continue;
+      }
+      _sources.add(
+        SourceInfo(
+          id: id,
+          type: 'live',
+          name: entry.name,
+          url: entry.url,
+          groupName: '${parentName.trim()} 直播',
+        ),
+      );
+      changed = true;
+    }
+    if (changed) {
+      await _persistSources();
+      notifyListeners();
+    }
+    return entries.where((e) => e.valid).length;
   }
 
   Future<void> updateSource(SourceInfo source) async {

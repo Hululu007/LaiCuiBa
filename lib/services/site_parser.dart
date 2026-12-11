@@ -17,9 +17,34 @@ import '../models/models.dart';
 ///
 /// Everything else (a URL, an empty paste) comes back as a [SiteParseFailure]
 /// so the caller can say what went wrong instead of silently storing nothing.
+/// One entry from a config's top-level `lives` array: a live playlist the
+/// original breaks out into its own 直播 source beside the VOD sites.
+///
+/// FongMi reads `name` / `url` / `ua` / `playerType` / `timeout` here; the
+/// `type` field is unreliable (饭太硬 marks every one as 0 although each URL
+/// is an m3u), so it is deliberately not stored.
+class LiveEntry {
+  const LiveEntry({
+    required this.name,
+    required this.url,
+    this.ua = '',
+    this.playerType = 0,
+    this.timeout = 0,
+  });
+
+  final String name;
+  final String url;
+  final String ua;
+  final int playerType;
+  final int timeout;
+
+  bool get valid => name.isNotEmpty && url.isNotEmpty;
+}
+
 class SiteParseResult {
   const SiteParseResult({
     required this.sites,
+    this.lives = const [],
     this.silenced = 0,
     this.invalid = 0,
     this.error,
@@ -27,11 +52,24 @@ class SiteParseResult {
 
   const SiteParseResult.failure(String message)
     : sites = const [],
+      lives = const [],
       silenced = 0,
       invalid = 0,
       error = message;
 
   final List<SiteInfo> sites;
+
+  /// Live playlists declared alongside the sites. FongMi turns each into a
+  /// separate 直播 source; 饭太硬 /tv ships five of them.
+  final List<LiveEntry> lives;
+
+  SiteParseResult withLives(List<LiveEntry> entries) => SiteParseResult(
+    sites: sites,
+    lives: entries,
+    silenced: silenced,
+    invalid: invalid,
+    error: error,
+  );
 
   /// Entries that declared `searchable: 0`. They are kept in [sites] with
   /// [SiteInfo.enabled] false so the editor can switch them back on, and
@@ -298,12 +336,19 @@ SiteParseResult _fromDecoded(Object? decoded) {
   }
   if (decoded is Map) {
     final map = Map<String, dynamic>.from(decoded);
+    final lives = _collectLives(map['lives']);
     final sites = map['sites'];
     if (sites is List) {
       final result = _collect(sites);
       if (result.sites.isNotEmpty || result.invalid > 0) {
-        return result;
+        return result.withLives(lives);
       }
+    }
+
+    // A config that only declares `lives` (no playable sites) is still a
+    // valid live subscription -- hand it back so the caller can split it.
+    if (lives.isNotEmpty) {
+      return SiteParseResult(sites: const [], lives: lives);
     }
 
     // MoonTV-style configs publish CMS interfaces as an `api_site` map keyed
@@ -341,6 +386,37 @@ SiteParseResult _fromDecoded(Object? decoded) {
     return const SiteParseResult.failure('配置里没有找到站点列表');
   }
   return const SiteParseResult.failure('不是合法的 JSON 或站点定义');
+}
+
+/// Reads the config's `lives` array into [LiveEntry] rows. FongMi stores
+/// each playlist's address under `url`, often with a custom `ua`; malformed
+/// rows are skipped so one bad entry cannot hide the rest.
+List<LiveEntry> _collectLives(Object? raw) {
+  if (raw is! List) return const [];
+  final out = <LiveEntry>[];
+  for (final entry in raw) {
+    if (entry is! Map) continue;
+    final map = Map<String, dynamic>.from(entry);
+    final name = (_firstString(map, const ['name', 'title', 'key']) ?? '').trim();
+    final url = (_firstString(map, const ['url', 'api', 'address']) ?? '').trim();
+    if (name.isEmpty || url.isEmpty) continue;
+    final ua = (_firstString(map, const ['ua', 'userAgent', 'user_agent']) ?? '')
+        .trim();
+    final playerType = map['playerType'] is num
+        ? (map['playerType'] as num).toInt()
+        : 0;
+    final timeout = map['timeout'] is num ? (map['timeout'] as num).toInt() : 0;
+    out.add(
+      LiveEntry(
+        name: name,
+        url: url,
+        ua: ua,
+        playerType: playerType,
+        timeout: timeout,
+      ),
+    );
+  }
+  return out;
 }
 
 /// Parses an `api_site` map (`{api_1: {name, api}, …}`) into CMS sites.

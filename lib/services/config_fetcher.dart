@@ -11,6 +11,7 @@ import 'site_parser.dart';
 class FetchResult {
   const FetchResult({
     this.sites = const [],
+    this.lives = const [],
     this.latencyMs = 0,
     this.error,
     this.note,
@@ -19,11 +20,17 @@ class FetchResult {
 
   const FetchResult.failure(String message, {this.latencyMs = 0})
     : sites = const [],
+      lives = const [],
       error = message,
       note = null,
       raw = null;
 
   final List<SiteInfo> sites;
+
+  /// Live playlists from the same config document. FongMi breaks these into
+  /// separate 直播 sources; carried here so the caller can do the same without
+  /// fetching the address twice.
+  final List<LiveEntry> lives;
 
   /// The fetched document before parsing. Kept so a caller that recognises a
   /// different kind of subscription (an uzVideo extension catalogue, say) can
@@ -40,6 +47,9 @@ class FetchResult {
   final String? note;
 
   bool get ok => error == null && sites.isNotEmpty;
+
+  /// True when the document had no VOD sites but did declare live playlists.
+  bool get isLiveOnly => error == null && sites.isEmpty && lives.isNotEmpty;
 
   /// True when the fetched document was a pure `api_site` CMS config.
   bool get isPureCms => sites.isNotEmpty && sites.every((s) => s.type == 'cms');
@@ -121,10 +131,16 @@ Future<FetchResult> fetchConfig(
   if (parsed.ok && parsed.count > 0) {
     return FetchResult(
       sites: parsed.sites,
+      lives: parsed.lives,
       latencyMs: latency,
       note: parsed.silenced > 0 ? '其中 ${parsed.silenced} 个默认不参与搜索' : null,
       raw: body,
     );
+  }
+  // A subscription that only carries `lives` is still a valid source: the
+  // caller splits it into live cards just like a mixed config.
+  if (parsed.ok && parsed.lives.isNotEmpty) {
+    return FetchResult(lives: parsed.lives, latencyMs: latency, raw: body);
   }
 
   if (_looksLikeJs(body)) {

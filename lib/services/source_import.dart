@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 
 import '../models/models.dart';
+import 'live_split.dart';
 import 'site_parser.dart';
 import 'source_package.dart';
 import 'uz_video_split.dart';
@@ -213,15 +214,20 @@ Future<void> _importOne(String path, ImportOutcome outcome) async {
     }
     final parsed = parseConfig(raw);
     if (parsed.ok && parsed.count > 0) {
+      final parentId = _newId(outcome);
+      final parentName = _stem(base);
       outcome.sources.add(
         SourceInfo(
-          id: _newId(outcome),
+          id: parentId,
           type: parsed.isPureCms ? 'cms' : 'tvbox',
-          name: _stem(base),
+          name: parentName,
           url: path,
           sites: parsed.sites,
           homeSite: parsed.sites.first.key,
         ),
+      );
+      outcome.sources.addAll(
+        liveSourcesFrom(parsed.lives, parentId: parentId, parentName: parentName),
       );
       return;
     }
