@@ -4,25 +4,32 @@ import '../../core/theme.dart';
 import '../../services/player/playback_failure.dart';
 import 'remote_focusable.dart';
 
-/// 画面中间那块「这一集打不开」。
+/// 画面中间那块播放失败提示。影视和直播是两套话术，不混用：
+///  · 影视——「这一集打不开」+ 按 mpv 错误分类的一句人话；
+///  · 直播——原版的「这个台的线路都打不开 / 多半是线路失效了，换个台试试」。
 ///
-/// 播放页原来只把失败 `debugPrint` 掉：视频区一片黑，和正在加载没有区别。这里
-/// 把三件事摆出来——发生了什么（一句人话）、播放器原话（grey，给能看懂的人）、
-/// 以及能做的动作（重试 / 切换线路 / 猫源配置网页）。线路失效时下一集也播不了，
-/// 别摆那个按钮。猫源线路打不开时原版引导去源自己的配置网页确认网盘登录，
-/// 所以有可用猫源时才摆最后一个按钮。
+/// 播放页原来只把失败 `debugPrint` 掉：视频区一片黑，和正在加载没有区别。
+/// 只摆**一句人话 + 能做的动作**（重试 / 切换线路 / 猫源配置网页），不再把
+/// mpv 原文摆出来——那句话里带着完整播放地址（含本机代理端口和签名参数），
+/// 观众看不懂又暴露源。线路失效时下一集也播不了，别摆那个按钮。猫源线路
+/// 打不开时原版引导去源自己的配置网页确认网盘登录，所以有可用猫源时才摆
+/// 最后一个按钮。
 class PlaybackErrorOverlay extends StatelessWidget {
   const PlaybackErrorOverlay({
     super.key,
     required this.raw,
     required this.onRetry,
+    this.isLive = false,
     this.onSwitchLine,
     this.onOpenCatPanel,
     this.retrying = false,
   });
 
-  /// mpv / 系统给的原始信息，原样留给能看懂的人。
+  /// mpv / 系统给的原始信息，只用来分类出一句人话，不直接显示。
   final String raw;
+
+  /// 直播频道用原版的「线路都打不开」话术，和影视的「这一集」分开。
+  final bool isLive;
 
   final VoidCallback onRetry;
 
@@ -51,9 +58,9 @@ class PlaybackErrorOverlay extends StatelessWidget {
                 color: Color(0xCCFFFFFF),
               ),
               const SizedBox(height: 14),
-              const Text(
-                '这一集打不开',
-                style: TextStyle(
+              Text(
+                isLive ? '这个台的线路都打不开' : '这一集打不开',
+                style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
                   color: Colors.white,
@@ -61,7 +68,7 @@ class PlaybackErrorOverlay extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                playbackFailureHint(raw),
+                isLive ? '多半是线路失效了，换个台试试' : playbackFailureHint(raw),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 13,
@@ -69,21 +76,7 @@ class PlaybackErrorOverlay extends StatelessWidget {
                   color: Color(0xE6FFFFFF),
                 ),
               ),
-              if (raw.trim().isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  raw.trim(),
-                  key: const ValueKey('playback-error-raw'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    height: 1.4,
-                    color: Color(0x8CFFFFFF),
-                  ),
-                ),
-              ],
+              // mpv 原文不再显示：里面带完整播放地址，既不友好也暴露源。
               const SizedBox(height: 18),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,

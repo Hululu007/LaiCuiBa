@@ -56,8 +56,16 @@ void main() {
     );
   });
 
-  test('认不出来的原样回报，空话不编', () {
-    expect(playbackFailureHint('something odd'), 'something odd');
+  test('认不出来的不回显原文（可能带播放地址），用统一人话兜底', () {
+    expect(
+      playbackFailureHint('something odd'),
+      '这一集暂时打不开，源可能换了地址或格式不支持',
+    );
+    // 带地址的错误不能原样透出给观众。
+    expect(
+      playbackFailureHint('unknown http://127.0.0.1:44675/hls?key=xyz'),
+      isNot(contains('http://')),
+    );
     expect(playbackFailureHint('   '), '播放器没有给出原因');
   });
 }

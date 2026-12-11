@@ -2141,6 +2141,7 @@ class _PlayerPageState extends State<PlayerPage> {
             Positioned.fill(
               child: PlaybackErrorOverlay(
                 raw: _openError!,
+                isLive: widget.isLive,
                 retrying: _retrying,
                 onRetry: _retryOpen,
                 onOpenCatPanel: _catPanelAction(),

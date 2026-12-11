@@ -1,6 +1,14 @@
+import 'package:flutter/material.dart';
+
 import '../../models/models.dart';
 import 'ai_title_cleaner.dart';
 import 'title_cleaner.dart';
+
+/// 选集区按内容类型排版，三类宽度策略不同：
+/// - [film]：版本名长短不一，按文字实测宽度，不能被等宽截断；
+/// - [series]：集号短标签，手机上固定等宽、一排多个更整齐；
+/// - [live]：线路名短标签（线路1/2），同剧集走等宽。
+enum EpisodeKind { film, series, live }
 
 /// 根据设置决定「显示层」的集名/标题净化。只改显示，不影响播放与续播。
 /// 本地规则同步生效（原版「本机整理」）；开了 AI 且配置就绪时，
@@ -91,6 +99,43 @@ class TitleCleanDisplay {
     );
   }
 
+  /// 电影的多个播放版本（`BD国英双语双字` / `原声版` / `国语`）常被源当作多「集」
+  /// 塞进 episodes。它们没有集号 token，也不带网盘文件名噪声，属于版本名而非剧集，
+  /// 必须显示真实名字——洗成「第1集 / 第2集」正是详情页 long-standing 的错。
+  ///
+  /// 判成版本列表要同时满足：至少两条、每条都短（chip 92px 装得下）、不含集号
+  /// token、不含体积/扩展名等文件噪声。这样剧集（有集号）和整部无分集的网盘文件
+  /// （长文件名）都不会被误判，仍走原来的兜底逻辑。
+  static final RegExp _fileNoise = RegExp(
+    r'(?:\[\s*\d|\d+\s*(?:GB|MB)|\.(?:mp4|mkv|avi|mov|ts)\b)',
+    caseSensitive: false,
+  );
+
+  static bool looksLikeVersionList(List<String> labels) {
+    if (labels.length < 2) return false;
+    for (final label in labels) {
+      final s = label.trim();
+      if (s.isEmpty || s.length > 12) return false;
+      if (_rawEpisodeToken(s) != null) return false;
+      if (TitleCleaner.parse(s).hasEpisode) return false;
+      if (_fileNoise.hasMatch(s)) return false;
+    }
+    return true;
+  }
+
+  /// 选集区的排版类型，决定 chip 宽度策略（等宽 vs 自适应）。
+  ///
+  /// 直播优先（线路名短且点击直接播放）；电影覆盖单集正片与多版本列表
+  /// （版本名长短不一，等宽会把 `BD国英双语双字` 截成 `BD国英…`）；
+  /// 其余为剧集，集号短标签适合等宽一排多个。
+  static EpisodeKind kindOf(List<String> labels, {required bool? live}) {
+    if (live == true) return EpisodeKind.live;
+    if (labels.length == 1 || looksLikeVersionList(labels)) {
+      return EpisodeKind.film;
+    }
+    return EpisodeKind.series;
+  }
+
   /// 详情页选集格文案，含「原集名 / 整理后」切换。
   ///
   /// 这里是**完整文案**，只进长按 Tooltip；格子上显示的是 [episodeBadge]。
@@ -157,5 +202,54 @@ class TitleCleanDisplay {
   static String searchTitle(AppSettings s, String raw) {
     if (!searchEnabled(s)) return raw;
     return TitleCleaner.cleanTitle(raw);
+  }
+
+  /// 按字符数中间省略，用于宽度固定、不便做像素测量的行内文本。
+  /// 超过 [maxChars] 时保留头尾、中间插省略号（头多留一位）。
+  static String ellipsizeMiddleChars(String text, int maxChars) {
+    if (text.length <= maxChars || maxChars < 2) return text;
+    const ellipsis = '…';
+    final keep = maxChars - 1;
+    final head = (keep / 2).ceil();
+    final tail = keep - head;
+    return '${text.substring(0, head)}$ellipsis'
+        '${tail > 0 ? text.substring(text.length - tail) : ''}';
+  }
+
+  /// 中间省略：文字超过 [maxWidth] 时保留头部与尾部，中间插省略号，
+  /// 比 `TextOverflow.ellipsis` 只砍尾部保留更多可辨认信息
+  /// （如 `[2.65GB]云初令.完整版.mp4` → `[2.65GB]…完整版.mp4`）。
+  /// 按实测宽度贪心分配头尾字符（头部优先多留一点），放得下就原样返回。
+  static String ellipsizeMiddle(
+    String text, {
+    required double maxWidth,
+    required TextStyle style,
+    required TextDirection direction,
+    TextScaler textScaler = TextScaler.noScaling,
+  }) {
+    double measure(String s) {
+      final painter = TextPainter(
+        text: TextSpan(text: s, style: style),
+        maxLines: 1,
+        textDirection: direction,
+        textScaler: textScaler,
+      )..layout();
+      final w = painter.width;
+      painter.dispose();
+      return w;
+    }
+
+    if (measure(text) <= maxWidth) return text;
+    const ellipsis = '…';
+    // 从「只差一个字符」开始往下试：保留 n 个字符，头多留、尾少留。
+    // 中文是 BMP 单 code unit，substring 按 length 切是安全的。
+    for (var keep = text.length - 1; keep >= 0; keep--) {
+      final head = (keep / 2).ceil();
+      final tail = keep - head;
+      final candidate = '${text.substring(0, head)}$ellipsis'
+          '${tail > 0 ? text.substring(text.length - tail) : ''}';
+      if (measure(candidate) <= maxWidth) return candidate;
+    }
+    return ellipsis;
   }
 }

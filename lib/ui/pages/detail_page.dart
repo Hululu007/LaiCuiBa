@@ -224,29 +224,40 @@ class _DetailPageState extends State<DetailPage> {
     if (_descending) ordered.sort((a, b) => b.compareTo(a));
     final pageIndices = ordered.skip(start).take(_rangeSize).toList();
     final cleanSettings = StoreScope.of(context).settings;
+    // 选集区分电影/剧集/直播三类：电影版本名要显示原文且按内容宽度排版，
+    // 剧集集号短标签适合等宽一排，直播线路名同剧集等宽。播放页选集面板
+    // 本来就显示真实版本名，详情页必须和它一致。
+    final kind = TitleCleanDisplay.kindOf(episodes, live: item.live);
+    // badge 文案只认「多版本列表」（单集电影仍显示「正片/原片」），
+    // 宽度策略才看 kind，两套判定不可混用。
+    final versionList = TitleCleanDisplay.looksLikeVersionList(episodes);
     // Narrow phone chips show only a readable episode number; the full source
     // name lives in the long-press tooltip. Both are derived from the same raw
     // label so a tap still picks the exact same index.
     final pageItems = [
       for (final i in pageIndices)
         (
-          badge: TitleCleanDisplay.episodeBadge(
-            cleanSettings,
-            episodes[i],
-            index: i,
-            episodeCount: episodes.length,
-            originalNames: _originalNames,
-            aiItems: _aiEpisodes,
-          ),
-          tooltip: TitleCleanDisplay.episodeForGrid(
-            cleanSettings,
-            episodes[i],
-            index: i,
-            episodeCount: episodes.length,
-            originalNames: _originalNames,
-            title: item.title,
-            aiItems: _aiEpisodes,
-          ),
+          badge: versionList
+              ? episodes[i].trim()
+              : TitleCleanDisplay.episodeBadge(
+                  cleanSettings,
+                  episodes[i],
+                  index: i,
+                  episodeCount: episodes.length,
+                  originalNames: _originalNames,
+                  aiItems: _aiEpisodes,
+                ),
+          tooltip: versionList
+              ? episodes[i].trim()
+              : TitleCleanDisplay.episodeForGrid(
+                  cleanSettings,
+                  episodes[i],
+                  index: i,
+                  episodeCount: episodes.length,
+                  originalNames: _originalNames,
+                  title: item.title,
+                  aiItems: _aiEpisodes,
+                ),
         ),
     ];
 
@@ -335,6 +346,7 @@ class _DetailPageState extends State<DetailPage> {
                       indices: pageIndices,
                       current: widget.episodeIndex,
                       offset: start,
+                      kind: kind,
                       onEpisode: _onPlayEpisode,
                     ),
                   ] else
@@ -432,9 +444,15 @@ class _Hero extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       PosterArt(
+                        key: const ValueKey('detail-poster'),
                         seed: item.posterSeed,
                         image: item.image,
-                        fit: BoxFit.cover,
+                        // 直播台标是横条图，cover 会被裁切放大成巨块；和首页
+                        // 轮播一致用 contain 完整居中。影视海报仍 cover。
+                        fit: item.live == true ? BoxFit.contain : BoxFit.cover,
+                        alignment: item.live == true
+                            ? Alignment.center
+                            : Alignment.topCenter,
                       ),
                       MediaBadgeRow(
                         item: item,
@@ -538,9 +556,15 @@ class _Hero extends StatelessWidget {
                         fit: StackFit.expand,
                         children: [
                           PosterArt(
+                            key: const ValueKey('detail-poster'),
                             seed: item.posterSeed,
                             image: item.image,
-                            fit: BoxFit.cover,
+                            // 直播封面与首页轮播一致：横条台标 contain 居中，
+                            // 不被 cover 裁成放大半张脸的巨块。
+                            fit: item.live == true ? BoxFit.contain : BoxFit.cover,
+                            alignment: item.live == true
+                                ? Alignment.center
+                                : Alignment.topCenter,
                           ),
                           MediaBadgeRow(
                             item: item,
@@ -1137,14 +1161,6 @@ class _RangePill extends StatelessWidget {
   }
 }
 
-/// 选集网格：chip 宽度随文字长短自适应，最小 92px、最大 180px，
-/// 9px 间隔，放不下就换行。
-///
-/// 以前在这里按可用宽度拉伸 chip：20 集时算出来正好 ~92px 看不出问题，
-/// 但电影只有 2 个版本时每个会被撑到半屏宽。后来又固定成 92px，短集名
-/// 没问题，但源站给的「模范家庭47号：AK47」这类长名字会在 chip 里折成
-/// 两行、看起来像被压变形。现在改成按文字实测宽度取 92~180px，单行显示，
-/// 超过上限才省略，长名字整体也能读完整。
 /// 剧集未就绪时的说明区。电视盒子/jar 源补拉这一跳可能很慢或失败，
 /// 没有它就只剩海报下方一片空白，用户分不清加载中、失败还是真没剧集。
 class _DetailLoadState extends StatelessWidget {
@@ -1208,11 +1224,17 @@ class _DetailLoadState extends StatelessWidget {
   }
 }
 
+/// 选集网格，按内容类型分三种宽度策略：
+/// - 剧集/直播：chip 是短标签（`第N集` / `线路1`），手机上固定等宽一排 4 个，
+///   桌面按文字自适应；
+/// - 电影：版本名长短不一（`BD国英双语双字` / `原声版`），一律按文字实测宽度，
+///   绝不套用等宽槽，否则长名会被截成 `BD国英…`。
 class _EpisodeGrid extends StatelessWidget {
   const _EpisodeGrid({
     required this.labels,
     required this.current,
     required this.offset,
+    required this.kind,
     required this.onEpisode,
     this.indices,
   });
@@ -1221,6 +1243,7 @@ class _EpisodeGrid extends StatelessWidget {
   final List<({String badge, String tooltip})> labels;
   final List<int>? indices;
   final int? current;
+  final EpisodeKind kind;
 
   /// Index of [labels]' first entry within the full episode list.
   final int offset;
@@ -1235,11 +1258,13 @@ class _EpisodeGrid extends StatelessWidget {
     if (labels.isEmpty) return const SizedBox.shrink();
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Phones have enough room for four short `第N集` chips per row; the
-        // old adaptive width only fitted three and left a ragged last column.
-        final phone = shellUsesBottomNav(constraints.maxWidth);
-        final chipWidth =
-            phone ? (constraints.maxWidth - _gap * 3) / 4 : null;
+        // 电影版本名按内容宽度，传给 chip 的 width 留空走实测自适应；
+        // 剧集/直播在手机上用等宽槽，让短集号整齐排成一排。
+        final uniform = kind != EpisodeKind.film &&
+            shellUsesBottomNav(constraints.maxWidth);
+        final chipWidth = uniform ? (constraints.maxWidth - _gap * 3) / 4 : null;
+        // 电影版本名按整行可用宽度放宽上限，长名不必挤在 180px 里。
+        final maxWidth = kind == EpisodeKind.film ? constraints.maxWidth : null;
         return Wrap(
           spacing: _gap,
           runSpacing: 10,
@@ -1250,6 +1275,7 @@ class _EpisodeGrid extends StatelessWidget {
                 label: label.badge,
                 tooltip: label.tooltip,
                 width: chipWidth,
+                maxWidth: maxWidth,
                 selected:
                     current != null && current == (indices?[i] ?? i + offset),
                 onTap: () => onEpisode(indices?[i] ?? i + offset),
@@ -1269,6 +1295,7 @@ class _EpisodeChip extends StatefulWidget {
     required this.selected,
     required this.onTap,
     this.width,
+    this.maxWidth,
   });
 
   /// Short episode number rendered on the chip.
@@ -1280,6 +1307,10 @@ class _EpisodeChip extends StatefulWidget {
 
   /// Phones pin four chips per row; desktop keeps the measured content width.
   final double? width;
+
+  /// Upper bound for content-measured chips. Film version names may use the
+  /// full row width instead of the default 180px cap.
+  final double? maxWidth;
 
   @override
   State<_EpisodeChip> createState() => _EpisodeChipState();
@@ -1312,9 +1343,14 @@ class _EpisodeChipState extends State<_EpisodeChip> {
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
     )..layout();
+    // 中文字体在真机上比测量字体略宽，裸 painter.width 刚好卡边时仍会截字；
+    // 多给 8px 容错保证单行装得下完整版本名。电影上限用整行可用宽度，
+    // 剧集/桌面仍收在默认 180px。
+    const fitSlack = 8.0;
+    final cap = widget.maxWidth ?? _maxWidth;
     final width = widget.width ??
-        (painter.width + 2 * _horizontalPadding)
-            .clamp(_minWidth, _maxWidth)
+        (painter.width + 2 * _horizontalPadding + fitSlack)
+            .clamp(_minWidth, cap)
             .toDouble();
     painter.dispose();
 
@@ -1336,7 +1372,13 @@ class _EpisodeChipState extends State<_EpisodeChip> {
           child: Tooltip(
             message: widget.tooltip,
             child: Text(
-              widget.label,
+              TitleCleanDisplay.ellipsizeMiddle(
+                widget.label,
+                maxWidth: width - 2 * _horizontalPadding,
+                style: style,
+                direction: Directionality.of(context),
+                textScaler: MediaQuery.textScalerOf(context),
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: style,

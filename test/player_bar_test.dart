@@ -39,11 +39,13 @@ PlayerBar _bar({
   int episodeCount = 3,
   bool iconMode = false,
   bool live = false,
+  Duration? position,
+  Duration? duration,
 }) => PlayerBar(
   playing: true,
   buffering: false,
-  position: const Duration(minutes: 2, seconds: 25),
-  duration: const Duration(minutes: 49),
+  position: position ?? const Duration(minutes: 2, seconds: 25),
+  duration: duration ?? const Duration(minutes: 49),
   live: live,
   rate: 1.0,
   visible: true,
@@ -86,7 +88,6 @@ void main() {
     for (final label in [
       '倍速',
       '字幕',
-      '弹幕',
       '比例',
       '画面',
       '信息',
@@ -96,7 +97,43 @@ void main() {
       expect(find.text(label), findsOneWidget, reason: '缺了「$label」');
     }
     expect(find.text('轨道'), findsNothing);
+    // 弹幕开关已从底栏拿掉，横屏长时长下不再挤掉别的按钮。
+    expect(find.text('弹幕'), findsNothing);
+    expect(find.byKey(const ValueKey('player-danmaku')), findsNothing);
     expect(find.text('02:25 / 49:00'), findsOneWidget);
+  });
+
+  testWidgets('时长从 00 加载成 01:31:00 后，按钮栏位置纹丝不动', (tester) async {
+    await _wide(tester);
+    // 时长未加载（全零）与加载完（带时分秒）两帧，右边第一个按钮的横坐标必须一致。
+    await tester.pumpWidget(
+      _wrap(_bar(iconMode: true, duration: Duration.zero)),
+    );
+    final before = tester.getRect(find.byKey(const ValueKey('player-subtitle')));
+
+    await tester.pumpWidget(
+      _wrap(
+        _bar(
+          iconMode: true,
+          position: const Duration(minutes: 31),
+          duration: const Duration(hours: 1, minutes: 31),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final after = tester.getRect(find.byKey(const ValueKey('player-subtitle')));
+
+    expect(after.left, closeTo(before.left, 0.5));
+    // 格式按内容自适应：电影三段、剧集两段，但都坐在同一个固定宽度槽里。
+    expect(find.text('31:00 / 1:31:00'), findsOneWidget);
+    expect(find.text('02:25 / 00:00'), findsNothing);
+  });
+
+  testWidgets('剧集只摆两段 mm:ss，不硬凑三段小时位', (tester) async {
+    await _wide(tester);
+    await tester.pumpWidget(_wrap(_bar()));
+    expect(find.text('02:25 / 49:00'), findsOneWidget);
+    expect(find.text('00:02:25 / 00:49:00'), findsNothing);
   });
 
   testWidgets('原版没有的「片头」不在底栏上', (tester) async {
@@ -112,7 +149,6 @@ void main() {
     for (final label in [
       '倍速',
       '字幕',
-      '弹幕',
       '比例',
       '画面',
       '信息',
@@ -124,7 +160,6 @@ void main() {
     for (final icon in [
       Icons.speed,
       Icons.closed_caption,
-      Icons.chat_bubble_outline,
       Icons.aspect_ratio,
       Icons.tune,
       Icons.info_outline,
@@ -136,6 +171,8 @@ void main() {
     ]) {
       expect(find.byIcon(icon), findsOneWidget, reason: '缺了图标 $icon');
     }
+    // 弹幕气泡图标已从底栏移除（横屏时长变长会挤掉其它按钮）。
+    expect(find.byIcon(Icons.chat_bubble_outline), findsNothing);
     // 进度条 + 原版底栏的音量滑杆。
     expect(find.byType(Slider), findsNWidgets(2));
   });

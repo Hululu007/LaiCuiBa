@@ -13,10 +13,12 @@ import 'remote_focusable.dart';
 ///
 /// * 一根细进度条在上，紫色已播 + 白色滑块；
 /// * 下一行左边是 `01:41 / 48:25` 加 上一集 / 快退10 / 播放暂停 / 快进10 / 下一集；
-/// * 右边是一排**图标**：倍速 / 字幕 / 弹幕 / 比例 / 画面 / 信息 / 投屏 / 选集 /
+/// * 右边是一排**图标**：倍速 / 字幕 / 比例 / 画面 / 信息 / 投屏 / 选集 /
 ///   画中画 / 音量 / 全屏。
 ///
 /// 原版没有「轨道」按钮，也没有片头胶囊；这两件事分别放在画面面板和右键进度条里。
+/// 弹幕开关也已从底栏拿掉：横屏时长显示到 `01:31:00` 这种带时分秒的长串后，
+/// 多一个按钮就会把滚动栏最边上的图标挤出可视区；弹幕仍由设置页配置、播放页渲染。
 /// 竖屏按「只留常用」收起：上一集、投屏、比例、画面、信息不显示；桌面端保持原版一排。
 class PlayerBar extends StatelessWidget {
   const PlayerBar({
@@ -133,6 +135,21 @@ class PlayerBar extends StatelessWidget {
     final glass = StoreScope.maybeOf(context)?.settings.liquidGlass ?? false;
     final viewWidth = MediaQuery.sizeOf(context).width;
     final phone = shellUsesBottomNav(viewWidth);
+    final timeStyle = TextStyle(
+      fontSize: phone ? 10.5 : 11.5,
+      color: const Color(0xFFDDDDDD),
+    );
+    // 固定时间槽位：时长从 00:00:00 加载成 01:31:00 时宽度不变，右侧按钮栏不抖。
+    final clockSlot = live
+        ? Text('直播中', style: timeStyle)
+        : SizedBox(
+            width: _timeSlotWidth(timeStyle),
+            child: Text(
+              '${_fmt(position)} / ${_fmt(duration)}',
+              style: timeStyle,
+              overflow: TextOverflow.clip,
+            ),
+          );
 
     return AnimatedOpacity(
       opacity: visible ? 1 : 0,
@@ -234,13 +251,7 @@ class PlayerBar extends StatelessWidget {
                               ),
                             ),
                           ),
-                        Text(
-                          live ? '直播中' : '${_fmt(position)} / ${_fmt(duration)}',
-                          style: TextStyle(
-                            fontSize: phone ? 10.5 : 11.5,
-                            color: const Color(0xFFDDDDDD),
-                          ),
-                        ),
+                        clockSlot,
                         SizedBox(width: phone ? 8 : 14),
                         // 竖屏用「选集」面板回到上一集，底栏不再并排塞两个切集键。
                         if (onPrev != null && !phone) ...[
@@ -329,15 +340,6 @@ class PlayerBar extends StatelessWidget {
                                 icon: Icons.closed_caption,
                                 active: subtitleOpen,
                                 onTap: onSubtitle,
-                                iconMode: iconMode,
-                              ),
-                              const SizedBox(width: 4),
-                              _BarButton(
-                                key: const ValueKey('player-danmaku'),
-                                label: danmakuAsking ? '弹幕…' : '弹幕',
-                                icon: Icons.chat_bubble_outline,
-                                active: danmakuOn,
-                                onTap: onDanmaku,
                                 iconMode: iconMode,
                               ),
                               // 竖屏只留常用项：比例/画面/信息/投屏在手机上
@@ -470,6 +472,9 @@ class PlayerBar extends StatelessWidget {
   }
 }
 
+/// 时间照内容自适应：剧集没有小时段就是两段 `mm:ss`，电影才摆三段 `h:mm:ss`。
+/// 格式本身会随时长变化，但外层 [_timeSlotWidth] 预留了固定槽位，所以变化不会
+/// 推动右侧按钮栏。
 String _fmt(Duration d) {
   final h = d.inHours;
   final m = d.inMinutes % 60;
@@ -478,6 +483,19 @@ String _fmt(Duration d) {
   final ss = s.toString().padLeft(2, '0');
   if (h > 0) return '$h:$mm:$ss';
   return '$mm:$ss';
+}
+
+/// 时间槽位按最宽的 `00:00:00 / 00:00:00`（电影三段 + 占位零）预留固定宽度。
+/// 剧集只显示两段、时长未加载时显示 `00:00`，文本左对齐靠在槽里，右边留白——
+/// 无论内容从两段跳到三段、还是从 `00:00` 加载出真实时长，播放键横坐标都不动。
+double _timeSlotWidth(TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: '00:00:00 / 00:00:00', style: style),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
 }
 
 class _RoundButton extends StatefulWidget {

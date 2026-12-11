@@ -43,7 +43,8 @@ class _EpisodePanelState extends State<EpisodePanel> {
         ? raw
         : TitleCleanDisplay.episode(settings, raw, index: index);
     if (shown.isEmpty) return '${index + 1}';
-    return shown.length > 12 ? shown.substring(0, 12) : shown;
+    // 过长时省略中间、保留首尾，比只砍尾部更能辨认是哪一集/哪个版本。
+    return TitleCleanDisplay.ellipsizeMiddleChars(shown, 14);
   }
 
   List<int> _visible() {
