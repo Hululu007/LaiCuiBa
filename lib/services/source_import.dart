@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:path/path.dart' as p;
 
 import '../models/models.dart';
 import 'live_split.dart';
@@ -150,6 +151,146 @@ Future<ImportOutcome> importZip(
     outcome.skipped.add('ZIP 里没有可导入的文件：${_baseName(zipPath)}');
   }
   return outcome;
+}
+
+/// Imports the configs the user ticked in 「选择要导入的配置」.
+///
+/// Unlike [importZip] (which flattens everything into independent sources),
+/// this keeps the archive's directory layout so a config can still find its
+/// `./custom_spider_cat.jar` and `./lib/xxx.js` dependencies. Relative paths
+/// inside the config are rewritten to absolute paths at import time -- the
+/// same "import once, freeze the address" rule local py sources use -- so the
+/// runtime needs no changes and every downstream consumer sees a real path.
+///
+/// [packageName] becomes the group name so the resource page shows one chip
+/// per imported zip (原版「小虎斑 1」). [unpackTo] injects the extraction
+/// directory in tests; production uses `imported/<package>` under app data.
+Future<ImportOutcome> importZipConfigs(
+  String zipPath,
+  Iterable<String> selectedPaths, {
+  required String packageName,
+  Directory? unpackTo,
+}) async {
+  final outcome = ImportOutcome();
+  final file = File(zipPath);
+  if (!file.existsSync()) {
+    outcome.skipped.add('压缩包不存在：$zipPath');
+    return outcome;
+  }
+  final target =
+      unpackTo ??
+      Directory(
+        '${appDataDirectory().path}${Platform.pathSeparator}imported'
+        '${Platform.pathSeparator}${_safeSegment(packageName)}',
+      );
+  if (target.existsSync()) target.deleteSync(recursive: true);
+  target.createSync(recursive: true);
+
+  final Archive archive;
+  try {
+    archive = ZipDecoder().decodeBytes(await file.readAsBytes());
+  } on Object {
+    outcome.skipped.add('不是有效的 ZIP：${_baseName(zipPath)}');
+    return outcome;
+  }
+
+  var written = 0;
+  for (final entry in archive) {
+    if (!entry.isFile) continue;
+    final name = entry.name.replaceAll('\\', '/');
+    if (name.startsWith('/') || name.contains('..')) continue;
+    final out = File('${target.path}${Platform.pathSeparator}'
+        '${name.replaceAll('/', Platform.pathSeparator)}');
+    out.parent.createSync(recursive: true);
+    out.writeAsBytesSync(Uint8List.fromList(entry.content));
+    written++;
+  }
+  if (written == 0) {
+    outcome.skipped.add('ZIP 里没有文件：${_baseName(zipPath)}');
+    return outcome;
+  }
+
+  final selected = selectedPaths.map((s) => s.replaceAll('\\', '/')).toSet();
+  for (final path in selected) {
+    // Only extract entries that were actually in the archive, so a forged
+    // selection path cannot point the source at an arbitrary local file.
+    if (!archive.any((e) => e.isFile && e.name.replaceAll('\\', '/') == path)) {
+      continue;
+    }
+    final configFile = File(
+      '${target.path}${Platform.pathSeparator}'
+      '${path.replaceAll('/', Platform.pathSeparator)}',
+    );
+    if (!configFile.existsSync()) continue;
+    final parsed = parseConfig(await _readText(configFile));
+    if (!parsed.ok || parsed.sites.isEmpty) continue;
+
+    final configDir = configFile.parent.path;
+    final parentId = _newId(outcome);
+    final name = _configDisplayName(path);
+    outcome.sources.add(
+      SourceInfo(
+        id: parentId,
+        type: parsed.isPureCms ? 'cms' : 'tvbox',
+        name: name,
+        url: configFile.path,
+        spider: _jarAddress(_absolutize(parsed.spider, configDir)),
+        sites: [
+          for (final site in parsed.sites)
+            site.copyWith(
+              api: _absolutize(site.api, configDir),
+              ext: _absolutize(site.ext, configDir),
+            ),
+        ],
+        homeSite: parsed.sites.first.key,
+        groupName: packageName.trim(),
+      ),
+    );
+    outcome.sources.addAll(
+      liveSourcesFrom(
+        parsed.lives,
+        parentId: parentId,
+        parentName: packageName.trim(),
+      ),
+    );
+  }
+  return outcome;
+}
+
+/// Resolves a config-relative address (`./lib/x.js`) against the directory the
+/// config was extracted into. Absolute http/file addresses pass through.
+String _absolutize(String value, String configDir) {
+  final address = value.trim();
+  if (address.isEmpty) return '';
+  if (!address.startsWith('./') && !address.startsWith('../')) return value;
+  return p.normalize(p.join(configDir, address.replaceAll('/', p.separator)));
+}
+
+/// A jar address is frozen into the `file://` form FongMi/TVBox's JarLoader
+/// understands, rather than a bare absolute path. Remote (`http(s)`) and
+/// `url;md5;checksum` addresses are left untouched; only a local absolute path
+/// produced by [_absolutize] gets the scheme. `site.api`/`site.ext` stay bare:
+/// the js/py runtime reads them with `File(path)` directly.
+String _jarAddress(String value) {
+  final address = value.trim();
+  if (address.isEmpty) return address;
+  if (address.startsWith('http://') ||
+      address.startsWith('https://') ||
+      address.contains(';md5;')) {
+    return address;
+  }
+  if (address.startsWith('file:')) return address;
+  // Keep the path literal: FongMi/TVBox's Path.local only strips "file:/" and
+  // never URL-decodes, so percent-encoding a Chinese dir (Uri.file) makes the
+  // jar unfindable. `file://` + an absolute path is the native TVBox form.
+  return 'file://$address';
+}
+
+String _configDisplayName(String archivePath) {
+  final parts = archivePath.split('/');
+  final file = parts.isEmpty ? archivePath : parts.last;
+  final dot = file.lastIndexOf('.');
+  return dot <= 0 ? file : file.substring(0, dot);
 }
 
 /// `%APPDATA%/LaiCuiBa/LaiCuiBa` on Windows -- the folder the preferences file

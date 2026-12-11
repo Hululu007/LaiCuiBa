@@ -1,6 +1,7 @@
 package app.laicuiba.jar
 
 import android.content.Context
+import android.net.Uri
 import android.util.Base64
 import com.fongmi.quickjs.host.Host
 import com.github.catvod.crawler.Spider
@@ -109,6 +110,15 @@ object JarBridge {
     private val proxyWorker = Executors.newSingleThreadExecutor { r ->
         Thread(r, "LcbJarBridge-proxy").apply { isDaemon = true }
     }
+    // Several bundled jars unpack one shared native helper into
+    // files/pvideo-x86_64 during spider construction and run it from their own
+    // thread. Building spiders in parallel makes that helper be written and
+    // executed at the same instant (ETXTBSY, "Text file busy"). Serialize only
+    // construction/init; home/category/player calls still fan out across the
+    // worker pool so a page with many sites stays fast.
+    private val initWorker = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "LcbJarBridge-init").apply { isDaemon = true }
+    }
     private const val WORKER_POOL_SIZE = 5
     private const val WORKER_TIMEOUT_SECONDS = 22L
 
@@ -137,10 +147,13 @@ object JarBridge {
 
     /**
      * Resolve a jar address to a local file and dex it. Formats mirror
-     * FongMi's JarLoader.loadJar: `url;md5;checksum`, a plain http(s) url, or a
-     * `file://` path. A cached file whose md5 matches is reused; otherwise the
-     * jar is downloaded to `Path.jar()` exactly as TV's JarLoader does, and the
-     * DexClassLoader's parent is the catvod spider classloader so
+     * FongMi's JarLoader.loadJar: `url;md5;checksum`, a plain http(s) url, a
+     * `file://` path, or a bare absolute path. The bare form matters for local
+     * zip packages: import freezes `./custom_spider_cat.jar` into an absolute
+     * path under the app data dir, and JarBridge receives it verbatim. A cached
+     * file whose md5 matches is reused; otherwise the jar is downloaded to
+     * `Path.jar()` exactly as TV's JarLoader does, and the DexClassLoader's
+     * parent is the catvod spider classloader so
      * `com.github.catvod.crawler.Spider` is the *same* class on both sides.
      */
     private fun loader(jar: String): DexClassLoader {
@@ -155,7 +168,15 @@ object JarBridge {
             if (expected.startsWith("http")) expected = OkHttp.string(expected).trim()
 
             val file = when {
-                address.startsWith("file") -> Path.local(address)
+                // Path.local strips "file:/" but never URL-decodes. Older builds
+                // froze the jar with Uri.file(), percent-encoding Chinese dirs
+                // (%E5%B0%8F...), so decode those stored URIs before resolving;
+                // literal Chinese paths (from the current import) decode to
+                // themselves. Uri.decode leaves '+' and other literals intact.
+                address.startsWith("file") -> Path.local(Uri.decode(address))
+                // A bare absolute path (zip imported by an even older build)
+                // is already literal -- no URI decoding needed.
+                address.startsWith("/") -> Path.local(address)
                 address.startsWith("http://") || address.startsWith("https://") -> {
                     val target = Path.jar(address)
                     if (expected.isNotEmpty() && Path.exists(target) && Crypto.equals(target, expected)) {
@@ -201,6 +222,24 @@ object JarBridge {
     private fun spider(key: String, jar: String, api: String, ext: String): Spider {
         recentJar = jar
         spiders[key]?.let { return it }
+        val future = initWorker.submit<Spider> { createSpider(key, jar, api, ext) }
+        return try {
+            future.get(WORKER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        } catch (e: TimeoutException) {
+            throw IllegalStateException("jar 初始化超时（${WORKER_TIMEOUT_SECONDS}s）", e)
+        } catch (e: ExecutionException) {
+            val cause = e.cause ?: e
+            if (cause is Exception) throw cause
+            if (cause is Error) throw cause
+            throw e
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw e
+        }
+    }
+
+    /** Runs only on [initWorker], so shared native helpers are unpacked once at a time. */
+    private fun createSpider(key: String, jar: String, api: String, ext: String): Spider {
         synchronized(this) {
             spiders[key]?.let { return it }
             val ctx = context ?: error("Jar host has no Android Context")

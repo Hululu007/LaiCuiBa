@@ -34,4 +34,30 @@ void main() {
     final junk = String.fromCharCodes([0xff, 0xd8, 0xff, 0xe0, 0x4a, 0x46]);
     expect(decodeConfigBody(junk), junk);
   });
+
+  // AES-128-CBC envelope built with an independent implementation (Python
+  // pycryptodome) following catvod's Decoder.cbc(): key/iv padded with zeros
+  // to 16 bytes, ciphertext between the "2324" marker and the last 26 hex
+  // chars. Decoding it here proves our Dart path matches the upstream bytes.
+  const cbcDoc = '{"sites":[{"key":"a","name":"甲","api":"csp_X","type":3}]}';
+  const cbcEnvelope =
+      '242332333623243f38a1dec465f85b8bfc6309889ae825434961dcfe20da6accf19dd3b172f322a1941fca2aa261f782831a72dedc29b70b435475685678a6136f008b11dfb75c31373936373936343333373336';
+
+  test('a 2423 AES-CBC subscription is decrypted to its JSON document', () {
+    expect(decodeConfigBody(cbcEnvelope), cbcDoc);
+  });
+
+  test('whitespace inside the CBC envelope is tolerated', () {
+    final wrapped = '${cbcEnvelope.substring(0, 40)}\n'
+        '${cbcEnvelope.substring(40, 100)}\n'
+        '${cbcEnvelope.substring(100)}';
+    expect(decodeConfigBody(wrapped), cbcDoc);
+  });
+
+  test('a corrupted CBC envelope is left alone instead of throwing', () {
+    // Truncate the middle of the ciphertext so its length is not a multiple
+    // of one AES block; the decoder must fall back, not crash source loading.
+    final broken = cbcEnvelope.substring(0, 40) + cbcEnvelope.substring(60);
+    expect(decodeConfigBody(broken), broken);
+  });
 }

@@ -7,11 +7,16 @@
 /// handing the text to Gson; without the same steps our strict JSON parser
 /// sees binary junk and fails to find any sites.
 ///
-/// Kept dependency-free (dart:convert only) so it can be unit-tested against
-/// byte-for-byte fixtures from a real subscription.
+/// Mirrors FongMi/TV's `Decoder.verify` byte for byte, including the `2423`
+/// AES-CBC branch (many subscriptions use it). Only dart:convert and the
+/// pure-Dart pointycastle AES engine are used, so Windows and Android decode
+/// identically and the decoder is unit-testable against real fixtures.
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:pointycastle/export.dart';
 
 /// 8 alphanumerics followed by `**`, e.g. `ZtHuXsxs**`.
 final _base64Prefix = RegExp(r'[A-Za-z0-9]{8}\*\*');
@@ -36,9 +41,82 @@ String decodeConfigBody(String data) {
     if (decoded != null) result = decoded;
   }
   // FongMi: if (data.startsWith("2423")) data = cbc(...).
-  // Kept for parity with other providers; no AES dependency here, so a CBC
-  // document is reported as-is rather than crashing.
+  final cbcHead = result.trimLeft();
+  if (cbcHead.startsWith('2423')) {
+    final decoded = _tryCbc(cbcHead.replaceAll(RegExp(r'\s+'), ''));
+    if (decoded != null) result = decoded;
+  }
   return result;
+}
+
+/// Replicates `Decoder.cbc()` from catvod's Decoder.java:
+///
+/// ```text
+/// decode = new String(hex2byte(data), UTF_8).toLowerCase()
+/// key    = padEnd(decode[$# .. #$])
+/// iv     = padEnd(decode[last 13])
+/// data   = data[after "2324" .. length-26]
+/// plain  = AES/CBC/PKCS5Padding(key, iv, hex2byte(data))
+/// ```
+///
+/// Key and IV are ASCII strings padded with trailing zeros to 16 bytes; the
+/// trailing 13 hex chars of the envelope encode the IV tail. A malformed
+/// envelope returns null so the caller falls back to the untouched body
+/// instead of throwing and killing source loading.
+String? _tryCbc(String hex) {
+  try {
+    // FongMi decodes the whole hex envelope as UTF-8 text (marker/key/IV are
+    // ASCII inside it) and lower-cases before slicing.
+    final envelope = utf8.decode(_hexToBytes(hex), allowMalformed: true)
+        .toLowerCase();
+    final keyStart = envelope.indexOf(r'$#');
+    final keyEnd = envelope.indexOf(r'#$');
+    if (keyStart < 0 || keyEnd <= keyStart + 2) return null;
+    final key = _padEnd(envelope.substring(keyStart + 2, keyEnd));
+    if (envelope.length < 13) return null;
+    final iv = _padEnd(envelope.substring(envelope.length - 13));
+
+    final marker = hex.indexOf('2324');
+    if (marker < 0 || hex.length <= marker + 4 + 26) return null;
+    final cipherText = _hexToBytes(hex.substring(marker + 4, hex.length - 26));
+    if (cipherText.isEmpty || cipherText.length % 16 != 0) return null;
+
+    final cipher = PaddedBlockCipherImpl(
+      PKCS7Padding(),
+      CBCBlockCipher(AESEngine()),
+    );
+    cipher.init(
+      false,
+      PaddedBlockCipherParameters(
+        ParametersWithIV(
+          KeyParameter(Uint8List.fromList(utf8.encode(key))),
+          Uint8List.fromList(utf8.encode(iv)),
+        ),
+        null,
+      ),
+    );
+    // A successful AES/PKCS7 unwrap is itself the validity proof: upstream
+    // feeds the result straight to Gson. Do not require a leading '{' — many
+    // real subscriptions begin with // comments (JSONC), which the downstream
+    // jsonc parser handles.
+    return utf8.decode(cipher.process(cipherText), allowMalformed: true);
+  } on Object {
+    return null;
+  }
+}
+
+/// Java `padEnd`: append zeros from a 16-char zero string until length 16.
+String _padEnd(String value) {
+  if (value.length >= 16) return value.substring(0, 16);
+  return value + '0000000000000000'.substring(value.length);
+}
+
+Uint8List _hexToBytes(String hex) {
+  final bytes = Uint8List(hex.length ~/ 2);
+  for (var i = 0; i < bytes.length; i++) {
+    bytes[i] = int.parse(hex.substring(i * 2, i * 2 + 2), radix: 16);
+  }
+  return bytes;
 }
 
 String? _tryBase64(String encoded) {

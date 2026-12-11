@@ -245,7 +245,13 @@ SiteParseResult parseConfig(String raw) {
     // the document and dropping into the per-line `$` fallback. Without this,
     // a config with commented-out sites degrades into a couple of garbage
     // sites instead of the real list.
-    if (text.startsWith('{') || text.startsWith('[')) {
+    // A leading // or /* */ comment is legal JSONC and real subscriptions
+    // open with one (e.g. a disclaimer line above the object). Accept those
+    // too, otherwise the comment-stripping retry is skipped entirely and a
+    // full config degrades into the per-line garbage fallback.
+    final strippedHead = stripJsoncComments(text).trimLeft();
+    if (text.startsWith('{') || text.startsWith('[') ||
+        strippedHead.startsWith('{') || strippedHead.startsWith('[')) {
       final lenient = jsoncToJson(text);
       if (lenient != text) {
         try {

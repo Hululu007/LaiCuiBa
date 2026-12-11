@@ -308,6 +308,26 @@ void main() {
     expect(result.spider, contains('260ed9feb9da3e76147be7ee9e017005'));
   });
 
+  test('a config opened by a disclaimer comment still parses every site', () {
+    // Many encrypted TVBox subscriptions (南风 etc.) decrypt to a // comment
+    // line above the JSON object. The JSONC retry must accept that head,
+    // otherwise the document falls into the $ line parser and yields garbage.
+    const raw = '''
+// 免费分享，请勿用于违法用途
+{
+  "spider": "https://x/jar.jpg;md5;abc",
+  "sites": [
+    {"key":"a","name":"甲","api":"csp_A","type":3},
+    {"key":"b","name":"乙","api":"csp_B","type":3}
+  ]
+}''';
+    final result = parseConfig(raw);
+    expect(result.ok, isTrue, reason: result.error);
+    expect(result.count, 2);
+    expect(result.invalid, 0);
+    expect(result.sites.map((s) => s.key), ['a', 'b']);
+  });
+
   test('a config with no spider field reports an empty jar address', () {
     final result = parseConfig('{"sites":[{"key":"a","name":"甲","api":"https://a/x"}]}');
     expect(result.ok, isTrue);
