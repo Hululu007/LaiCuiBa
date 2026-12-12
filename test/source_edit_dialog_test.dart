@@ -7,7 +7,9 @@ import 'package:flutter/material.dart'
     show
         Builder,
         Center,
+        EdgeInsets,
         Icons,
+        MediaQuery,
         MaterialApp,
         Row,
         Scaffold,
@@ -304,6 +306,90 @@ void main() {
     await tester.pumpAndSettle();
     final saved = store.sources.firstWhere((s) => s.id == 'edit-sites');
     expect(saved.sites.firstWhere((s) => s.key == 'emby').enabled, isFalse);
+  });
+
+  testWidgets('keyboard insets keep export/save inside the sheet',
+      (tester) async {
+    // 真机 360x800 逻辑视口 + 320 逻辑键盘：Dialog 自身按 viewInsets 上移卡片，
+    // 但高度预算只按整屏算时会把底部导出 / 保存挤出卡片。
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3.0;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 960);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+
+    final store = await storeWithSource();
+    await openEdit(tester, store);
+
+    // 无 RenderFlex / BOTTOM OVERFLOW 异常。
+    expect(tester.takeException(), isNull,
+        reason: '键盘弹起时编辑资源弹框不应溢出');
+    // 保存按钮与导出入口都要在键盘上沿之上可见。
+    const keyboardTop = 2400 / 3 - 960 / 3;
+    final save = tester.getRect(find.text('保存'));
+    final export = tester.getRect(find.text('导出 / 分享这个源'));
+    expect(save.bottom, lessThan(keyboardTop),
+        reason: '保存按钮不能被键盘盖住');
+    expect(export.bottom, lessThan(keyboardTop),
+        reason: '导出入口不能被键盘盖住');
+    // 底部那行次要说明在键盘占用视口时要让位，避免把卡片撑出 43px。
+    expect(
+      find.text(
+        '保存前会拉取一次配置。支持明文 JSON 与图片伪装的配置，目前可用的是 jar 爬虫类平台。',
+      ),
+      findsNothing,
+      reason: '键盘弹起时隐藏底部说明，保住导出 / 保存',
+    );
+  });
+
+  testWidgets('route insets without View insets still fit the shell',
+      (tester) async {
+    // 真机键盘动画中间帧的错位：Dialog 的 route MediaQuery 读到了 viewInsets
+    // （压缩可用高度），但 View.of 此刻仍是 0，内容高度按整屏算成 661。
+    // shell 的标题 Column 若不是 Flexible，24 + 661 就超过 Dialog 可用高度，
+    // 报 RenderFlex overflowed（正是截图里 creator 指向 edit-source-shell 那次）。
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final store = await storeWithSource();
+    final source = store.sources.firstWhere((s) => s.id == 'edit-sites');
+    await tester.pumpWidget(
+      StoreScope(
+        store: store,
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              viewInsets: const EdgeInsets.only(bottom: 320),
+            ),
+            child: child!,
+          ),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => showEditSourceDialog(context, source),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull,
+        reason: 'route 有键盘 insets、View 为 0 的错位帧不应溢出 shell');
+    const keyboardTop = 800 - 320;
+    expect(tester.getRect(find.text('保存')).bottom, lessThan(keyboardTop));
+    expect(
+      tester.getRect(find.text('导出 / 分享这个源')).bottom,
+      lessThan(keyboardTop),
+    );
   });
 
   testWidgets('导出 / 分享这个源 opens the 1.1.9 two-action sheet',

@@ -953,8 +953,19 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
         : '平台 ${sites.length} 个 · $searching 个参与搜索';
 
     final size = MediaQuery.sizeOf(context);
+    // 真机上 Dialog 自身会按 viewInsets 把卡片抬到键盘之上，但卡片高度仍按
+    // 整屏计算：键盘弹起时底部导出 / 保存就被挤出卡片（BOTTOM OVERFLOWED）。
+    // 这里从高度预算里扣掉键盘占位，Dialog 的 MediaQuery 一律不碰，避免二次抬升。
+    // 用实时 View 的键盘高度（逻辑像素）：Dialog 内 MediaQuery 经
+    // removeViewInsets 后可能为 0，读不到键盘，底部按钮就会被挤出去。
+    final view = View.of(context);
+    final keyboard = view.viewInsets.bottom / view.devicePixelRatio;
+    // 键盘占住视口时固定底栏也要收缩：底部说明是两行 ~42px 的次要内容，
+    // 正好是弹框被挤出的那部分。隐藏它保住导出 / 保存，键盘收起后恢复。
+    final keyboardVisible = keyboard > 0;
     final compact = size.width < 600;
     final available = size.height -
+        keyboard -
         48 -
         16 -
         LcbDialogShell.titleHeight -
@@ -969,6 +980,11 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
           closeKey: const ValueKey('edit-source-close'),
           title: '编辑资源',
           bottomPadding: 12,
+          // shell 的标题 Column 是 mainAxisSize.min：内容若不是 Flexible，
+          // 它会把「标题 + 内容高度上限」直接相加。键盘弹起 / 热重载瞬间
+          // 键盘读数可能为 0，内容上限回到 661，24 + 661 > Dialog 给的
+          // 可用高度就溢出。让内容吃分配到的剩余空间，由内部滚动区消化。
+          flexibleChild: true,
           child: ConstrainedBox(
             key: const ValueKey('edit-source-content'),
             // 卡片随内容伸缩：折叠态收缩到内容自然高度（去掉原 661 固定
@@ -1347,11 +1363,13 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '保存前会拉取一次配置。支持明文 JSON 与图片伪装的配置，目前可用的是 jar 爬虫类平台。',
-                            style: _hintStyle(),
-                          ),
+                          if (!keyboardVisible) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              '保存前会拉取一次配置。支持明文 JSON 与图片伪装的配置，目前可用的是 jar 爬虫类平台。',
+                              style: _hintStyle(),
+                            ),
+                          ],
                         ],
                       ),
                     ),
