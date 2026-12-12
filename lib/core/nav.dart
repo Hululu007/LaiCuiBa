@@ -109,10 +109,10 @@ String lcbMineTabLabel(int tab) => switch (tab) {
 /// re-fetches from the real account instead of showing a fake refreshed state.
 final ValueNotifier<int> lcbFollowCalendarRefresh = ValueNotifier<int>(0);
 
-/// The settings sub-page that owns the Android Node.js runtime install row.
-/// Shared by the home-page install guide and SettingsPage so the deep link and
-/// the row itself cannot drift apart.
-const String lcbCatSettingsSub = '猫源配置与网盘登录';
+/// Settings sub-page referenced by the home-page Node install deep link, shared
+/// by the guide and SettingsPage so the link and the row cannot drift apart.
+/// The Android Node.js runtime install row lives in 第三方环境插件配置.
+const String lcbThirdPartyEnvSub = '第三方环境插件配置';
 
 /// Lets any page ask the shell to start playing a card.
 ///

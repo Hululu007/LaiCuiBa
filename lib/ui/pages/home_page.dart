@@ -217,14 +217,14 @@ class _HomePageState extends State<HomePage> {
       store.currentSource?.name ?? '当前来源';
 
   /// The runtime is a setup step, not a source failure. The button already
-  /// says 去安装 Node.js, so take the user straight to the one settings
-  /// sub-page that holds the install row; stopping at 设置 root made the guide
-  /// look broken and left the user hunting for the entry.
+  /// says 去安装 Node.js, so take the user straight to the settings sub-page
+  /// that holds the install row (now 第三方环境插件配置); stopping at 设置 root
+  /// made the guide look broken and left the user hunting for the entry.
   void _openNodeInstall(BuildContext context) {
     LcbNavScope.openOf(
       context,
       LcbPage.settings,
-      settingsSub: lcbCatSettingsSub,
+      settingsSub: lcbThirdPartyEnvSub,
     );
   }
 
@@ -329,7 +329,7 @@ class _HomePageState extends State<HomePage> {
                     ? _feedError ?? '宿主请求超时，可能平台暂时不可用。'
                     : SourceCatalogue.noContent,
                 hint: isNodeSetupError(_feedError)
-                    ? '到「设置 → 猫源配置与网盘登录 → Node.js 运行环境」安装一次，猫源就能用了。'
+                    ? '到「设置 → 第三方环境插件配置 → Node.js 运行环境」安装一次，猫源就能用了。'
                     : null,
                 onInstallNode: isNodeSetupError(_feedError)
                     ? () => _openNodeInstall(context)

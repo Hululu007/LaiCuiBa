@@ -10,7 +10,7 @@ import 'package:path/path.dart' as p;
 import '../../core/app_info.dart' show LcbAppInfo;
 import '../../core/nav.dart'
     show
-        lcbCatSettingsSub,
+        lcbThirdPartyEnvSub,
         lcbMineTabFavorites,
         lcbMineTabFollow,
         lcbMineTabHistory,
@@ -179,10 +179,6 @@ class _SettingsPageState extends State<SettingsPage> {
   final GlobalKey<_IconPacksSectionState> _iconPacksKey =
       GlobalKey<_IconPacksSectionState>();
 
-  /// Opening the panel may have to boot the cat host (and download a bundle),
-  /// so the row shows a real busy state instead of looking unresponsive.
-  bool _catPanelBusy = false;
-
   @override
   void initState() {
     super.initState();
@@ -297,7 +293,6 @@ class _SettingsPageState extends State<SettingsPage> {
     '下载管理',
     '账号管理',
     'AI 大模型',
-    lcbCatSettingsSub,
   ];
 
   ({int files, int bytes}) _preloadStats = (files: 0, bytes: 0);
@@ -658,20 +653,22 @@ class _SettingsPageState extends State<SettingsPage> {
               subtitle: '打开分享、剪贴板或其他设备推来的链接',
               onTap: () => _open('推送识别'),
             ),
-            _Row(
-              icon: CupertinoIcons.link,
-              color: LcbColors.sysPurple,
-              title: '猫源配置与网盘登录',
-              subtitle: '配置猫源网页、安装 Node.js 运行环境',
-              onTap: () => _open(lcbCatSettingsSub),
-            ),
+            // 原版这一项只在电脑端出现，点击直接弹「选择猫源」框，没有子页。
+            if (!lcbIsMobilePlatform)
+              _Row(
+                icon: CupertinoIcons.link,
+                color: LcbColors.sysPurple,
+                title: '猫源配置与网盘登录',
+                subtitle: '配置猫源网页、扫码登录网盘',
+                onTap: _showCatSourcePicker,
+              ),
             _Row(
               icon: CupertinoIcons.cube_box_fill,
               color: LcbColors.sysViolet,
               title: '第三方环境插件配置',
-              subtitle: 'TVBox 兼容环境',
+              subtitle: 'Node.js 运行环境、TVBox 兼容环境',
               value: '未安装',
-              onTap: () => _open('第三方环境插件配置'),
+              onTap: () => _open(lcbThirdPartyEnvSub),
             ),
           ],
         ),
@@ -813,10 +810,14 @@ class _SettingsPageState extends State<SettingsPage> {
           'TV友好功能',
           '扫码输入、扫码控制、同步配置与网页端依赖网关服务；当前没有已连接的设备。',
         );
-      case '第三方环境插件配置':
-        return thirdPartyEnvRows(
-          onOpenDetail: () => _open('TVBox 兼容环境'),
-        );
+      case lcbThirdPartyEnvSub:
+        return [
+          ...thirdPartyEnvRows(
+            onOpenDetail: () => _open('TVBox 兼容环境'),
+          ),
+          if (detectLcbPlatform() == LcbPlatform.android)
+            const _NodeRuntimeSection(),
+        ];
       case 'TVBox 兼容环境':
         return [
           TvBoxEnvRows(
@@ -831,8 +832,6 @@ class _SettingsPageState extends State<SettingsPage> {
             onNotice: (message) => _toast(message),
           ),
         ];
-      case lcbCatSettingsSub:
-        return _catConfigRows();
       default:
         return const [];
     }
@@ -996,27 +995,7 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
     ];
   }
 
-  /// 猫源配置：Android 上额外提供 Node 运行时状态与安装入口（原版同款
-  /// nodejs-mobile 18.20.4 libnode.so），桌面端只保留说明行。
-  List<Widget> _catConfigRows() {
-    final webRow = _Row(
-      icon: CupertinoIcons.link,
-      color: LcbColors.sysPurple,
-      title: '猫源配置网页',
-      subtitle: '打开源的配置网页，扫码登录网盘',
-      onTap: _catPanelBusy ? null : _showCatSourcePicker,
-      value: _catPanelBusy ? '打开中' : null,
-    );
-    // Android keeps both sub-items in one card; the web row is injected into
-    // the Node section so the two read as a single group. Desktop has no Node
-    // section, so the web row keeps its own card there.
-    if (Platform.isAndroid) {
-      return [_NodeRuntimeSection(leadingRow: webRow)];
-    }
-    return [_Group(rows: [webRow])];
-  }
-
-  /// 原版流程：点「猫源配置与网盘登录」先摆出「选择猫源」弹窗，选中源后才用
+  /// 原版流程：点「猫源配置与网盘登录」直接摆出「选择猫源」弹窗，选中源后才用
   /// 系统浏览器打开该源的 /website。登录由源自行保存，App 不伪造登录态。
   Future<void> _showCatSourcePicker() async {
     final store = StoreScope.of(context);
@@ -1032,7 +1011,6 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
   /// Cookie login controls live inside that page; we never synthesise them.
   Future<void> _openCatPanel({SourceInfo? source}) async {
     final store = StoreScope.of(context);
-    setState(() => _catPanelBusy = true);
     try {
       await openCatPanel(context, store: store, source: source);
     } on Object catch (e) {
@@ -1042,8 +1020,6 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
         title: '猫源配置网页',
         message: '打开失败：$e',
       );
-    } finally {
-      if (mounted) setState(() => _catPanelBusy = false);
     }
   }
 
@@ -5642,20 +5618,16 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
   }
 }
 
-/// Android-only section: shows the state of the user-installed Node runtime
-/// (needed for 猫源) and lets the user install the nodejs-mobile libnode.so,
-/// mirroring the original APK's Node install flow. Never claims readiness it
-/// has not verified -- [NodeChannel.state] is the single source of truth.
+/// Android-only section on the 第三方环境插件配置 page: shows the state of the
+/// user-installed Node runtime (needed for 猫源) and lets the user install the
+/// nodejs-mobile libnode.so, mirroring the original APK's Node install flow.
+/// Never claims readiness it has not verified -- [NodeChannel.state] is the
+/// single source of truth.
 class _NodeRuntimeSection extends StatefulWidget {
   const _NodeRuntimeSection({
-    this.leadingRow,
     this.channel,
     this.download,
   });
-
-  /// Optional first row (the 猫源配置网页 entry) so both sub-items share one
-  /// card. Null keeps the section standalone.
-  final _Row? leadingRow;
 
   /// Injectable for widget tests; production uses the real MethodChannel.
   final NodeChannel? channel;
@@ -5768,7 +5740,6 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
       children: [
         _Group(
           rows: [
-            if (widget.leadingRow != null) widget.leadingRow!,
             _Row(
               icon: CupertinoIcons.gear,
               color: LcbColors.sysBlue,

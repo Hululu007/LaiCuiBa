@@ -20,7 +20,7 @@ void main() {
           title: nodeSetup ? '猫源还不能工作' : '豆儿猫源 没有答上来',
           subtitle: error ?? '宿主请求超时。',
           hint: nodeSetup
-              ? '到「设置 → 猫源配置与网盘登录 → Node.js 运行环境」安装一次，猫源就能用了。'
+              ? '到「设置 → 第三方环境插件配置 → Node.js 运行环境」安装一次，猫源就能用了。'
               : '可以重试一次，或者换一个平台看看它有没有片单。',
           onInstallNode: onInstallNode,
           onRetry: onRetry,

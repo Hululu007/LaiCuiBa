@@ -30,11 +30,11 @@ void main() {
                 icon: CupertinoIcons.exclamationmark_triangle,
                 title: '猫源还不能工作',
                 subtitle: nodeMissingNotice,
-                hint: '到「设置 → 猫源配置与网盘登录 → Node.js 运行环境」安装一次，猫源就能用了。',
+                hint: '到「设置 → 第三方环境插件配置 → Node.js 运行环境」安装一次，猫源就能用了。',
                 onInstallNode: () => LcbNavScope.openOf(
                   context,
                   LcbPage.settings,
-                  settingsSub: lcbCatSettingsSub,
+                  settingsSub: lcbThirdPartyEnvSub,
                 ),
               ),
             ),
@@ -47,12 +47,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(opened, LcbPage.settings);
-    expect(capturedSub, lcbCatSettingsSub);
+    expect(capturedSub, lcbThirdPartyEnvSub);
     // No extra confirmation: the button already says 去安装 Node.js.
     expect(find.byType(AlertDialog), findsNothing);
   });
 
-  testWidgets('深链直接挂到猫源配置子页，返回箭头仍回设置根列表', (tester) async {
+  testWidgets('深链直接挂到第三方环境插件配置子页，返回箭头仍回设置根列表', (tester) async {
     tester.view.physicalSize = const Size(1920, 1040);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -69,19 +69,20 @@ void main() {
     LcbNavScope.openOf(
       tester.element(find.text('设置').first),
       LcbPage.settings,
-      settingsSub: lcbCatSettingsSub,
+      settingsSub: lcbThirdPartyEnvSub,
     );
     await tester.pumpAndSettle();
 
-    expect(find.text(lcbCatSettingsSub), findsOneWidget);
-    expect(find.text('猫源配置网页'), findsOneWidget);
+    expect(find.text(lcbThirdPartyEnvSub), findsOneWidget);
+    // Node 安装行仅 Android 展示；桌面测试只验证落到正确的子页。
+    expect(find.text('TVBox 兼容环境'), findsOneWidget);
     // The root list row's subtitle must be gone: landing back on the root
     // list was the bug this deep link fixes.
-    expect(find.text('配置猫源网页、安装 Node.js 运行环境'), findsNothing);
+    expect(find.text('Node.js 运行环境、TVBox 兼容环境'), findsNothing);
 
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
-    expect(find.text('配置猫源网页、安装 Node.js 运行环境'), findsOneWidget);
-    expect(find.text('猫源配置网页'), findsNothing);
+    expect(find.text('Node.js 运行环境、TVBox 兼容环境'), findsOneWidget);
+    expect(find.text('TVBox 兼容环境'), findsNothing);
   });
 }
