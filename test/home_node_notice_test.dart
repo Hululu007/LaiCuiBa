@@ -50,6 +50,32 @@ void main() {
     expect(installed, 1);
   });
 
+  testWidgets('架构不支持：只如实说明，不给安装路径和按钮', (tester) async {
+    var installed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: homeFailureNotice(
+            error: nodeUnsupportedNotice,
+            mounted: false,
+            onInstall: () => installed++,
+            onRetry: () {},
+            onPickSite: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('猫源还不能工作'), findsOneWidget);
+    expect(
+      find.text('这台设备的架构没有对应的 Node.js 运行环境！'),
+      findsOneWidget,
+    );
+    expect(find.text('去安装 Node.js'), findsNothing);
+    expect(find.textContaining('安装一次，猫源就能用了'), findsNothing);
+    expect(find.text('重试'), findsNothing);
+  });
+
   testWidgets('普通源故障：照旧只有重试/换平台，不冒出安装按钮', (tester) async {
     var retried = 0;
     await tester.pumpWidget(

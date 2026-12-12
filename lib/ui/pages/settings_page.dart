@@ -3,6 +3,7 @@ import 'dart:io' show Directory, Platform, Process;
 import 'package:file_selector/file_selector.dart'
     show XTypeGroup, getSaveLocation, openFile;
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:path/path.dart' as p;
@@ -186,6 +187,12 @@ class _SettingsPageState extends State<SettingsPage> {
     // Starting here (instead of opening it after the first build) keeps the
     // install row and the header title in the same frame.
     _sub = widget.initialSub;
+    // Prime the shared install status on Android so the plugin-list row shows
+    // the real state as soon as Settings opens, even if the Node sub-page was
+    // never visited this session (e.g. a runtime installed in an earlier one).
+    if (detectLcbPlatform() == LcbPlatform.android) {
+      _primeNodeStatus();
+    }
   }
 
   @override
@@ -371,6 +378,17 @@ class _SettingsPageState extends State<SettingsPage> {
     _imageCache.clear();
     _refreshImageCache();
     _toast('图片缓存已清除');
+  }
+
+  /// Probe the real install state once when Settings opens on Android, so the
+  /// plugin-list row never shows a stale 未安装 for a runtime installed in an
+  /// earlier session. Failure keeps the old value; the sub-page probes again.
+  Future<void> _primeNodeStatus() async {
+    try {
+      nodeStatus.value = await NodeChannel().state();
+    } on Object catch (_) {
+      // Keep the previous value; the Node.js sub-page re-probes on entry.
+    }
   }
 
   void _open(String sub) {
@@ -666,7 +684,9 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: CupertinoIcons.cube_box_fill,
               color: LcbColors.sysViolet,
               title: '第三方环境插件配置',
-              subtitle: 'Node.js 运行环境、TVBox 兼容环境',
+              subtitle: lcbIsMobilePlatform
+                  ? '磁力播放、Node.js 与 PHP 运行环境'
+                  : 'TVBox 兼容环境',
               value: '未安装',
               onTap: () => _open(lcbThirdPartyEnvSub),
             ),
@@ -811,13 +831,26 @@ class _SettingsPageState extends State<SettingsPage> {
           '扫码输入、扫码控制、同步配置与网页端依赖网关服务；当前没有已连接的设备。',
         );
       case lcbThirdPartyEnvSub:
+        // 桌面端保持原样（TVBox 兼容环境入口卡）；磁力播放 / Node.js / PHP
+        // 三项是安卓端配置，原生支持 TVBox 的手机端不需要那张卡。
+        if (lcbIsMobilePlatform) return _envPluginRows();
         return [
           ...thirdPartyEnvRows(
             onOpenDetail: () => _open('TVBox 兼容环境'),
           ),
-          if (detectLcbPlatform() == LcbPlatform.android)
-            const _NodeRuntimeSection(),
         ];
+      case 'Node.js 运行环境':
+        return [const _NodeRuntimeSection()];
+      case '磁力播放':
+        return _infoRows(
+          '磁力播放',
+          '磁力链接边下边播的插件与 tracker 单独安装；本版不预装，用到时请自行安装。',
+        );
+      case 'PHP 运行环境':
+        return _infoRows(
+          'PHP 运行环境',
+          'PHP 源、DS 本地包里的 PHP 源要用；本版不预装，用到时请自行安装。',
+        );
       case 'TVBox 兼容环境':
         return [
           TvBoxEnvRows(
@@ -844,6 +877,50 @@ class _SettingsPageState extends State<SettingsPage> {
       ],
     ),
   ];
+
+  /// 安卓端「第三方环境插件配置」入口页：三张环境卡各占一行，点进去各自
+  /// 安装。磁力播放与 PHP 先给诚实占位，Node.js 落到独立子页。手机端原生
+  /// 支持 TVBox，这里不放 TVBox 行；桌面端整页保持原来的兼容环境入口卡。
+  List<Widget> _envPluginRows() {
+    const notInstalled = '未安装';
+    return [
+      _Group(
+        rows: [
+          _Row(
+            icon: Icons.arrow_outward,
+            color: LcbColors.sysPurple,
+            title: '磁力播放',
+            subtitle: '磁力链接边下边播的插件与 tracker',
+            value: notInstalled,
+            onTap: () => _open('磁力播放'),
+          ),
+          _Row(
+            icon: Icons.developer_board,
+            color: LcbColors.sysGreen,
+            title: 'Node.js 运行环境',
+            subtitle: '猫源、drpy-node（DS）本地包要用；需要时自行安装',
+            valueListenable: nodeStatus,
+            valueResolver: () {
+              final node = nodeStatus.value;
+              if (node != null && node.ready) return '已安装';
+              if (node != null && !node.supported) return '不支持';
+              return notInstalled;
+            },
+            onTap: () => _open('Node.js 运行环境'),
+          ),
+          _Row(
+            icon: Icons.code,
+            color: LcbColors.sysViolet,
+            title: 'PHP 运行环境',
+            subtitle: 'PHP 源、DS 本地包里的 PHP 源要用；需要时自行安装',
+            value: notInstalled,
+            onTap: () => _open('PHP 运行环境'),
+          ),
+        ],
+      ),
+      const _Note('这些都不随安装包带，用到时在各自的页面里下载安装。'),
+    ];
+  }
 
   /// 1.1.9「自定义背景」子页：主区域与侧边栏各一张本机图片，各自的
   /// 遮挡/模糊强度。图片复制到私有目录、配置写独立 prefs key，不进备份。
@@ -4092,7 +4169,10 @@ class _Row extends StatefulWidget {
     required this.color,
     required this.title,
     this.subtitle,
+    this.subtitleMaxLines = 1,
     this.value,
+    this.valueListenable,
+    this.valueResolver,
     this.valueWidget,
     this.valueDot,
     this.trailingIcon,
@@ -4111,7 +4191,18 @@ class _Row extends StatefulWidget {
   final Color color;
   final String title;
   final String? subtitle;
+
+  /// Rows with long, user-facing copy (e.g. the Node.js install page) allow a
+  /// few lines before ellipsis; everything else keeps the original single-line
+  /// layout. Values other than 1 also let the row grow past its fixed height.
+  final int? subtitleMaxLines;
   final String? value;
+
+  /// Optional live value: when [valueListenable] fires, the trailing text is
+  /// recomputed by [valueResolver]. Used by the Node.js plugin row so an
+  /// install performed on the sub-page updates the parent immediately.
+  final ValueListenable? valueListenable;
+  final String Function()? valueResolver;
 
   /// 右侧换成自定义预览（内置徽章子页画 PNG 徽章）；与 [value] 互斥。
   final Widget? valueWidget;
@@ -4178,9 +4269,18 @@ class _RowState extends State<_Row> {
         onTap: widget.readOnly ? null : _handleTap,
         onLongPress: widget.readOnly ? null : widget.onLongPress,
         child: Container(
-          height: widget.subtitle != null
-              ? LcbMetrics.settingsRowHeight
-              : LcbMetrics.settingsRowCompactHeight,
+          // Wrapped subtitles need room to grow; fixed-height rows keep the
+          // original spec so this never nudges the rest of Settings.
+          height: widget.subtitleMaxLines == 1
+              ? (widget.subtitle != null
+                  ? LcbMetrics.settingsRowHeight
+                  : LcbMetrics.settingsRowCompactHeight)
+              : null,
+          constraints: widget.subtitleMaxLines == 1
+              ? null
+              : const BoxConstraints(
+                  minHeight: LcbMetrics.settingsRowHeight,
+                ),
           padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 16),
           decoration: BoxDecoration(
             color: _hover ? Colors.black.withValues(alpha: 0.025) : null,
@@ -4220,8 +4320,10 @@ class _RowState extends State<_Row> {
                       const SizedBox(height: 3),
                       LText(
                         widget.subtitle!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        maxLines: widget.subtitleMaxLines,
+                        overflow: widget.subtitleMaxLines == null
+                            ? null
+                            : TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12.5,
                           color: LcbColors.settingsQuiet,
@@ -4234,6 +4336,19 @@ class _RowState extends State<_Row> {
               if (widget.valueWidget != null) ...[
                 const SizedBox(width: 12),
                 widget.valueWidget!,
+              ] else if (widget.valueListenable != null &&
+                  widget.valueResolver != null) ...[
+                const SizedBox(width: 12),
+                ValueListenableBuilder(
+                  valueListenable: widget.valueListenable!,
+                  builder: (context, _, __) => LText(
+                    widget.valueResolver!(),
+                    style: TextStyle(
+                      fontSize: compact ? 12.5 : 14.5,
+                      color: LcbColors.settingsQuiet,
+                    ),
+                  ),
+                ),
               ] else if (widget.value != null) ...[
                 const SizedBox(width: 12),
                 LText(
@@ -5618,6 +5733,8 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
   }
 }
 
+enum _NodeInstallPhase { idle, downloading, installing, uninstalling }
+
 /// Android-only section on the 第三方环境插件配置 page: shows the state of the
 /// user-installed Node runtime (needed for 猫源) and lets the user install the
 /// nodejs-mobile libnode.so, mirroring the original APK's Node install flow.
@@ -5652,7 +5769,11 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
   late final NodeChannel _node;
   NodeState? _state;
   String? _message;
+  String _messageTitle = '安装失败';
   bool _busy = false;
+  NodeDownloadController? _downloadController;
+  _NodeInstallPhase _phase = _NodeInstallPhase.idle;
+  double? _progress;
 
   @override
   void initState() {
@@ -5664,6 +5785,7 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
   Future<void> _refresh() async {
     try {
       final state = await _node.state();
+      nodeStatus.value = state;
       if (mounted) setState(() => _state = state);
     } on Object catch (e) {
       if (mounted) setState(() => _message = '$e');
@@ -5683,9 +5805,11 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
     setState(() {
       _busy = true;
       _message = null;
+      _messageTitle = '安装失败';
     });
     try {
       final state = await _node.install(file.path);
+      nodeStatus.value = state;
       if (mounted) setState(() => _state = state);
     } on Object catch (e) {
       if (mounted) setState(() => _message = '$e');
@@ -5694,12 +5818,37 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
     }
   }
 
-  Future<NodeState> _downloadAndInstall() async {
+  Future<NodeState> _downloadAndInstall({
+    required NodeDownloadController controller,
+    required void Function(int received, int? total) onProgress,
+  }) async {
     final sep = Platform.pathSeparator;
     final targetDir = '${Directory.systemTemp.path}${sep}lcb_data';
-    final release = NodeRelease(install: _node.install);
+    final release = NodeRelease(
+      install: _node.install,
+      controller: controller,
+      onProgress: onProgress,
+      onInstalling: () async {
+        if (mounted) setState(() => _phase = _NodeInstallPhase.installing);
+      },
+    );
     return release.downloadAndInstall(targetDir: targetDir);
   }
+
+  void _reportProgress(int received, int? total) {
+    if (!mounted) return;
+    final value = (total != null && total > 0)
+        ? (received / total).clamp(0.0, 1.0).toDouble()
+        : null;
+    // Rebuild only when the displayed percentage changes; a 55 MB transfer
+    // otherwise calls setState for every HTTP chunk.
+    final last = _progress;
+    final pct = value == null ? -1 : (value * 100).round();
+    final lastPct = last == null ? -1 : (last * 100).round();
+    if (pct != lastPct) setState(() => _progress = value);
+  }
+
+  void _cancelDownload() => _downloadController?.cancel();
 
   /// 一键从官方 release（经代理前缀）下载并交给原生校验安装。
   /// 已装好或架构不支持时直接返回：再次点击不应白下 55 MB。
@@ -5707,19 +5856,69 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
     final current = _state ?? await _node.state();
     if (mounted) setState(() => _state = current);
     if (!current.canDownload) return;
+
+    final controller = NodeDownloadController();
+    _downloadController = controller;
     setState(() {
-      _busy = true;
+      _phase = _NodeInstallPhase.downloading;
+      _progress = 0;
       _message = null;
+      _messageTitle = '安装失败';
     });
     try {
       final state = widget.download != null
           ? await widget.download!()
-          : await _downloadAndInstall();
+          : await _downloadAndInstall(
+              controller: controller,
+              onProgress: _reportProgress,
+            );
+      nodeStatus.value = state;
+      if (mounted) setState(() => _state = state);
+    } on NodeDownloadCancelled {
+      // 用户主动取消不是失败：恢复待下载状态，也不要弹错误文案。
+    } on Object catch (e) {
+      if (mounted) setState(() => _message = '$e');
+    } finally {
+      _downloadController = null;
+      if (mounted) {
+        setState(() {
+          _phase = _NodeInstallPhase.idle;
+          _progress = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _uninstall() async {
+    final confirmed = await showLcbConfirmDialog(
+      context: context,
+      title: '卸载 Node.js 运行环境',
+      message: '只删除本机已安装的 Node.js（约 60MB），已添加的资源不会受影响。',
+      confirmLabel: '卸载并删除',
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _phase = _NodeInstallPhase.uninstalling;
+      _message = null;
+      _messageTitle = '卸载失败';
+    });
+    try {
+      final state = await _node.uninstall();
+      nodeStatus.value = state;
       if (mounted) setState(() => _state = state);
     } on Object catch (e) {
       if (mounted) setState(() => _message = '$e');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _phase = _NodeInstallPhase.idle);
+    }
+  }
+
+  Future<void> _copyDownloadUrl() async {
+    await Clipboard.setData(const ClipboardData(text: NodeRelease.upstream));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已复制官方下载地址')),
+      );
     }
   }
 
@@ -5728,56 +5927,194 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
     final state = _state;
     final ready = state?.ready == true;
     final canDownload = state?.canDownload ?? false;
-    final subtitle = state == null
-        ? '正在读取 Node.js 运行环境状态…'
-        : ready
-            ? '已安装 nodejs-mobile ${state.version}（${state.abi}），无需重复下载'
-            : canDownload
-                ? '还没有安装 Node.js 运行环境，猫源无法使用'
-                : '这台设备的架构（${state.abi}）没有对应的 Node.js';
+    final downloading = _phase == _NodeInstallPhase.downloading;
+    final installing = _phase == _NodeInstallPhase.installing;
+    final uninstalling = _phase == _NodeInstallPhase.uninstalling;
+    final installed = state?.installed ?? false;
+    // 明确不支持（而非还在读取）时，状态行以下的安装内容一律不展示：
+    // 这台设备根本没有可装的包，给出下载 / 从文件安装只会让人白折腾。
+    final unsupported = state?.supported == false;
+    final busy = _busy || installing || uninstalling;
+    final cancelTitle = _progress == null
+        ? '取消下载'
+        : '取消下载（${(_progress! * 100).round()}%）';
+    // 下载期间原版顶部状态仍是「未安装」；只有原生校验/解压阶段才显示安装中。
+    final status = uninstalling
+        ? '卸载中'
+        : busy
+            ? '安装中'
+            : state == null
+            ? '读取中'
+            : ready
+                ? '已安装'
+                : canDownload
+                    ? '未安装'
+                    : '不支持';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _Group(
           rows: [
             _Row(
-              icon: CupertinoIcons.gear,
-              color: LcbColors.sysBlue,
-              title: 'Node.js 运行环境',
-              subtitle: subtitle,
-              onTap: _busy || !canDownload ? null : _download,
-              value: _busy
-                  ? '安装中'
-                  : state == null
-                      ? '读取中'
-                      : ready
-                          ? '已安装'
-                          : canDownload
-                              ? '一键下载'
-                              : '不支持',
+              icon: CupertinoIcons.cube_box_fill,
+              color: LcbColors.sysGreen,
+              title: 'Node.js ${state?.version ?? NodeRelease.version}',
+              subtitle: '用的是 nodejs-mobile 的安卓版（${state?.abi ?? 'arm64-v8a'}）',
+              subtitleMaxLines: 2,
+              value: status,
+              readOnly: true,
             ),
-            _Row(
-              icon: CupertinoIcons.folder,
-              color: LcbColors.sysPurple,
-              title: '从本地文件安装',
-              subtitle: '已有 .so 或官方发布 zip 时手动选择；已安装时会覆盖当前版本。',
-              onTap: _busy ? null : _installFromFile,
-            ),
-            if (_message != null)
-              _Row(
-                icon: CupertinoIcons.exclamationmark_circle,
-                color: LcbColors.sysRed,
-                title: '安装失败',
-                subtitle: _message!,
-              ),
           ],
         ),
+        // 这段说明讲的是猫源 / drpy-node 为什么需要 Node.js，跟这台设备
+        // 能不能装无关，所以不支持时也照常展示；只隐藏下面真正装不了的部分。
         const _Note(
-          '猫源需要 nodejs-mobile 18.20.4 的 libnode.so（原版同款，带 SHA256 校验）；'
-          '「一键下载」只在未安装时从官方发布包经代理下载并自动解压校验，装好后不再重复下载；'
-          '需要重装请用下方「从本地文件安装」覆盖。安装失败会说明原因，不会假装就绪。',
+          '猫源（地址常是 .../index.js.md5）和 drpy-node（DS）本地包都是用 Node.js 写的，'
+          '要在本机的 Node.js 里运行。Node.js 有 60MB 左右，没有放进安装包；需要时在这里装一次。'
+          '装好后猫源到 资源 - 添加里填地址；drpy-node 本地包在 资源 - 添加，ZIP 本地包 里导入压缩包。',
         ),
+        if (!unsupported) ...[
+          const _GroupLabel('安装'),
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const _NodeUrlBox(url: NodeRelease.upstream),
+                if (downloading) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                    child: SizedBox(
+                      height: 3,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: LinearProgressIndicator(
+                          value: _progress,
+                          backgroundColor: LcbColors.cardDivider,
+                          valueColor:
+                              AlwaysStoppedAnimation<Color>(LcbColors.sysRed),
+                        ),
+                      ),
+                    ),
+                  ),
+                ] else
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    indent: 16,
+                    endIndent: 16,
+                    color: LcbColors.cardDivider,
+                  ),
+                if (downloading)
+                  _Row(
+                    icon: CupertinoIcons.xmark_circle_fill,
+                    color: LcbColors.sysRed,
+                    title: cancelTitle,
+                    onTap: _cancelDownload,
+                  )
+                else if (uninstalling || installing)
+                  _Row(
+                    icon: uninstalling
+                        ? CupertinoIcons.trash
+                        : CupertinoIcons.cloud_download,
+                    color: LcbColors.sysRed,
+                    title: uninstalling ? '卸载中…' : '安装中…',
+                    readOnly: true,
+                  )
+                else if (installed)
+                  _Row(
+                    icon: CupertinoIcons.trash,
+                    color: LcbColors.sysRed,
+                    title: '卸载并删除',
+                    onTap: _uninstall,
+                  )
+                else
+                  _Row(
+                    icon: CupertinoIcons.cloud_download,
+                    color: LcbColors.sysRed,
+                    title: '下载并安装',
+                    onTap: canDownload ? _download : null,
+                  ),
+                Divider(height: 1, thickness: 1, indent: 66, endIndent: 16, color: LcbColors.cardDivider),
+                _Row(
+                  icon: CupertinoIcons.folder,
+                  color: LcbColors.sysRed,
+                  title: '从文件安装',
+                  subtitle: '${NodeRelease.asset}，或解出来的 libnode.so',
+                  subtitleMaxLines: 2,
+                  onTap: busy || downloading ? null : _installFromFile,
+                ),
+                Divider(height: 1, thickness: 1, indent: 66, endIndent: 16, color: LcbColors.cardDivider),
+                _Row(
+                  icon: CupertinoIcons.doc_on_doc,
+                  color: LcbColors.sysRed,
+                  title: '复制官方下载地址',
+                  onTap: _copyDownloadUrl,
+                ),
+                if (_message != null) ...[
+                  Divider(height: 1, thickness: 1, indent: 66, endIndent: 16, color: LcbColors.cardDivider),
+                  _Row(
+                    icon: CupertinoIcons.exclamationmark_circle,
+                    color: LcbColors.sysRed,
+                    title: _messageTitle,
+                    subtitle: _message!,
+                    subtitleMaxLines: 2,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const _Note(
+            '下载的是 nodejs-mobile 官方发布的压缩包（约 57MB），安装时会核对文件校验值。'
+            '地址在 GitHub，国内可能要代理才下得到；可以把上面的地址换成镜像地址，'
+            '或者在别处下载好 ${NodeRelease.asset} 再"从文件安装"。',
+          ),
+        ],
       ],
+    );
+  }
+}
+
+/// 安装分组顶部的灰底链接框，照 1.1.9 子页把官方 URL 整段摊开显示。
+class _NodeUrlBox extends StatelessWidget {
+  const _NodeUrlBox({required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    // Line the link glyph up with the coloured icon discs in the rows below,
+    // and centre it against the wrapped URL like 1.1.9 does.
+    final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
+    final discCentre =
+        (compact ? 12.0 : 16.0) + (compact ? 32.0 : 36.0) / 2;
+    final left = discCentre - 14 - 9; // container padding + half the link icon
+    return Padding(
+      padding: EdgeInsets.fromLTRB(left, 14, compact ? 12 : 16, 4),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: LcbColors.altFieldFill,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Icon(Icons.link, size: 18, color: LcbColors.settingsQuiet),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                url,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.45,
+                  color: LcbColors.text,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

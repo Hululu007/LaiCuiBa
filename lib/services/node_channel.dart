@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'cat_control.dart';
@@ -14,6 +15,13 @@ import 'cat_control.dart';
 ///
 /// Every method is injectable via [invoke] so the protocol can be tested on the
 /// desktop without a MethodChannel.
+/// Single source of truth for the install status shown in Settings. Both the
+/// Node.js sub-page (which performs the install) and the parent plugin-list
+/// row (which displays 未安装/已安装) listen to this, so a successful install
+/// updates the parent immediately instead of leaving a stale 未安装 behind.
+/// Initial null means "not probed yet"; listeners treat it as 未安装.
+final ValueNotifier<NodeState?> nodeStatus = ValueNotifier<NodeState?>(null);
+
 class NodeChannel {
   NodeChannel({Future<T?> Function<T>(String method, [Object? args])? invoke})
       : _invoke = invoke ?? _platformInvoke;
@@ -25,19 +33,21 @@ class NodeChannel {
   static Future<T?> _platformInvoke<T>(String method, [Object? args]) =>
       channel.invokeMethod<T>(method, args);
 
+  NodeState _stateFrom(Map<dynamic, dynamic> raw) => NodeState(
+        installed: raw['installed'] == true,
+        abi: '${raw['abi'] ?? ''}',
+        supported: raw['supported'] == true,
+        version: '${raw['version'] ?? ''}',
+        size: (raw['size'] as num?)?.toInt() ?? 0,
+        running: raw['running'] == true,
+        error: raw['error']?.toString(),
+      );
+
   /// `{installed, abi, supported, version, size, running, error}`.
   Future<NodeState> state() async {
     final raw = await _invoke<Map<dynamic, dynamic>>('state');
     if (raw == null) throw const NodeChannelException('Node 宿主没有应答 state');
-    return NodeState(
-      installed: raw['installed'] == true,
-      abi: '${raw['abi'] ?? ''}',
-      supported: raw['supported'] == true,
-      version: '${raw['version'] ?? ''}',
-      size: (raw['size'] as num?)?.toInt() ?? 0,
-      running: raw['running'] == true,
-      error: raw['error']?.toString(),
-    );
+    return _stateFrom(raw);
   }
 
   /// Installs a nodejs-mobile libnode.so (raw .so or a release zip) from
@@ -45,15 +55,16 @@ class NodeChannel {
   Future<NodeState> install(String path) async {
     final raw = await _invoke<Map<dynamic, dynamic>>('install', {'path': path});
     if (raw == null) throw const NodeChannelException('安装没有应答');
-    return NodeState(
-      installed: raw['installed'] == true,
-      abi: '${raw['abi'] ?? ''}',
-      supported: raw['supported'] == true,
-      version: '${raw['version'] ?? ''}',
-      size: (raw['size'] as num?)?.toInt() ?? 0,
-      running: raw['running'] == true,
-      error: raw['error']?.toString(),
-    );
+    return _stateFrom(raw);
+  }
+
+  /// Deletes the verified runtime from the app's private storage. Only the
+  /// Node.js bytes go away: source configs are untouched. Native returns the
+  /// fresh state, so callers can update [nodeStatus] from one round trip.
+  Future<NodeState> uninstall() async {
+    final raw = await _invoke<Map<dynamic, dynamic>>('uninstall');
+    if (raw == null) throw const NodeChannelException('卸载没有应答');
+    return _stateFrom(raw);
   }
 
   /// Loads a bundle directory and returns the source's HTTP port.
@@ -108,7 +119,7 @@ class NodeChannelException implements Exception {
 /// unsupported. Kept distinct from raw platform errors: users need to know
 /// what to do, not read `PlatformException(NODE, ...)`.
 const String nodeMissingNotice = '这台设备还没安装猫源运行环境（Node.js）';
-const String nodeUnsupportedNotice = '这台设备的架构没有对应的猫源运行环境（Node.js）';
+const String nodeUnsupportedNotice = '这台设备的架构没有对应的 Node.js 运行环境！';
 
 /// Converts a raw runtime failure into a user-facing reason. Returns null for
 /// anything that is not a Node.js setup problem, so callers keep their own
@@ -137,6 +148,11 @@ String? nodeSetupReason(Object? error) {
 /// page uses this to offer the install shortcut instead of a useless retry.
 bool isNodeSetupError(String? message) =>
     message == nodeMissingNotice || message == nodeUnsupportedNotice;
+
+/// Only a missing runtime can be installed by the user. An unsupported
+/// architecture has no compatible build to download, so the home notice must
+/// explain the situation without offering a 去安装 button that can never work.
+bool canInstallNode(String? message) => message == nodeMissingNotice;
 
 /// A [CatControl] backed by the in-process Android Node host, used by
 /// [SpiderSession] in place of the desktop [CatHost].

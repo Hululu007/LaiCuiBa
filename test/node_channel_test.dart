@@ -46,6 +46,19 @@ void main() {
     expect(captured, {'path': '/sdcard/node.zip'});
   });
 
+  test('uninstall 调原生卸载并返回卸载后的 state', () async {
+    final channel = NodeChannel(
+      invoke: <T>(method, [args]) async {
+        expect(method, 'uninstall');
+        expect(args, isNull, reason: '卸载不需要路径参数');
+        return readyState(installed: false) as T;
+      },
+    );
+    final state = await channel.uninstall();
+    expect(state.installed, isFalse);
+    expect(state.ready, isFalse);
+  });
+
   test('load 返回源 HTTP 端口，非法端口报错', () async {
     final good = NodeChannel(
       invoke: <T>(method, [args]) async {

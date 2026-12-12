@@ -18,7 +18,8 @@ import '../../core/theme.dart';
 import '../widgets/l10n_text.dart' show LText;
 import 'remote_focusable.dart';
 
-/// 第一行入口卡「jar / JS 站点与扫码登录，环境插件单独安装」。
+/// 电脑端「第三方环境插件配置」的 TVBox 兼容环境入口行；手机端原生支持
+/// TVBox，整页改用安卓端的三项插件入口，不走这里。
 const thirdPartyEnvEntry = 'TVBox 兼容环境';
 const thirdPartyEnvSubtitle = 'jar / JS 站点与扫码登录，环境插件单独安装';
 const thirdPartyEnvNote =

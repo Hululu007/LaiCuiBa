@@ -1,6 +1,7 @@
 package app.laicuiba
 
 import android.content.Context
+import android.os.Build
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -101,10 +102,17 @@ object NodeRuntime {
         else -> throw IllegalArgumentException("unknown method: ${call.method}")
     }
 
-    private fun abi(): String = when {
-        android.os.Process.is64Bit() -> "arm64-v8a"
-        else -> "armeabi-v7a"
-    }
+    /**
+     * The ABI the process actually runs, not merely its bitness. MuMu reports
+     * arm64-v8a in its ABI list but launches an x86_64 process; the old
+     * Process.is64Bit() mapped that to arm64-v8a, so the one-click install put
+     * an ARM libnode.so in files/plugins/node/arm64-v8a, state reported
+     * 已安装, and the first probe died at System.loadLibrary("c++_shared")
+     * with "dlopen failed: library ... not found" — relevant only because an
+     * x86_64 process cannot load ARM libraries at all. Only the primary ABI
+     * can decide which runtime is supported here.
+     */
+    private fun abi(): String = Build.SUPPORTED_ABIS.firstOrNull() ?: Build.CPU_ABI
 
     /** filesDir/plugins/node/<abi>/libnode.so -- same layout as the original. */
     private fun dir(context: Context): File =
@@ -181,6 +189,14 @@ object NodeRuntime {
     @Synchronized
     private fun ensureStarted(context: Context) {
         if (started && exited == null) return
+        // Fail with the actionable unsupported-ABI reason before trying to
+        // load a runtime that can never work in this process. Otherwise a
+        // stale ARM libnode.so installed on an x86_64 emulator produces a
+        // bare libc++_shared dlopen error on every source check.
+        val currentAbi = abi()
+        if (!LIB_HASHES.containsKey(currentAbi)) {
+            throw IOException("这台设备的架构（$currentAbi）没有对应的 Node.js")
+        }
         if (!installed(context)) throw IOException("还没有安装 Node.js 运行环境")
         exited?.let { throw IOException("Node.js 已经退出（$it），请重启应用") }
 

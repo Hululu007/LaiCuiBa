@@ -127,6 +127,81 @@ void main() {
     }
   });
 
+  test('下载逐块回调进度，完成后才进入安装阶段', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      request.response.headers.set(HttpHeaders.contentLengthHeader, '2048');
+      request.response.add(List<int>.filled(1024, 0x50));
+      await request.response.flush();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      request.response.add(List<int>.filled(1024, 0x50));
+      await request.response.close();
+    });
+    final dir = await Directory.systemTemp.createTemp('lcb_node_progress');
+    final received = <int>[];
+    final totals = <int?>[];
+    var installing = 0;
+    try {
+      final release = NodeRelease(
+        client: HttpClient(),
+        urls: ['http://127.0.0.1:${server.port}/zip'],
+        install: (path) async => fakeState(),
+        onProgress: (bytes, total) {
+          received.add(bytes);
+          totals.add(total);
+        },
+        onInstalling: () async => installing++,
+      );
+      await release.downloadAndInstall(targetDir: dir.path);
+      expect(received.first, 0);
+      expect(received.length, greaterThanOrEqualTo(2),
+          reason: '起始与完成都要给一帧，中间帧由 HTTP 分块决定');
+      expect(received.last, 2048, reason: '即使代理不报长度，也要给一次 100%');
+      expect(totals.every((t) => t == 2048), isTrue);
+      expect(installing, 1);
+    } finally {
+      await server.close();
+      dir.deleteSync(recursive: true);
+    }
+  });
+
+  test('取消下载停住流、删掉半成品且不调用原生安装', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      for (var i = 0; i < 8; i++) {
+        request.response.add(List<int>.filled(1024, 0x50));
+      }
+      await request.response.close();
+    });
+    final dir = await Directory.systemTemp.createTemp('lcb_node_cancel');
+    final controller = NodeDownloadController();
+    var installs = 0;
+    try {
+      final release = NodeRelease(
+        client: HttpClient(),
+        urls: ['http://127.0.0.1:${server.port}/zip'],
+        install: (path) async {
+          installs++;
+          return fakeState();
+        },
+        controller: controller,
+        onProgress: (bytes, total) {
+          if (bytes >= 1024) controller.cancel();
+        },
+      );
+      await expectLater(
+        release.downloadAndInstall(targetDir: dir.path),
+        throwsA(isA<NodeDownloadCancelled>()),
+      );
+      expect(installs, 0, reason: '用户取消后绝不能交给原生校验安装');
+      expect(File(p.join(dir.path, NodeRelease.asset)).existsSync(), isFalse,
+          reason: '半成品必须清掉，下次不能续着坏包装');
+    } finally {
+      await server.close();
+      dir.deleteSync(recursive: true);
+    }
+  });
+
   test('全部地址失败时抛真实错误，不假装安装成功', () async {
     final dir = await Directory.systemTemp.createTemp('lcb_node_rel_fail');
     var installCalls = 0;

@@ -74,15 +74,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(lcbThirdPartyEnvSub), findsOneWidget);
-    // Node 安装行仅 Android 展示；桌面测试只验证落到正确的子页。
+    // 桌面子页是 TVBox 兼容环境入口卡，带一句插件说明。
     expect(find.text('TVBox 兼容环境'), findsOneWidget);
-    // The root list row's subtitle must be gone: landing back on the root
-    // list was the bug this deep link fixes.
-    expect(find.text('Node.js 运行环境、TVBox 兼容环境'), findsNothing);
+    expect(find.text('jar / JS 站点与扫码登录，环境插件单独安装'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
-    expect(find.text('Node.js 运行环境、TVBox 兼容环境'), findsOneWidget);
-    expect(find.text('TVBox 兼容环境'), findsNothing);
+    // 回到根列表：这行只在设置根列表出现，子页没有。
+    expect(find.text('猫源配置与网盘登录'), findsOneWidget);
+    expect(find.text('jar / JS 站点与扫码登录，环境插件单独安装'), findsNothing);
   });
 }

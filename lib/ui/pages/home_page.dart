@@ -9,7 +9,8 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/home_feed_cache.dart';
-import '../../services/node_channel.dart' show isNodeSetupError;
+import '../../services/node_channel.dart'
+    show canInstallNode, isNodeSetupError;
 import '../../services/source_catalogue.dart';
 import '../../services/store.dart';
 import '../widgets/hero_banner.dart';
@@ -317,32 +318,15 @@ class _HomePageState extends State<HomePage> {
                     LcbNavScope.openOf(context, LcbPage.resources),
               )
             else if (_failed)
-              HomeNotice(
-                icon: CupertinoIcons.exclamationmark_triangle,
-                title: isNodeSetupError(_feedError)
-                    ? '猫源还不能工作'
-                    : '这里空空如也',
-                // One short, uniform answer for every source that came back
-                // empty: the original's wording, no per-source error detail
-                // and no second sentence repeating what the buttons already do.
-                subtitle: isNodeSetupError(_feedError)
-                    ? _feedError ?? '宿主请求超时，可能平台暂时不可用。'
-                    : SourceCatalogue.noContent,
-                hint: isNodeSetupError(_feedError)
-                    ? '到「设置 → 第三方环境插件配置 → Node.js 运行环境」安装一次，猫源就能用了。'
-                    : null,
-                onInstallNode: isNodeSetupError(_feedError)
-                    ? () => _openNodeInstall(context)
-                    : null,
-                // A missing runtime will not fix itself on retry. Only offer
-                // the two source-level remedies when the source itself failed.
-                onRetry: isNodeSetupError(_feedError) ? null : () => _retry(store),
-                onPickSite: isNodeSetupError(_feedError) || _mount
-                    ? null
-                    : () => showSourceSwitchDialog(
-                          context,
-                          initialTab: SourceSwitchTab.platform,
-                        ),
+              homeFailureNotice(
+                error: _feedError,
+                mounted: _mount,
+                onInstall: () => _openNodeInstall(context),
+                onRetry: () => _retry(store),
+                onPickSite: () => showSourceSwitchDialog(
+                  context,
+                  initialTab: SourceSwitchTab.platform,
+                ),
               )
             // 1.1.9 对「源答了但分类下没片单」不做任何说明，直接接着画下面的
             // 继续观看/历史。只在挂载源（用户自己加的影片库）里保留一句诚实
@@ -560,6 +544,39 @@ class _StaleRailsNote extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Builds the home page's failure notice. Kept as a pure helper so the rule
+/// that an unsupported architecture gets no install shortcut is testable
+/// against the exact widget the page renders.
+HomeNotice homeFailureNotice({
+  required String? error,
+  required bool mounted,
+  required VoidCallback onInstall,
+  required VoidCallback onRetry,
+  required VoidCallback onPickSite,
+}) {
+  final nodeIssue = isNodeSetupError(error);
+  final installable = canInstallNode(error);
+  return HomeNotice(
+    icon: CupertinoIcons.exclamationmark_triangle,
+    title: nodeIssue ? '猫源还不能工作' : '这里空空如也',
+    // One short, uniform answer for every source that came back empty: no
+    // per-source detail and no second sentence repeating what the buttons do.
+    subtitle: nodeIssue
+        ? error ?? '宿主请求超时，可能平台暂时不可用。'
+        : SourceCatalogue.noContent,
+    // An unsupported ABI has nothing to download. Keep only the plain
+    // statement above: no path hint and no button that can never work.
+    hint: installable
+        ? '到「设置 → 第三方环境插件配置 → Node.js 运行环境」安装一次，猫源就能用了。'
+        : null,
+    onInstallNode: installable ? onInstall : null,
+    // A missing runtime will not fix itself on retry. Only offer the two
+    // source-level remedies when the source itself failed.
+    onRetry: nodeIssue ? null : onRetry,
+    onPickSite: nodeIssue || mounted ? null : onPickSite,
+  );
 }
 
 /// What the home screen says when a source cannot answer or cannot be reached.
