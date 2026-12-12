@@ -2830,6 +2830,45 @@ class AppStore extends ChangeNotifier {
     return null;
   }
 
+  /// Hands a card's raw `action` instruction back to the source that produced
+  /// the card. Config-panel sources (csp_ConfigCAT / csp_MyCloudCAT / csp_MarketCAT)
+  /// own the meaning of their instructions: the shell forwards the string
+  /// verbatim and never enumerates or reinterprets it. Returns true only when
+  /// the source was reached and answered; false leaves the UI free to say so.
+  ///
+  /// The card carries a `siteKey`; find the source owning that site so a card
+  /// still routes correctly after the user switches platforms.
+  Future<bool> sourceAction(MediaItem item) async {
+    final instruction = item.action?.trim() ?? '';
+    if (instruction.isEmpty) return false;
+    final siteKey = item.siteKey;
+    SourceInfo? owner;
+    SiteInfo? site;
+    for (final source in _sources) {
+      for (final candidate in scriptSitesOf(source)) {
+        if (siteKey != null && candidate.key == siteKey) {
+          owner = source;
+          site = candidate;
+          break;
+        }
+      }
+      if (owner != null) break;
+    }
+    // An untagged card from a single-site source still resolves to that source.
+    owner ??= currentSource;
+    if (owner == null) return false;
+    site ??= _scriptSiteOf(owner, item);
+    if (site == null) return false;
+    try {
+      final client = await _scriptClientFor(owner, site);
+      if (client == null) return false;
+      final reply = await client.action(instruction);
+      return reply != null;
+    } on Object {
+      return false;
+    }
+  }
+
   /// Display name for a `siteKey` that history / favourites / cards carry.
   /// Returns [fallback] when the key is unknown (its source was deleted, or the
   /// record predates sites) so callers never have to print a raw key.

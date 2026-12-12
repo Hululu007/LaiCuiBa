@@ -1,14 +1,16 @@
 package app.laicuiba.quickjs
 
 import android.content.Context
+import app.laicuiba.LcbActivityRef
+import app.laicuiba.dialog.SpiderDialog
 import com.fongmi.quickjs.crawler.Spider
 import com.github.catvod.Runtime
+import com.github.catvod.utils.Task
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 /**
@@ -27,31 +29,32 @@ object QuickJsBridge {
     private val spiders = ConcurrentHashMap<String, Spider>()
     private val initialized = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    /**
-     * JNI calls arrive on Flutter's UI thread (Android main thread). Script
-     * spiders make network calls, which StrictMode rejects on the main thread.
-     * Like JarBridge, work is routed by spider key across a small pool of
-     * single-thread executors: one spider is never entered concurrently, but
-     * different sites/categories fetch in parallel (the original's fixed(5)).
-     */
-    private val workers = Array(WORKER_POOL_SIZE) { idx ->
-        Executors.newSingleThreadExecutor { r ->
-            Thread(r, "LcbQuickJsBridge-$idx").apply { isDaemon = true }
-        }
-    }
-    private const val WORKER_POOL_SIZE = 5
-    private const val WORKER_TIMEOUT_SECONDS = 22L
-
-    private fun executorFor(route: String) =
-        workers[(route.hashCode() and Int.MAX_VALUE) % WORKER_POOL_SIZE]
+    // JNI calls arrive on Flutter's UI thread; script spiders make network
+    // calls, so work is dispatched through catvod's Task.submit exactly like
+    // BieCuiLe's SiteViewModel: global fixed(5) pool + CallTimeout entered on
+    // the worker. Dialog.show() suspends that timeout while a panel is open,
+    // so a login/QR panel never trips the 30s network budget. This replaces
+    // the old per-key serial workers + cached action pool that starved later
+    // actions on a site whose panel was still open.
+    // Matches BieCuiLe Constant.TIMEOUT_VOD (30s).
+    private const val CALL_TIMEOUT_MILLIS = 30_000L
+    private const val ACTION_TIMEOUT_MILLIS = 30 * 60 * 1000L
 
     /** Called once from LcbApplication, where an Android Context exists. */
     @JvmStatic
     fun init(app: Context) {
         context = app.applicationContext
         Runtime.set(app.applicationContext)
-        Runtime.setActivity { null }
-        Runtime.setToast { }
+        Runtime.setActivity { LcbActivityRef.get() }
+        Runtime.setToast { text ->
+            val activity = LcbActivityRef.get()
+            activity?.runOnUiThread {
+                android.widget.Toast.makeText(activity, text, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        Runtime.setDialog { options, callback ->
+            SpiderDialog.show(options, callback)
+        }
     }
 
     private fun spider(key: String, path: String, ext: String): Spider {
@@ -75,23 +78,19 @@ object QuickJsBridge {
      */
     @JvmStatic
     fun exec(requestJson: String): String {
-        val route = try {
-            val request = JSONObject(requestJson)
-            when (request.optString("op")) {
-                "call", "release" -> request.optString("key")
-                else -> ""
-            }
+        // Same call site as BieCuiLe's SiteViewModel.execute -> Task.submit.
+        // Jars/scripts with their own native dialog cannot suspend catvod's
+        // CallTimeout, so give action panels the same 30-minute budget as the
+        // Dart side; ordinary spider calls keep the 30s network budget.
+        val isAction = try {
+            JSONObject(requestJson).optString("method") == "action"
         } catch (e: Throwable) {
-            ""
+            false
         }
-        val future = executorFor(route).submit<String> { execOnWorker(requestJson) }
+        val budget = if (isAction) ACTION_TIMEOUT_MILLIS else CALL_TIMEOUT_MILLIS
+        val future = Task.submit(Callable { execOnWorker(requestJson) }, budget)
         return try {
-            future.get(WORKER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        } catch (e: TimeoutException) {
-            JSONObject()
-                .put("ok", false)
-                .put("error", "QuickJS 宿主处理超时（${WORKER_TIMEOUT_SECONDS}s）")
-                .toString()
+            future.get()
         } catch (e: ExecutionException) {
             val cause = e.cause ?: e
             JSONObject()
@@ -103,6 +102,11 @@ object QuickJsBridge {
             JSONObject()
                 .put("ok", false)
                 .put("error", "QuickJS 宿主被中断")
+                .toString()
+        } catch (e: TimeoutException) {
+            JSONObject()
+                .put("ok", false)
+                .put("error", "QuickJS 宿主处理超时（${budget / 1000}s）")
                 .toString()
         }
     }
@@ -163,6 +167,16 @@ object QuickJsBridge {
                         s.playerContent(flag, vid, emptyList())
                     }
                     "live" -> s.liveContent(args.getOrNull(0)?.toString() ?: "")
+                    // Verbatim catvod action verb: the shell hands the card's
+                    // `action` string to the source, which owns its meaning.
+                    "action" -> {
+                        // Same guard as JarBridge: config-panel scripts can
+                        // build native dialogs while a permission page pauses
+                        // the host Activity; clean stale records and wait.
+                        LcbActivityRef.prepareForJarAction()
+                        LcbActivityRef.awaitResumed(5000)
+                        s.action(args.getOrNull(0)?.toString() ?: "")
+                    }
                     "init" -> {
                         s.init(context!!, ext)
                         "{}"

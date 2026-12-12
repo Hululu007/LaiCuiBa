@@ -56,9 +56,22 @@ class TvBoxCatalogue {
   /// First page: ask the source for its categories once, then fetch only the
   /// first [count] of them.
   Future<CatalogueFeed> load({int count = firstBatch}) async {
-    final classes = await _guard(() => source.home(), const <SpiderClass>[]);
+    // "No answer" and "answered with no categories" are different. A config
+    // panel source (and any source whose category list is temporarily empty)
+    // legitimately answers `class: []`; treating that as a failed refresh made
+    // the home page flash 「这次没答上来 / 重试」 on every revisit even though
+    // nothing was broken. Only a null answer or a host error is a failure.
+    final home = await _guard<SpiderHome?>(() => source.homeFull(), null);
+    if (home == null) {
+      return CatalogueFeed.failure('这个源这次没答上来', siteName: siteName);
+    }
+    final classes = home.classes;
     if (classes.isEmpty) {
-      return CatalogueFeed.failure('这个源没有返回分类', siteName: siteName);
+      return CatalogueFeed(
+        sections: const [],
+        siteName: siteName,
+        note: '这个源没有返回分类',
+      );
     }
     _picked = classes.take(maxSections).toList();
     _cursor = 0;

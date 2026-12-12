@@ -97,7 +97,7 @@ void main() {
     expect(catalogue.hasMore, isFalse);
   });
 
-  test('a source with no categories fails instead of painting an empty page',
+  test('a source that answers with no categories is not a failed refresh',
       () async {
     final host = FakePyHost(
       bodies: {'home': (_) => jsonEncode({'class': []})},
@@ -106,8 +106,22 @@ void main() {
 
     final feed = await catalogue.load();
 
-    expect(feed.ok, isFalse);
+    expect(feed.ok, isTrue);
+    expect(feed.sections, isEmpty);
+    expect(feed.note, '这个源没有返回分类');
     expect(catalogue.hasMore, isFalse);
+  });
+
+  test('a host that never answers is still a failure', () async {
+    final host = FakePyHost(
+      bodies: {'home': (_) => throw StateError('源没起来')},
+    );
+    final catalogue = TvBoxCatalogue(sourceOf(host));
+
+    final feed = await catalogue.load();
+
+    expect(feed.ok, isFalse);
+    expect(feed.error, '这个源这次没答上来');
   });
 
   test('a dead category does not block the other rails', () async {

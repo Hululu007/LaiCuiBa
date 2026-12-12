@@ -3,6 +3,8 @@ package app.laicuiba.jar
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
+import app.laicuiba.LcbActivityRef
+import app.laicuiba.dialog.SpiderDialog
 import com.fongmi.quickjs.host.Host
 import com.github.catvod.crawler.Spider
 import com.github.catvod.net.Download
@@ -12,6 +14,7 @@ import com.github.catvod.utils.Crypto
 import com.github.catvod.utils.Local
 import com.github.catvod.utils.Path
 import com.github.catvod.utils.RuntimeModule
+import com.github.catvod.utils.Task
 import dalvik.system.DexClassLoader
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -19,6 +22,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -87,53 +91,51 @@ object JarBridge {
     @Volatile
     private var recentJar = ""
 
-    /**
-     * JNI calls from Dart land on Flutter's UI thread, which on Android is the
-     * main thread. Downloading a jar (or any spider network call) there trips
-     * StrictMode's NetworkOnMainThreadException -- TV avoids this by calling
-     * JarLoader from a background thread.
-     *
-     * Work runs on a small pool of single-thread executors (the original's
-     * Task.executor is fixed(5)). A request is routed by its spider key: the
-     * same key always lands on the same executor, so calls into one catvod
-     * spider stay serial -- those spiders are not thread-safe -- while different
-     * sites/categories can run in parallel. This is what makes a home page with
-     * several categories fast instead of queueing them all behind one thread.
-     */
-    private val workers = Array(WORKER_POOL_SIZE) { idx ->
-        Executors.newSingleThreadExecutor { r ->
-            Thread(r, "LcbJarBridge-$idx").apply { isDaemon = true }
-        }
-    }
-    // Proxy calls carry no jar and read the global recentJar, so they run on
-    // their own single thread: serial among themselves and off the spider pool.
-    private val proxyWorker = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "LcbJarBridge-proxy").apply { isDaemon = true }
-    }
+    // JNI calls from Dart land on Flutter's UI thread. Every spider call is
+    // dispatched exactly like BieCuiLe's SiteViewModel: `Task.submit(callable,
+    // TIMEOUT_VOD)`, which runs it on catvod's global fixed(5) pool with a
+    // CallTimeout entered on that worker. Dialog.show() then suspends that
+    // timeout while a panel is open, so a QR/cookie panel never trips the 30s
+    // network budget and every action gets a thread from the shared pool.
+    // This replaces the old per-key serial workers + cached action pool, which
+    // starved later actions on a site whose panel was still open.
+    //
     // Several bundled jars unpack one shared native helper into
     // files/pvideo-x86_64 during spider construction and run it from their own
-    // thread. Building spiders in parallel makes that helper be written and
-    // executed at the same instant (ETXTBSY, "Text file busy"). Serialize only
-    // construction/init; home/category/player calls still fan out across the
-    // worker pool so a page with many sites stays fast.
+    // thread. Building spiders in parallel writes and executes that helper at
+    // the same instant (ETXTBSY, "Text file busy"), so construction/init stays
+    // on this single worker. This is host-specific hardening and does not alter
+    // the action/timeout model above.
     private val initWorker = Executors.newSingleThreadExecutor { r ->
         Thread(r, "LcbJarBridge-init").apply { isDaemon = true }
     }
-    private const val WORKER_POOL_SIZE = 5
+    // Matches BieCuiLe Constant.TIMEOUT_VOD (30s). While a source dialog is
+    // open, catvod's CallTimeout suspends this budget for the whole wait.
+    private const val CALL_TIMEOUT_MILLIS = 30_000L
+    // Panels that build their own AlertDialog cannot suspend catvod's
+    // CallTimeout, so an action's budget must cover the whole user wait.
+    private const val ACTION_TIMEOUT_MILLIS = 30 * 60 * 1000L
     private const val WORKER_TIMEOUT_SECONDS = 22L
-
-    /** Stable route for a spider key; equal keys always pick the same worker. */
-    private fun executorFor(route: String, proxy: Boolean = false) =
-        if (proxy) proxyWorker
-        else workers[(route.hashCode() and Int.MAX_VALUE) % WORKER_POOL_SIZE]
 
     /** Called once from LcbApplication, where an Android Context exists. */
     @JvmStatic
     fun init(app: Context) {
         context = app.applicationContext
         com.github.catvod.Runtime.set(app.applicationContext)
-        com.github.catvod.Runtime.setActivity { null }
-        com.github.catvod.Runtime.setToast { }
+        // Jars build their own panels/toasts with the Activity's Resources;
+        // null here makes actions such as 网盘排序 die on getResources().
+        com.github.catvod.Runtime.setActivity { LcbActivityRef.get() }
+        com.github.catvod.Runtime.setToast { text ->
+            val activity = LcbActivityRef.get()
+            activity?.runOnUiThread {
+                android.widget.Toast.makeText(activity, text, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        // Catvod's generic panel protocol: the jar sends its own options JSON
+        // from action(), the shell renders it and returns the answer verbatim.
+        com.github.catvod.Runtime.setDialog { options, callback ->
+            SpiderDialog.show(options, callback)
+        }
     }
 
     private fun argsOf(request: JSONObject): Array<out Any?> {
@@ -351,32 +353,22 @@ object JarBridge {
      */
     @JvmStatic
     fun exec(requestJson: String): String {
-        // Route by spider key so one spider is never entered concurrently, but
-        // distinct spiders/categories run in parallel. proxy is keyed by jar;
-        // plumbing ops share a fixed worker.
-        var isProxy = false
-        val route = try {
-            val request = JSONObject(requestJson)
-            when (val op = request.optString("op")) {
-                "call", "release" -> request.optString("key")
-                "proxy" -> {
-                    isProxy = true
-                    ""
-                }
-                else -> ""
-            }
+        // Same call site as BieCuiLe's SiteViewModel.execute -> Task.submit:
+        // catvod owns the worker pool and the CallTimeout. Its Dialog.show()
+        // suspends that timeout while a source panel is open. Some jars build
+        // their own AlertDialog instead (天翼/迅雷 login), which does NOT
+        // suspend CallTimeout: a 30s network budget fires while the user is
+        // still scanning. Actions wait as long as Dart does (30 min); all
+        // home/category/player calls keep the original 30s budget.
+        val isAction = try {
+            JSONObject(requestJson).optString("method") == "action"
         } catch (e: Throwable) {
-            ""
+            false
         }
-        val future = executorFor(route, isProxy)
-            .submit<String> { execOnWorker(requestJson) }
+        val budget = if (isAction) ACTION_TIMEOUT_MILLIS else CALL_TIMEOUT_MILLIS
+        val future = Task.submit(Callable { execOnWorker(requestJson) }, budget)
         return try {
-            future.get(WORKER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        } catch (e: TimeoutException) {
-            JSONObject()
-                .put("ok", false)
-                .put("error", "jar 宿主处理超时（${WORKER_TIMEOUT_SECONDS}s）")
-                .toString()
+            future.get()
         } catch (e: ExecutionException) {
             val cause = e.cause ?: e
             JSONObject()
@@ -388,6 +380,11 @@ object JarBridge {
             JSONObject()
                 .put("ok", false)
                 .put("error", "jar 宿主被中断")
+                .toString()
+        } catch (e: TimeoutException) {
+            JSONObject()
+                .put("ok", false)
+                .put("error", "jar 宿主处理超时（${budget / 1000}s）")
                 .toString()
         }
     }
@@ -470,6 +467,23 @@ object JarBridge {
                         s.playerContent(flag, vid, vip)
                     }
                     "live" -> s.liveContent(args.getOrNull(0)?.toString() ?: "")
+                    // A source's own action verb (catvod Spider.action): the
+                    // shell hands us the raw instruction from a card's `action`
+                    // field verbatim and the jar decides what it means. Used by
+                    // config panels (csp_ConfigCAT / csp_MyCloudCAT / csp_MarketCAT)
+                    // whose instructions are private to the jar -- the shell must
+                    // not enumerate or reinterpret them.
+                    "action" -> {
+                        // csp_ConfigCAT builds its own AlertDialog with
+                        // Init.getActivity(), which reflects ActivityThread and
+                        // skips paused records. A startup permission request
+                        // leaves stale/null records and briefly pauses ours;
+                        // clean that view and wait for the foreground so the
+                        // first action gets the same Context as the second.
+                        LcbActivityRef.prepareForJarAction()
+                        LcbActivityRef.awaitResumed(5000)
+                        s.action(args.getOrNull(0)?.toString() ?: "")
+                    }
                     "init" -> {
                         s.init(context!!, ext)
                         "{}"

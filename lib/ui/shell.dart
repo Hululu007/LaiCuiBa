@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../core/detail_nav.dart';
@@ -15,9 +14,6 @@ import '../core/store_scope.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../services/awake.dart';
-import '../services/idna_host.dart' show normalizeUriHost;
-import '../services/market_action.dart';
-import '../services/system_browser.dart' show openInSystemBrowser;
 import '../services/player/boss_key.dart';
 import '../services/player/keyboard_shortcuts.dart' as shortcuts;
 import '../services/player/line_auto_switch.dart';
@@ -377,44 +373,20 @@ class _ShellState extends State<Shell> {
     _search.submit();
   }
 
-  /// 应用市场源（`csp_MarketCAT`）条目的 action 指令。原版点这类卡片会按动作
-  /// 分派：zip 直链下载并更新本地源、`说明-<url>` 打开网站、开关文字翻转开关。
-  /// 返回 true 表示点击已被消费，调用方不要再进详情/播放。
-  Future<bool> _handleMarketAction(MediaItem item) async {
-    final action = parseMarketAction(item.action);
-    switch (action.kind) {
-      case MarketActionKind.none:
-        return false;
-
-      case MarketActionKind.website:
-        final uri = normalizeUriHost(Uri.parse(action.value!));
-        final opened = await openInSystemBrowser(uri);
-        if (!opened && mounted) {
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-            SnackBar(content: Text('无法打开网站：${action.value}')),
-          );
-        }
-        return true;
-
-      case MarketActionKind.localUpdate:
-        _toast('正在下载更新包…');
-        final file = await downloadMarketZip(action.value!);
-        if (!mounted) return true;
-        if (file == null) {
-          _toast('更新包下载失败，请检查网络后重试');
-          return true;
-        }
-        // 与市场包走同一条「选配置 → 导入 → 切换」流程，行为与原版一致。
-        await importZipPath(context, file.path);
-        return true;
-
-      case MarketActionKind.noticeToggle:
-        final prefs = await SharedPreferences.getInstance();
-        final on = await toggleMarketNotice(prefs);
-        _toast(on ? '更新提示已开启' : '更新提示已关闭');
-        return true;
-    }
+  /// Hands a card's raw action back to its source instead of opening a detail
+  /// page. The shell is a host: every card that carries an instruction —
+  /// config panels (网弹|设置, 我的|网盘), market cards (说明-<url>, zip 直链,
+  /// 更新提示开关), anything else — is forwarded verbatim. Only the source
+  /// knows what its own action means; we never enumerate or reinterpret it.
+  Future<void> _forwardAction(MediaItem item) async {
+    final ok = await _store.sourceAction(item);
+    if (!ok && mounted) _toast('源没有响应这个操作');
   }
+
+  /// A non-empty action means the source wants to handle this card itself,
+  /// not open a detail/player page. No verb list, no shell-side interpretation.
+  bool _isSourceAction(MediaItem item) =>
+      (item.action?.trim().isNotEmpty ?? false);
 
   void _toast(String message) {
     if (!mounted) return;
@@ -444,9 +416,10 @@ class _ShellState extends State<Shell> {
   /// Pushes the detail page into the content column; the sidebar keeps its
   /// selection so the back arrow returns exactly where the user came from.
   void _openDetail(MediaItem item, {int? episodeIndex}) {
-    // 应用市场条目的 action 指令优先：这类卡片进详情没有意义。
-    if (parseMarketAction(item.action).kind != MarketActionKind.none) {
-      unawaited(_handleMarketAction(item));
+    // 凡是带 action 的卡片（配置面板、市场动作、任何自定义指令）都原样交还
+    // 给源，壳子不枚举、不解释；进详情对它没有意义。
+    if (_isSourceAction(item)) {
+      unawaited(_forwardAction(item));
       return;
     }
     // 导航源的条目（id = msearch:<站外id>）自身没有播放地址：进详情只会得到
@@ -620,9 +593,9 @@ class _ShellState extends State<Shell> {
   /// it the work resumes the episode it was last watched on -- pressing 播放 on
   /// a series used to always start 第1集, even with 第39集 in the history.
   void _playItem(MediaItem item, {int? episodeIndex}) {
-    // 应用市场条目的 action 指令优先于播放：这类卡片没有播放地址。
-    if (parseMarketAction(item.action).kind != MarketActionKind.none) {
-      unawaited(_handleMarketAction(item));
+    // 带 action 的卡片一律交还源执行，不开播放器。
+    if (_isSourceAction(item)) {
+      unawaited(_forwardAction(item));
       return;
     }
     // 轮播/网格/继续观看的「播放」按钮与卡片点击一样：导航源（msearch:）条目

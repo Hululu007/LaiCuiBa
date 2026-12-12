@@ -96,6 +96,7 @@ class AndroidJarHost extends SourceHost {
     required String method,
     String ext = '',
     List<Object?> args = const [],
+    Duration? timeout,
   }) async {
     final binding = _bindings[key];
     final reply = await _dispatch('call', {
@@ -105,7 +106,7 @@ class AndroidJarHost extends SourceHost {
       'ext': ext,
       'method': method,
       'args': jsonEncode(args),
-    });
+    }, timeout: timeout);
     final result = reply['result'];
     return result is String ? result : (result == null ? '' : '$result');
   }

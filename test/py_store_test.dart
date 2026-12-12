@@ -239,8 +239,11 @@ void main() {
         await addPySource();
 
         final feed = await store.scriptCatalogue();
-        expect(feed!.ok, isFalse);
-        expect(feed.error, contains('没有返回分类'));
+        // An empty category list is a valid answer, not a failed refresh: the
+        // page shows the note instead of flashing 重试 on every revisit.
+        expect(feed!.ok, isTrue);
+        expect(feed.note, contains('没有返回分类'));
+        expect(feed.error, isNull);
         expect(feed.sections, isEmpty);
       },
     );

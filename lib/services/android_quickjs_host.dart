@@ -87,6 +87,7 @@ class AndroidQuickJsHost extends SourceHost {
     required String method,
     String ext = '',
     List<Object?> args = const [],
+    Duration? timeout,
   }) async {
     final reply = await _dispatch('call', {
       'key': key,
@@ -94,7 +95,7 @@ class AndroidQuickJsHost extends SourceHost {
       'ext': ext,
       'method': method,
       'args': jsonEncode(args),
-    });
+    }, timeout: timeout);
     final result = reply['result'];
     return result is String ? result : (result == null ? '' : '$result');
   }

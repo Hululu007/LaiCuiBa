@@ -10,6 +10,9 @@ import com.chaquo.python.android.AndroidPlatform
 class LcbApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Catvod jars need the resumed Activity (not the Application Context)
+        // to build their own panels and toasts.
+        LcbActivityRef.install(this)
         if (!Python.isStarted()) {
             Python.start(AndroidPlatform(this))
         }

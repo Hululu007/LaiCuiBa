@@ -136,6 +136,7 @@ class SourceHost {
     required String method,
     String ext = '',
     List<Object?> args = const [],
+    Duration? timeout,
   }) async {
     final reply = await _send('call', {
       'key': key,
@@ -143,7 +144,7 @@ class SourceHost {
       'ext': ext,
       'method': method,
       'args': jsonEncode(args),
-    });
+    }, timeout: timeout);
     final result = reply['result'];
     return result is String ? result : (result == null ? '' : '$result');
   }

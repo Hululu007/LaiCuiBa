@@ -357,6 +357,22 @@ class SpiderClient {
     }
   }
 
+  /// Hands a card's raw `action` instruction back to the source verbatim.
+  ///
+  /// Config-panel sources (csp_ConfigCAT / csp_MyCloudCAT / csp_MarketCAT) ship
+  /// dozens of instructions whose meaning lives entirely inside the jar/py/js
+  /// source ("网盘排序", "quarkClean", a zip url ...). The shell must not
+  /// enumerate or reinterpret them: it forwards the string and the source
+  /// decides whether to toggle a switch, open a panel via `dialog()` or do
+  /// nothing. Returns the source's raw reply (usually `{}`); null means the
+  /// source could not be reached.
+  Future<Map<String, dynamic>?> action(
+    String storeKey,
+    String type,
+    String instruction,
+  ) async =>
+      _call(storeKey, type, 'action', {'action': instruction});
+
   static const _emptyList = SpiderList(
     items: [],
     page: 1,
