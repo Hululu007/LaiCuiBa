@@ -74,12 +74,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('还没有可用的来源'), findsNothing);
+    expect(find.text('还没有资源'), findsNothing);
     expect(find.text('CMS 影片'), findsWidgets);
     expect(find.text('电影'), findsWidgets);
   });
 
-  testWidgets('CMS 接口失败时说明原因，不回落空态', (tester) async {
+  testWidgets('CMS 接口失败时用统一的空源文案，不回落空态', (tester) async {
     final store = await cmsStore();
     store.cmsCatalogueStub = (site) async =>
         CatalogueFeed.failure('首页加载失败：甲资源 请求超时', siteName: site.name);
@@ -89,8 +89,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('还没有可用的来源'), findsNothing);
-    expect(find.textContaining('请求超时'), findsOneWidget);
+    expect(find.text('还没有资源'), findsNothing);
+    expect(find.text('这里空空如也'), findsOneWidget);
+    expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsOneWidget);
+    // One uniform answer: neither the raw error nor the redundant hint shows.
+    expect(find.textContaining('请求超时'), findsNothing);
+    expect(find.textContaining('可以重试一次'), findsNothing);
   });
 
   testWidgets('CMS 站点答了但没片单时静默跳过，不画空态块', (tester) async {
@@ -111,7 +115,7 @@ void main() {
     expect(find.textContaining('分类下都没有片单'), findsNothing);
     expect(find.textContaining('没有答上来'), findsNothing);
     expect(find.text('换个平台'), findsNothing);
-    expect(find.text('还没有可用的来源'), findsNothing);
+    expect(find.text('还没有资源'), findsNothing);
   });
 
   testWidgets('CMS 站点只被识别一次，切到普通源不再走 CMS', (tester) async {

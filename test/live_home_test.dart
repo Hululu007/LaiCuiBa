@@ -47,7 +47,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('还没有可用的来源'), findsNothing);
+    expect(find.text('还没有资源'), findsNothing);
     expect(find.text('测试频道'), findsWidgets);
     expect(find.text('测试分组'), findsWidgets);
     // 直播分组铺横向台标卡，不能退回影视的 2:3 海报卡。
@@ -127,7 +127,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('还没有可用的来源'), findsNothing);
-    expect(find.textContaining('没有答上来'), findsOneWidget);
+    expect(find.text('还没有资源'), findsNothing);
+    expect(find.text('这里空空如也'), findsOneWidget);
+    expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsOneWidget);
+    expect(find.textContaining('网络超时'), findsNothing);
   });
 }

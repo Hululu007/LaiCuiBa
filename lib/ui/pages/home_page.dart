@@ -261,6 +261,35 @@ class _HomePageState extends State<HomePage> {
         ? const <MediaItem>[]
         : CatalogueFeed.heroOf(answered);
     final loading = asked && answered == null && !_failed;
+    // The original spins one big indicator in the middle of the page while
+    // the first page is in flight. Keep that the only thing on screen instead
+    // of a small spinner parked inside the hero's old footprint up top.
+    if (loading) {
+      return Center(
+        child: _HeroPlaceholder(wheelchair: store.settings.wheelchairLoading),
+      );
+    }
+    // No source at all: give the empty state the whole page to centre in,
+    // like the resources page does, while keeping the category bar on top.
+    if (!asked && widget.inlineContent == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.browseBar != null) widget.browseBar!,
+          Expanded(
+            child: Center(
+              child: HomeNotice(
+                icon: CupertinoIcons.tray_2,
+                title: '还没有资源',
+                subtitle: '先到“资源”里添加一个 Emby 服务器或 TVBox 影视源。',
+                onPrimaryAction: () =>
+                    LcbNavScope.openOf(context, LcbPage.resources),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
 
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: true),
@@ -268,11 +297,7 @@ class _HomePageState extends State<HomePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (loading)
-              _HeroPlaceholder(
-                wheelchair: store.settings.wheelchairLoading,
-              )
-            else if (hero.isNotEmpty && store.settings.homeBannerEnabled)
+            if (hero.isNotEmpty && store.settings.homeBannerEnabled)
               HeroBanner(
                 items: hero,
                 adaptiveColor: store.settings.adaptiveColor,
@@ -284,21 +309,28 @@ class _HomePageState extends State<HomePage> {
             if (widget.inlineContent != null)
               widget.inlineContent!
             else if (!asked)
-              const HomeNotice(
-                icon: CupertinoIcons.tray,
-                title: '还没有可用的来源',
-                subtitle: '在「资源」里添加一个来源，它的首页内容会显示在这里。',
+              HomeNotice(
+                icon: CupertinoIcons.tray_2,
+                title: '还没有资源',
+                subtitle: '先到“资源”里添加一个 Emby 服务器或 TVBox 影视源。',
+                onPrimaryAction: () =>
+                    LcbNavScope.openOf(context, LcbPage.resources),
               )
             else if (_failed)
               HomeNotice(
                 icon: CupertinoIcons.exclamationmark_triangle,
                 title: isNodeSetupError(_feedError)
                     ? '猫源还不能工作'
-                    : '${_feedSite.isEmpty ? _sourceNameOf(store) : _feedSite} 没有答上来',
-                subtitle: _feedError ?? '宿主请求超时，可能平台暂时不可用。',
+                    : '这里空空如也',
+                // One short, uniform answer for every source that came back
+                // empty: the original's wording, no per-source error detail
+                // and no second sentence repeating what the buttons already do.
+                subtitle: isNodeSetupError(_feedError)
+                    ? _feedError ?? '宿主请求超时，可能平台暂时不可用。'
+                    : SourceCatalogue.noContent,
                 hint: isNodeSetupError(_feedError)
                     ? '到「设置 → 猫源配置与网盘登录 → Node.js 运行环境」安装一次，猫源就能用了。'
-                    : '可以重试一次，或者换一个平台看看它有没有片单。',
+                    : null,
                 onInstallNode: isNodeSetupError(_feedError)
                     ? () => _openNodeInstall(context)
                     : null,
@@ -544,6 +576,8 @@ class HomeNotice extends StatelessWidget {
     this.onRetry,
     this.onPickSite,
     this.onInstallNode,
+    this.onPrimaryAction,
+    this.primaryActionLabel = '去添加',
   });
 
   final IconData icon;
@@ -553,79 +587,114 @@ class HomeNotice extends StatelessWidget {
   final VoidCallback? onRetry;
   final VoidCallback? onInstallNode;
 
+  /// The filled call-to-action used by the no-source state, matching the
+  /// original's 「去添加」 button. Kept separate from the quiet text buttons
+  /// so only the actionable empty state shouts at the user.
+  final VoidCallback? onPrimaryAction;
+  final String primaryActionLabel;
+
   /// Opens the site chip's picker. This is the remedy the empty state names,
   /// so it sits right under the sentence instead of only in the header.
   final VoidCallback? onPickSite;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 320,
-      child: Center(
+    // Same typography as the resources page's empty hint (LcbEmptyHint):
+    // both are app-level empty states and must read as one design.
+    final gutter = LcbMetrics.pagePaddingFor(MediaQuery.sizeOf(context).width);
+    return Center(
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: gutter < 32 ? 32.0 : gutter),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 30,
-              color: LcbColors.textSecondary.withValues(alpha: 0.45),
-            ),
-            const SizedBox(height: 16),
-            LText(
-              title,
-              style: TextStyle(
-                fontSize: 15,
-                color: LcbColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            LText(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                color: LcbColors.textSecondary.withValues(alpha: 0.75),
-              ),
-            ),
-            if (hint != null) ...[
-              const SizedBox(height: 4),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 54, color: LcbColors.sidebarLabel),
+              const SizedBox(height: 16),
               LText(
-                hint!,
-                textAlign: TextAlign.center,
+                title,
                 style: TextStyle(
-                  fontSize: 13,
-                  color: LcbColors.textSecondary.withValues(alpha: 0.6),
+                  fontFamily: LcbText.body,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: LcbColors.text,
                 ),
               ),
-            ],
-            if (onRetry != null || onPickSite != null || onInstallNode != null) ...[
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (onInstallNode != null)
-                    TextButton(
-                      onPressed: onInstallNode,
-                      child: const LText('去安装 Node.js'),
-                    ),
-                  if (onRetry != null)
-                    TextButton(
-                      onPressed: onRetry,
-                      child: const Text('重试'),
-                    ),
-                  if (onRetry != null && onPickSite != null)
-                    const SizedBox(width: 8),
-                  if (onPickSite != null)
-                    TextButton(
-                      onPressed: onPickSite,
-                      child: const Text('换个平台'),
-                    ),
-                ],
+              const SizedBox(height: 6),
+              LText(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.6,
+                  color: LcbColors.settingsQuiet,
+                ),
               ),
+              if (hint != null) ...[
+                const SizedBox(height: 4),
+                LText(
+                  hint!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: LcbColors.textSecondary.withValues(alpha: 0.6),
+                  ),
+                ),
+              ],
+              if (onPrimaryAction != null) ...[
+                const SizedBox(height: 28),
+                SizedBox(
+                  width: 212,
+                  height: 50,
+                  child: FilledButton(
+                    onPressed: onPrimaryAction,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: LcbColors.primary,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(25),
+                      ),
+                    ),
+                    child: LText(
+                      primaryActionLabel,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              if (onRetry != null ||
+                  onPickSite != null ||
+                  onInstallNode != null) ...[
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (onInstallNode != null)
+                      TextButton(
+                        onPressed: onInstallNode,
+                        child: const LText('去安装 Node.js'),
+                      ),
+                    if (onRetry != null)
+                      TextButton(
+                        onPressed: onRetry,
+                        child: const Text('重试'),
+                      ),
+                    if (onRetry != null && onPickSite != null)
+                      const SizedBox(width: 8),
+                    if (onPickSite != null)
+                      TextButton(
+                        onPressed: onPickSite,
+                        child: const Text('换个平台'),
+                      ),
+                  ],
+                ),
+              ],
             ],
-          ],
+          ),
         ),
-      ),
     );
   }
 }
@@ -684,34 +753,25 @@ class _HeroPlaceholderState extends State<_HeroPlaceholder>
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final height = math.min(
-          constraints.maxWidth * 0.37,
-          MediaQuery.sizeOf(context).height * 0.54,
-        );
-        return Container(
-          height: height,
-          alignment: Alignment.center,
-          child: SizedBox(
-            width: 26,
-            height: 26,
-            child: widget.wheelchair && _controller != null
-                ? RotationTransition(
-                    turns: _controller!,
-                    child: Icon(
-                      Icons.accessible,
-                      size: 26,
-                      color: LcbColors.primary,
-                    ),
-                  )
-                : CircularProgressIndicator(
-                    strokeWidth: 2.2,
-                    color: LcbColors.primary,
-                  ),
-          ),
-        );
-      },
+    // The page wraps this in a Center, so the footprint no longer needs to
+    // impersonate the hero's height -- just one clearly visible spinner.
+    const size = 56.0;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: widget.wheelchair && _controller != null
+          ? RotationTransition(
+              turns: _controller!,
+              child: Icon(
+                Icons.accessible,
+                size: size,
+                color: LcbColors.primary,
+              ),
+            )
+          : CircularProgressIndicator(
+              strokeWidth: 3.2,
+              color: LcbColors.primary,
+            ),
     );
   }
 }

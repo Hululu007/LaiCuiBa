@@ -11,8 +11,10 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/store.dart';
 import 'follow_calendar_page.dart';
+import '../widgets/add_source_menu.dart' show showAddSourceMenu;
 import '../widgets/choice_dialog.dart'
     show LcbChoiceOption, showLcbChoiceDialog;
+import '../widgets/l10n_text.dart';
 import '../widgets/media_card.dart';
 import '../widgets/poster_art.dart';
 import '../widgets/remote_focusable.dart';
@@ -43,11 +45,14 @@ class ResourcesPage extends StatelessWidget {
         final store = StoreScope.of(context);
         final all = store.sources;
         if (all.isEmpty) {
-          return const Center(
+          return Center(
             child: _EmptyHint(
+              // Same glyph as the 资源 bottom-nav entry (lcbNavEntrySource).
               icon: CupertinoIcons.tray_2,
-              title: '还没有站点资源',
-              subtitle: '点右上角的 + 添加一个源',
+              title: '还没有资源',
+              subtitle: '添加 Emby 服务器或 TVBox 影视源后，就能在“首页”里看到海报墙。',
+              actionLabel: '添加资源',
+              onAction: () => showAddSourceMenu(context),
             ),
           );
         }
@@ -1369,39 +1374,79 @@ class _EmptyHint extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.subtitle,
+    this.actionLabel,
+    this.onAction,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
 
+  /// Only the resources page needs a filled call-to-action; the other empty
+  /// hints stay quiet and keep their existing footprint.
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 54, color: LcbColors.sidebarLabel),
-        const SizedBox(height: 16),
-        Text(
-          title,
-          style: TextStyle(
-            fontFamily: LcbText.body,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            color: LcbColors.text,
+    // Long subtitles used to run to the very edge of the phone screen. The
+    // regular phone gutter (16) still reads too tight here, so empty states
+    // get at least 32 while wider layouts keep their usual page padding.
+    final pageGutter = LcbMetrics.pagePaddingFor(MediaQuery.sizeOf(context).width);
+    final gutter = pageGutter < 32 ? 32.0 : pageGutter;
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: gutter),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 54, color: LcbColors.sidebarLabel),
+          const SizedBox(height: 16),
+          Text(
+            title,
+            style: TextStyle(
+              fontFamily: LcbText.body,
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+              color: LcbColors.text,
+            ),
           ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          subtitle,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 14,
-            height: 1.6,
-            color: LcbColors.settingsQuiet,
+          const SizedBox(height: 6),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.6,
+              color: LcbColors.settingsQuiet,
+            ),
           ),
-        ),
-      ],
+          if (onAction != null) ...[
+            const SizedBox(height: 28),
+            SizedBox(
+              width: 212,
+              height: 50,
+              child: FilledButton(
+                onPressed: onAction,
+                style: FilledButton.styleFrom(
+                  backgroundColor: LcbColors.primary,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(25),
+                  ),
+                ),
+                child: LText(
+                  actionLabel ?? '添加资源',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

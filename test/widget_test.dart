@@ -849,7 +849,14 @@ void main() {
     await tester.tap(find.byIcon(CupertinoIcons.plus));
     await tester.pumpAndSettle();
 
-    expect(find.text('添加资源'), findsOneWidget);
+    // 空态自己的「添加资源」按钮和弹框标题同字；只断言弹框里的那个。
+    expect(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.text('添加资源'),
+      ),
+      findsOneWidget,
+    );
     for (final group in ['媒体服务器', '影视源', '从本地导入']) {
       expect(find.text(group), findsOneWidget, reason: 'missing group $group');
     }
@@ -1077,7 +1084,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(store.sources, isEmpty);
-    expect(find.text('还没有站点资源'), findsOneWidget);
+    expect(find.text('还没有资源'), findsOneWidget);
   });
 
   testWidgets('资源页平铺视图能拖动改顺序，分组视图里不提供拖动', (tester) async {
@@ -1632,10 +1639,12 @@ void main() {
     await tester.pumpWidget(LcbApp(store: store));
     await tester.pump(const Duration(milliseconds: 900));
 
-    // No fixture stands in for the missing answer: the page names the source
-    // that failed, offers a retry, and keeps the spinner out of the way.
+    // No fixture stands in for the missing answer: the page uses the original's
+    // empty-site headline, offers a retry, and keeps the spinner out of the way.
     expect(find.text(demo.homeSections.first.title), findsNothing);
-    expect(find.text('示例源 没有答上来'), findsOneWidget);
+    expect(find.text('这里空空如也'), findsOneWidget);
+    expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsOneWidget);
+    expect(find.text('可以重试一次，或者换一个平台看看它有没有片单。'), findsNothing);
     expect(find.text('重试'), findsOneWidget);
     expect(find.textContaining('的首页没有取到片单'), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -1659,7 +1668,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
 
     expect(find.text(demo.homeSections.first.title), findsNothing);
-    expect(find.text('还没有可用的来源'), findsOneWidget);
+    expect(find.text('还没有资源'), findsOneWidget);
   });
 
   testWidgets('the Emby form refuses to save a mount it could not log in to', (
