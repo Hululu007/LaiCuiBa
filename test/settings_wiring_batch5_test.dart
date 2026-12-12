@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/main.dart';
+import 'package:lai_cui_ba/services/image_cache_stats.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/widgets/glass_surface.dart';
 
@@ -46,9 +47,16 @@ void main() {
     await tester.pump();
     addTearDown(() => PaintingBinding.instance.imageCache.clear());
 
-    final bytes = PaintingBinding.instance.imageCache.currentSizeBytes;
+    // The settings row reports ImageCacheStats (memory imageCache + poster
+    // disk cache), not just the in-memory bytes. Compute the label the same
+    // way so the assertion holds regardless of disk entries left by other
+    // tests sharing the app data directory.
+    final stats = ImageCacheStats();
+    final bytes = stats.bytes;
     expect(bytes, greaterThan(0));
-    final label = '${(bytes / 1024).ceil()} KB';
+    final label = bytes < 1024 * 1024
+        ? '${(bytes / 1024).ceil()} KB'
+        : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 
     await _openSettings(tester);
     await tester.ensureVisible(find.text('数据与存储'));
@@ -64,6 +72,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(PaintingBinding.instance.imageCache.currentSizeBytes, 0);
+    expect(stats.bytes, 0, reason: '内存与磁盘海报缓存都要清掉');
     expect(find.text('图片缓存已清除'), findsOneWidget);
   });
 
