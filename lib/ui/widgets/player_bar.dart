@@ -68,6 +68,7 @@ class PlayerBar extends StatelessWidget {
     this.volume = 100,
     this.onVolumeChanged,
     this.iconMode = false,
+    this.bottomInset = 0,
   });
 
   final bool playing;
@@ -127,6 +128,14 @@ class PlayerBar extends StatelessWidget {
   /// player_buttons 设置：原版截图是图标，所以默认应走图标；文字只是可选项。
   final bool iconMode;
 
+  /// 系统导航栏压在画面上的高度（`MediaQuery.viewPadding.bottom`）。
+  ///
+  /// 播放页是独立全屏路由，没有 SafeArea 兜底；Android 默认 edgeToEdge，竖屏
+  /// 时系统导航栏就浮在画面最下面，原来只留 12 的边距，进度条和那一排按钮正好
+  /// 缩进导航栏底下（用户反馈：竖屏底栏被导航栏遮挡）。沉浸全屏时这个值自然
+  /// 是 0，横屏不会多出一截空白。
+  final double bottomInset;
+
   @override
   Widget build(BuildContext context) {
     final totalMs = duration.inMilliseconds;
@@ -168,7 +177,7 @@ class PlayerBar extends StatelessWidget {
                 phone ? 12 : 20,
                 0,
                 phone ? 12 : 20,
-                phone ? 12 : 20,
+                (phone ? 12 : 20) + bottomInset,
               ),
               padding: EdgeInsets.fromLTRB(phone ? 12 : 18, 8, phone ? 12 : 18, 10),
               // Desktop keeps the original 80%-of-window bar. A phone has no

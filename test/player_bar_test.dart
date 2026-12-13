@@ -39,9 +39,11 @@ PlayerBar _bar({
   int episodeCount = 3,
   bool iconMode = false,
   bool live = false,
+  double bottomInset = 0,
   Duration? position,
   Duration? duration,
 }) => PlayerBar(
+  bottomInset: bottomInset,
   playing: true,
   position: position ?? const Duration(minutes: 2, seconds: 25),
   duration: duration ?? const Duration(minutes: 49),
@@ -288,5 +290,22 @@ void main() {
     expect(find.text('直播中'), findsOneWidget);
     expect(find.byIcon(Icons.replay_10), findsNothing);
     expect(find.byIcon(Icons.forward_10), findsNothing);
+  });
+
+  testWidgets('竖屏底部安全区：底栏整条让开系统导航栏', (tester) async {
+    // 用户反馈：竖屏时进度条和按钮行缩进了系统导航栏底下。底栏只让 12 的
+    // 边距，而播放页是没有 SafeArea 的全屏路由，导航栏会浮在画面上。
+    await _phone(tester);
+
+    Future<Rect> clockAt(double inset) async {
+      await tester.pumpWidget(_wrap(_bar(bottomInset: inset)));
+      return tester.getRect(find.text('02:25 / 49:00'));
+    }
+
+    final withoutInset = await clockAt(0);
+    final withInset = await clockAt(48);
+    // 整条（含时间）上移的量必须正好等于导航栏高度，多一点会莫名悬空。
+    expect(withoutInset.bottom - withInset.bottom, 48);
+    expect(withInset.bottom, lessThan(852 - 48));
   });
 }

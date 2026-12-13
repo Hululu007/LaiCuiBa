@@ -1942,7 +1942,9 @@ class _PlayerPageState extends State<PlayerPage> {
     final top = spot == 'topLeft' || spot == 'topRight';
     return Positioned(
       top: top ? 76 : null,
-      bottom: top ? null : 110,
+      // 和底栏用同一份 inset：右下角的信息读数要跟着底栏一起抬起来，
+      // 否则竖屏时会被系统导航栏压掉。
+      bottom: top ? null : 110 + MediaQuery.viewPaddingOf(context).bottom,
       left: left ? 24 : null,
       right: left ? null : 24,
       child: IgnorePointer(
@@ -2051,6 +2053,10 @@ class _PlayerPageState extends State<PlayerPage> {
     // 排除式判断，iOS/Web 不再被误当成有 window_manager 的桌面端。
     final platform = detectLcbPlatform();
     final windowing = platform.windowManagement;
+    // 竖屏时系统导航栏浮在画面最下面（Android 默认 edgeToEdge，播放页又是
+    // 没有 SafeArea 的全屏路由），底栏与贴底浮层必须自己让开，否则进度条和
+    // 按钮行正好缩进导航栏底下。沉浸全屏时该值为 0，横屏不会多出空白。
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     // 播放页盖在 shell 之上，焦点必须落在这里，方向键才不会被 shell 的
     // Ctrl+K / Esc 绑定吃掉。这里用显式 requestFocus（initState 里）而不是
     // autofocus：shell 与 player 同属一个 FocusScope，而 autofocus 每个 Scope
@@ -2265,7 +2271,7 @@ class _PlayerPageState extends State<PlayerPage> {
             Positioned(
               left: 0,
               right: 0,
-              bottom: 0,
+              bottom: bottomInset,
               child: IgnorePointer(
                 child: MiniProgressBar(
                   position: _position,
@@ -2287,13 +2293,13 @@ class _PlayerPageState extends State<PlayerPage> {
           if (_panel == _PlayerPanel.rate)
             Positioned(
               right: 20,
-              bottom: 132,
+              bottom: 132 + bottomInset,
               child: RatePanel(rate: _rate, onRate: _pickRate),
             ),
           if (_panel == _PlayerPanel.subtitle)
             Positioned(
               right: 20,
-              bottom: 132,
+              bottom: 132 + bottomInset,
               child: SubtitlePanel(
                 choices: _choices,
                 onSubtitle: (t) => _setSubtitle(t.id),
@@ -2310,7 +2316,7 @@ class _PlayerPageState extends State<PlayerPage> {
           if (_panel == _PlayerPanel.info)
             Positioned(
               right: 20,
-              bottom: 132,
+              bottom: 132 + bottomInset,
               child: InfoPanel(
                 positions: widget.infoPositions,
                 onChanged: (value) =>
@@ -2323,7 +2329,7 @@ class _PlayerPageState extends State<PlayerPage> {
           if (_panel == _PlayerPanel.danmaku)
             Positioned(
               right: 20,
-              bottom: 132,
+              bottom: 132 + bottomInset,
               child: DanmakuPanel(
                 on: _danmakuOn,
                 onToggle: _toggleDanmaku,
@@ -2344,7 +2350,7 @@ class _PlayerPageState extends State<PlayerPage> {
           if (_panel == _PlayerPanel.tracks)
             Positioned(
               right: 20,
-              bottom: 132,
+              bottom: 132 + bottomInset,
               child: TrackPanel(
                 choices: _choices,
                 lines: widget.lines,
@@ -2357,7 +2363,7 @@ class _PlayerPageState extends State<PlayerPage> {
           if (_panel == _PlayerPanel.skip)
             Positioned(
               right: 20,
-              bottom: 132,
+              bottom: 132 + bottomInset,
               child: SkipPanel(
                 global: widget.skipGlobal,
                 own: widget.skipOverride,
@@ -2369,7 +2375,7 @@ class _PlayerPageState extends State<PlayerPage> {
           if (_panel == _PlayerPanel.aspect)
             Positioned(
               right: 20,
-              bottom: 132,
+              bottom: 132 + bottomInset,
               child: AspectPanel(
                 mode: AspectMode.parse(_aspectFit),
                 onMode: _pickAspect,
@@ -2378,7 +2384,7 @@ class _PlayerPageState extends State<PlayerPage> {
           if (_panel == _PlayerPanel.picture)
             Positioned(
               right: 20,
-              bottom: 132,
+              bottom: 132 + bottomInset,
               child: PicturePanel(
                 adjust: _adjust,
                 onAdjust: _applyAdjust,
@@ -2402,7 +2408,7 @@ class _PlayerPageState extends State<PlayerPage> {
           if (_panel == _PlayerPanel.episodes)
             Positioned(
               right: 20,
-              bottom: 132,
+              bottom: 132 + bottomInset,
               child: EpisodePanel(
                 episodes: widget.episodes,
                 currentIndex: widget.episodeIndex ?? -1,
@@ -2411,6 +2417,7 @@ class _PlayerPageState extends State<PlayerPage> {
               ),
             ),
           PlayerBar(
+            bottomInset: bottomInset,
             playing: _playing,
             position: _position,
             duration: _duration,
