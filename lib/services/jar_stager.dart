@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:path/path.dart' as p;
 
 import 'source_import.dart' show appDataDirectory;
@@ -156,7 +157,42 @@ class JarStager {
       );
     }
     _staged.add(guest);
+    await _pruneStale();
     return guest;
+  }
+
+  /// Drops jars left behind by earlier imports that this process does not use.
+  ///
+  /// A jar's guest name is `<path>|<size>|<mtime>` hashed, so re-importing a
+  /// config pack (which unpacks to a new directory, and often re-dates the
+  /// file) produces a new name and a fresh push every time -- while the old
+  /// copy stays in the guest's `lcb-jars/`, 4.9MB each. Nothing ever read
+  /// those, they just accumulated.
+  ///
+  /// Unlinking an older jar cannot pull a dex out from under a running spider:
+  /// ART mmaps the file it loaded, and the mapping outlives the name. What
+  /// this process staged stays for the rest of the session, so a site the user
+  /// is currently browsing is never dropped between visits.
+  ///
+  /// Best effort by design: leftover bytes cost disk space, and a failure here
+  /// must not fail a delivery that already succeeded.
+  Future<void> _pruneStale() async {
+    // Another jar is mid-push; its file is not in [_staged] yet and would look
+    // stale. Wait for a delivery that has the directory to itself.
+    if (_inflight.length > 1) return;
+    try {
+      final keep = {for (final path in _staged) p.basename(path)};
+      final listing = await _sh('ls ${_q(guestDir)} 2>/dev/null || true');
+      final stale = <String>[
+        for (final line in listing.split('\n'))
+          if (line.trim().endsWith('.jar') && !keep.contains(line.trim()))
+            line.trim(),
+      ];
+      if (stale.isEmpty) return;
+      await _sh('rm -f ${stale.map((n) => _q('$guestDir/$n')).join(' ')}');
+    } on Object catch (e) {
+      debugPrint('LcbJarStager prune: $e');
+    }
   }
 
   /// Size of [guest], or -1 when it is not there.

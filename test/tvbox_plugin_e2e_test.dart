@@ -35,6 +35,7 @@ void main() {
     final paths = TvBoxPaths(
       rootOverride: Directory('${root.path}/engine'),
       dataRootOverride: Directory('${root.path}/data'),
+      bundleRootOverride: Directory('${root.path}/bundle'),
     );
     final host = TvBoxHost(paths: paths);
 
@@ -58,7 +59,12 @@ void main() {
     // 3) 安装结果完整。
     expect(paths.isInstalled, isTrue, reason: '关键运行时文件应齐全');
     expect(File(paths.versionFile).existsSync(), isTrue);
-    expect(File(paths.tokenFile).readAsStringSync().length, 64);
+    expect(
+      host.token(),
+      matches(RegExp(r'^[a-f0-9]{64}$')),
+      reason: 'token 只在内存里，安装流程不再落盘',
+    );
+    expect(File(paths.legacyTokenFile).existsSync(), isFalse);
     // 清单名与目录结构对齐原版：tvbox-runtime.json + sdk/system-images。
     // 引擎在 engineRoot，AVD 模板在其 avd-template/，真正 AVD 在 dataRoot。
     expect(

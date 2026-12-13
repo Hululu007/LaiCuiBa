@@ -106,3 +106,18 @@ install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
+
+# TVBox 宿主 apk：随 Windows 安装包一起发版，落在 <安装目录>/data/ 下 —— 原版
+# 就是这个位置（BieCuiLe-1.1.9-windows-x64/data/tvbox-host.apk）。
+# 刻意不走 Flutter assets：那会把这 17.6MB 一并塞进 Android 包，而 Android 端
+# 跑的是内置 spider，根本用不到它。宿主 apk 与客户端协议强绑定（包名、
+# desktop_host_token、RPC 口），必须同版本；emulator + 系统镜像那套重量级
+# 环境才留在「TVBox 环境插件」里，几年才更新一次。
+set(LCB_HOST_APK "${CMAKE_CURRENT_SOURCE_DIR}/../assets/tvbox-host.apk")
+if(EXISTS "${LCB_HOST_APK}")
+  install(FILES "${LCB_HOST_APK}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
+    COMPONENT Runtime)
+else()
+  message(WARNING
+    "缺少 TVBox 宿主 apk: ${LCB_HOST_APK}；兼容环境将回退到老插件内的副本")
+endif()

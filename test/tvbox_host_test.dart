@@ -8,12 +8,15 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lai_cui_ba/services/tvbox_host.dart';
+import 'package:lai_cui_ba/services/remote_jar_host.dart';
+import 'package:path/path.dart' as p;
 
 /// 测试专用路径：引擎与用户数据都落在同一个临时根下，便于统一清理，
 /// 且绝不碰真实 APPDATA。
 TvBoxPaths _testPaths(Directory root) => TvBoxPaths(
       rootOverride: Directory('${root.path}/engine'),
       dataRootOverride: Directory('${root.path}/data'),
+      bundleRootOverride: Directory('${root.path}/bundle'),
     );
 
 void main() {
@@ -30,6 +33,73 @@ void main() {
       expect(paths.avdTemplateName, 'TVBox_Host');
       expect(paths.avdName, 'LaiCuiBa_TVBox');
       expect(paths.avdTemplateName, isNot(paths.avdName));
+    });
+  });
+
+  group('TvBoxPaths 宿主 apk 位置', () {
+    late Directory root;
+    late TvBoxPaths paths;
+
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('tvbox_apk_');
+      paths = _testPaths(root);
+    });
+
+    tearDown(() {
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+
+    // 用 p.join 拼，避免 Windows 反斜杠与测试里的 '/' 不一致。
+    File bundled() => File(p.join(paths.bundleRoot.path, 'data', 'tvbox-host.apk'));
+    File inPlugin() => File(p.join(paths.sdkDir, 'tvbox-host.apk'));
+
+    test('应用包里的 data/tvbox-host.apk 优先于老插件里的副本', () {
+      // 原版的放法：apk 随 Windows 安装包发版更新。插件里那份只是老环境的
+      // 遗留，若让它优先，换宿主 apk 就得重下 1.6GB 环境。
+      File(inPlugin().path).createSync(recursive: true);
+      File(bundled().path).createSync(recursive: true);
+      expect(paths.apkPath, bundled().path);
+    });
+
+    test('应用包里没有时回退老插件里的副本（已装用户不受影响）', () {
+      File(inPlugin().path).createSync(recursive: true);
+      expect(paths.apkPath, inPlugin().path);
+    });
+
+    test('一个都没有时返回首选路径，报错直接指向该放哪', () {
+      expect(paths.apkPath, bundled().path);
+      expect(paths.apkPath, isNot(contains('sdk')));
+    });
+  });
+
+  group('随包分发的宿主 apk', () {
+    // 这条能拦住一次真实事故：把 BieCuiLe 安装目录里的原版 apk
+    // （包名 com.langhuan.tv）当成我们的交付版打进安装包。装是装上了，
+    // 但 `am start -n app.laicuiba.tv/.DesktopHostActivity` 找不到组件，
+    // 环境「启动成功」却永远连不上，且报错指向不了根因。
+    test('必须是改过包名的那份（app.laicuiba.tv），不是原版', () {
+      final apk = File('assets/tvbox-host.apk');
+      expect(apk.existsSync(), isTrue, reason: '宿主 apk 必须随仓库分发');
+
+      final archive = ZipDecoder().decodeBytes(apk.readAsBytesSync());
+      final manifest = archive.files.firstWhere(
+        (file) => file.name == 'AndroidManifest.xml',
+        orElse: () => throw StateError('apk 里没有 AndroidManifest.xml'),
+      );
+      // 二进制 XML 的字符串池可能是 UTF-8，也可能被 aapt2 重建成 UTF-16LE
+      // （改包名重新签名后的那份就是后者），两种都解一遍再判。
+      final bytes = manifest.content as List<int>;
+      final text = '${utf8.decode(bytes, allowMalformed: true)}'
+          '${String.fromCharCodes(<int>[
+        for (var i = 0; i + 1 < bytes.length; i += 2)
+          bytes[i] | (bytes[i + 1] << 8),
+      ])}';
+      expect(text, contains(TvBoxHost.hostPackageName));
+      expect(
+        text,
+        isNot(contains('com.langhuan.tv')),
+        reason: '这是原版包名，装进去 am start 不认识',
+      );
     });
   });
 
@@ -95,14 +165,35 @@ void main() {
       if (root.existsSync()) root.deleteSync(recursive: true);
     });
 
-    test('生成 64 位十六进制并落盘复用', () {
+    test('生成 64 位十六进制，同实例复用且不落盘', () {
       const fixed = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
       final host = TvBoxHost(paths: paths, randomSource: () => fixed);
       expect(host.token(), fixed);
-      // 再取一次：即便随机源换了，也应复用已落盘的 token。
-      final host2 = TvBoxHost(paths: paths, randomSource: () => 'f' * 64);
-      expect(host2.token(), fixed);
-      expect(File(paths.tokenFile).readAsStringSync(), fixed);
+      // 同实例再取：必须还是同一个值，否则 `am start` 传下去的 token 与
+      // jarHost 用的会不一致，宿主直接 403。
+      expect(host.token(), fixed);
+      // 不落盘：数据目录里不该出现任何带 token 的文件（token() 也不该顺手
+      // 建出这个目录——建目录是安装/启动流程的事）。
+      expect(File(paths.legacyTokenFile).existsSync(), isFalse);
+      final dataRoot = Directory(paths.dataRoot.path);
+      expect(dataRoot.existsSync(), isFalse, reason: 'token() 不该创建数据目录');
+      final leftovers = dataRoot.existsSync()
+          ? dataRoot
+              .listSync(recursive: true)
+              .whereType<File>()
+              .map((f) => f.path)
+              .where((path) => path.toLowerCase().contains('token'))
+              .toList()
+          : <String>[];
+      expect(leftovers, isEmpty, reason: '宿主 token 只能存在于内存');
+    });
+
+    test('不同实例各自生成，不共享任何落盘状态', () {
+      final a = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
+      final b = TvBoxHost(paths: paths, randomSource: () => 'b' * 64);
+      expect(a.token(), 'a' * 64);
+      expect(b.token(), 'b' * 64);
+      expect(a.token(), isNot(b.token()));
     });
 
     test('非法随机 token 抛异常', () {
@@ -110,12 +201,15 @@ void main() {
       expect(() => host.token(), throwsA(isA<TvBoxHostException>()));
     });
 
-    test('已落盘但非法 token 会被重新生成', () {
-      File(paths.tokenFile).parent.createSync(recursive: true);
-      File(paths.tokenFile).writeAsStringSync('BAD');
-      final fixed = 'a' * 64;
-      final host = TvBoxHost(paths: paths, randomSource: () => fixed);
-      expect(host.token(), fixed);
+    test('旧版本遗留的明文 token 不会被读取', () {
+      final legacy = 'c' * 64;
+      File(paths.legacyTokenFile)
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(legacy);
+      final fresh = 'd' * 64;
+      final host = TvBoxHost(paths: paths, randomSource: () => fresh);
+      // 读盘恢复旧 token 就等于把凭证留在磁盘上，正是要取消的行为。
+      expect(host.token(), fresh);
     });
   });
 
@@ -184,6 +278,7 @@ void main() {
 
     TvBoxHost makeHost({
       bool portOk = true,
+      TvBoxPortProbe? portProbe,
       String bootValue = '1',
       bool Function(String)? adbThrow,
       List<TvBoxStatus>? statuses,
@@ -217,7 +312,7 @@ void main() {
           }
           return Future.value('ok');
         },
-        portProbe: (_) async => portOk,
+        portProbe: portProbe ?? (_) async => portOk,
         sleeper: (_) async {},
         randomSource: () => 'b' * 64,
         onStatus: statuses?.add,
@@ -350,6 +445,23 @@ void main() {
       expect(captured.single, 'emulator|${paths.emulatorLogFile}');
     });
 
+    test('jarHost() 注入自愈：403 时重递当前内存 token', () async {
+      // token 不落盘后，客户端重启会拿到新 token 而宿主持有旧的，所有 RPC 都
+      // 403。own 档必须能自己把 token 再递一遍，而不是逼用户重启整个环境。
+      final host = makeHost();
+      final jar = host.jarHost() as RemoteJarHost;
+      expect(jar.token, host.token());
+      expect(jar.reAuthorize, isNotNull, reason: 'own 档必须能自愈 stale token');
+
+      adbCalls.clear();
+      final fresh = await jar.reAuthorize!();
+
+      expect(fresh, host.token());
+      final joined = adbCalls.map((c) => c.join(' ')).join('\n');
+      expect(joined, contains('am start'));
+      expect(joined, contains('desktop_host_token ${host.token()}'));
+    });
+
     test('运行中重开配置窗口只拉 scrcpy，不重走启动链路、不弹阶段', () async {
       final host = makeHost();
       await host.start(onStage: stages.add);
@@ -388,6 +500,19 @@ void main() {
       expect(emuArgs, contains('5568'));
       expect(emuArgs, contains('-avd'));
       expect(host.status.phase, TvBoxPhase.running);
+    });
+
+    test('启动时擦掉旧版本遗留的明文 token', () async {
+      // 升级上来的用户数据目录里还躺着历史 token；它已经无用，但仍是能调
+      // 宿主任意 spider 的 bearer 凭证，必须在启动时清掉。
+      File(paths.legacyTokenFile)
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('e' * 64);
+
+      final host = makeHost();
+      await host.start();
+
+      expect(File(paths.legacyTokenFile).existsSync(), isFalse);
     });
 
     test('启动后把 adbd 提权到 root（jar 投递需要 chown/chmod/读 uid）', () async {
@@ -454,6 +579,42 @@ void main() {
       }
       expect(caught, isA<TvBoxHostException>());
       expect(host.status.phase, TvBoxPhase.failed);
+    });
+
+    test('9978 通了但 10079 还没起，同样不算就绪', () async {
+      // 就绪判定必须覆盖 jar 中转口：宿主冷启动时 RPC 监听比播放代理晚几秒
+      // bind，先放行就会让 jar 源拿到「连不上兼容宿主」，而那种失败是按页
+      // 缓存的，用户看到的是「所有网盘源都加载不出来」且不会自愈。
+      final probed = <int>[];
+      final host = makeHost(
+        portProbe: (port) async {
+          probed.add(port);
+          return port == 9978;
+        },
+      );
+      Object? caught;
+      try {
+        await host.start(portTimeout: const Duration(milliseconds: 1));
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught, isA<TvBoxHostException>());
+      expect('$caught', contains('10079'));
+      expect(probed, containsAll(<int>[9978, 10079]));
+      expect(host.status.phase, TvBoxPhase.failed);
+    });
+
+    test('两个端口都通时才落 running', () async {
+      final probed = <int>[];
+      final host = makeHost(
+        portProbe: (port) async {
+          probed.add(port);
+          return true;
+        },
+      );
+      await host.start();
+      expect(probed, containsAll(<int>[9978, 10079]));
+      expect(host.status.phase, TvBoxPhase.running);
     });
 
     test('未安装时 start 直接抛异常', () async {
@@ -626,7 +787,6 @@ void main() {
       userdata.writeAsStringSync('source-config-and-login');
       final sourceDb = File('${paths.avdDir}/${paths.avdName}.avd/source_settings.db');
       sourceDb.writeAsStringSync('my sources');
-      final tokenBefore = File(paths.tokenFile).readAsStringSync();
 
       // 升级到 v2：引擎内容变了（emu-2.0），AVD 模板内容也变了。
       final v2 = makePluginZip(root, 'plugin-v2', '2.0');
@@ -645,7 +805,6 @@ void main() {
         'target=android-34\n',
         reason: 'AVD config 不能被升级包的模板覆盖',
       );
-      expect(File(paths.tokenFile).readAsStringSync(), tokenBefore);
     });
 
     test('卸载只删引擎，用户数据仍在', () async {

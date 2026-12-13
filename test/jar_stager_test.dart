@@ -22,6 +22,10 @@ class _FakeAdb {
   /// Simulates a truncated `adb push`.
   bool truncatePush = false;
 
+  /// Simulates the guest going away between the push and the listing, which is
+  /// how a best-effort cleanup has to behave: the delivery still succeeded.
+  bool failListing = false;
+
   Future<String> run(List<String> args) async {
     log.add(args.join(' '));
     if (args.first == 'push') {
@@ -63,6 +67,22 @@ class _FakeAdb {
       if (entry != null) entry.mode = int.parse(rest.first, radix: 8);
       return null;
     }
+    if (cmd.startsWith('ls ')) {
+      if (failListing) throw StateError('adb 掉线了');
+      final dir = _unquote(cmd.substring(3).split(' 2>/dev/null').first);
+      final prefix = '$dir/';
+      return fs.keys
+          .where((k) =>
+              k.startsWith(prefix) && !k.substring(prefix.length).contains('/'))
+          .map((k) => k.substring(prefix.length))
+          .join('\n');
+    }
+    if (cmd.startsWith('rm -f ')) {
+      for (final path in _quoted(cmd.substring(6))) {
+        fs.remove(path);
+      }
+      return null;
+    }
     if (cmd.startsWith("stat -c '%s %u' ")) {
       final entry = fs[_target(cmd)];
       return entry == null ? 'MISSING' : '${entry.size} ${entry.uid}';
@@ -95,6 +115,25 @@ class _FakeAdb {
     return text
         .substring(1, text.length - 1)
         .replaceAll(r"'\''", "'");
+  }
+
+  /// Every single-quoted argument in a `rm -f 'a' 'b'` command.
+  static List<String> _quoted(String command) {
+    final out = <String>[];
+    var i = 0;
+    while (i < command.length) {
+      if (command[i] != "'") {
+        i++;
+        continue;
+      }
+      var end = i + 1;
+      while (end < command.length && command[end] != "'") {
+        end++;
+      }
+      out.add(_unquote(command.substring(i, end + 1)));
+      i = end + 1;
+    }
+    return out;
   }
 }
 
@@ -253,6 +292,62 @@ void main() {
 
     expect(results.toSet(), hasLength(1));
     expect(adb.pushes, hasLength(1));
+  });
+
+  group('stale jar cleanup', () {
+    test('a re-import does not leave the guest with one copy per import',
+        () async {
+      final jar = await writeJar('spider.jar');
+      final adb = _FakeAdb();
+      final first = await stagerFor(adb).stage(jar.path);
+
+      // Re-importing unpacks to a new directory and re-dates the file, so the
+      // key changes. A restarted app has an empty memo, so the old copy is no
+      // longer claimed by anyone.
+      await jar.writeAsBytes(<int>[...List<int>.filled(4096, 7), 1, 2, 3]);
+      final second = await stagerFor(adb).stage(jar.path);
+
+      expect(second, isNot(first));
+      expect(adb.fs.containsKey(first), isFalse, reason: '旧副本应被清掉');
+      expect(adb.fs.containsKey(second), isTrue);
+      expect(adb.fs['/data/user/0/com.langhuan.tv/files/lcb-jars'], isNotNull,
+          reason: '目录本身不能被清掉');
+    });
+
+    test('a jar this session already staged survives a later push', () async {
+      final a = await writeJar('a.jar');
+      final b = await writeJar('b.jar');
+      final adb = _FakeAdb();
+      final stager = stagerFor(adb);
+
+      final guestA = await stager.stage(a.path);
+      final guestB = await stager.stage(b.path);
+
+      // Two sources are open in the same session; dropping the first one would
+      // only force a re-push on the next visit.
+      expect(adb.fs.containsKey(guestA), isTrue);
+      expect(adb.fs.containsKey(guestB), isTrue);
+    });
+
+    test('files that are not jars are left alone', () async {
+      final jar = await writeJar('spider.jar');
+      final adb = _FakeAdb();
+      const stray = '/data/user/0/com.langhuan.tv/files/lcb-jars/notes.txt';
+      adb.fs[stray] = _Entry(size: 3, uid: 10135, mode: 0x1a4);
+
+      await stagerFor(adb).stage(jar.path);
+
+      expect(adb.fs.containsKey(stray), isTrue);
+    });
+
+    test('a failed cleanup does not fail the delivery', () async {
+      final jar = await writeJar('spider.jar');
+      final adb = _FakeAdb()..failListing = true;
+
+      final guest = await stagerFor(adb).stage(jar.path);
+
+      expect(adb.fs[guest]!.size, 4096);
+    });
   });
 
   group('remote jars', () {

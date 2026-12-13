@@ -7,26 +7,33 @@
 ///   emulator(-no-window, swiftshader) → 等 boot_completed
 ///     → adb install tvbox-host.apk
 ///     → am start DesktopHostActivity --es desktop_host_token <64 hex>
-///     → adb forward tcp:9978 tcp:9978
+///     → adb forward tcp:9978 tcp:9978、tcp:10079 tcp:10079
+///     → 等 9978（播放代理）与 10079（jar 中转）都可达
 ///     → scrcpy 把宿主画面投到 Windows 窗口
 ///
 /// 运行环境不随主程序分发，而是像原版一样从「TVBox 环境插件 ZIP」导入。
 /// ZIP 结构对齐原版：tvbox-runtime.json（version + bytes/sha256）、
-/// sdk/（emulator + android-34 镜像 + adb + host.apk）、mirror/（scrcpy），
+/// sdk/（emulator + android-34 镜像 + adb）、mirror/（scrcpy），
 /// 外加 avd-template/（已验证可 boot 的 AVD 模板 —— 用来替代原版那段闭源的
 /// 「现场生成 AVD」逻辑，是唯一必要的结构差异）。
 ///
+/// **宿主 apk 例外，不归插件管**：原版把它放在 Windows 安装包自己的
+/// `data/tvbox-host.apk`，随每次发版更新。这样合理——宿主 apk 与客户端协议
+/// 是绑在一起的（包名、`desktop_host_token`、RPC 口），必须跟客户端同版本；
+/// 而 emulator + 系统镜像是另一套重量级东西，几年才换一次。两者混在一个
+/// 插件里，就会出现「为了换 17MB 的 apk 重新下 1.6GB 环境」的蠢事。
+/// [TvBoxPaths.apkPath] 优先解析应用包内的副本，只在老插件里还有时回退。
+///
 /// 磁盘上「引擎」与「用户数据」严格分离，对应原版文案「更新软件无需重新
 /// 下载环境，源配置登录信息会保留」：插件升级只替换引擎目录；真正的 AVD
-/// （userdata qcow2 里存着源配置和登录态）与 host token 在独立数据目录，
-/// 升级时原地保留。
+/// （userdata qcow2 里存着源配置和登录态）在独立数据目录，升级时原地保留。
 ///
 /// 设计约束（与项目风格一致）：
 /// - 一切外部副作用（进程启动、文件读写、端口探测、计时）都可注入，
 ///   因此可在桌面测试里用假实现覆盖状态机全路径，无需真的起 emulator。
 /// - 不枚举/解释任何源 action；本文件只管环境生命周期。
 /// - token 规则来自逆向：必须匹配 `[a-f0-9]{64}`，同时是宿主 NanoHTTPD
-///   的 `x-host-token`；由我们自己生成并持久化，原版无需参与。
+///   的 `x-host-token`；由我们自己生成、**只在内存里**，与原版一致不落盘。
 library;
 
 import 'dart:async';
@@ -60,7 +67,9 @@ enum TvBoxPhase {
   /// 正在启动（emulator boot / 装 apk / forward 中），按钮应禁用。
   starting,
 
-  /// 环境就绪：emulator boot 完成、宿主前台、9978 可达。
+  /// 环境就绪：emulator boot 完成、宿主前台、播放代理 9978 与 jar 中转
+  /// 10079 都可达。两个端口缺一不可——只保证 9978 时，jar 源（`csp_*`）
+  /// 会在冷启动窗口里撞上「连不上兼容宿主」。
   running,
 
   /// 正在停止。
@@ -173,20 +182,27 @@ class TvBoxManifest {
 // ---------------------------------------------------------------------------
 
 /// 路径解析。[engineRoot] 是可随插件升级替换的引擎目录，[dataRoot] 是
-/// 独立持久的用户数据目录（AVD + token），两者绝不混在一起。
+/// 独立持久的用户数据目录（AVD），两者绝不混在一起。
 /// 可注入 [rootOverride] / [dataRootOverride] 以便测试。
 class TvBoxPaths {
-  TvBoxPaths({Directory? rootOverride, Directory? dataRootOverride})
-      : engineRoot = rootOverride ?? Directory(_defaultEngineRoot()),
-        dataRoot = dataRootOverride ?? Directory(_defaultDataRoot());
+  TvBoxPaths({
+    Directory? rootOverride,
+    Directory? dataRootOverride,
+    Directory? bundleRootOverride,
+  })  : engineRoot = rootOverride ?? Directory(_defaultEngineRoot()),
+        dataRoot = dataRootOverride ?? Directory(_defaultDataRoot()),
+        bundleRoot = bundleRootOverride ?? Directory(_defaultBundleRoot());
 
   /// 引擎目录：插件 ZIP 解压所得，升级时整体替换。
   /// 对齐原版 environment_plugins/tvbox-android/engine 的语义。
   final Directory engineRoot;
 
-  /// 用户数据目录：AVD 与 token 所在，插件升级时绝不触碰。
+  /// 用户数据目录：AVD 所在，插件升级时绝不触碰。
   /// 对齐原版 tvbox-runtime/avd 的语义。
   final Directory dataRoot;
+
+  /// Windows 应用包根（exe 所在目录）。宿主 apk 跟着它走，见 [apkPath]。
+  final Directory bundleRoot;
 
   /// 兼容旧调用方：root 仍指向引擎目录。
   Directory get root => engineRoot;
@@ -200,6 +216,10 @@ class TvBoxPaths {
     }
     return Directory.current.path;
   }
+
+  /// Windows 应用包根：安装目录（exe 所在）。原版把宿主 apk 放在其 data/ 下，
+  /// 我们照此解析，见 [TvBoxPaths.apkPath]。
+  static String _defaultBundleRoot() => p.dirname(Platform.resolvedExecutable);
 
   static String _defaultEngineRoot() {
     final base = _appDataRoot();
@@ -220,7 +240,29 @@ class TvBoxPaths {
   String get emulatorDir => p.join(sdkDir, 'emulator');
   String get emulatorExe => p.join(emulatorDir, 'emulator.exe');
   String get adbExe => p.join(sdkDir, 'platform-tools', 'adb.exe');
-  String get apkPath => p.join(sdkDir, 'tvbox-host.apk');
+
+  /// 宿主 apk 的所有候选位置，按优先级排列：
+  ///
+  ///  1. `<应用包>/data/tvbox-host.apk` —— 原版的放法，由
+  ///     `windows/CMakeLists.txt` 的 install 规则随构建复制进来，跟着客户端
+  ///     发版走（不进 Flutter assets，免得也塞进 Android 包）；
+  ///  2. `<引擎>/sdk/tvbox-host.apk` —— 老插件里的副本，只为已装用户回退。
+  ///
+  /// 老插件仍带着 apk（1.6GB 里多 17MB 无感），但新装环境应当走 1；
+  /// 这样换宿主 apk 只需发一次客户端，不必重下整套兼容环境。
+  Iterable<String> get hostApkCandidates => <String>[
+        p.join(bundleRoot.path, 'data', 'tvbox-host.apk'),
+        p.join(sdkDir, 'tvbox-host.apk'),
+      ];
+
+  /// 实际要装进 guest 的宿主 apk。取第一个存在的候选；一个都没有时返回
+  /// 首选路径，让 `adb install` 的报错直接指向「本该放哪」。
+  String get apkPath {
+    for (final candidate in hostApkCandidates) {
+      if (File(candidate).existsSync()) return candidate;
+    }
+    return hostApkCandidates.first;
+  }
 
   /// 插件内的 AVD 模板（只读种子）：首次安装时复制到 dataRoot。
   String get avdTemplateDir => p.join(engineRoot.path, 'avd-template');
@@ -238,8 +280,10 @@ class TvBoxPaths {
   String get scrcpyDir => p.join(engineRoot.path, 'mirror');
   String get scrcpyExe => p.join(scrcpyDir, 'scrcpy.exe');
 
-  /// token 也在用户数据目录：升级插件后仍复用同一 token，不打断已连的宿主。
-  String get tokenFile => p.join(dataRoot.path, 'host-token.txt');
+  /// **旧**版本把宿主 token 明文存在这里。现在 token 不落盘（见
+  /// [TvBoxHost.token]），该路径只用于启动时清掉残留文件——存过就说明
+  /// 这份凭证曾在磁盘上待过，必须擦掉。
+  String get legacyTokenFile => p.join(dataRoot.path, 'host-token.txt');
 
   /// emulator 的 stdout/stderr 日志。放在用户数据目录，升级插件不会被删；
   /// 每次启动截断重写（只保留本次），便于直接看当前这次卡在哪。
@@ -891,7 +935,7 @@ class TvBoxHost {
   ///
   /// 关键：只替换 [TvBoxPaths.engineRoot]（引擎），绝不碰 [TvBoxPaths.dataRoot]。
   /// AVD 模板仅在用户数据目录还没有 AVD 时复制过去；已存在的 AVD（含源配置/
-  /// 登录态的 qcow2）和 token 原样保留，实现「升级插件不丢用户数据」。
+  /// 登录态的 qcow2）原样保留，实现「升级插件不丢用户数据」。
   /// [onProgress] 回调 (已完成文件数, 总数)；[onStage] 非解压阶段的文案；
   /// [isCancelled] 每 200ms 轮询一次（也随每条进度再问一次），命中即让后台
   /// isolate 自己收尾退出——不从外面 kill。
@@ -1016,7 +1060,6 @@ class TvBoxHost {
     }
 
     _writeAvdIni();
-    token(); // 已存在则复用，不覆盖。
     probeInstalled();
     return manifest;
   }
@@ -1080,7 +1123,7 @@ class TvBoxHost {
     Directory(p.join(paths.sdkDir, 'platforms')).createSync(recursive: true);
   }
 
-  /// 卸载：只删引擎与暂存；[TvBoxPaths.dataRoot] 里的 AVD/token 是用户数据，
+  /// 卸载：只删引擎与暂存；[TvBoxPaths.dataRoot] 里的 AVD 是用户数据，
   /// 故意保留——重新导入插件后源配置与登录信息仍在。
   void uninstall() {
     if (paths.engineRoot.existsSync()) {
@@ -1095,23 +1138,31 @@ class TvBoxHost {
   // Token
   // -------------------------------------------------------------------------
 
-  /// 宿主 token：必须是 `[a-f0-9]{64}`。已有则复用（同一 token 才能连上
-  /// 已运行的宿主），没有则用随机源生成并落盘。
+  /// 宿主 token：必须是 `[a-f0-9]{64}`，**只存在内存里，绝不落盘**。
+  ///
+  /// 原版就是这么做的（实测 BieCuiLe 的 `shared_preferences.json` 和
+  /// `com.langhuan.tv` 的数据目录里都没有 token）：客户端每次启动生成一个，
+  /// 经 `am start --es desktop_host_token` 交给宿主，宿主只认最后一次传入的
+  /// 那个，`onNewIntent` 即时更新。
+  ///
+  /// 落盘没有收益却有实打实的暴露面——它是调用宿主任意 spider 的 bearer
+  /// 凭证，明文躺在用户数据目录里，同一 Windows 用户下的任何进程、备份/
+  /// 同步工具、崩溃转储都能读到。所以这里不写文件，也让「重连旧 guest」走
+  /// `am start` 重新递交（[_start] 每次都会发），而不是靠读盘恢复。
+  ///
+  /// 同一个实例内 token 稳定：`am start` 传的和 [jarHost] 用的必然是同一个值。
   String token() {
-    final file = File(paths.tokenFile);
-    if (file.existsSync()) {
-      final t = file.readAsStringSync().trim().toLowerCase();
-      if (_tokenValid(t)) return t;
-    }
-    final t = _random();
-    final normalized = t.toLowerCase();
+    final cached = _token;
+    if (cached != null) return cached;
+    final normalized = _random().toLowerCase();
     if (!_tokenValid(normalized)) {
       throw const TvBoxHostException('生成的宿主 token 不符合协议（需 64 位十六进制）');
     }
-    file.parent.createSync(recursive: true);
-    file.writeAsStringSync(normalized);
+    _token = normalized;
     return normalized;
   }
+
+  String? _token;
 
   static bool _tokenValid(String t) =>
       RegExp(r'^[a-f0-9]{64}$').hasMatch(t);
@@ -1134,11 +1185,42 @@ class TvBoxHost {
     return RemoteJarHost(
       rpcUri: Uri.parse('http://127.0.0.1:10079/rpc'),
       token: token(),
+      reAuthorize: _reauthorizeHostToken,
       jarPathFor: (address) => JarStager(
         adb: (args) async => _adbRunner(args),
         hostPackage: hostPackageName,
       ).stage(address),
     );
+  }
+
+  /// Hands the in-memory token to the already-running guest again.
+  ///
+  /// The host keeps only the token of the last `am start` (`onNewIntent`
+  /// replaces it even when the activity is already in front, which is why the
+  /// stock "Activity not started" warning is the expected reply). Because we
+  /// stopped persisting the token, a client that restarted has a new one while
+  /// the guest still honours the old one — every RPC then answers 403.
+  ///
+  /// Re-delivering ours settles that without a full compat-environment restart.
+  /// This is safe **only** for the guest we started ourselves; a guest owned by
+  /// another client would have its token hijacked, which is why the own-only
+  /// [jarHost] is the only place that wires this in.
+  Future<String?> _reauthorizeHostToken() async {
+    try {
+      final fresh = token();
+      await _runAdb(
+        <String>[
+          'shell', 'am', 'start',
+          '-n', '$hostPackageName/.DesktopHostActivity',
+          '--es', 'desktop_host_token', fresh,
+        ],
+        env: _engineEnv(),
+      );
+      return fresh;
+    } on Object catch (e) {
+      debugPrint('LcbTvBox: re-authorizing the host token failed: $e');
+      return null;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1195,7 +1277,7 @@ class TvBoxHost {
   }
 
   /// 确保 guest 里的宿主 apk 就位。跳过安装的双条件（缺一不可）：
-  ///  1. 引擎里 apk 指纹与上次成功安装时一致（插件没热升级换 apk）；
+  ///  1. [TvBoxPaths.apkPath] 的指纹与上次成功安装时一致（apk 没换）；
   ///  2. guest 里 pm path 真能查到包（AVD 数据没被清）。
   /// 任一不满足就走 `adb install -r`，成功后刷新指纹。
   Future<void> _ensureHostApk(
@@ -1294,6 +1376,10 @@ class TvBoxHost {
     // 同一 AVD"而拒绝启动（原版就是被这个卡住）。仅在启动前做，安全。
     _clearStaleAvdLocks();
 
+    // token 不再落盘，旧版本留下的明文文件在这里一次性擦掉。放在启动前，
+    // 与 _clearStaleAvdLocks 同属「每次启动都该做的清理」，失败不阻断。
+    _purgeLegacyTokenFile();
+
     // SDK root 指向插件里的 sdk/，与用户数据目录无关——这正是插件能
     // 热升级而数据不丢的根基。env 构造与 openConfigWindow() 共用。
     final env = _engineEnv();
@@ -1363,9 +1449,26 @@ class TvBoxHost {
         env: env,
       );
 
-      // 6) 探活 9978。
-      if (!await _waitForPort(9978, portTimeout)) {
-        throw const TvBoxHostException('兼容环境端口暂不可用（9978 未就绪）');
+      // 6) 探活：**两个**端口都要通才算就绪。
+      //
+      // 只等 9978 是原版的判定，代价是 jar 源会被判成「环境好了」却还打不
+      // 通：9978 与 10079 是两个独立的监听器，长在同一个宿主进程里但起来
+      // 有先后。宿主冷启动时（换掉 `data/tvbox-host.apk` 后 `adb install -r`
+      // 会杀掉宿主进程，下一次启动就是冷的），RPC 口要晚几秒才 bind，此时
+      // 客户端已经拿 running 状态去打 jar 调用，得到「连不上兼容宿主」；
+      // 而页面把失败按页缓存、不会自己重试，表现就是「所有网盘源都加载不
+      // 出来」，只有重新导入源（重新触发一次加载）才恢复。
+      const readyPorts = <int, String>{
+        9978: '播放代理 9978',
+        10079: 'jar 中转 10079',
+      };
+      // 两个端口共享同一份等待预算：就绪是「整个宿主起来」这一件事，不该
+      // 因为中间多等一个端口就让失败路径的时长翻倍。
+      final readyBy = DateTime.now().add(portTimeout);
+      for (final MapEntry(key: port, value: label) in readyPorts.entries) {
+        if (!await _waitForPort(port, readyBy)) {
+          throw TvBoxHostException('兼容环境端口暂不可用（$label 未就绪）');
+        }
       }
 
       // 7) 后台宿主就绪即完成。这里刻意不拉 scrcpy 窗口：自动启动只要求
@@ -1405,8 +1508,9 @@ class TvBoxHost {
     throw const TvBoxHostException('Android 兼容环境启动超时');
   }
 
-  Future<bool> _waitForPort(int port, Duration timeout) async {
-    final deadline = DateTime.now().add(timeout);
+  /// 轮询 [port] 直到可达或 [deadline] 到点。调用方给截止时间而不是时长，
+  /// 这样多个端口共用一份预算（见 `_start` 的就绪判定）。
+  Future<bool> _waitForPort(int port, DateTime deadline) async {
     while (DateTime.now().isBefore(deadline)) {
       if (await _probePort(port)) return true;
       await _sleep(const Duration(seconds: 1));
@@ -1416,6 +1520,23 @@ class TvBoxHost {
 
   Future<void> _runAdb(List<String> args, {Map<String, String>? env}) async {
     await _adbRunner(args, environment: env);
+  }
+
+  /// 擦掉旧版本留在数据目录里的明文 token（[TvBoxPaths.legacyTokenFile]）。
+  ///
+  /// 升级上来的用户那里这个文件还在，而它现在是**无用**的凭证（token 改成
+  /// 每次启动重新生成），留着只会扩大暴露面。删失败不影响启动：那个文件
+  /// 不再被任何代码读取。
+  void _purgeLegacyTokenFile() {
+    try {
+      final file = File(paths.legacyTokenFile);
+      if (file.existsSync()) {
+        file.deleteSync();
+        debugPrint('TvBox: removed legacy plaintext token');
+      }
+    } on Object catch (e) {
+      debugPrint('TvBox: legacy token purge failed (non-fatal): $e');
+    }
   }
 
   /// 把 guest 的 adbd 提权到 root，供 jar 投递（chown/chmod 400/读 uid）用。

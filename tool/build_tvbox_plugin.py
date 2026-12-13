@@ -8,7 +8,7 @@ LaiCuiBa 设置页「从文件安装环境插件」导入的 ZIP。
   - emulator 35.2.10 (本地 SDK E:/app/Android/android-sdk/emulator)
   - android-34/google_apis/x86_64 镜像
   - 启动参数 -gpu swiftshader_indirect（不用原版 -gpu host，那套 boot 不起来）
-  - host apk: BieCuiLe-1.1.9-windows-x64/data/tvbox-host.apk
+  - host apk: 仓库 assets/tvbox-host.apk（源自 BieCuiLe-1.1.9，随客户端发版）
   - scrcpy mirror: .probe/tvbox-env/mirror/（投屏成「源配置窗口」）
 
 ZIP 结构对齐原版 BieCuiLe：
@@ -55,10 +55,11 @@ VERSION = "1.0.0"
 MANIFEST_NAME = "tvbox-runtime.json"
 
 DEFAULT_SDK = Path("E:/app/Android/android-sdk")
-DEFAULT_HOST_APK = Path(
-    "E:/code/AndroidProjects/FengMi/BieCuiLe/"
-    "BieCuiLe-1.1.9-windows-x64/data/tvbox-host.apk"
-)
+# 宿主 apk 的唯一副本在仓库 assets/ 下：Windows 安装包靠 CMake install 把它
+# 放到 <安装目录>/data/，插件里这份只是给老客户端留的回退（新客户端优先用
+# 应用包内的）。以前从 BieCuiLe 安装目录取，现已收进仓库，避免两处版本漂移。
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_HOST_APK = REPO_ROOT / "assets/tvbox-host.apk"
 DEFAULT_MIRROR = Path(
     "E:/code/AndroidProjects/FengMi/.probe/tvbox-env/mirror"
 )

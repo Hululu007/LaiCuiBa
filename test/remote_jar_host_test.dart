@@ -101,6 +101,79 @@ void main() {
     expect(await host.ping(), isNull);
   });
 
+  test('a 403 re-delivers the token and retries the same request once', () async {
+    // The token lives in memory only, so a client restart mints a new one while
+    // the guest still honours the previous `am start`. The host must heal that
+    // by re-delivering instead of leaving every call 403 for ever.
+    fake.replies.addAll([
+      (403, '{"error":"Forbidden"}'),
+      _invalid, // retried handshake, now with the fresh token
+    ]);
+    var renewals = 0;
+    final host = RemoteJarHost(
+      rpcUri: fake.uri,
+      token: 'b' * 64,
+      jarPathFor: (address) async => '/guest/x.jar',
+      reAuthorize: () async {
+        renewals++;
+        return 'c' * 64;
+      },
+    );
+
+    await host.start();
+
+    expect(renewals, 1);
+    expect(fake.tokens, ['b' * 64, 'c' * 64], reason: '重试必须带新 token');
+    expect(host.token, 'c' * 64);
+    expect(host.isRunning, isTrue);
+  });
+
+  test('a 403 retries only once, so a wrong token cannot loop', () async {
+    fake.replies.addAll([
+      (403, '{"error":"Forbidden"}'),
+      (403, '{"error":"Forbidden"}'),
+    ]);
+    var renewals = 0;
+    final host = RemoteJarHost(
+      rpcUri: fake.uri,
+      token: 'b' * 64,
+      jarPathFor: (address) async => '/guest/x.jar',
+      reAuthorize: () async {
+        renewals++;
+        return 'c' * 64;
+      },
+    );
+
+    await expectLater(
+      host.start(),
+      throwsA(
+        isA<SourceHostException>().having(
+          (e) => e.message,
+          'message',
+          contains('token'),
+        ),
+      ),
+    );
+    expect(renewals, 1);
+    expect(fake.requests, hasLength(2), reason: '重试一次后必须放弃');
+  });
+
+  test('a 403 with nothing to re-authorize fails without retrying', () async {
+    fake.replies.add((403, '{"error":"Forbidden"}'));
+    final host = RemoteJarHost(
+      rpcUri: fake.uri,
+      token: 'b' * 64,
+      jarPathFor: (address) async => '/guest/x.jar',
+      reAuthorize: () async => null,
+    );
+
+    await expectLater(
+      host.start(),
+      throwsA(isA<SourceHostException>()),
+    );
+    expect(fake.requests, hasLength(1));
+  });
+
   test('call() sends the invoke envelope the compat host expects', () async {
     fake.replies.add(_invalid); // start()
     fake.replies.add((200, '{"result":"{\\"class\\":[]}"}'));

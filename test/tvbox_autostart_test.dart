@@ -49,6 +49,7 @@ class _RecordingHost extends TvBoxHost {
 TvBoxPaths _paths(Directory root) => TvBoxPaths(
       rootOverride: Directory('${root.path}/engine'),
       dataRootOverride: Directory('${root.path}/data'),
+      bundleRootOverride: Directory('${root.path}/bundle'),
     );
 
 /// 造出让 TvBoxPaths.isInstalled 为 true 的最小文件集合。

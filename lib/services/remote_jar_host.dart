@@ -35,18 +35,38 @@ import 'source_host.dart';
 class RemoteJarHost extends SourceHost {
   RemoteJarHost({
     required this.rpcUri,
-    required this.token,
+    required String token,
     required this.jarPathFor,
+    this.reAuthorize,
     HttpClient Function()? clientFactory,
     super.callTimeout = const Duration(seconds: 25),
-  }) : _clientFactory = clientFactory ?? HttpClient.new,
+  }) :
+       // 参数名对外是 `token`，字段是私有的：它是自愈时会被改写的可变状态，
+       // 不能让调用方以为传进来就固定不变。
+       // ignore: prefer_initializing_formals
+       _token = token,
+       _clientFactory = clientFactory ?? HttpClient.new,
        super(executable: '', script: '', label: 'jar 远程宿主');
 
   /// `http://127.0.0.1:<forwarded>/rpc`.
   final Uri rpcUri;
 
   /// The 64-hex secret the host was started with (`desktop_host_token`).
-  final String token;
+  ///
+  /// Mutable on purpose: the token is not persisted anywhere, so the client and
+  /// the guest can drift apart (a hot restart mints a new one while the guest
+  /// still honours the previous `am start`). [reAuthorize] is how that gets
+  /// healed in place instead of failing every call with 403.
+  String get token => _token;
+  String _token;
+
+  /// Called once when the host answers `403 Forbidden`, returning the token to
+  /// retry with — or null when re-authorizing is not possible/desirable.
+  ///
+  /// Only the **owned** guest may supply this: re-delivering a token overwrites
+  /// whatever the running host honours, so doing it to a guest somebody else
+  /// started would kick that other client out.
+  final Future<String?> Function()? reAuthorize;
 
   /// Turns the config's jar address into a path **inside the guest**, doing the
   /// download and push on first use. Cached per address: the same jar is bound
@@ -174,6 +194,7 @@ class RemoteJarHost extends SourceHost {
   Future<Map<String, dynamic>?> _post(
     Map<String, dynamic> body, {
     Duration? timeout,
+    bool allowReauth = true,
   }) async {
     final client = _clientFactory();
     try {
@@ -181,7 +202,7 @@ class RemoteJarHost extends SourceHost {
           .postUrl(rpcUri)
           .timeout(timeout ?? callTimeout);
       request.headers.set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
-      request.headers.set('x-host-token', token);
+      request.headers.set('x-host-token', _token);
       // The host measures the body and answers `400 Invalid request size` when
       // it cannot: Dart would otherwise stream it chunked, with no length at
       // all. Setting it also keeps the request byte-for-byte like the one the
@@ -199,6 +220,20 @@ class RemoteJarHost extends SourceHost {
           .timeout(timeout ?? callTimeout);
 
       if (response.statusCode == HttpStatus.forbidden) {
+        // The guest only honours the token of the last `am start`, and ours
+        // lives in memory only, so a client restart silently invalidates it.
+        // Re-deliver once and redo the request with the same body — a stale
+        // token is a client-side bookkeeping problem, not a reason to make the
+        // user restart the whole compat environment.
+        final renew = allowReauth ? reAuthorize : null;
+        if (renew != null) {
+          final fresh = await renew();
+          if (fresh != null && fresh.isNotEmpty) {
+            _token = fresh;
+            client.close(force: true);
+            return _post(body, timeout: timeout, allowReauth: false);
+          }
+        }
         throw const SourceHostException(
           '兼容宿主拒绝请求：token 与宿主当前的不一致（宿主只认最后一次启动时传入的那个）',
         );

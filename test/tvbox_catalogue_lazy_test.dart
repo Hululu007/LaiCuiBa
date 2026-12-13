@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:lai_cui_ba/services/source_host.dart';
 import 'package:lai_cui_ba/services/tvbox_catalogue.dart';
 import 'package:lai_cui_ba/services/tvbox_source.dart';
 
@@ -148,5 +150,64 @@ void main() {
     final feed = await catalogue.load(count: 2);
 
     expect(feed.sections.map((e) => e.title), ['好分类']);
+  });
+
+  test('a failure names what went wrong, not a blanket excuse', () {
+    // An expired budget and a refused host are different problems with
+    // different remedies; the page prints whichever one happened, prefixed by
+    // the site it happened on.
+    expect(
+      tvboxHomeFailure(
+        TimeoutException('', const Duration(seconds: 8)),
+        siteName: '二小4k网盘',
+      ),
+      '二小4k网盘 在 8 秒内没有响应',
+    );
+    expect(
+      tvboxHomeFailure(
+        const SourceHostException('连不上兼容宿主：Connection refused'),
+        siteName: '二小4k网盘',
+      ),
+      '二小4k网盘 连不上兼容宿主：Connection refused',
+    );
+    // A crashed spider and an unparsed body stay unnamed: 「没答上来」 is
+    // already accurate, and an exception dump would only be noise on screen.
+    expect(tvboxHomeFailure(StateError('源挂了')), '这个源这次没答上来');
+    expect(tvboxHomeFailure(null), '这个源这次没答上来');
+  });
+
+  test('a host that drops the call says so on the page', () async {
+    final host = FakePyHost(
+      bodies: {
+        'home': (_) =>
+            throw const SourceHostException('连不上兼容宿主：Connection refused'),
+      },
+    );
+    final catalogue = TvBoxCatalogue(sourceOf(host), siteName: '二小4k网盘');
+
+    final feed = await catalogue.load();
+
+    expect(feed.ok, isFalse);
+    expect(feed.error, '二小4k网盘 连不上兼容宿主：Connection refused');
+  });
+
+  test('dead categories are not reported as empty ones', () async {
+    final host = FakePyHost(
+      bodies: {
+        'home': (_) => jsonEncode({
+              'class': [
+                {'type_id': 't0', 'type_name': '分类0'},
+              ],
+            }),
+        'category': (_) => throw const SourceHostException('兼容宿主拒绝了请求（403）'),
+      },
+    );
+    final catalogue = TvBoxCatalogue(sourceOf(host), siteName: '二小4k网盘');
+
+    final feed = await catalogue.load(count: 1);
+
+    // 「前 1 个分类下暂时没有片单」 would have sent the user looking for
+    // content that was never fetched.
+    expect(feed.error, '二小4k网盘 兼容宿主拒绝了请求（403）');
   });
 }

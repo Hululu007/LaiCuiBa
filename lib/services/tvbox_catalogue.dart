@@ -1,7 +1,38 @@
+import 'dart:async';
+
 import '../models/models.dart';
 import 'source_catalogue.dart';
+import 'source_host.dart';
 import 'spider_client.dart';
 import 'tvbox_source.dart';
+
+/// Why a TVBox source produced no rails, in the user's words.
+///
+/// The blanket 「这个源这次没答上来」 covered two different problems: the 8s
+/// budget expired (the source is slow or blocked -- retrying later or another
+/// network helps) and the compat host refused or dropped the call (the
+/// environment itself needs a look). Naming which one it was is the whole
+/// point of the failure branch, so the reason is carried through instead of
+/// being folded back into one sentence.
+String tvboxHomeFailure(
+  Object? error, {
+  String siteName = '',
+  Duration budget = TvBoxCatalogue.pageTimeout,
+}) {
+  final reason = switch (error) {
+    TimeoutException() => '在 ${_budgetText(budget)}内没有响应',
+    SourceHostException(:final message) => message,
+    // An unparsed body, a crashed spider and a null answer stay unnamed: the
+    // text would be noise, and 「没答上来」 is already accurate for them.
+    _ => null,
+  };
+  if (reason == null) return '这个源这次没答上来';
+  return siteName.isEmpty ? reason : '$siteName $reason';
+}
+
+String _budgetText(Duration budget) => budget.inSeconds >= 1
+    ? '${budget.inSeconds} 秒'
+    : '${budget.inMilliseconds} 毫秒';
 
 /// Turns a TVBox source into the rails the home page draws.
 ///
@@ -38,7 +69,7 @@ class TvBoxCatalogue {
 
   /// A category call that stalls must not hold the page. Slightly longer than
   /// the 猫源 budget: a TVBox source typically parses an HTML page itself.
-  static const _pageTimeout = Duration(seconds: 8);
+  static const pageTimeout = Duration(seconds: 8);
 
   static const _emptyPage = SpiderList(
     items: [],
@@ -49,6 +80,11 @@ class TvBoxCatalogue {
 
   List<SpiderClass>? _picked;
   int _cursor = 0;
+
+  /// First error behind the categories of the round [load] is running: keeps
+  /// 「没答上来」 from masquerading as 「分类下没有片单」 when the calls actually
+  /// died (host refused, budget expired).
+  Object? _pageFailure;
 
   /// True when [loadMore] still has categories left to fetch.
   bool get hasMore => _picked != null && _cursor < _picked!.length;
@@ -61,9 +97,17 @@ class TvBoxCatalogue {
     // legitimately answers `class: []`; treating that as a failed refresh made
     // the home page flash 「这次没答上来 / 重试」 on every revisit even though
     // nothing was broken. Only a null answer or a host error is a failure.
-    final home = await _guard<SpiderHome?>(() => source.homeFull(), null);
+    Object? failure;
+    final home = await _guard<SpiderHome?>(
+      () => source.homeFull(),
+      null,
+      onError: (error) => failure = error,
+    );
     if (home == null) {
-      return CatalogueFeed.failure('这个源这次没答上来', siteName: siteName);
+      return CatalogueFeed.failure(
+        tvboxHomeFailure(failure, siteName: siteName),
+        siteName: siteName,
+      );
     }
     final classes = home.classes;
     if (classes.isEmpty) {
@@ -77,12 +121,17 @@ class TvBoxCatalogue {
     _cursor = 0;
     final feed = await _takeNext(count);
     // An empty first batch is a real answer worth naming: without it the page
-    // just looks blank and the user cannot tell the source from the app.
+    // just looks blank and the user cannot tell the source from the app. When
+    // the calls died rather than answered, say that instead -- 「分类下暂时没有
+    // 片单」 would send the user looking for content that was never fetched.
     if (feed.sections.isEmpty && feed.error == null) {
+      final failed = _pageFailure;
       return CatalogueFeed(
         sections: const [],
         siteName: siteName,
-        error: '$siteName 的前 ${_picked!.length} 个分类下暂时没有片单',
+        error: failed != null
+            ? tvboxHomeFailure(failed, siteName: siteName)
+            : '$siteName 的前 ${_picked!.length} 个分类下暂时没有片单',
       );
     }
     return feed;
@@ -99,9 +148,14 @@ class TvBoxCatalogue {
     final picked = _picked!;
     final end = (_cursor + count).clamp(0, picked.length);
     final slice = picked.sublist(_cursor, end);
+    _pageFailure = null;
     final pages = await Future.wait([
       for (final entry in slice)
-        _guard(() => source.category(entry.typeId), _emptyPage),
+        _guard(
+          () => source.category(entry.typeId),
+          _emptyPage,
+          onError: (error) => _pageFailure ??= error,
+        ),
     ]);
     _cursor = end;
 
@@ -123,10 +177,17 @@ class TvBoxCatalogue {
   }
 
   /// One dead category must not fail the page; a stall reads as "no data".
-  Future<T> _guard<T>(Future<T> Function() body, T fallback) async {
+  /// [onError] is how the caller still learns what went wrong, so the page can
+  /// name the failure instead of assuming the source had nothing to show.
+  Future<T> _guard<T>(
+    Future<T> Function() body,
+    T fallback, {
+    void Function(Object error)? onError,
+  }) async {
     try {
-      return await body().timeout(_pageTimeout);
-    } on Object {
+      return await body().timeout(pageTimeout);
+    } on Object catch (error) {
+      onError?.call(error);
       return fallback;
     }
   }

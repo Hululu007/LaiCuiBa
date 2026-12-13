@@ -685,7 +685,14 @@ object JarBridge {
             // catvod's static Proxy port, which `Spider.proxyUrl` reads; without
             // this every jar proxy address came out as 127.0.0.1:-1.
             "port" -> reply {
-                ProxyPort.accept(request.optInt("port", 0))
+                val port = request.optInt("port", 0)
+                ProxyPort.accept(port)
+                // Kept off ProxyPort itself: this class is exercised by plain
+                // JVM tests, where android.util.Log is not mocked.
+                android.util.Log.i(
+                    "LcbProxyPort",
+                    "jar accept $port -> ${com.github.catvod.Proxy.getUrl(true)}",
+                )
                 null
             }
             "call" -> reply {
