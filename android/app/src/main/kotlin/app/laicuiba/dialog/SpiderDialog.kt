@@ -46,6 +46,10 @@ object SpiderDialog {
         var enabled: Boolean = true,
         var selected: String = "",
         var checked: List<String> = emptyList(),
+        // catvod's `helperText` is guidance, not a validation failure. Sharing
+        // one slot with `error` meant validate() (and a patch's `errors`) wiped
+        // it, and it always rendered in the error colour.
+        var helper: String? = null,
     ) {
         fun value(): Any {
             if (multiple) return JSONArray(checked)
@@ -60,9 +64,14 @@ object SpiderDialog {
                 required && blank -> "不能为空"
                 min > 0 && length() in 1..<min -> if (multiple) "至少选择 $min 项" else "至少输入 $min 个字符"
                 max < Int.MAX_VALUE && length() > max -> if (multiple) "最多选择 $max 项" else "最多输入 $max 个字符"
-                else -> null
+                else -> helper
             }
-            return view.error == null
+            return when {
+                required && blank -> false
+                min > 0 && length() in 1..<min -> false
+                max < Int.MAX_VALUE && length() > max -> false
+                else -> true
+            }
         }
     }
 
@@ -216,8 +225,11 @@ object SpiderDialog {
                         }
                         try {
                             val patch = JSONObject(update ?: "{}")
-                            applyPatch(activity, patch, messageView, qrView, imageView, qrSizePx, fields, buttons)
-                            button.isEnabled = spec.enabled
+                            applyPatch(activity, patch, dialog, messageView, qrView, imageView, qrSizePx, fields, buttons)
+                            // Every button follows its own state; a patch may have
+                            // disabled one, and the one just clicked must come back
+                            // unless the source said otherwise.
+                            syncButtons(dialog, buttons)
                             if (patch.optBoolean("close", spec.close)) {
                                 result.complete(inputEvent(spec, fields))
                                 dialog.dismiss()
@@ -321,6 +333,7 @@ object SpiderDialog {
             choices = choices,
             multiple = multiple,
             enabled = field.optBoolean("enabled", true),
+            helper = field.optString("helperText").takeIf { it.isNotEmpty() },
         )
         if (field.has("value")) setValue(input, field.get("value"))
         if (type == "select" || multiple) {
@@ -462,6 +475,7 @@ object SpiderDialog {
     private fun applyPatch(
         activity: android.app.Activity,
         patch: JSONObject,
+        dialog: AlertDialog,
         messageView: TextView,
         qrView: ImageView,
         imageView: ImageView,
@@ -501,10 +515,18 @@ object SpiderDialog {
             for (i in 0 until states.length()) {
                 val state = states.getJSONObject(i)
                 val id = state.getString("id")
-                val button = buttons.values.firstOrNull { it.id == id }
+                val entry = buttons.entries.firstOrNull { it.value.id == id }
                     ?: throw IllegalArgumentException("Unknown dialog button: $id")
-                button.enabled = state.optBoolean("enabled", button.enabled)
+                entry.value.enabled = state.optBoolean("enabled", entry.value.enabled)
+                // Without this the button stayed visually enabled while its
+                // handler silently ignored every tap (`if (!spec.enabled) return`).
+                dialog.getButton(entry.key)?.isEnabled = entry.value.enabled
             }
         }
+    }
+
+    /** Makes each button's view match its own state (after a patch or a callback). */
+    private fun syncButtons(dialog: AlertDialog, buttons: LinkedHashMap<Int, ButtonSpec>) {
+        for ((which, spec) in buttons) dialog.getButton(which)?.isEnabled = spec.enabled
     }
 }

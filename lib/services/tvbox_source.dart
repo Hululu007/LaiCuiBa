@@ -86,8 +86,6 @@ class TvBoxSource {
     String page = '1',
   }) => _list('search', [keyword, quick, page]);
 
-  /// The full record for [item], with play lines. Returns null when the source
-  /// has nothing for that id (a removed title, a dead site).
   /// Hands a card's raw `action` string to the source verbatim (catvod
   /// `Spider.action`). Config-panel sources own the meaning of their own
   /// instructions; the shell never enumerates or reinterprets them.
@@ -98,7 +96,27 @@ class TvBoxSource {
   /// Config-panel jars answer most actions with an empty body after opening
   /// their own dialog (e.g. `网盘排序`). That is a successful hand-off, not a
   /// refusal: only a failed host call means the source did not respond.
-  Future<Map<String, dynamic>?> action(String instruction) async {
+  ///
+  /// The same card tapped again joins the call already running instead of
+  /// starting a second one: a jar action can poll for minutes inside its own
+  /// loop (`csp_ConfigCAT`'s `Config.dowork`), and repeating it would stack
+  /// identical waits on the host's worker pool without doing anything new.
+  /// Different cards stay independent -- blocking them would turn one slow
+  /// panel into a dead site, which is worse than the risk it avoids.
+  Future<Map<String, dynamic>?> action(String instruction) {
+    final ticket = '$key\u0000$instruction';
+    final running = _actionsInFlight[ticket];
+    if (running != null) return running;
+    final attempt = _runAction(instruction);
+    _actionsInFlight[ticket] = attempt;
+    return attempt.whenComplete(() {
+      if (identical(_actionsInFlight[ticket], attempt)) {
+        _actionsInFlight.remove(ticket);
+      }
+    });
+  }
+
+  Future<Map<String, dynamic>?> _runAction(String instruction) async {
     try {
       return await _actionOnce(instruction);
     } on TimeoutException {
@@ -125,6 +143,18 @@ class TvBoxSource {
     }
   }
 
+  /// Channel budget for one action, 30s beyond the host's own ten-minute
+  /// `JarBridge.ACTION_TIMEOUT_MILLIS`. The host therefore always answers
+  /// first (an expired action comes back as an empty success); this timer only
+  /// fires when the plugin channel itself goes silent, and [_runAction] treats
+  /// that expiry the same way instead of reporting 「源没有响应」.
+  static const Duration _actionChannelTimeout =
+      Duration(minutes: 10, seconds: 30);
+
+  /// Actions still running, keyed by source id + instruction.
+  static final Map<String, Future<Map<String, dynamic>?>> _actionsInFlight =
+      <String, Future<Map<String, dynamic>?>>{};
+
   Future<Map<String, dynamic>> _actionOnce(String instruction) async {
     final body = await host.call(
       key: key,
@@ -132,10 +162,11 @@ class TvBoxSource {
       method: 'action',
       ext: ext,
       args: [instruction],
-      // A login/QR panel waits for the user, not for the network. The host's
-      // CallTimeout for actions is equally long; neither side may fire
-      // 「源没有响应」 while a panel is still open.
-      timeout: const Duration(minutes: 30),
+      // A login/QR panel waits for the user, not for the network. The host
+      // enforces the real ten-minute action budget and force-releases the call
+      // with an empty success; this channel budget sits 30s beyond it, so the
+      // tap never turns into 「源没有响应」 while a panel is still open.
+      timeout: _actionChannelTimeout,
     );
     final trimmed = body.trim();
     // Config-panel jars usually answer `action` by opening their own dialog
@@ -149,6 +180,8 @@ class TvBoxSource {
     return decoded is Map ? Map<String, dynamic>.from(decoded) : const {};
   }
 
+  /// The full record for [item], with play lines. Returns null when the source
+  /// has nothing for that id (a removed title, a dead site).
   Future<MediaItem?> detail(MediaItem item) async {
     final json = await _map('detail', [item.id]);
     final list = (json?['list'] as List?) ?? const [];

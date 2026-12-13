@@ -108,8 +108,11 @@ object LcbActivityRef {
             override fun onActivityStopped(activity: Activity) = Unit
             override fun onActivitySaveInstanceState(activity: Activity, outState: android.os.Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) {
-                if (get() === activity) {
-                    set(null)
+                // Compare the field, not get(): get() already filters out a
+                // destroyed Activity, so `get() === activity` is false here and
+                // the stale reference would survive the Activity it points at.
+                if (current === activity) {
+                    current = null
                     resumed = false
                 }
             }

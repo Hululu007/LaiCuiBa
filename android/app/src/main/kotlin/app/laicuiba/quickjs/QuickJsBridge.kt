@@ -27,7 +27,6 @@ import java.util.concurrent.TimeoutException
 object QuickJsBridge {
     private var context: Context? = null
     private val spiders = ConcurrentHashMap<String, Spider>()
-    private val initialized = java.util.concurrent.atomic.AtomicBoolean(false)
 
     // JNI calls arrive on Flutter's UI thread; script spiders make network
     // calls, so work is dispatched through catvod's Task.submit exactly like
@@ -38,7 +37,10 @@ object QuickJsBridge {
     // actions on a site whose panel was still open.
     // Matches BieCuiLe Constant.TIMEOUT_VOD (30s).
     private const val CALL_TIMEOUT_MILLIS = 30_000L
-    private const val ACTION_TIMEOUT_MILLIS = 30 * 60 * 1000L
+    // Panels that build their own AlertDialog cannot suspend catvod's timeout,
+    // so the budget must cover the whole user wait; ten minutes still bounds a
+    // script that never manages to open one.
+    private const val ACTION_TIMEOUT_MILLIS = 10 * 60 * 1000L
 
     /** Called once from LcbApplication, where an Android Context exists. */
     @JvmStatic
@@ -58,7 +60,12 @@ object QuickJsBridge {
     }
 
     private fun spider(key: String, path: String, ext: String): Spider {
-        check(initialized.compareAndSet(false, true)) { "QuickJS runtime not prepared" }
+        // `initialized` used to be an AtomicBoolean flipped here with
+        // compareAndSet(false, true), which only succeeds once: the second call
+        // for any key threw "QuickJS runtime not prepared" and every request
+        // after the first was swallowed into ok:false. The real precondition is
+        // the Context handed over by init().
+        check(context != null) { "QuickJS runtime not prepared" }
         return spiders.computeIfAbsent(key) {
             val ctx = context ?: error("QuickJS host has no Android Context")
             Spider(path, null).also { it.siteKey = key; it.init(ctx, ext) }
@@ -88,15 +95,22 @@ object QuickJsBridge {
             false
         }
         val budget = if (isAction) ACTION_TIMEOUT_MILLIS else CALL_TIMEOUT_MILLIS
-        val future = Task.submit(Callable { execOnWorker(requestJson) }, budget)
+        // Same split as JarBridge: an action can block inside the script for
+        // minutes, and catvod's shared fixed(5) pool is what home/category/
+        // detail/player run on. Actions take the large pool so one waiting
+        // panel cannot starve the catalogue.
+        val future = if (isAction) {
+            Task.submitLarge(Callable { execOnWorker(requestJson) }, budget)
+        } else {
+            Task.submit(Callable { execOnWorker(requestJson) }, budget)
+        }
         return try {
             future.get()
         } catch (e: ExecutionException) {
             val cause = e.cause ?: e
-            JSONObject()
-                .put("ok", false)
-                .put("error", "QuickJS 宿主异常: ${cause.javaClass.name}: ${cause.message ?: "(no message)"}")
-                .toString()
+            // Task.submit expires its future with an exception, so the timeout
+            // arrives wrapped here and the bare catch below never sees it.
+            if (cause is TimeoutException) timeoutReply(isAction, budget) else errorReply(cause)
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             JSONObject()
@@ -104,12 +118,24 @@ object QuickJsBridge {
                 .put("error", "QuickJS 宿主被中断")
                 .toString()
         } catch (e: TimeoutException) {
-            JSONObject()
-                .put("ok", false)
-                .put("error", "QuickJS 宿主处理超时（${budget / 1000}s）")
-                .toString()
+            timeoutReply(isAction, budget)
         }
     }
+
+    /** An expired action counts as delivered, exactly as the jar host and Dart treat it. */
+    private fun timeoutReply(isAction: Boolean, budget: Long): String = if (isAction) {
+        JSONObject().put("ok", true).put("result", JSONObject.NULL).toString()
+    } else {
+        JSONObject()
+            .put("ok", false)
+            .put("error", "QuickJS 宿主处理超时（${budget / 1000}s）")
+            .toString()
+    }
+
+    private fun errorReply(cause: Throwable): String = JSONObject()
+        .put("ok", false)
+        .put("error", "QuickJS 宿主异常: ${cause.javaClass.name}: ${cause.message ?: "(no message)"}")
+        .toString()
 
     /** Runs on a pooled worker, never on the JNI/main thread. */
     private fun execOnWorker(requestJson: String): String {

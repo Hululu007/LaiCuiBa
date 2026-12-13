@@ -1,0 +1,761 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lai_cui_ba/services/tvbox_host.dart';
+
+/// 测试专用路径：引擎与用户数据都落在同一个临时根下，便于统一清理，
+/// 且绝不碰真实 APPDATA。
+TvBoxPaths _testPaths(Directory root) => TvBoxPaths(
+      rootOverride: Directory('${root.path}/engine'),
+      dataRootOverride: Directory('${root.path}/data'),
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('TvBoxPaths AVD 命名', () {
+    test('模板名与实例名分开：TVBox_Host 模板 / LaiCuiBa_TVBox 实例', () {
+      final paths = _testPaths(Directory.systemTemp.createTempSync('tvbox_name_'));
+      addTearDown(() {
+        if (paths.engineRoot.parent.existsSync()) {
+          paths.engineRoot.parent.deleteSync(recursive: true);
+        }
+      });
+      expect(paths.avdTemplateName, 'TVBox_Host');
+      expect(paths.avdName, 'LaiCuiBa_TVBox');
+      expect(paths.avdTemplateName, isNot(paths.avdName));
+    });
+  });
+
+  group('TvBoxStatus', () {
+    test('初始态是未安装、非就绪、非忙碌', () {
+      const s = TvBoxStatus();
+      expect(s.phase, TvBoxPhase.notInstalled);
+      expect(s.isReady, isFalse);
+      expect(s.isBusy, isFalse);
+    });
+
+    test('starting/stopping 视作忙碌', () {
+      expect(const TvBoxStatus(phase: TvBoxPhase.starting).isBusy, isTrue);
+      expect(const TvBoxStatus(phase: TvBoxPhase.stopping).isBusy, isTrue);
+      expect(const TvBoxStatus(phase: TvBoxPhase.running).isReady, isTrue);
+      expect(const TvBoxStatus(phase: TvBoxPhase.failed).isReady, isFalse);
+    });
+
+    test('copyWith 可清空 message', () {
+      const s = TvBoxStatus(phase: TvBoxPhase.failed, message: 'boom');
+      final cleared = s.copyWith(clearMessage: true);
+      expect(cleared.message, isNull);
+      expect(cleared.phase, TvBoxPhase.failed);
+    });
+  });
+
+  group('TvBoxManifest.fromJson', () {
+    test('解析 list 形态的 files', () {
+      final m = TvBoxManifest.fromJson(const {
+        'version': '1.2.3',
+        'files': [
+          {'path': 'runtime/a.exe', 'bytes': 10, 'sha256': 'ABC'},
+        ],
+      });
+      expect(m.version, '1.2.3');
+      expect(m.files.single.path, 'runtime/a.exe');
+      expect(m.files.single.bytes, 10);
+      expect(m.files.single.sha256, 'abc'); // 转小写
+    });
+
+    test('兼容原版 map 形态 files', () {
+      final m = TvBoxManifest.fromJson(const {
+        'version': '1',
+        'files': {
+          'runtime/b.apk': {'bytes': 20, 'sha256': 'DEADBEEF'},
+        },
+      });
+      expect(m.files.single.path, 'runtime/b.apk');
+      expect(m.files.single.sha256, 'deadbeef');
+    });
+  });
+
+  group('token', () {
+    late Directory root;
+    late TvBoxPaths paths;
+
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('tvbox_token_');
+      paths = _testPaths(root);
+    });
+
+    tearDown(() {
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+
+    test('生成 64 位十六进制并落盘复用', () {
+      const fixed = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      final host = TvBoxHost(paths: paths, randomSource: () => fixed);
+      expect(host.token(), fixed);
+      // 再取一次：即便随机源换了，也应复用已落盘的 token。
+      final host2 = TvBoxHost(paths: paths, randomSource: () => 'f' * 64);
+      expect(host2.token(), fixed);
+      expect(File(paths.tokenFile).readAsStringSync(), fixed);
+    });
+
+    test('非法随机 token 抛异常', () {
+      final host = TvBoxHost(paths: paths, randomSource: () => 'not-hex');
+      expect(() => host.token(), throwsA(isA<TvBoxHostException>()));
+    });
+
+    test('已落盘但非法 token 会被重新生成', () {
+      File(paths.tokenFile).parent.createSync(recursive: true);
+      File(paths.tokenFile).writeAsStringSync('BAD');
+      final fixed = 'a' * 64;
+      final host = TvBoxHost(paths: paths, randomSource: () => fixed);
+      expect(host.token(), fixed);
+    });
+  });
+
+  group('probeInstalled', () {
+    late Directory root;
+    late TvBoxPaths paths;
+
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('tvbox_probe_');
+      paths = _testPaths(root);
+    });
+
+    tearDown(() {
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+
+    test('关键部件缺失时为未安装', () {
+      final host = TvBoxHost(paths: paths);
+      final s = host.probeInstalled();
+      expect(s.phase, TvBoxPhase.notInstalled);
+    });
+
+    test('关键部件齐全时为已安装并读取版本', () {
+      _createFakeInstall(paths);
+      File(paths.versionFile).writeAsStringSync('{"version":"9.9"}');
+      final host = TvBoxHost(paths: paths);
+      final s = host.probeInstalled();
+      expect(s.phase, TvBoxPhase.installed);
+      expect(s.version, '9.9');
+    });
+  });
+
+  group('start 状态机', () {
+    late Directory root;
+    late TvBoxPaths paths;
+    final stages = <String>[];
+    final adbCalls = <List<String>>[];
+    final launched = <String>[];
+    final launchedArgs = <List<String>>[];
+
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('tvbox_start_');
+      paths = _testPaths(root);
+      _createFakeInstall(paths);
+      stages.clear();
+      adbCalls.clear();
+      launched.clear();
+      launchedArgs.clear();
+    });
+
+    tearDown(() {
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+
+    TvBoxHost makeHost({
+      bool portOk = true,
+      String bootValue = '1',
+      bool Function(String)? adbThrow,
+      List<TvBoxStatus>? statuses,
+      List<String>? capturedLogs,
+      bool hostPackagePresent = true,
+    }) {
+      return TvBoxHost(
+        paths: paths,
+        processStarter: (exe, args, {workingDirectory, environment}) async {
+          launched.add(exe);
+          launchedArgs.add(args);
+          return _FakeProcess();
+        },
+        outputCapture: (process, logPath, label) async {
+          capturedLogs?.add('$label|$logPath');
+        },
+        adbRunner: (args, {environment}) async {
+          adbCalls.add(args);
+          if (adbThrow != null && adbThrow(args.join(' '))) {
+            throw const TvBoxHostException('adb 模拟失败');
+          }
+          if (args.contains('getprop')) return Future.value(bootValue);
+          // pm path：模拟 guest 里宿主包在/不在。
+          if (args.contains('pm') && args.contains('path')) {
+            return hostPackagePresent
+                ? 'package:/data/app/base.apk'
+                : '';
+          }
+          return Future.value('ok');
+        },
+        portProbe: (_) async => portOk,
+        sleeper: (_) async {},
+        randomSource: () => 'b' * 64,
+        onStatus: statuses?.add,
+        // ignore: prefer_initializing_formals
+      );
+    }
+
+    test('完整链路依次执行 emulator→install→am start→forward→scrcpy', () async {
+      final statuses = <TvBoxStatus>[];
+      final host = makeHost(statuses: statuses);
+      await host.start(onStage: stages.add);
+
+      expect(stages, contains('正在启动 Android 兼容环境…'));
+      expect(stages, contains('正在等待环境就绪…'));
+      expect(stages, contains('正在安装兼容宿主…'));
+      expect(stages, contains('正在连接片源中转…'));
+      // 2 个进程：emulator + scrcpy。
+      expect(launched.length, 2);
+      expect(launched[0], paths.emulatorExe);
+      expect(launched[1], paths.scrcpyExe);
+      // adb 调用序列含 install / am start / forward。
+      final joined = adbCalls.map((c) => c.join(' ')).join('\n');
+      expect(joined, contains('install -r'));
+      expect(joined, contains('DesktopHostActivity'));
+      expect(joined, contains('desktop_host_token'));
+      expect(joined, contains('forward tcp:9978 tcp:9978'));
+      // 最终态就绪。
+      expect(host.status.phase, TvBoxPhase.running);
+      expect(statuses.last.phase, TvBoxPhase.running);
+    });
+
+    test('首次启动装宿主并写入 apk 指纹', () async {
+      final host = makeHost();
+      await host.start(onStage: stages.add);
+
+      final joined = adbCalls.map((c) => c.join(' ')).join('\n');
+      expect(joined, contains('install -r'));
+      expect(stages, contains('正在安装兼容宿主…'));
+      final stamp = File(paths.hostStampFile).readAsStringSync().trim();
+      expect(stamp, isNotEmpty);
+      expect(stamp, contains(':'));
+    });
+
+    test('apk 未变且 guest 有包时跳过重装宿主，仍 am start + forward', () async {
+      final first = makeHost();
+      await first.start();
+
+      adbCalls.clear();
+      stages.clear();
+      final second = makeHost();
+      await second.start(onStage: stages.add);
+
+      final joined = adbCalls.map((c) => c.join(' ')).join('\n');
+      // 不重装、不弹安装阶段。
+      expect(joined, isNot(contains('install -r')));
+      expect(stages, isNot(contains('正在安装兼容宿主…')));
+      // 但宿主进程和端口转发每次都要重建（stop 把它们清了）。
+      expect(joined, contains('DesktopHostActivity'));
+      expect(joined, contains('forward tcp:9978 tcp:9978'));
+      expect(second.status.phase, TvBoxPhase.running);
+    });
+
+    test('本地指纹在但 guest 包被清掉时仍重装（避开原版的坑）', () async {
+      final first = makeHost();
+      await first.start();
+
+      adbCalls.clear();
+      final second = makeHost(hostPackagePresent: false);
+      await second.start();
+
+      final joined = adbCalls.map((c) => c.join(' ')).join('\n');
+      expect(joined, contains('install -r'));
+    });
+
+    test('apk 指纹变化（热升级换了包）时重装宿主', () async {
+      final first = makeHost();
+      await first.start();
+
+      adbCalls.clear();
+      // 模拟插件热升级：引擎 apk 被换成内容与 mtime 都不同的新文件。
+      final apk = File(paths.apkPath);
+      apk.writeAsStringSync('new-apk-content');
+      apk.setLastModifiedSync(
+        DateTime.now().add(const Duration(seconds: 10)),
+      );
+
+      final second = makeHost();
+      await second.start();
+
+      final joined = adbCalls.map((c) => c.join(' ')).join('\n');
+      expect(joined, contains('install -r'));
+    });
+
+    test('启动时接管 emulator 输出到数据目录日志（drain 管道防卡死）', () async {
+      final captured = <String>[];
+      final host = makeHost(capturedLogs: captured);
+      await host.start();
+
+      // 只有 emulator 走输出捕获，scrcpy 不必；路径必须是数据目录的 emulator.log。
+      expect(captured.length, 1);
+      expect(captured.single, 'emulator|${paths.emulatorLogFile}');
+    });
+
+    test('运行中重开配置窗口只拉 scrcpy，不重走启动链路、不弹阶段', () async {
+      final host = makeHost();
+      await host.start(onStage: stages.add);
+      // start 后：emulator + scrcpy 两个进程，adb 若干。
+      expect(launched.length, 2);
+      final adbAfterStart = adbCalls.length;
+      final stagesAfterStart = stages.length;
+
+      await host.openConfigWindow();
+
+      // 只多起一个 scrcpy 进程，且不是 emulator。
+      expect(launched.length, 3);
+      expect(launched.last, paths.scrcpyExe);
+      // 没有任何新的 adb 调用（不重装宿主、不 am start、不 forward、不探活）。
+      expect(adbCalls.length, adbAfterStart);
+      // 没有新的阶段通知。
+      expect(stages.length, stagesAfterStart);
+      // 状态保持运行中，不回退。
+      expect(host.status.phase, TvBoxPhase.running);
+    });
+
+    test('未运行时重开配置窗口抛异常', () async {
+      final host = makeHost();
+      expect(
+        () => host.openConfigWindow(),
+        throwsA(isA<TvBoxHostException>()),
+      );
+    });
+
+    test('emulator 参数包含 swiftshader、5568、-no-window', () async {
+      final host = makeHost();
+      await host.start();
+      final emuArgs = launchedArgs.first;
+      expect(emuArgs, contains('-no-window'));
+      expect(emuArgs, contains('swiftshader_indirect'));
+      expect(emuArgs, contains('5568'));
+      expect(emuArgs, contains('-avd'));
+      expect(host.status.phase, TvBoxPhase.running);
+    });
+
+    test('源配置窗口标题锁定为 LaiCuiBa TVBox - Source configuration', () async {
+      final host = makeHost();
+      await host.start();
+      // 第二个进程是 scrcpy，标题作为独立参数传入。
+      final scrcpyArgs = launchedArgs.last;
+      expect(scrcpyArgs, contains('--window-title'));
+      final idx = scrcpyArgs.indexOf('--window-title');
+      expect(scrcpyArgs[idx + 1], 'LaiCuiBa TVBox - Source configuration');
+    });
+
+    test('运行中进入设置页刷新，状态不被探测冲回已安装', () async {
+      final host = makeHost();
+      await host.start();
+      expect(host.status.phase, TvBoxPhase.running);
+      // 进入设置页会调 probeInstalled；启动态必须优先保留。
+      final probed = host.probeInstalled();
+      expect(probed.phase, TvBoxPhase.running);
+      expect(host.status.phase, TvBoxPhase.running);
+    });
+
+    test('boot 超时置 failed 并抛异常', () async {
+      final host = makeHost(
+        bootValue: '',
+        adbThrow: (cmd) => cmd.contains('getprop'),
+      );
+      Object? caught;
+      try {
+        await host.start(bootTimeout: const Duration(milliseconds: 1));
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught, isA<TvBoxHostException>());
+      expect(host.status.phase, TvBoxPhase.failed);
+      // 失败后进设置页刷新，仍应保留 failed，不能回落成已安装。
+      expect(host.probeInstalled().phase, TvBoxPhase.failed);
+    });
+
+    test('9978 探活失败置 failed', () async {
+      final host = makeHost(portOk: false);
+      Object? caught;
+      try {
+        await host.start(portTimeout: const Duration(milliseconds: 1));
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught, isA<TvBoxHostException>());
+      expect(host.status.phase, TvBoxPhase.failed);
+    });
+
+    test('未安装时 start 直接抛异常', () async {
+      final emptyRoot = Directory.systemTemp.createTempSync('tvbox_empty_');
+      addTearDown(() {
+        if (emptyRoot.existsSync()) emptyRoot.deleteSync(recursive: true);
+      });
+      final host = TvBoxHost(paths: _testPaths(emptyRoot));
+      expect(() => host.start(), throwsA(isA<TvBoxHostException>()));
+      expect(host.status.phase, TvBoxPhase.notInstalled);
+    });
+  });
+
+  group('手动替换模板目录名', () {
+    test('清单仍是旧模板名、ZIP 里换成 TVBox_Host.avd，安装照常成功', () async {
+      // 用户直接把 ZIP 里的模板目录改名，不重新生成清单。installFromZip
+      // 的校验是「遍历 ZIP entry 去清单找期望值」，改名的 entry 找不到就
+      // 跳过校验，所以不该报错，且新模板被复制到 LaiCuiBa_TVBox 实例。
+      final root = Directory.systemTemp.createTempSync('tvbox_rename_');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      final paths = _testPaths(root);
+      final config = utf8.encode('target=android-34\n');
+      final archive = Archive();
+      // ZIP 里是 TVBox_Host.avd（用户改过名）。
+      const zipPath = 'avd-template/TVBox_Host.avd/config.ini';
+      archive.addFile(ArchiveFile(zipPath, config.length, config));
+      for (final f in <String>[
+        'sdk/emulator/emulator.exe',
+        'sdk/platform-tools/adb.exe',
+        'sdk/tvbox-host.apk',
+      ]) {
+        final b = utf8.encode('x');
+        archive.addFile(ArchiveFile(f, b.length, b));
+      }
+      // 清单里故意写旧的 LcbHost.avd 路径，且 hash 也不对应——模拟没重打包。
+      final manifest = utf8.encode(jsonEncode({
+        'version': '1.0',
+        'files': [
+          {
+            'path': 'avd-template/LcbHost.avd/config.ini',
+            'bytes': config.length,
+            'sha256': sha256.convert(config).toString(),
+          },
+        ],
+      }));
+      archive.addFile(ArchiveFile('tvbox-runtime.json', manifest.length, manifest));
+      final zip = '${root.path}/renamed.zip';
+      File(zip).writeAsBytesSync(ZipEncoder().encode(archive));
+
+      final host = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
+      final result = await host.installFromZip(zip);
+      expect(result.version, '1.0');
+      expect(paths.isInstalled, isTrue);
+      // 新实例（LaiCuiBa_TVBox.avd）由 TVBox_Host.avd 模板复制而来。
+      expect(
+        File('${paths.avdDir}/${paths.avdName}.avd/config.ini').existsSync(),
+        isTrue,
+      );
+    });
+  });
+
+  group('插件升级 / 用户数据保留', () {
+    /// 造一个最小合法插件 ZIP：清单 tvbox-runtime.json + 引擎骨架 + AVD 模板。
+    /// 每个文件 hash 都算准，能走完 installFromZip 的校验链路。
+    String makePluginZip(Directory root, String name, String version) {
+      final files = <String, List<int>>{
+        'sdk/emulator/emulator.exe': utf8.encode('emu-$version'),
+        'sdk/platform-tools/adb.exe': utf8.encode('adb-$version'),
+        'sdk/tvbox-host.apk': utf8.encode('apk-$version'),
+        'sdk/platforms/.keep': const <int>[],
+        'avd-template/TVBox_Host.avd/config.ini': utf8.encode('target=android-34\n'),
+        'avd-template/TVBox_Host.avd/userdata-qemu.img': utf8.encode('base-$version'),
+      };
+      final archive = Archive();
+      final records = <Map<String, Object>>[];
+      files.forEach((path, bytes) {
+        archive.addFile(ArchiveFile(path, bytes.length, bytes));
+        records.add({
+          'path': path,
+          'bytes': bytes.length,
+          'sha256': sha256.convert(bytes).toString(),
+        });
+      });
+      final manifest = utf8.encode(jsonEncode({
+        'version': version,
+        'files': records,
+      }));
+      archive.addFile(ArchiveFile('tvbox-runtime.json', manifest.length, manifest));
+      final zipPath = '${root.path}/$name.zip';
+      File(zipPath).writeAsBytesSync(ZipEncoder().encode(archive));
+      return zipPath;
+    }
+
+    test('升级插件只换引擎，AVD 用户数据与 token 原地保留', () async {
+      final root = Directory.systemTemp.createTempSync('tvbox_upgrade_');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      final paths = _testPaths(root);
+
+      // 首次安装：AVD 应从 avd-template 复制到用户数据目录。
+      final v1 = makePluginZip(root, 'plugin-v1', '1.0');
+      final host1 = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
+      await host1.installFromZip(v1);
+      expect(host1.status.phase, TvBoxPhase.installed);
+      expect(paths.isInstalled, isTrue);
+
+      final avdIni = File('${paths.avdDir}/${paths.avdName}.ini');
+      expect(avdIni.existsSync(), isTrue);
+      expect(avdIni.readAsStringSync(), contains(paths.avdDir));
+      expect(
+        File('${paths.avdDir}/${paths.avdName}.avd/config.ini').readAsStringSync(),
+        'target=android-34\n',
+      );
+
+      // 模拟用户数据：源配置/登录态存在 AVD 的 qcow2 与一个额外文件里。
+      final userdata = File('${paths.avdDir}/${paths.avdName}.avd/userdata-qemu.img.qcow2');
+      userdata.writeAsStringSync('source-config-and-login');
+      final sourceDb = File('${paths.avdDir}/${paths.avdName}.avd/source_settings.db');
+      sourceDb.writeAsStringSync('my sources');
+      final tokenBefore = File(paths.tokenFile).readAsStringSync();
+
+      // 升级到 v2：引擎内容变了（emu-2.0），AVD 模板内容也变了。
+      final v2 = makePluginZip(root, 'plugin-v2', '2.0');
+      final host2 = TvBoxHost(paths: paths, randomSource: () => 'f' * 64);
+      await host2.installFromZip(v2);
+
+      // 引擎已换。
+      expect(File(paths.versionFile).readAsStringSync(), contains('2.0'));
+      expect(File(paths.emulatorExe).readAsStringSync(), 'emu-2.0');
+      expect(File(paths.apkPath).readAsStringSync(), 'apk-2.0');
+      // 用户数据一个字节都没动。
+      expect(userdata.readAsStringSync(), 'source-config-and-login');
+      expect(sourceDb.readAsStringSync(), 'my sources');
+      expect(
+        File('${paths.avdDir}/${paths.avdName}.avd/config.ini').readAsStringSync(),
+        'target=android-34\n',
+        reason: 'AVD config 不能被升级包的模板覆盖',
+      );
+      expect(File(paths.tokenFile).readAsStringSync(), tokenBefore);
+    });
+
+    test('卸载只删引擎，用户数据仍在', () async {
+      final root = Directory.systemTemp.createTempSync('tvbox_uninstall_');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      final paths = _testPaths(root);
+      final zip = makePluginZip(root, 'plugin', '1.0');
+      final host = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
+      await host.installFromZip(zip);
+
+      final userdata = File('${paths.avdDir}/${paths.avdName}.avd/userdata-qemu.img.qcow2');
+      userdata.writeAsStringSync('keep-me');
+      host.uninstall();
+
+      expect(paths.engineRoot.existsSync(), isFalse);
+      expect(userdata.readAsStringSync(), 'keep-me');
+      expect(host.status.phase, TvBoxPhase.notInstalled);
+    });
+  });
+
+  group('stop', () {
+    test('停止后回到已安装态', () async {
+      final root = Directory.systemTemp.createTempSync('tvbox_stop_');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      final paths = _testPaths(root);
+      _createFakeInstall(paths);
+      final host = TvBoxHost(
+        paths: paths,
+        adbRunner: (args, {environment}) async => 'ok',
+      );
+      await host.stop();
+      expect(host.status.phase, TvBoxPhase.installed);
+    });
+
+    test('停止时按 emulator pid 杀整棵进程树（含 qemu 子进程）', () async {
+      final root = Directory.systemTemp.createTempSync('tvbox_stop_tree_');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      final paths = _testPaths(root);
+      _createFakeInstall(paths);
+      const emulatorPid = 4321;
+      final killed = <int>[];
+      final host = TvBoxHost(
+        paths: paths,
+        processStarter: (exe, args, {workingDirectory, environment}) async =>
+            _FakeProcess(fakePid: emulatorPid),
+        outputCapture: (process, logPath, label) async {},
+        processTreeKiller: (pid) async {
+          killed.add(pid);
+        },
+        adbRunner: (args, {environment}) async {
+          if (args.contains('getprop')) return '1';
+          return 'ok';
+        },
+        portProbe: (_) async => true,
+        sleeper: (_) async {},
+        randomSource: () => 'c' * 64,
+      );
+      await host.start();
+      expect(host.status.phase, TvBoxPhase.running);
+
+      await host.stop();
+      expect(killed, <int>[emulatorPid],
+          reason: '必须杀 emulator 整棵进程树，不能只 kill 父进程留孤儿 qemu');
+      expect(host.status.phase, TvBoxPhase.installed);
+    });
+
+    test('未启动时 stop 不调用进程树 killer', () async {
+      final root = Directory.systemTemp.createTempSync('tvbox_stop_nokill_');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      final paths = _testPaths(root);
+      _createFakeInstall(paths);
+      final killed = <int>[];
+      final host = TvBoxHost(
+        paths: paths,
+        processTreeKiller: (pid) async {
+          killed.add(pid);
+        },
+        adbRunner: (args, {environment}) async => 'ok',
+      );
+      await host.stop();
+      expect(killed, isEmpty);
+    });
+  });
+
+  group('后台 isolate 安装', () {
+    /// 造一个含 20MB 不可压缩数据的插件 ZIP：deflate 压不动，解压 + SHA256
+    /// 需要数百毫秒，才足以观察 UI isolate 是否被占住。
+    String makeHeavyZip(Directory root, {bool corruptHash = false}) {
+      final rnd = Random(7);
+      final blob = Uint8List(20 * 1024 * 1024);
+      for (var i = 0; i < blob.length; i++) {
+        blob[i] = rnd.nextInt(256);
+      }
+      final files = <String, List<int>>{
+        'sdk/emulator/emulator.exe': utf8.encode('emu'),
+        'sdk/platform-tools/adb.exe': utf8.encode('adb'),
+        'sdk/tvbox-host.apk': utf8.encode('apk'),
+        'sdk/system-images/android-34/system.img': blob,
+        'avd-template/TVBox_Host.avd/config.ini':
+            utf8.encode('target=android-34\n'),
+      };
+      final archive = Archive();
+      final records = <Map<String, Object>>[];
+      files.forEach((path, bytes) {
+        archive.addFile(ArchiveFile(path, bytes.length, bytes));
+        records.add({
+          'path': path,
+          'bytes': bytes.length,
+          // 反证用：故意写错一个 hash，安装必须在落成前中止。
+          'sha256': corruptHash && path.contains('system.img')
+              ? '0'.padRight(64, '0')
+              : sha256.convert(bytes).toString(),
+        });
+      });
+      final manifest = utf8.encode(jsonEncode({
+        'version': '1.0',
+        'files': records,
+      }));
+      archive.addFile(
+        ArchiveFile('tvbox-runtime.json', manifest.length, manifest),
+      );
+      final zipPath = '${root.path}/plugin-${corruptHash ? 'bad' : 'ok'}.zip';
+      File(zipPath).writeAsBytesSync(ZipEncoder().encode(archive));
+      return zipPath;
+    }
+
+    test('进度与阶段回调穿透 isolate，解压期间 UI 线程仍可调度', () async {
+      final root = Directory.systemTemp.createTempSync('tvbox_isolate_');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      final paths = _testPaths(root);
+      final zipPath = makeHeavyZip(root);
+
+      // 5ms 一跳的定时器只在 UI isolate 的事件循环里跑：若解压阻塞主线程，
+      // 解压结束前它一跳都不会执行。
+      var ticks = 0;
+      final timer = Timer.periodic(const Duration(milliseconds: 5), (_) => ticks++);
+      final progress = <int>[];
+      var stage = '';
+      final watch = Stopwatch()..start();
+      TvBoxManifest? installed;
+      try {
+        installed = await TvBoxHost(paths: paths).installFromZip(
+          zipPath,
+          onProgress: (done, total) => progress.add(done),
+          onStage: (s) => stage = s,
+        );
+      } finally {
+        timer.cancel();
+        watch.stop();
+      }
+
+      expect(installed.version, '1.0');
+      // 进度来自后台 isolate：末项等于解压条目总数（5 个文件 + 清单自身）。
+      expect(progress, isNotEmpty);
+      expect(progress.last, 6);
+      // 首次安装要复制 AVD 模板，阶段文案必须透传出来。
+      expect(stage, contains('环境模板'));
+      expect(paths.isInstalled, isTrue);
+      // 仅在解压确实耗掉可观时间时断言；瞬间完成的机器上跳过，避免误报。
+      if (watch.elapsedMilliseconds > 120) {
+        expect(ticks, greaterThan(2), reason: 'UI isolate 不应被解压阻塞');
+      }
+    });
+
+    test('清单哈希不符时报错、暂存清理干净、引擎不落成', () async {
+      final root = Directory.systemTemp.createTempSync('tvbox_badhash_');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      final paths = _testPaths(root);
+      final zipPath = makeHeavyZip(root, corruptHash: true);
+
+      await expectLater(
+        TvBoxHost(paths: paths).installFromZip(zipPath),
+        throwsA(isA<TvBoxHostException>()),
+      );
+      expect(paths.isInstalled, isFalse, reason: '校验失败不应留下半个引擎');
+      expect(Directory(paths.stagingDir).existsSync(), isFalse);
+    });
+  });
+}
+
+/// 造一个「已安装」的假目录：可执行文件存在即可，内容不重要（编排被 mock）。
+void _createFakeInstall(TvBoxPaths paths) {
+  File(paths.emulatorExe).createSync(recursive: true);
+  File(paths.adbExe).createSync(recursive: true);
+  File(paths.apkPath).createSync(recursive: true);
+  // isInstalled 现在要求真正的 AVD 目录在用户数据侧就位。
+  Directory('${paths.avdDir}/${paths.avdName}.avd').createSync(recursive: true);
+}
+
+class _FakeProcess implements Process {
+  @override
+  Future<int> get exitCode => Completer<int>().future;
+
+  @override
+  IOSink get stdin => throw UnimplementedError();
+
+  @override
+  Stream<List<int>> get stdout => const Stream.empty();
+
+  @override
+  Stream<List<int>> get stderr => const Stream.empty();
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) => true;
+
+  _FakeProcess({this.fakePid = 1});
+
+  final int fakePid;
+
+  @override
+  int get pid => fakePid;
+}

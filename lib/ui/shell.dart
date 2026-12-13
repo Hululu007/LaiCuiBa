@@ -378,9 +378,24 @@ class _ShellState extends State<Shell> {
   /// config panels (网弹|设置, 我的|网盘), market cards (说明-<url>, zip 直链,
   /// 更新提示开关), anything else — is forwarded verbatim. Only the source
   /// knows what its own action means; we never enumerate or reinterpret it.
+  /// Hands a card's action to its source without blocking later taps.
+  ///
+  /// A config panel can take a minute to appear, and a jar stuck in its own
+  /// poll loop shows nothing at all for minutes. The tap itself gives no
+  /// feedback, so a silence notice is raised once the wait clearly isn't
+  /// instant. Repeating the same card does not start a second call (the source
+  /// joins the one already running); different cards stay independent, because
+  /// blocking them would turn one slow panel into a dead site.
   Future<void> _forwardAction(MediaItem item) async {
-    final ok = await _store.sourceAction(item);
-    if (!ok && mounted) _toast('源没有响应这个操作');
+    final notice = Timer(const Duration(milliseconds: 1200), () {
+      _toast('源正在处理，请稍候…');
+    });
+    try {
+      final ok = await _store.sourceAction(item);
+      if (mounted && !ok) _toast('源没有响应这个操作');
+    } finally {
+      notice.cancel();
+    }
   }
 
   /// A non-empty action means the source wants to handle this card itself,

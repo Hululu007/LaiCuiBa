@@ -92,13 +92,14 @@ object JarBridge {
     private var recentJar = ""
 
     // JNI calls from Dart land on Flutter's UI thread. Every spider call is
-    // dispatched exactly like BieCuiLe's SiteViewModel: `Task.submit(callable,
-    // TIMEOUT_VOD)`, which runs it on catvod's global fixed(5) pool with a
-    // CallTimeout entered on that worker. Dialog.show() then suspends that
-    // timeout while a panel is open, so a QR/cookie panel never trips the 30s
-    // network budget and every action gets a thread from the shared pool.
-    // This replaces the old per-key serial workers + cached action pool, which
-    // starved later actions on a site whose panel was still open.
+    // dispatched like BieCuiLe's SiteViewModel: `Task.submit(callable,
+    // TIMEOUT_VOD)` with a CallTimeout entered on that worker, so Dialog.show()
+    // suspends the budget while a panel is open and a QR/cookie panel never
+    // trips the 30s network budget. Actions use `Task.submitLarge` instead:
+    // they can block for minutes inside the jar, and catvod's shared fixed(5)
+    // pool is what home/category/detail/player also run on. The per-source
+    // action slot (Dart side) is what stops two taps on one site from entering
+    // the same Spider instance at once -- catvod makes it non-thread-safe.
     //
     // Several bundled jars unpack one shared native helper into
     // files/pvideo-x86_64 during spider construction and run it from their own
@@ -113,8 +114,15 @@ object JarBridge {
     // open, catvod's CallTimeout suspends this budget for the whole wait.
     private const val CALL_TIMEOUT_MILLIS = 30_000L
     // Panels that build their own AlertDialog cannot suspend catvod's
-    // CallTimeout, so an action's budget must cover the whole user wait.
-    private const val ACTION_TIMEOUT_MILLIS = 30 * 60 * 1000L
+    // CallTimeout, so an action's budget must cover the whole user wait -- a QR
+    // code that needs a second scan included. Ten minutes still bounds a jar
+    // that never manages to open its panel: that thread can no longer be
+    // interrupted (SystemClock.sleep ignores it), so the budget is what keeps
+    // one stuck card from holding its site's action slot indefinitely.
+    // Dart's channel budget is 30s longer (TvBoxSource._actionChannelTimeout)
+    // and also counts an expiry as a completed hand-off, so this side always
+    // answers first and the tap never turns into 「源没有响应」.
+    private const val ACTION_TIMEOUT_MILLIS = 10 * 60 * 1000L
     private const val WORKER_TIMEOUT_SECONDS = 22L
 
     /** Called once from LcbApplication, where an Android Context exists. */
@@ -358,7 +366,8 @@ object JarBridge {
         // suspends that timeout while a source panel is open. Some jars build
         // their own AlertDialog instead (天翼/迅雷 login), which does NOT
         // suspend CallTimeout: a 30s network budget fires while the user is
-        // still scanning. Actions wait as long as Dart does (30 min); all
+        // still scanning. Actions wait as long as Dart does -- ten minutes
+        // (ACTION_TIMEOUT_MILLIS, 30s under Dart's channel budget); all
         // home/category/player calls keep the original 30s budget.
         val isAction = try {
             JSONObject(requestJson).optString("method") == "action"
@@ -366,15 +375,27 @@ object JarBridge {
             false
         }
         val budget = if (isAction) ACTION_TIMEOUT_MILLIS else CALL_TIMEOUT_MILLIS
-        val future = Task.submit(Callable { execOnWorker(requestJson) }, budget)
+        // An action can block inside the jar for minutes: csp_ConfigCAT polls
+        // in Config.dowork until the user finishes, and while its own panel
+        // never opens it keeps polling with no end. On catvod's shared
+        // fixed(5) pool one such call starves everything else -- the home
+        // screen alone fetches five categories in parallel -- so actions run
+        // on the large pool and every ordinary call keeps the shared one.
+        // Both pools enter a CallTimeout, so a jar's own Dialog.show() still
+        // suspends its budget while its panel is open.
+        val future = if (isAction) {
+            Task.submitLarge(Callable { execOnWorker(requestJson) }, budget)
+        } else {
+            Task.submit(Callable { execOnWorker(requestJson) }, budget)
+        }
         return try {
             future.get()
         } catch (e: ExecutionException) {
             val cause = e.cause ?: e
-            JSONObject()
-                .put("ok", false)
-                .put("error", "jar 宿主异常: ${cause.javaClass.name}: ${cause.message ?: "(no message)"}")
-                .toString()
+            // Task.submit reports its own expiry by completing the future
+            // exceptionally, so a timeout arrives wrapped in
+            // ExecutionException and the bare catch below never sees it.
+            if (cause is TimeoutException) timeoutReply(isAction, budget) else errorReply(cause)
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             JSONObject()
@@ -382,12 +403,29 @@ object JarBridge {
                 .put("error", "jar 宿主被中断")
                 .toString()
         } catch (e: TimeoutException) {
-            JSONObject()
-                .put("ok", false)
-                .put("error", "jar 宿主处理超时（${budget / 1000}s）")
-                .toString()
+            timeoutReply(isAction, budget)
         }
     }
+
+    /**
+     * An expired action is a completed hand-off, not a failure: the source
+     * already had its chance to draw a panel and the user simply never
+     * finished. Dart's channel budget sits 30s beyond this one and treats its
+     * own expiry the same way, so the tap never turns into 「源没有响应」.
+     */
+    private fun timeoutReply(isAction: Boolean, budget: Long): String = if (isAction) {
+        JSONObject().put("ok", true).put("result", JSONObject.NULL).toString()
+    } else {
+        JSONObject()
+            .put("ok", false)
+            .put("error", "jar 宿主处理超时（${budget / 1000}s）")
+            .toString()
+    }
+
+    private fun errorReply(cause: Throwable): String = JSONObject()
+        .put("ok", false)
+        .put("error", "jar 宿主异常: ${cause.javaClass.name}: ${cause.message ?: "(no message)"}")
+        .toString()
 
     /** Runs on a pooled worker, never on the JNI/main thread. */
     private fun execOnWorker(requestJson: String): String {
