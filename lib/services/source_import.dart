@@ -119,38 +119,37 @@ Future<ImportOutcome> importZip(
       unpackTo ??
       Directory(
         '${appDataDirectory().path}${Platform.pathSeparator}imported'
-        '${Platform.pathSeparator}${_safeSegment(stem)}',
+        '${Platform.pathSeparator}${sanitizeImportSegment(stem)}',
       );
-  if (target.existsSync()) target.deleteSync(recursive: true);
-  target.createSync(recursive: true);
 
+  // Validate before touching the disk: a truncated download or an HTML error
+  // page saved as `.zip` used to reach `deleteSync` first, taking the package
+  // already imported under the same name down with it.
   final Archive archive;
   try {
     archive = ZipDecoder().decodeBytes(await file.readAsBytes());
   } on Object {
-    final outcome = ImportOutcome()..skipped.add('不是有效的 ZIP：${_baseName(zipPath)}');
+    final outcome = ImportOutcome()
+      ..skipped.add('不是有效的 ZIP：${_baseName(zipPath)}');
     return outcome;
   }
 
-  var written = 0;
-  for (final entry in archive) {
-    if (!entry.isFile) continue;
-    final name = entry.name.replaceAll('\\', '/');
-    if (name.startsWith('/') || name.contains('..')) continue;
-    final out = File(
-      '${target.path}${Platform.pathSeparator}'
-      '${name.replaceAll('/', Platform.pathSeparator)}',
-    );
-    out.parent.createSync(recursive: true);
-    out.writeAsBytesSync(Uint8List.fromList(entry.content));
-    written++;
+  final bool wrote;
+  try {
+    wrote = _unpackArchive(archive, target);
+  } on Object {
+    final outcome = ImportOutcome()
+      ..skipped.add('解压失败：${_baseName(zipPath)}');
+    return outcome;
   }
-  final outcome = await importDirectory(target.path, scriptDir: scriptDir);
-  if (written == 0 && outcome.skipped.isEmpty) {
-    // A file that is not a zip decodes to an empty archive rather than throwing.
-    outcome.skipped.add('ZIP 里没有可导入的文件：${_baseName(zipPath)}');
+  if (!wrote) {
+    // The previous package is still in place; importing it again would only
+    // duplicate its sources.
+    final outcome = ImportOutcome()
+      ..skipped.add('ZIP 里没有可导入的文件：${_baseName(zipPath)}');
+    return outcome;
   }
-  return outcome;
+  return importDirectory(target.path, scriptDir: scriptDir);
 }
 
 /// Imports the configs the user ticked in 「选择要导入的配置」.
@@ -181,11 +180,11 @@ Future<ImportOutcome> importZipConfigs(
       unpackTo ??
       Directory(
         '${appDataDirectory().path}${Platform.pathSeparator}imported'
-        '${Platform.pathSeparator}${_safeSegment(packageName)}',
+        '${Platform.pathSeparator}${sanitizeImportSegment(packageName)}',
       );
-  if (target.existsSync()) target.deleteSync(recursive: true);
-  target.createSync(recursive: true);
-
+  // Validate before touching the disk: a truncated download or an HTML error
+  // page saved as `.zip` used to reach `deleteSync` first, taking the package
+  // already imported under the same name down with it.
   final Archive archive;
   try {
     archive = ZipDecoder().decodeBytes(await file.readAsBytes());
@@ -194,18 +193,19 @@ Future<ImportOutcome> importZipConfigs(
     return outcome;
   }
 
-  var written = 0;
-  for (final entry in archive) {
-    if (!entry.isFile) continue;
-    final name = entry.name.replaceAll('\\', '/');
-    if (name.startsWith('/') || name.contains('..')) continue;
-    final out = File('${target.path}${Platform.pathSeparator}'
-        '${name.replaceAll('/', Platform.pathSeparator)}');
-    out.parent.createSync(recursive: true);
-    out.writeAsBytesSync(Uint8List.fromList(entry.content));
-    written++;
+  // Unpack into a staging area beside `imported/` and swap it in only after
+  // every file landed. The previous package is either left exactly as it was
+  // or replaced as a whole — never deleted up front and then half-written.
+  // A rename moves no data, so the extra step costs one directory operation,
+  // not a second copy of the package.
+  final bool wrote;
+  try {
+    wrote = _unpackArchive(archive, target);
+  } on Object {
+    outcome.skipped.add('解压失败：${_baseName(zipPath)}');
+    return outcome;
   }
-  if (written == 0) {
+  if (!wrote) {
     outcome.skipped.add('ZIP 里没有文件：${_baseName(zipPath)}');
     return outcome;
   }
@@ -481,9 +481,27 @@ String _stem(String name) {
   return dot <= 0 ? name : name.substring(0, dot);
 }
 
-String _safeSegment(String value) {
-  final cleaned = value.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
-  return cleaned.isEmpty ? 'package' : cleaned;
+/// Folds any label into exactly one directory name under `imported/`.
+///
+/// Both ZIP entry points derive their target folder from this label and move
+/// the previous directory aside when the new one lands, so a label of plain
+/// dots is not cosmetic: `..` resolves to the app data root and `...` one level
+/// above `imported/`, and that move would take the user's sources, settings and
+/// cache with it. Windows also strips trailing dots and spaces and refuses the
+/// reserved device names, so those are folded here instead of failing at
+/// `createSync`.
+String sanitizeImportSegment(String value) {
+  var cleaned = value
+      .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
+      .replaceAll(RegExp(r'[\x00-\x1f]'), '')
+      .trim();
+  cleaned = cleaned.replaceAll(RegExp(r'[.\s]+$'), '');
+  if (cleaned.isEmpty) return 'package';
+  if (RegExp(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])$', caseSensitive: false)
+      .hasMatch(cleaned)) {
+    return '_$cleaned';
+  }
+  return cleaned;
 }
 
 /// Microsecond stamps collide when a folder holds hundreds of files, so the
@@ -500,5 +518,72 @@ Future<String> _readText(File file) async {
     // structure readable ("名称 + 一行一个地址") even when the names come out
     // garbled, which is enough to count channels and to keep the file.
     return latin1.decode(bytes);
+  }
+}
+
+/// A ZIP entry worth writing: a regular file whose normalised name stays
+/// inside the extraction directory.
+bool _importable(ArchiveFile entry) {
+  if (!entry.isFile) return false;
+  final name = entry.name.replaceAll('\\', '/');
+  return !name.startsWith('/') && !name.contains('..');
+}
+
+/// Writes [archive] underneath [target] through a staging directory.
+///
+/// Returns false when the archive held no file worth writing. Throws when the
+/// writing itself failed — a staging directory is cleaned up either way, and
+/// whatever [target] already held is left untouched.
+bool _unpackArchive(Archive archive, Directory target) {
+  final staging = _stagingFor(target);
+  final retired = Directory('${staging.path}__old');
+  _deleteTreeQuietly(staging);
+  staging.createSync(recursive: true);
+
+  var written = 0;
+  try {
+    for (final entry in archive) {
+      if (!_importable(entry)) continue;
+      final name = entry.name.replaceAll('\\', '/');
+      final out = File('${staging.path}${Platform.pathSeparator}'
+          '${name.replaceAll('/', Platform.pathSeparator)}');
+      out.parent.createSync(recursive: true);
+      out.writeAsBytesSync(Uint8List.fromList(entry.content));
+      written++;
+    }
+    if (written == 0) {
+      _deleteTreeQuietly(staging);
+      return false;
+    }
+    // Move the old directory aside, put the new one in its place, and move the
+    // old one back if that last rename cannot happen.
+    target.parent.createSync(recursive: true);
+    if (target.existsSync()) target.renameSync(retired.path);
+    try {
+      staging.renameSync(target.path);
+    } on Object {
+      if (retired.existsSync()) retired.renameSync(target.path);
+      rethrow;
+    }
+  } on Object {
+    _deleteTreeQuietly(staging);
+    rethrow;
+  }
+  _deleteTreeQuietly(retired);
+  return true;
+}
+
+/// Staging directory for [target]: `<parent>__staging__<name>`, a sibling of
+/// `imported/` rather than a child, so a half-written extraction never looks
+/// like an imported package to anything that lists them.
+Directory _stagingFor(Directory target) => Directory(
+  '${target.parent.path}__staging__${p.basename(target.path)}',
+);
+
+void _deleteTreeQuietly(Directory dir) {
+  try {
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+  } on Object {
+    // A leftover costs disk space only; the caller already reported failure.
   }
 }

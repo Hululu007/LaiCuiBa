@@ -258,7 +258,12 @@ void main() {
     final zip = File('${root.path}${Platform.pathSeparator}本地包.zip');
     zip.writeAsBytesSync(ZipEncoder().encode(archive).toList());
 
-    final target = Directory('${root.path}${Platform.pathSeparator}unpacked');
+    // Mirrors production: the package lives under `imported/`, and its staging
+    // area is a sibling of that folder rather than a child of it.
+    final target = Directory(
+      '${root.path}${Platform.pathSeparator}imported'
+      '${Platform.pathSeparator}unpacked',
+    );
     final outcome = await importZip(zip.path, unpackTo: target);
 
     expect(outcome.count, 2);
@@ -278,15 +283,114 @@ void main() {
   });
 
   test('a non-zip file reports instead of crashing', () async {
+    final target = Directory(
+      '${root.path}${Platform.pathSeparator}imported'
+      '${Platform.pathSeparator}u2',
+    );
+    target.createSync(recursive: true);
+    final kept = File('${target.path}${Platform.pathSeparator}keep.json')
+      ..writeAsStringSync('{"sites":[]}');
     final fake = write('假的.zip', 'not a zip at all');
 
-    final outcome = await importZip(
-      fake.path,
-      unpackTo: Directory('${root.path}${Platform.pathSeparator}u2'),
-    );
+    final outcome = await importZip(fake.path, unpackTo: target);
 
     expect(outcome.sources, isEmpty);
     expect(outcome.skipped.single, contains('ZIP'));
+    // Validate before touching the disk: the package imported under this name
+    // stays exactly as it was.
+    expect(kept.existsSync(), isTrue);
+  });
+
+  test('a half-written archive leaves the previous package intact', () async {
+    final target = Directory(
+      '${root.path}${Platform.pathSeparator}imported'
+      '${Platform.pathSeparator}pkg',
+    );
+    target.createSync(recursive: true);
+    final kept = File('${target.path}${Platform.pathSeparator}old.json')
+      ..writeAsStringSync('{"sites":[]}');
+
+    // `x` lands as a file, so `x/y` cannot create its parent: extraction dies
+    // half way, which is what a truncated or re-packed archive looks like.
+    final archive = Archive();
+    for (final name in <String>['x', 'x/y']) {
+      archive.addFile(ArchiveFile(name, 2, utf8.encode('{}')));
+    }
+    final zip = File('${root.path}${Platform.pathSeparator}broken.zip')
+      ..writeAsBytesSync(ZipEncoder().encode(archive).toList());
+
+    final outcome = await importZip(zip.path, unpackTo: target);
+
+    expect(outcome.sources, isEmpty);
+    expect(outcome.skipped.single, contains('解压'));
+    expect(kept.existsSync(), isTrue);
+    expect(
+      Directory('${root.path}${Platform.pathSeparator}imported__staging__pkg')
+          .existsSync(),
+      isFalse,
+      reason: '暂存目录不能留残骸',
+    );
+  });
+
+  test('re-importing a package replaces it instead of merging into it',
+      () async {
+    final target = Directory(
+      '${root.path}${Platform.pathSeparator}imported'
+      '${Platform.pathSeparator}pkg',
+    );
+    const config = '{"sites":[{"key":"a","name":"A","type":3}]}';
+
+    Future<void> pack(String name, Map<String, String> files) async {
+      final archive = Archive();
+      files.forEach((path, content) {
+        final bytes = utf8.encode(content);
+        archive.addFile(ArchiveFile(path, bytes.length, bytes));
+      });
+      final zip = File('${root.path}${Platform.pathSeparator}$name')
+        ..writeAsBytesSync(ZipEncoder().encode(archive).toList());
+      final outcome = await importZip(zip.path, unpackTo: target);
+      expect(outcome.skipped, isEmpty);
+    }
+
+    await pack('v1.zip', {'a.json': config, 'b.json': config});
+    expect(
+      File('${target.path}${Platform.pathSeparator}b.json').existsSync(),
+      isTrue,
+    );
+
+    await pack('v2.zip', {'a.json': config});
+    // A file the new package no longer ships must not survive the swap.
+    expect(
+      File('${target.path}${Platform.pathSeparator}b.json').existsSync(),
+      isFalse,
+    );
+    expect(
+      File('${target.path}${Platform.pathSeparator}a.json').existsSync(),
+      isTrue,
+    );
+  });
+
+  test('an archive with nothing importable keeps the old package too',
+      () async {
+    final target = Directory(
+      '${root.path}${Platform.pathSeparator}imported'
+      '${Platform.pathSeparator}pkg',
+    );
+    target.createSync(recursive: true);
+    final kept = File('${target.path}${Platform.pathSeparator}old.json')
+      ..writeAsStringSync('{"sites":[]}');
+
+    final archive = Archive();
+    final bytes = utf8.encode('{"sites":[]}');
+    archive.addFile(ArchiveFile('../escape.json', bytes.length, bytes));
+    final zip = File('${root.path}${Platform.pathSeparator}escape.zip')
+      ..writeAsBytesSync(ZipEncoder().encode(archive).toList());
+
+    final outcome = await importZip(zip.path, unpackTo: target);
+
+    expect(outcome.sources, isEmpty);
+    expect(outcome.skipped.single, contains('没有可导入的文件'));
+    expect(kept.existsSync(), isTrue);
   });
 
   test('channel counting prefers EXTINF over bare urls', () {
@@ -297,5 +401,31 @@ void main() {
       2,
     );
     expect(countLiveChannels('http://a\nhttp://b\nhttp://c\n'), 3);
+  });
+
+  group('unpack folder name', () {
+    test('a name made of dots never becomes the parent directory', () {
+      // 包名来自文件名，市场里下载的 zip 名字还会被百分号解码：
+      // `%2E%2E%2E.zip` → `...zip` → 去掉扩展名后正好是 `..`。
+      // 解包前会先删目标目录，`imported/..` 就是整个 app 数据目录。
+      expect(sanitizeImportSegment('..'), 'package');
+      expect(sanitizeImportSegment('.'), 'package');
+      expect(sanitizeImportSegment('...'), 'package');
+      expect(sanitizeImportSegment(' .. '), 'package');
+      expect(sanitizeImportSegment(''), 'package');
+      expect(sanitizeImportSegment('   '), 'package');
+      // 只裁掉结尾的点，正常的名字要保住。
+      expect(sanitizeImportSegment('小虎斑_20261208'), '小虎斑_20261208');
+      expect(sanitizeImportSegment('pkg.v2'), 'pkg.v2');
+      expect(sanitizeImportSegment('pkg.v2...'), 'pkg.v2');
+    });
+
+    test('路径分隔符和 Windows 设备名都被收敛成一个目录名', () {
+      expect(sanitizeImportSegment('a/b'), 'a_b');
+      expect(sanitizeImportSegment(r'a\b'), 'a_b');
+      expect(sanitizeImportSegment('C:evil'), 'C_evil');
+      expect(sanitizeImportSegment('con'), '_con');
+      expect(sanitizeImportSegment('LPT1'), '_LPT1');
+    });
   });
 }

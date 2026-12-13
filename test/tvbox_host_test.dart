@@ -119,6 +119,18 @@ void main() {
     });
   });
 
+  group('hex', () {
+    test('按半字节展开成小写十六进制', () {
+      // 字母表如果错位（比如把 1 写成 9），token 依旧是 [a-f0-9]{64}，
+      // 宿主照样接受，只有逐字节对照才看得出来，所以这里钉住顺序本身。
+      expect(
+        hex.encode(<int>[0x00, 0x01, 0x0a, 0x0f, 0x10, 0xff]),
+        '00010a0f10ff',
+      );
+      expect(defaultRandomSource(), matches(RegExp(r'^[a-f0-9]{64}$')));
+    });
+  });
+
   group('probeInstalled', () {
     late Directory root;
     late TvBoxPaths paths;
@@ -453,6 +465,56 @@ void main() {
         File('${paths.avdDir}/${paths.avdName}.avd/config.ini').existsSync(),
         isTrue,
       );
+    });
+  });
+
+  group('取消安装', () {
+    test('取消由 worker 自己收尾：关句柄、删暂存，引擎不落成', () async {
+      final root = Directory.systemTemp.createTempSync('tvbox_cancel_');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      final paths = _testPaths(root);
+
+      // 文件多到能发几次进度；取消点固定在第一条进度之后。
+      final archive = Archive();
+      final records = <Map<String, Object>>[];
+      for (var i = 0; i < 120; i++) {
+        final bytes = utf8.encode('chunk-$i');
+        archive.addFile(ArchiveFile('sdk/data/f$i.bin', bytes.length, bytes));
+        records.add({
+          'path': 'sdk/data/f$i.bin',
+          'bytes': bytes.length,
+          'sha256': sha256.convert(bytes).toString(),
+        });
+      }
+      final manifest =
+          utf8.encode(jsonEncode({'version': '1.0', 'files': records}));
+      archive.addFile(ArchiveFile('tvbox-runtime.json', manifest.length, manifest));
+      final zip = '${root.path}/plugin.zip';
+      File(zip).writeAsBytesSync(ZipEncoder().encode(archive));
+
+      var cancel = false;
+      final host = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
+      await expectLater(
+        host.installFromZip(
+          zip,
+          onProgress: (done, total) {
+            if (done >= 8) cancel = true;
+          },
+          isCancelled: () => cancel,
+        ),
+        throwsA(isA<TvBoxInstallCancelled>()),
+      );
+
+      // 暂存不留半安装产物，引擎也没被换掉。
+      expect(Directory(paths.stagingDir).existsSync(), isFalse);
+      expect(paths.engineRoot.existsSync(), isFalse);
+      expect(paths.isInstalled, isFalse);
+      // 最关键的一条：ZIP 句柄已由 worker 关闭。Windows 上未关闭的文件
+      // 删不掉，取消后用户重选同一个包会直接失败——这正是老实现
+      // （Isolate.immediate 直接杀）留下的坑。
+      expect(() => File(zip).deleteSync(), returnsNormally);
     });
   });
 

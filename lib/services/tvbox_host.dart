@@ -440,14 +440,21 @@ void _copyTreeIfMissing(Directory src, Directory dst) {
 }
 
 /// 后台安装 isolate 的入口：解压 + 逐文件 SHA256 校验 + 替换引擎 + 复制
-/// AVD 模板，全部在独立 isolate 里同步执行，UI isolate 只负责收消息。
+/// AVD 模板，全部在独立 isolate 里执行，UI isolate 只负责收消息。
 ///
 /// 消息协议（全部为可跨 isolate 传递的基础类型）：
+/// - `{'control': <port>}`：worker 的控制口，主 isolate 用它发 `'cancel'`；
 /// - `<int>[done, total]`：解压进度；
 /// - `{'stage': 'template'}`：进入 AVD 模板复制阶段（无百分比）；
 /// - `{'ok': true, 'manifest': <清单原文>}`：成功，带回清单 JSON 供主端解析；
-/// - `{'ok': false, 'error': <中文原因>}`：失败，暂存目录已被清理。
-void _tvboxInstallWorker(Map<String, Object?> job) {
+/// - `{'ok': false, 'error': <中文原因>}`：失败，暂存目录已被清理；
+/// - `{'ok': false, 'cancelled': true}`：取消，句柄与暂存同样已清理。
+///
+/// 为什么是 `async` 并在每个文件后 `await`：取消只能协作完成。端口消息只有
+/// isolate 回到事件循环时才投递，纯同步的解压循环永远收不到取消信号；同理，
+/// 用 `Isolate.kill` 强行结束会连 ZIP 与输出句柄一起丢掉，Windows 上那些文件
+/// 锁死到进程退出，暂存目录也删不掉。
+Future<void> _tvboxInstallWorker(Map<String, Object?> job) async {
   final send = job['send'] as SendPort;
   final zipPath = job['zipPath'] as String;
   final stagingDir = job['stagingDir'] as String;
@@ -459,6 +466,13 @@ void _tvboxInstallWorker(Map<String, Object?> job) {
 
   final staging = Directory(stagingDir);
   InputFileStream? input;
+  // 先把自己的控制口交给主 isolate，再开始干活：越早建立，取消越早生效。
+  final control = ReceivePort();
+  send.send(<String, Object?>{'control': control.sendPort});
+  var cancelled = false;
+  control.listen((message) {
+    if (message == 'cancel') cancelled = true;
+  });
   try {
     final stream = InputFileStream(zipPath);
     input = stream;
@@ -509,6 +523,7 @@ void _tvboxInstallWorker(Map<String, Object?> job) {
     final bad = <String>[];
     var done = 0;
     for (final entry in entries) {
+      if (cancelled) throw const TvBoxInstallCancelled();
       final safe = entry.name.replaceAll('\\', '/');
       if (safe.startsWith('/') || safe.contains('..')) continue; // 防目录穿越。
       final outPath = p.join(staging.path, safe);
@@ -516,18 +531,32 @@ void _tvboxInstallWorker(Map<String, Object?> job) {
 
       // 边写边算 hash：4GB 的 system.img 不会整块进内存。
       final hasher = _HashingOutput(OutputFileStream(outPath));
-      entry.writeContent(hasher);
-      hasher.flush();
-      hasher.closeSync();
+      try {
+        entry.writeContent(hasher);
+        hasher.flush();
+      } finally {
+        // 写失败（CRC 错、磁盘满）也必须关掉输出流：拖着一个打开的句柄，
+        // 暂存目录在 Windows 上删不掉，半安装态会一直占着几十 GB。
+        try {
+          hasher.closeSync();
+        } on Object {
+          // 已关闭或底层已失效，交给上层清理。
+        }
+      }
 
       final want = expected[safe];
       if (want != null && hasher.digestHex() != want) bad.add(safe);
       done++;
       // 节流：每 4 个文件或最后一个才发消息，避免万级消息淹没主 isolate。
       if (done % 4 == 0 || done == total) send.send(<int>[done, total]);
+      // 让出一轮事件循环：控制口的取消消息只有 isolate 回到事件循环才投递，
+      // 否则这个同步循环会一路跑到结束，取消永远排不上队。
+      await Future<void>.delayed(Duration.zero);
     }
     input.close();
     input = null; // 释放 ZIP 句柄：Windows 上未关闭会锁文件，覆盖升级失败。
+
+    if (cancelled) throw const TvBoxInstallCancelled();
 
     if (bad.isNotEmpty) {
       staging.deleteSync(recursive: true);
@@ -562,18 +591,37 @@ void _tvboxInstallWorker(Map<String, Object?> job) {
       'version': version,
       'files': total,
     });
+  } on TvBoxInstallCancelled {
+    // 取消是自己退出的：句柄与暂存都在这里收干净，再告诉主端「是取消」，
+    // 免得页面把它当成一次失败。
+    _closeQuietly(input);
+    _deleteTreeQuietly(staging);
+    send.send(<String, Object?>{'ok': false, 'cancelled': true});
   } on Object catch (e) {
-    try {
-      if (staging.existsSync()) staging.deleteSync(recursive: true);
-    } on Object {
-      // 清理失败只影响磁盘占用，不影响状态正确性。
-    }
-    try {
-      input?.close();
-    } on Object {
-      // 句柄已关闭或失效，忽略。
-    }
+    _deleteTreeQuietly(staging);
+    _closeQuietly(input);
     send.send(<String, Object?>{'ok': false, 'error': '解压插件失败：$e'});
+  } finally {
+    // 控制口不关，这个 isolate 就永远不退出。
+    control.close();
+    // 兜底：任何路径漏掉的 ZIP 句柄都在这里收掉（成功路径已置 null）。
+    _closeQuietly(input);
+  }
+}
+
+void _closeQuietly(InputFileStream? input) {
+  try {
+    input?.close();
+  } on Object {
+    // 已关闭或句柄已失效。
+  }
+}
+
+void _deleteTreeQuietly(Directory dir) {
+  try {
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+  } on Object {
+    // 删不掉只影响磁盘占用，不影响状态正确性。
   }
 }
 
@@ -715,6 +763,10 @@ class TvBoxHost {
             _defaultAdbRunner(this.paths.adbExe, args, environment: environment));
   }
 
+  /// guest 里宿主 apk 的包名。改这里就必须同步换插件 ZIP 里的 apk，
+  /// 否则 pm path 查不到包、am start 也找不到组件。
+  static const String hostPackageName = 'app.laicuiba.tv';
+
   final TvBoxPaths paths;
   final TvBoxProcessStarter _startProcess;
   final TvBoxOutputCapture _captureOutput;
@@ -845,7 +897,8 @@ class TvBoxHost {
   /// AVD 模板仅在用户数据目录还没有 AVD 时复制过去；已存在的 AVD（含源配置/
   /// 登录态的 qcow2）和 token 原样保留，实现「升级插件不丢用户数据」。
   /// [onProgress] 回调 (已完成文件数, 总数)；[onStage] 非解压阶段的文案；
-  /// [isCancelled] 每条进度轮询，命中即终止后台 isolate。
+  /// [isCancelled] 每 200ms 轮询一次（也随每条进度再问一次），命中即让后台
+  /// isolate 自己收尾退出——不从外面 kill。
   Future<TvBoxManifest> installFromZip(
     String zipPath, {
     void Function(int done, int total)? onProgress,
@@ -856,6 +909,7 @@ class TvBoxHost {
     if (!File(zipPath).existsSync()) {
       throw TvBoxHostException('插件文件不存在：$zipPath');
     }
+    if (isCancelled?.call() == true) throw const TvBoxInstallCancelled();
     final avd = Directory(p.join(paths.avdDir, '${paths.avdName}.avd'));
     final job = <String, Object?>{
       'zipPath': zipPath,
@@ -882,27 +936,55 @@ class TvBoxHost {
       receive.close();
       throw TvBoxHostException('安装进程启动失败：$e');
     }
+
+    SendPort? workerControl;
+    var cancelSent = false;
+    Timer? watchdog;
+
+    // 取消只发信号，不 kill：kill 会把 ZIP 与输出句柄一起丢掉，Windows 上
+    // 那些文件锁死到进程退出，暂存目录也就删不掉了。worker 收到信号后自己
+    // 关句柄、删暂存，再回一条 `cancelled`。
+    void requestCancel() {
+      if (cancelSent || done.isCompleted) return;
+      cancelSent = true;
+      workerControl?.send('cancel');
+      // 兜底：worker 正卡在一个超大文件的写入里（让不出事件循环），或控制口
+      // 还没建立。等 10 秒仍未回话才强制结束；此时暂存交由重试清理兜底。
+      watchdog = Timer(const Duration(seconds: 10), () {
+        if (done.isCompleted) return;
+        killed = true;
+        isolate.kill(priority: Isolate.immediate);
+        done.complete(<String, Object?>{'ok': false, 'cancelled': true});
+      });
+    }
+
+    // 进度只在每 4 个文件来时响一次，写一个 4GB 的 system.img 期间一条都
+    // 没有，所以取消不能只挂在进度回调上。
+    final poll = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      if (done.isCompleted) return;
+      if (isCancelled?.call() == true || _cancelled) requestCancel();
+    });
+
     final sub = receive.listen((message) {
-      if (message is List) {
-        final progressed = message[0] as int;
-        final total = message[1] as int;
-        onProgress?.call(progressed, total);
-        if (!killed && (isCancelled?.call() == true || _cancelled)) {
-          killed = true;
-          isolate.kill(priority: Isolate.immediate);
-          if (!done.isCompleted) {
-            done.complete(<String, Object?>{'ok': false, 'cancelled': true});
-          }
-        }
-        return;
-      }
       if (message is Map) {
+        final port = message['control'];
+        if (port is SendPort) {
+          workerControl = port;
+          return;
+        }
         if (message['stage'] != null) {
           onStage?.call('正在准备环境模板…');
           return;
         }
         if (!done.isCompleted) done.complete(message.cast<String, Object?>());
         isolate.kill(priority: Isolate.beforeNextEvent);
+        return;
+      }
+      if (message is List) {
+        final progressed = message[0] as int;
+        final total = message[1] as int;
+        onProgress?.call(progressed, total);
+        if (isCancelled?.call() == true || _cancelled) requestCancel();
       }
     });
 
@@ -910,19 +992,21 @@ class TvBoxHost {
     try {
       result = await done.future;
     } finally {
+      poll.cancel();
+      watchdog?.cancel();
       await sub.cancel();
       receive.close();
       if (!killed) isolate.kill(priority: Isolate.beforeNextEvent);
     }
 
     if (result['ok'] != true) {
-      _deleteStagingQuietly();
+      await _deleteStagingQuietly();
       if (result['cancelled'] == true) throw const TvBoxInstallCancelled();
       throw TvBoxHostException('${result['error'] ?? '安装失败'}');
     }
     final rawManifest = result['manifest'];
     if (rawManifest is! String) {
-      _deleteStagingQuietly();
+      await _deleteStagingQuietly();
       throw const TvBoxHostException('插件清单格式不正确');
     }
     final TvBoxManifest manifest;
@@ -931,7 +1015,7 @@ class TvBoxHost {
         jsonDecode(rawManifest) as Map<String, dynamic>,
       );
     } on Object {
-      _deleteStagingQuietly();
+      await _deleteStagingQuietly();
       throw const TvBoxHostException('插件清单格式不正确');
     }
 
@@ -942,12 +1026,21 @@ class TvBoxHost {
   }
 
   /// 后台 isolate 失败/取消后清掉暂存目录，避免半安装态占几十 GB。
-  void _deleteStagingQuietly() {
-    try {
-      final staging = Directory(paths.stagingDir);
-      if (staging.existsSync()) staging.deleteSync(recursive: true);
-    } on Object {
-      // 删不掉只影响磁盘占用，不影响状态正确性。
+  ///
+  /// 重试是必要的：协作取消时句柄已由 worker 关掉，第一次就能删；但走
+  /// watchdog 强制结束的那条路上，Windows 可能还没回收句柄，第一次会失败。
+  Future<void> _deleteStagingQuietly() async {
+    final staging = Directory(paths.stagingDir);
+    for (var attempt = 0; attempt < 5; attempt++) {
+      if (!staging.existsSync()) return;
+      try {
+        staging.deleteSync(recursive: true);
+        return;
+      } on Object {
+        // 删不掉只影响磁盘占用，不影响状态正确性。
+        if (attempt == 4) return;
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      }
     }
   }
 
@@ -1069,7 +1162,7 @@ class TvBoxHost {
   Future<bool> _isHostPackageInstalled(Map<String, String> env) async {
     try {
       final out = await _adbRunner(
-        <String>['shell', 'pm', 'path', 'com.langhuan.tv'],
+        <String>['shell', 'pm', 'path', hostPackageName],
         environment: env,
       );
       // pm path 命中时输出形如 package:/data/app/.../base.apk
@@ -1200,7 +1293,7 @@ class TvBoxHost {
       onStage?.call('正在打开兼容宿主…');
       await _runAdb(<String>[
         'shell', 'am', 'start',
-        '-n', 'com.langhuan.tv/.DesktopHostActivity',
+        '-n', '$hostPackageName/.DesktopHostActivity',
         '--es', 'desktop_host_token', token(),
       ], env: env);
 

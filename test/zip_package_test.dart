@@ -167,5 +167,37 @@ void main() {
       );
       expect(outcome.isEmpty, isTrue);
     });
+
+    test('坏包不会删掉上一次导入的同名包，也不留暂存目录', () async {
+      final base = await Directory.systemTemp.createTemp('zip_unpack_');
+      final unpack = Directory(
+        '${base.path}${Platform.pathSeparator}imported'
+        '${Platform.pathSeparator}小虎斑',
+      );
+      unpack.createSync(recursive: true);
+      final kept = File('${unpack.path}${Platform.pathSeparator}old.json')
+        ..writeAsStringSync('{"sites":[]}');
+
+      final broken = File('${base.path}${Platform.pathSeparator}broken.zip')
+        ..writeAsStringSync('not a zip');
+
+      final outcome = await importZipConfigs(
+        broken.path,
+        ['old.json'],
+        packageName: '小虎斑',
+        unpackTo: unpack,
+      );
+
+      expect(outcome.isEmpty, isTrue);
+      expect(outcome.skipped.single, contains('ZIP'));
+      // 先验证再动盘：同名包原样保留。
+      expect(kept.existsSync(), isTrue);
+      expect(
+        Directory(
+          '${base.path}${Platform.pathSeparator}imported__staging__小虎斑',
+        ).existsSync(),
+        isFalse,
+      );
+    });
   });
 }
