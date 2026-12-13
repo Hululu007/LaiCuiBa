@@ -121,11 +121,20 @@ Uint8List _hexToBytes(String hex) {
 
 String? _tryBase64(String encoded) {
   // Strip whitespace/newlines the transport may have inserted.
-  final clean = encoded.replaceAll(RegExp(r'\s+'), '');
-  if (clean.isEmpty || clean.length % 4 != 0) return null;
+  var clean = encoded.replaceAll(RegExp(r'\s+'), '');
+  if (clean.isEmpty) return null;
+  // Java's decoder -- which upstream hands these bodies to -- accepts a
+  // payload whose tail padding was dropped, and providers do strip it. Dart's
+  // requires length % 4 == 0, so pad instead of refusing the whole body; a
+  // length of 4n+1 cannot be a valid tail and still fails below.
+  final remainder = clean.length % 4;
+  if (remainder == 1) return null;
+  if (remainder != 0) clean = clean.padRight(clean.length + 4 - remainder, '=');
   try {
     final bytes = base64.decode(clean);
     final text = utf8.decode(bytes);
+    // No BOM guard here on purpose: utf8.decode already drops a leading BOM,
+    // so the check would be dead code (a test asserts this).
     final head = text.trimLeft();
     return head.startsWith('{') || head.startsWith('[') ? text : null;
   } on Object {

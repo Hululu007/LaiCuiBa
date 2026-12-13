@@ -138,6 +138,12 @@ dependencies {
     implementation(project(":quickjs"))
     implementation(project(":catvod"))
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    // JarBridge's home-document refresh policy and its read-only copy naming
+    // live in plain Kotlin (src/main/kotlin/app/laicuiba/jar/HomeDocFallback.kt,
+    // JarReadOnlyCopy.kt) so JVM tests can cover them: the fallback only fires
+    // for a few csp jars and a jar cannot be loaded off a device, so these rules
+    // had no coverage at all. Run with `./gradlew :app:testDebugUnitTest`.
+    testImplementation("junit:junit:4.13.2")
 }
 
 chaquopy {

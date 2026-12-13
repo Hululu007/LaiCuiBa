@@ -40,6 +40,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import 'port_probe.dart';
+
 // ---------------------------------------------------------------------------
 // 公开状态模型
 // ---------------------------------------------------------------------------
@@ -294,12 +296,18 @@ typedef TvBoxProcessTreeKiller = Future<void> Function(int pid);
 Future<void> _defaultProcessTreeKiller(int pid) async {
   if (Platform.isWindows) {
     try {
-      await Process.run('taskkill', <String>['/PID', '$pid', '/T', '/F']);
-      return;
+      // taskkill 找不到时可执行文件会抛，而它找到但失败（进程已退出、拒绝
+      // 访问）时只返回非零退出码。两种情况都必须继续往下走：这里直接
+      // return 会让调用方的 catch 兜底永远不触发，面板显示「停止中」而
+      // emulator/qemu 还在跑、5568 仍被占着。
+      final result =
+          await Process.run('taskkill', <String>['/PID', '$pid', '/T', '/F']);
+      if (result.exitCode == 0) return;
     } on Object {
       // taskkill 不在 PATH 或调用失败时回退到直接 kill。
     }
   }
+  Process.killPid(pid, ProcessSignal.sigterm);
 }
 
 /// 持续把一个子进程的输出流写入日志文件。
@@ -400,21 +408,6 @@ Future<void> _defaultOutputCapture(
   process.exitCode.then((code) {
     append('[${DateTime.now().toIso8601String()}] [$label/exit] code=$code');
   }).catchError((Object _) {});
-}
-
-Future<bool> _defaultPortProbe(int port) async {
-  try {
-    final client = HttpClient();
-    client.connectionTimeout = const Duration(seconds: 2);
-    final req = await client
-        .get(InternetAddress.loopbackIPv4.address, port, '/')
-        .timeout(const Duration(seconds: 3));
-    await req.close(); // 404 / 200 都算服务在监听；连接失败会抛。
-    client.close();
-    return true;
-  } on Object {
-    return false;
-  }
 }
 
 const String _adbSerial = 'emulator-5568';
@@ -754,7 +747,7 @@ class TvBoxHost {
         _onStatus = onStatus,
         _startProcess = processStarter ?? _defaultProcessStarter,
         _captureOutput = outputCapture ?? _defaultOutputCapture,
-        _probePort = portProbe ?? _defaultPortProbe,
+        _probePort = portProbe ?? probeLocalPort,
         _sleep = sleeper ?? ((d) => Future<void>.delayed(d)),
         _random = randomSource ?? defaultRandomSource,
         _killTree = processTreeKiller ?? _defaultProcessTreeKiller {

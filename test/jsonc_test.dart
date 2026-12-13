@@ -30,6 +30,30 @@ void main() {
     expect(jsonDecode(jsoncToJson(input)), {'a': [1, 2], 'b': ','});
   });
 
+  test('unquoted object keys are quoted, values stay untouched', () {
+    const input = '{sites:[{key:"a", vod-flag: 1, more:{deep-1: [1, 2]}}],}';
+    expect(jsonDecode(jsoncToJson(input)), {
+      'sites': [
+        {
+          'key': 'a',
+          'vod-flag': 1,
+          'more': {
+            'deep-1': [1, 2],
+          },
+        },
+      ],
+    });
+  });
+
+  test('a colon inside a string or a bare value is never read as a key', () {
+    // `http` is a (malformed) value; only an identifier in key position may be
+    // quoted, so the URL is left exactly as the author wrote it.
+    const input = '{api:"http://x/y?a=b:c", name: "N"}';
+    final out = jsoncToJson(input);
+    expect(out, contains('"http://x/y?a=b:c"'));
+    expect(jsonDecode(out), {'api': 'http://x/y?a=b:c', 'name': 'N'});
+  });
+
   test('the real 饭太硬 config becomes strict JSON with all sites', () {
     final raw = File('test/fixtures/fty_config.jsonc').readAsStringSync();
     final decoded = jsonDecode(jsoncToJson(raw)) as Map<String, dynamic>;

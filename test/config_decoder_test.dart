@@ -30,6 +30,26 @@ void main() {
     expect(decodeConfigBody(junk), junk);
   });
 
+  test('a payload with its tail padding stripped is still decoded', () {
+    // 20 bytes -> base64 ends with '='; providers that strip it send 27 chars,
+    // which Dart's decoder rejects unless the tail is padded first.
+    const doc = '{"sites":[{"key":"a"}]}';
+    final encoded = base64.encode(utf8.encode(doc));
+    expect(encoded.endsWith('='), isTrue);
+    final unpadded = encoded.replaceAll(RegExp(r'=+$'), '');
+    expect(unpadded.length % 4, isNot(0));
+    expect(decodeConfigBody('ZtHuXsxs**$unpadded'), doc);
+  });
+
+  test('a leading BOM inside a decoded body never reaches the document check', () {
+    // Guards the assumption above the `head.startsWith('{')` test: utf8.decode
+    // (not this file) is what removes the BOM, so the marker path decodes a
+    // BOM-prefixed document like any other.
+    const doc = '{"sites":[]}';
+    final encoded = base64.encode(utf8.encode('\uFEFF$doc'));
+    expect(decodeConfigBody('ZtHuXsxs**$encoded'), doc);
+  });
+
   test('binary junk without a marker is returned unchanged', () {
     final junk = String.fromCharCodes([0xff, 0xd8, 0xff, 0xe0, 0x4a, 0x46]);
     expect(decodeConfigBody(junk), junk);

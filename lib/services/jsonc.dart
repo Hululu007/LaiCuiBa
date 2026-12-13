@@ -118,7 +118,118 @@ String stripTrailingCommas(String text) {
 bool _isJsonWhitespace(String ch) =>
     ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r';
 
+bool _isKeyStart(String ch) {
+  final code = ch.codeUnitAt(0);
+  return (code >= 0x41 && code <= 0x5A) || // A-Z
+      (code >= 0x61 && code <= 0x7A) || // a-z
+      ch == '_' ||
+      ch == r'$';
+}
+
+bool _isKeyChar(String ch) {
+  final code = ch.codeUnitAt(0);
+  return _isKeyStart(ch) ||
+      (code >= 0x30 && code <= 0x39) || // 0-9
+      ch == '-' ||
+      ch == '.';
+}
+
+/// Quotes bare object keys, matching Gson's lenient reader (`{key: "a"}` is
+/// read as `{"key": "a"}`). Real subscriptions carry these: a hand-written
+/// config often omits quotes, and the `ext` field of a csp site is exchanged
+/// in exactly this shape.
+///
+/// Only an identifier sitting in *key position* -- directly after `{`, or
+/// after a comma whose innermost container is an object -- and immediately
+/// followed by `:` is rewritten. Values are therefore never touched: the
+/// `http` in `"api": http://x` stays where it is, and anything inside a string
+/// is copied verbatim.
+String quoteUnquotedKeys(String text) {
+  final out = StringBuffer();
+  // One entry per open container: true when it is an object.
+  final objects = <bool>[];
+  var expectKey = false;
+  var i = 0;
+  var inString = false;
+  var escaped = false;
+  while (i < text.length) {
+    final ch = text[i];
+    if (inString) {
+      out.write(ch);
+      if (escaped) {
+        escaped = false;
+      } else if (ch == r'\') {
+        escaped = true;
+      } else if (ch == '"') {
+        inString = false;
+      }
+      i++;
+      continue;
+    }
+    if (ch == '"') {
+      inString = true;
+      expectKey = false;
+      out.write(ch);
+      i++;
+      continue;
+    }
+    if (ch == '{') {
+      objects.add(true);
+      expectKey = true;
+      out.write(ch);
+      i++;
+      continue;
+    }
+    if (ch == '[') {
+      objects.add(false);
+      expectKey = false;
+      out.write(ch);
+      i++;
+      continue;
+    }
+    if (ch == '}' || ch == ']') {
+      if (objects.isNotEmpty) objects.removeLast();
+      expectKey = false;
+      out.write(ch);
+      i++;
+      continue;
+    }
+    if (ch == ',') {
+      expectKey = objects.isNotEmpty && objects.last;
+      out.write(ch);
+      i++;
+      continue;
+    }
+    if (_isJsonWhitespace(ch)) {
+      // Whitespace between `{` and its first key must not clear the state.
+      out.write(ch);
+      i++;
+      continue;
+    }
+    if (expectKey && _isKeyStart(ch)) {
+      var nameEnd = i;
+      while (nameEnd < text.length && _isKeyChar(text[nameEnd])) {
+        nameEnd++;
+      }
+      var colon = nameEnd;
+      while (colon < text.length && _isJsonWhitespace(text[colon])) {
+        colon++;
+      }
+      if (colon < text.length && text[colon] == ':') {
+        out.write('"${text.substring(i, nameEnd)}"');
+        i = nameEnd;
+        expectKey = false;
+        continue;
+      }
+    }
+    expectKey = false;
+    out.write(ch);
+    i++;
+  }
+  return out.toString();
+}
+
 /// Returns [text] with JSONC comments and trailing commas removed so Dart's
 /// strict [jsonDecode] can parse it, matching Gson's lenient mode.
 String jsoncToJson(String text) =>
-    stripTrailingCommas(stripJsoncComments(text));
+    quoteUnquotedKeys(stripTrailingCommas(stripJsoncComments(text)));

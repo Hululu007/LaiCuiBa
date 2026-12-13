@@ -163,6 +163,22 @@ void main() {
       expect(result.count, 1);
     });
 
+    test('accepts a config written with unquoted keys', () {
+      // Gson's lenient reader takes this; the strict parse fails first and the
+      // JSONC retry is what has to quote the keys.
+      const config = '''
+\uFEFF  // hand-written
+{
+  sites: [
+    {key: "a", name: "甲", type: 3, api: "https://a.example/api"},
+  ],
+}''';
+      final result = parseConfig(config);
+      expect(result.ok, isTrue, reason: result.error);
+      expect(result.sites.single.name, '甲');
+      expect(result.sites.single.api, 'https://a.example/api');
+    });
+
     test('explains the common failure modes', () {
       expect(parseConfig('').error, '配置为空');
       expect(parseConfig('   ').error, '配置为空');

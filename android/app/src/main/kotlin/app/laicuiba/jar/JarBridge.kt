@@ -2,6 +2,7 @@ package app.laicuiba.jar
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Base64
 import app.laicuiba.LcbActivityRef
 import app.laicuiba.dialog.SpiderDialog
@@ -20,6 +21,8 @@ import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.util.concurrent.Callable
@@ -77,6 +80,9 @@ object JarBridge {
     private val jarLocks = ConcurrentHashMap<String, Any>()
 
     private fun lockFor(loaderKey: String): Any = jarLocks.computeIfAbsent(loaderKey) { Any() }
+
+    /** A source's own remote home document, per (spider key, url). */
+    private val homeDocs = ConcurrentHashMap<String, HomeDoc>()
 
     /**
      * A real in-memory cookie jar for the spiders, mirroring catvod's own
@@ -154,6 +160,11 @@ object JarBridge {
     // answers first and the tap never turns into 「源没有响应」.
     private const val ACTION_TIMEOUT_MILLIS = 10 * 60 * 1000L
     private const val WORKER_TIMEOUT_SECONDS = 22L
+    // Upper bound for one jar download. TV's JarLoader has none; 32 MB (the
+    // value this replaced) rejected legitimate 40-100 MB csp jars, so the cap
+    // sits above the ecosystem's largest while still stopping an endless or
+    // mistaken response from filling the disk.
+    private const val MAX_JAR_BYTES = 128L * 1024 * 1024
 
     /** Called once from LcbApplication, where an Android Context exists. */
     @JvmStatic
@@ -184,6 +195,50 @@ object JarBridge {
 
     /** md5(jar) is the loader cache key, matching Path.jar(name)'s file name. */
     private fun loaderKey(jar: String): String = Crypto.md5(jar)
+
+    /**
+     * The jar handed to `DexClassLoader`, guaranteed non-writable.
+     *
+     * Files under [Path.jar] live on internal storage and always accept the
+     * chmod. A jar addressed directly -- a shared config's absolute path, or
+     * anything on external storage where FUSE ignores file modes -- may not:
+     * `setReadOnly()` then returns false and used to abort the whole source.
+     * Instead, rebuild that jar once inside [Path.jar] and mark the copy, so the
+     * original keeps its own permissions and the retry always succeeds. The
+     * copy is reused while the source keeps the same length and mtime, so
+     * replacing the jar re-copies instead of dexing stale bytes.
+     *
+     * The copy goes through a `.tmp` + rename, never [Path.copy] (which
+     * swallows IOException): a half-written copy would otherwise be marked
+     * read-only and handed to the dex loader as if it were complete.
+     */
+    private fun markReadOnly(file: File, address: String): File {
+        if (file.setReadOnly()) return file
+        val owner = JarReadOnlyCopy.owner(loaderKey(file.absolutePath))
+        val copy = File(Path.jar(), JarReadOnlyCopy.name(owner, file.length(), file.lastModified()))
+        if (!copy.exists()) {
+            Path.requireSpace(Path.jar(), file.length())
+            val tmp = File(Path.jar(), JarReadOnlyCopy.tmpName(copy.name, Thread.currentThread().id))
+            Path.deleteIfExists(tmp)
+            file.inputStream().use { input ->
+                FileOutputStream(tmp).use { output -> input.copyTo(output) }
+            }
+            if (tmp.length() != file.length()) {
+                tmp.delete()
+                throw IllegalStateException("jar 复制不完整：$address")
+            }
+            Path.move(tmp, copy)
+            // Keep one copy per source: replacing a jar three times must not
+            // leave three of them in the cache. A copy another loader still
+            // holds open stays readable -- an unlinked inode lives on. Only
+            // finished `.jar` copies are pruned, never a racing `.tmp`.
+            Path.jar().listFiles()?.forEach { old ->
+                if (JarReadOnlyCopy.isPrunable(old.name, owner, copy.name)) old.delete()
+            }
+        }
+        if (!copy.setReadOnly()) throw IllegalStateException("jar 无法标记为只读，dex 无法加载：$address")
+        return copy
+    }
 
     /**
      * Resolve a jar address to a local file and dex it. Formats mirror
@@ -222,10 +277,17 @@ object JarBridge {
                     if (expected.isNotEmpty() && Path.exists(target) && Crypto.equals(target, expected)) {
                         target
                     } else {
-                        // Same call as TV's JarLoader.loadJar. Do not add
-                        // maxBytes(): Download.handleError wraps IOException in
-                        // RuntimeException(null, cause) and hides the reason.
-                        Download.create(address, target).get()
+                        // Same call as TV's JarLoader.loadJar, plus a cap: a
+                        // config pointing at something huge must not fill the
+                        // disk. `Download.checkSize` runs per chunk before every
+                        // write and `requireSpace` checks Content-Length, so the
+                        // limit bites before the bytes land. Its IOException
+                        // carries a message -- handleError() only loses messages
+                        // that were already empty -- so this reports
+                        // "Download size limit exceeded" rather than "null".
+                        // The old cap was 32 MB, which rejected legitimate
+                        // jars; 128 MB leaves room without being open-ended.
+                        Download.create(address, target).maxBytes(MAX_JAR_BYTES).get()
                     }
                 }
                 else -> throw IllegalArgumentException("Unsupported jar address: $address")
@@ -235,10 +297,10 @@ object JarBridge {
             // ("Writable dex file ... is not allowed"). TV's JarLoader.openDex
             // marks the jar read-only right before building the DexClassLoader;
             // without this we pass download but fail at openDexFileNative.
-            if (!file.setReadOnly()) throw IllegalStateException("Cannot mark JAR read-only: ${file.absolutePath}")
+            val dexed = markReadOnly(file, address)
             val cachePath = Path.jar().absolutePath
             val dex = DexClassLoader(
-                file.absolutePath,
+                dexed.absolutePath,
                 cachePath,
                 cachePath,
                 RuntimeModule.getSpiderClassLoader(),
@@ -338,26 +400,80 @@ object JarBridge {
      * though `class` is complete. 检测 only needs `class`, so when the jar throws
      * we fetch that very URL ourselves and hand the source's own document back.
      * No data is invented: it is the exact JSON the site told us to use.
+     *
+     * That fetch used to run on every single refresh: the jar threw (logging a
+     * full stack trace), then OkHttp downloaded the same document again -- for
+     * a document that changes roughly never. It also went out bare, without the
+     * spider's cookie, which is why an `ext.json` behind a site login kept
+     * answering empty. So the document is now kept per (spider, url) and only
+     * re-downloaded after its TTL, and the request carries what the jar would
+     * have sent: the cookie from its own `spider.net`, plus the UA the source
+     * declared in `ext`.
      */
-    private fun homeWithFallback(spider: Spider, ext: String): String {
+    private fun homeWithFallback(key: String, spider: Spider, ext: String): String {
+        val url = ExtJson.homeUrl(ext)
+        val cacheKey = if (url.isEmpty()) "" else "$key|$url"
+        val now = SystemClock.elapsedRealtime()
+        val doc = if (cacheKey.isEmpty()) null else homeDocs[cacheKey]
+        // A jar that failed this exact document a moment ago fails again. Skip
+        // it inside the window so a broken spider no longer costs a thrown
+        // stack trace per refresh; after the window the jar is tried first
+        // again, so a jar that gets fixed is never masked by the cached copy.
+        if (doc != null && HomeDocPolicy.skipsJar(doc, now)) return doc.text
         try {
             return spider.homeContent(true)
         } catch (e: Throwable) {
+            // Only a failure the source's own document can paper over belongs
+            // here. A VirtualMachineError (OOM, stack overflow) means this
+            // process has no room to download and parse another copy of it:
+            // rethrowing keeps that a crash at its origin instead of a later,
+            // blurrier one inside the fetch.
+            if (e is VirtualMachineError) throw e
             android.util.Log.w("LcbJarBridge", "homeContent failed, trying ext.json fallback", e)
-            // ext reaches JNI as Dart Map.toString() ("{json: https://...}"),
-            // not strict JSON, so parse both shapes with a small regex.
-            val url = Regex("""json["']?\s*[:=]\s*(https?://[^\s,}\]"']+)""")
-                .find(ext)?.groupValues?.getOrNull(1) ?: ""
-            if (url.isEmpty()) throw e
-            val text = OkHttp.string(url)
-            val doc = try {
-                JSONObject(text)
+            if (cacheKey.isEmpty()) throw e
+            val entry = doc ?: HomeDoc().also { homeDocs[cacheKey] = it }
+            HomeDocPolicy.onJarFailed(entry, now)
+            // Fresh, or the refresh failed a moment ago: hand back the copy we
+            // have rather than paying the download again.
+            if (HomeDocPolicy.servesCached(entry, now)) return entry.text
+            // Nothing cached and the last attempt failed moments ago: the same
+            // cooldown applies, so an unreachable document cannot put a connect
+            // timeout in front of every refresh.
+            if (HomeDocPolicy.backsOffFetch(entry, now)) throw e
+            val text = OkHttp.string(url, homeHeaders(spider, ext, url))
+            val valid = try {
+                JSONObject(text).has("class")
             } catch (_: Throwable) {
+                false
+            }
+            if (!valid) {
+                HomeDocPolicy.onFetchFailed(entry, SystemClock.elapsedRealtime())
+                // A stale document still beats a dead page: only the refresh
+                // failed, the source's categories are the ones we already have.
+                if (entry.text.isNotEmpty()) return entry.text
                 throw e
             }
-            if (!doc.has("class")) throw e
+            HomeDocPolicy.onFetched(entry, text, SystemClock.elapsedRealtime())
+            if (homeDocs.size > HomeDocPolicy.LIMIT) {
+                homeDocs.clear()
+                homeDocs[cacheKey] = entry
+            }
             return text
         }
+    }
+
+    /** The headers the jar itself would have sent for this `ext.json`. */
+    private fun homeHeaders(spider: Spider, ext: String, url: String): Map<String, String> {
+        val headers = HashMap<String, String>()
+        val cookie = try {
+            spider.net?.getCookie(url) ?: ""
+        } catch (_: Throwable) {
+            ""
+        }
+        if (cookie.isNotEmpty()) headers["Cookie"] = cookie
+        val ua = ExtJson.userAgent(ext)
+        if (ua.isNotEmpty()) headers["User-Agent"] = ua
+        return headers
     }
 
     /**
@@ -573,7 +689,7 @@ object JarBridge {
                 val s = spider(key, jar, api, ext)
                 val args = argsOf(request)
                 when (request.optString("method")) {
-                    "home" -> homeWithFallback(s, ext)
+                    "home" -> homeWithFallback(key, s, ext)
                     "category" -> {
                         val tid = args.getOrNull(0)?.toString() ?: ""
                         val pg = args.getOrNull(1)?.toString() ?: "1"
@@ -634,6 +750,9 @@ object JarBridge {
                 // future, and joining it on the next call would hand back the
                 // spider we just closed.
                 inits.remove(key)
+                // The document was fetched with this spider's cookie, so it is
+                // no longer ours to serve once the spider is gone.
+                homeDocs.keys.removeAll { it.startsWith("$key|") }
                 null
             }
             "stop" -> reply {
@@ -644,6 +763,7 @@ object JarBridge {
                 proxyMethods.clear()
                 loaders.clear()
                 inits.clear()
+                homeDocs.clear()
                 recentJar = ""
                 null
             }
