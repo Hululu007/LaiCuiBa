@@ -53,22 +53,24 @@ void main() {
     File bundled() => File(p.join(paths.bundleRoot.path, 'data', 'tvbox-host.apk'));
     File inPlugin() => File(p.join(paths.sdkDir, 'tvbox-host.apk'));
 
-    test('应用包里的 data/tvbox-host.apk 优先于老插件里的副本', () {
-      // 原版的放法：apk 随 Windows 安装包发版更新。插件里那份只是老环境的
-      // 遗留，若让它优先，换宿主 apk 就得重下 1.6GB 环境。
-      File(inPlugin().path).createSync(recursive: true);
+    test('宿主 apk 只认应用包 data/ 下的副本', () {
+      // 原版的放法：apk 随 Windows 安装包发版更新，插件是「配一次就不动」
+      // 的养老包，不带 apk。
       File(bundled().path).createSync(recursive: true);
       expect(paths.apkPath, bundled().path);
     });
 
-    test('应用包里没有时回退老插件里的副本（已装用户不受影响）', () {
+    test('插件里残留的副本不再被采用', () {
+      // 老插件（早期脚本打的）在 sdk/ 下留过一份，且是原版 com.langhuan.tv。
+      // 回退过去会装上一个包名对不上的宿主，am start 永远起不来。
       File(inPlugin().path).createSync(recursive: true);
-      expect(paths.apkPath, inPlugin().path);
-    });
-
-    test('一个都没有时返回首选路径，报错直接指向该放哪', () {
+      File(bundled().path).createSync(recursive: true);
       expect(paths.apkPath, bundled().path);
       expect(paths.apkPath, isNot(contains('sdk')));
+    });
+
+    test('一个都没有时仍返回该路径，报错直接指向该放哪', () {
+      expect(paths.apkPath, bundled().path);
     });
   });
 
@@ -416,12 +418,12 @@ void main() {
       expect(joined, contains('install -r'));
     });
 
-    test('apk 指纹变化（热升级换了包）时重装宿主', () async {
+    test('apk 指纹变化（客户端升级换了包）时重装宿主', () async {
       final first = makeHost();
       await first.start();
 
       adbCalls.clear();
-      // 模拟插件热升级：引擎 apk 被换成内容与 mtime 都不同的新文件。
+      // 模拟客户端升级：它带来的 data/tvbox-host.apk 内容与 mtime 都变了。
       final apk = File(paths.apkPath);
       apk.writeAsStringSync('new-apk-content');
       apk.setLastModifiedSync(
@@ -433,6 +435,25 @@ void main() {
 
       final joined = adbCalls.map((c) => c.join(' ')).join('\n');
       expect(joined, contains('install -r'));
+    });
+
+    test('客户端缺宿主 apk 时立刻报出它该在哪，不白等一次 boot', () async {
+      // apk 属于客户端安装包，不在插件里。缺失时如果等到 boot 之后再
+      // adb install，用户要白等几分钟才看到一句 `failed to stat`。
+      File(paths.apkPath).deleteSync();
+      final host = makeHost();
+      Object? caught;
+      try {
+        await host.start();
+      } on Object catch (e) {
+        caught = e;
+      }
+
+      expect(caught, isA<TvBoxHostException>());
+      expect('$caught', contains('tvbox-host.apk'));
+      expect('$caught', contains('重装客户端'));
+      expect(host.status.phase, TvBoxPhase.failed);
+      expect(launched, isEmpty, reason: 'apk 都没有就不要起 emulator');
     });
 
     test('启动时接管 emulator 输出到数据目录日志（drain 管道防卡死）', () async {
@@ -643,10 +664,10 @@ void main() {
       // ZIP 里是 TVBox_Host.avd（用户改过名）。
       const zipPath = 'avd-template/TVBox_Host.avd/config.ini';
       archive.addFile(ArchiveFile(zipPath, config.length, config));
+      // 插件骨架：不含宿主 apk（它随客户端安装包走）。
       for (final f in <String>[
         'sdk/emulator/emulator.exe',
         'sdk/platform-tools/adb.exe',
-        'sdk/tvbox-host.apk',
       ]) {
         final b = utf8.encode('x');
         archive.addFile(ArchiveFile(f, b.length, b));
@@ -675,6 +696,57 @@ void main() {
         File('${paths.avdDir}/${paths.avdName}.avd/config.ini').existsSync(),
         isTrue,
       );
+    });
+  });
+
+  group('清单与包内容不一致', () {
+    test('清单登记了包内没带的文件（老插件不带 apk）仍能装', () async {
+      // 已交付的那份 1.66GB 插件是旧脚本打的：清单里有 sdk/tvbox-host.apk
+      // （而且是原版 com.langhuan.tv），包里并没有这个文件。校验是「遍历
+      // ZIP entry 去清单找期望值」，清单多出来的条目不会被检查——这条容忍
+      // 正是那份包至今还能装的原因。若改成严格比对，用户手上的包全废。
+      final root = Directory.systemTemp.createTempSync('tvbox_manifest_');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      final paths = _testPaths(root);
+
+      final files = <String, List<int>>{
+        'sdk/emulator/emulator.exe': utf8.encode('emu'),
+        'sdk/platform-tools/adb.exe': utf8.encode('adb'),
+        'avd-template/TVBox_Host.avd/config.ini':
+            utf8.encode('target=android-34\n'),
+      };
+      final archive = Archive();
+      final records = <Map<String, Object>>[];
+      files.forEach((path, bytes) {
+        archive.addFile(ArchiveFile(path, bytes.length, bytes));
+        records.add({
+          'path': path,
+          'bytes': bytes.length,
+          'sha256': sha256.convert(bytes).toString(),
+        });
+      });
+      // 清单多登记一个包里没有的宿主 apk。
+      records.add({
+        'path': 'sdk/tvbox-host.apk',
+        'bytes': 17654712,
+        'sha256': '6' * 64,
+      });
+      final manifest = utf8.encode(jsonEncode({
+        'version': '1.0',
+        'files': records,
+      }));
+      archive.addFile(ArchiveFile('tvbox-runtime.json', manifest.length, manifest));
+      final zip = '${root.path}/legacy.zip';
+      File(zip).writeAsBytesSync(ZipEncoder().encode(archive));
+
+      final host = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
+      await host.installFromZip(zip);
+
+      expect(paths.isInstalled, isTrue);
+      // 包里没带，引擎里自然也没有——宿主 apk 从客户端取。
+      expect(File(p.join(paths.sdkDir, 'tvbox-host.apk')).existsSync(), isFalse);
     });
   });
 
@@ -735,7 +807,6 @@ void main() {
       final files = <String, List<int>>{
         'sdk/emulator/emulator.exe': utf8.encode('emu-$version'),
         'sdk/platform-tools/adb.exe': utf8.encode('adb-$version'),
-        'sdk/tvbox-host.apk': utf8.encode('apk-$version'),
         'sdk/platforms/.keep': const <int>[],
         'avd-template/TVBox_Host.avd/config.ini': utf8.encode('target=android-34\n'),
         'avd-template/TVBox_Host.avd/userdata-qemu.img': utf8.encode('base-$version'),
@@ -767,6 +838,11 @@ void main() {
       });
       final paths = _testPaths(root);
 
+      // 宿主 apk 属于客户端安装包，不在插件里：安装和升级都必须原样不碰。
+      final bundledApk = File(paths.apkPath)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('client-apk');
+
       // 首次安装：AVD 应从 avd-template 复制到用户数据目录。
       final v1 = makePluginZip(root, 'plugin-v1', '1.0');
       final host1 = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
@@ -796,7 +872,8 @@ void main() {
       // 引擎已换。
       expect(File(paths.versionFile).readAsStringSync(), contains('2.0'));
       expect(File(paths.emulatorExe).readAsStringSync(), 'emu-2.0');
-      expect(File(paths.apkPath).readAsStringSync(), 'apk-2.0');
+      // 客户端的宿主 apk 一个字节都没动。
+      expect(bundledApk.readAsStringSync(), 'client-apk');
       // 用户数据一个字节都没动。
       expect(userdata.readAsStringSync(), 'source-config-and-login');
       expect(sourceDb.readAsStringSync(), 'my sources');
@@ -909,7 +986,6 @@ void main() {
       final files = <String, List<int>>{
         'sdk/emulator/emulator.exe': utf8.encode('emu'),
         'sdk/platform-tools/adb.exe': utf8.encode('adb'),
-        'sdk/tvbox-host.apk': utf8.encode('apk'),
         'sdk/system-images/android-34/system.img': blob,
         'avd-template/TVBox_Host.avd/config.ini':
             utf8.encode('target=android-34\n'),
@@ -967,9 +1043,9 @@ void main() {
       }
 
       expect(installed.version, '1.0');
-      // 进度来自后台 isolate：末项等于解压条目总数（5 个文件 + 清单自身）。
+      // 进度来自后台 isolate：末项等于解压条目总数（4 个文件 + 清单自身）。
       expect(progress, isNotEmpty);
-      expect(progress.last, 6);
+      expect(progress.last, 5);
       // 首次安装要复制 AVD 模板，阶段文案必须透传出来。
       expect(stage, contains('环境模板'));
       expect(paths.isInstalled, isTrue);

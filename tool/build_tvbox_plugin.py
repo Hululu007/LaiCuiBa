@@ -8,7 +8,6 @@ LaiCuiBa 设置页「从文件安装环境插件」导入的 ZIP。
   - emulator 35.2.10 (本地 SDK E:/app/Android/android-sdk/emulator)
   - android-34/google_apis/x86_64 镜像
   - 启动参数 -gpu swiftshader_indirect（不用原版 -gpu host，那套 boot 不起来）
-  - host apk: 仓库 assets/tvbox-host.apk（源自 BieCuiLe-1.1.9，随客户端发版）
   - scrcpy mirror: .probe/tvbox-env/mirror/（投屏成「源配置窗口」）
 
 ZIP 结构对齐原版 BieCuiLe：
@@ -17,9 +16,13 @@ ZIP 结构对齐原版 BieCuiLe：
   sdk/platform-tools/     adb
   sdk/platforms/.keep     emulator 校验 SDK root 所需
   sdk/system-images/...   android-34/google_apis/x86_64 完整镜像
-  sdk/tvbox-host.apk      TVBox 宿主
   avd-template/           已验证可 boot 的 AVD 模板（替代原版闭源的现场生成）
   tvbox-runtime.json      清单，与原版同名同构
+
+宿主 apk **不随本插件分发**：它由客户端安装包的 CMake install 放到
+<安装目录>/data/tvbox-host.apk，跟着客户端一起升级。插件是「配一次就不动」
+的养老包，混进 17MB apk 只会让换宿主变成重下 1.6GB 环境；而且老包里那份
+是原版 com.langhuan.tv，装上去 am start 永远起不来。
 
 只有 avd-template/ 是必要差异：原版靠闭源 tvbox_process.exe 现场生成 AVD，
 本方案实测空壳 AVD 在本机 240s 都 boot 不完，故随包带一份已验证模板。
@@ -55,11 +58,6 @@ VERSION = "1.0.0"
 MANIFEST_NAME = "tvbox-runtime.json"
 
 DEFAULT_SDK = Path("E:/app/Android/android-sdk")
-# 宿主 apk 的唯一副本在仓库 assets/ 下：Windows 安装包靠 CMake install 把它
-# 放到 <安装目录>/data/，插件里这份只是给老客户端留的回退（新客户端优先用
-# 应用包内的）。以前从 BieCuiLe 安装目录取，现已收进仓库，避免两处版本漂移。
-REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_HOST_APK = REPO_ROOT / "assets/tvbox-host.apk"
 DEFAULT_MIRROR = Path(
     "E:/code/AndroidProjects/FengMi/.probe/tvbox-env/mirror"
 )
@@ -162,6 +160,10 @@ def build_avd(staging: Path, sdk: Path, seed_avd: Path) -> None:
             # snapshots/ 与 tmpAdbCmds/ 是运行期垃圾；ram.img 单文件就有 2.1GB。
             if any(part in AVD_SKIP_DIRS for part in rel.parts[:-1]):
                 continue
+            # `hardware-qemu.ini.lock/` 是**目录**，里面的 pid 文件名本身不带
+            # .lock：只按文件后缀过滤会漏掉它（确实漏过，靠安装前清锁兜住）。
+            if any(part.endswith(".lock") for part in rel.parts):
+                continue
             # 这些是"后缀"而非完整文件名：userdata-qemu.img.qcow2 必须被
             # ".qcow2" 命中，否则 1.1GB 增量层会被误打进插件。
             if item.name.endswith(AVD_SKIP_SUFFIXES):
@@ -224,7 +226,6 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True, help="输出 ZIP 路径")
     ap.add_argument("--sdk", type=Path, default=DEFAULT_SDK)
-    ap.add_argument("--apk", type=Path, default=DEFAULT_HOST_APK)
     ap.add_argument("--mirror", type=Path, default=DEFAULT_MIRROR)
     ap.add_argument("--seed-avd", type=Path, default=DEFAULT_SEED_AVD)
     ap.add_argument("--slim", action="store_true", help="裁剪 emulator 无关文件")
@@ -238,7 +239,6 @@ def main() -> int:
         sdk / "emulator" / "emulator.exe",
         sdk / "platform-tools" / "adb.exe",
         sdk / "system-images" / "android-34" / "google_apis" / "x86_64" / "system.img",
-        args.apk,
         args.mirror / "scrcpy.exe",
     ]
     missing = [str(p) for p in required if not p.exists()]
@@ -274,14 +274,15 @@ def main() -> int:
             count += 1
         print(f"  {count} 个文件")
 
-        print("[3/5] 复制 adb / host.apk / scrcpy mirror…")
+        print("[3/5] 复制 adb / scrcpy mirror…")
         pt_src = sdk / "platform-tools"
         pt_dst = sdk_dst / "platform-tools"
         pt_dst.mkdir(parents=True, exist_ok=True)
         for name in ("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll"):
             if (pt_src / name).exists():
                 shutil.copy2(pt_src / name, pt_dst / name)
-        shutil.copy2(args.apk, sdk_dst / "tvbox-host.apk")
+        # 宿主 apk 刻意不复制：它随客户端安装包放在 <安装目录>/data/ 下，
+        # 由客户端自己 adb install（见 lib/services/tvbox_host.dart 的 apkPath）。
         copy_tree(args.mirror, staging / "mirror")
         print("  ok")
 

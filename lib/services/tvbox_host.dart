@@ -22,7 +22,8 @@
 /// 是绑在一起的（包名、`desktop_host_token`、RPC 口），必须跟客户端同版本；
 /// 而 emulator + 系统镜像是另一套重量级东西，几年才换一次。两者混在一个
 /// 插件里，就会出现「为了换 17MB 的 apk 重新下 1.6GB 环境」的蠢事。
-/// [TvBoxPaths.apkPath] 优先解析应用包内的副本，只在老插件里还有时回退。
+/// 插件本身是「配一次就不动」的养老包，因此**一个 apk 也不带**；
+/// [TvBoxPaths.apkPath] 只认应用包内的那一个副本。
 ///
 /// 磁盘上「引擎」与「用户数据」严格分离，对应原版文案「更新软件无需重新
 /// 下载环境，源配置登录信息会保留」：插件升级只替换引擎目录；真正的 AVD
@@ -241,28 +242,16 @@ class TvBoxPaths {
   String get emulatorExe => p.join(emulatorDir, 'emulator.exe');
   String get adbExe => p.join(sdkDir, 'platform-tools', 'adb.exe');
 
-  /// 宿主 apk 的所有候选位置，按优先级排列：
+  /// 宿主 apk 只随客户端安装包分发：`<应用包>/data/tvbox-host.apk`。
   ///
-  ///  1. `<应用包>/data/tvbox-host.apk` —— 原版的放法，由
-  ///     `windows/CMakeLists.txt` 的 install 规则随构建复制进来，跟着客户端
-  ///     发版走（不进 Flutter assets，免得也塞进 Android 包）；
-  ///  2. `<引擎>/sdk/tvbox-host.apk` —— 老插件里的副本，只为已装用户回退。
+  /// 原版就放在这里，由 `windows/CMakeLists.txt` 的 install 规则随构建复制
+  /// 进来（不进 Flutter assets，免得 17MB 也塞进 Android 包）。插件不参与：
+  /// 它是「配一次就不动」的养老包，而 apk 与客户端协议绑定、要跟客户端同版本。
   ///
-  /// 老插件仍带着 apk（1.6GB 里多 17MB 无感），但新装环境应当走 1；
-  /// 这样换宿主 apk 只需发一次客户端，不必重下整套兼容环境。
-  Iterable<String> get hostApkCandidates => <String>[
-        p.join(bundleRoot.path, 'data', 'tvbox-host.apk'),
-        p.join(sdkDir, 'tvbox-host.apk'),
-      ];
-
-  /// 实际要装进 guest 的宿主 apk。取第一个存在的候选；一个都没有时返回
-  /// 首选路径，让 `adb install` 的报错直接指向「本该放哪」。
-  String get apkPath {
-    for (final candidate in hostApkCandidates) {
-      if (File(candidate).existsSync()) return candidate;
-    }
-    return hostApkCandidates.first;
-  }
+  /// 曾经在这里给老插件留过 `<引擎>/sdk/tvbox-host.apk` 的回退，已删除：
+  /// 早期插件里那份是原版 `com.langhuan.tv`，回退过去只会装上一个包名对不上、
+  /// `am start` 永远起不来的宿主，且报错指向不了根因。
+  String get apkPath => p.join(bundleRoot.path, 'data', 'tvbox-host.apk');
 
   /// 插件内的 AVD 模板（只读种子）：首次安装时复制到 dataRoot。
   String get avdTemplateDir => p.join(engineRoot.path, 'avd-template');
@@ -298,10 +287,14 @@ class TvBoxPaths {
 
   /// 所有关键部件是否齐全（判定「已安装」）。
   /// AVD 必须在 dataRoot 下就位；只装了引擎不算可用。
+  ///
+  /// 宿主 apk 不在此判定内：它属于客户端安装包、不属于插件安装态。把它算进
+  /// 来会让「插件装好了但客户端 data/ 里缺 apk」显示成「环境未安装」，把人
+  /// 引去重下 1.6GB 插件（真正该做的是重装客户端）。apk 缺失在 [start] 里
+  /// 直接报出它该在哪。
   bool get isInstalled =>
       File(emulatorExe).existsSync() &&
       File(adbExe).existsSync() &&
-      File(apkPath).existsSync() &&
       Directory(p.join(avdDir, '$avdName.avd')).existsSync();
 }
 
@@ -1385,6 +1378,16 @@ class TvBoxHost {
     final env = _engineEnv();
 
     try {
+      // 0) 宿主 apk 跟客户端走、不在插件里：缺了就是客户端安装不完整。
+      // 在起 emulator 之前就拦下，不必白等 60–240s 的 boot 之后才在
+      // adb install 上看到一句 `failed to stat`；错误里直接给出该放哪。
+      if (!File(paths.apkPath).existsSync()) {
+        throw TvBoxHostException(
+          '缺少兼容宿主 apk：${paths.apkPath}\n'
+          '它随客户端安装包一起分发，重装客户端即可恢复',
+        );
+      }
+
       // 1) emulator（后台、-no-window、软件渲染，避免原版 -gpu host 的死结）。
       onStage?.call('正在启动 Android 兼容环境…');
       _emulator = await _startProcess(
@@ -1425,8 +1428,8 @@ class TvBoxHost {
       // root 下跑。
       await _ensureAdbdRoot();
 
-      // 3) 宿主 apk：引擎里 apk 没变、且 guest 里确实装着，就跳过重装。
-      // 双条件缺一不可——只看本地指纹会踩原版的坑（标记在、包被清掉）。
+      // 3) 宿主 apk：客户端带来的 apk 没变、且 guest 里确实装着，就跳过
+      // 重装。双条件缺一不可——只看本地指纹会踩原版的坑（标记在、包被清掉）。
       await _ensureHostApk(env, onStage: onStage);
 
       // 4) 带 token 起 DesktopHostActivity。
@@ -1510,12 +1513,16 @@ class TvBoxHost {
 
   /// 轮询 [port] 直到可达或 [deadline] 到点。调用方给截止时间而不是时长，
   /// 这样多个端口共用一份预算（见 `_start` 的就绪判定）。
+  ///
+  /// 先探一次再看预算：预算可能已被前一个端口吃掉（或本来就给定得很短），
+  /// 若直接按 deadline 判超时，会一次都不探就报「9978 未就绪」，既指错了
+  /// 端口，也让「到底是哪个端口没起来」无从判断。
   Future<bool> _waitForPort(int port, DateTime deadline) async {
-    while (DateTime.now().isBefore(deadline)) {
+    while (true) {
       if (await _probePort(port)) return true;
+      if (!DateTime.now().isBefore(deadline)) return false;
       await _sleep(const Duration(seconds: 1));
     }
-    return false;
   }
 
   Future<void> _runAdb(List<String> args, {Map<String, String>? env}) async {
