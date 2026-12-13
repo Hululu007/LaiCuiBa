@@ -558,14 +558,19 @@ HomeNotice homeFailureNotice({
 }) {
   final nodeIssue = isNodeSetupError(error);
   final installable = canInstallNode(error);
+  // 「站点没答上来」和「站点答了但没片单」是两件事，不能共用一句文案：
+  // 前者的补救是重试/换网络，把它说成「这个站点没有推荐内容」会让人一直去
+  // 换站点，把真正的故障藏起来。这里按有没有失败原因分成两类。
+  final reason = (error ?? '').trim();
+  final failed = reason.isNotEmpty;
   return HomeNotice(
     icon: CupertinoIcons.exclamationmark_triangle,
-    title: nodeIssue ? '猫源还不能工作' : '这里空空如也',
-    // One short, uniform answer for every source that came back empty: no
-    // per-source detail and no second sentence repeating what the buttons do.
+    title: nodeIssue ? '猫源还不能工作' : (failed ? '加载失败' : '这里空空如也'),
     subtitle: nodeIssue
-        ? error ?? '宿主请求超时，可能平台暂时不可用。'
-        : SourceCatalogue.noContent,
+        ? (failed ? reason : '宿主请求超时，可能平台暂时不可用。')
+        : failed
+            ? _failureReason(reason)
+            : SourceCatalogue.noContent,
     // An unsupported ABI has nothing to download. Keep only the plain
     // statement above: no path hint and no button that can never work.
     hint: installable
@@ -577,6 +582,13 @@ HomeNotice homeFailureNotice({
     onRetry: nodeIssue ? null : onRetry,
     onPickSite: nodeIssue || mounted ? null : onPickSite,
   );
+}
+
+/// 数据层的失败串为了诊断带着「首页加载失败：」前缀，而页面的标题已经说了
+/// 「加载失败」，正文只留原因本身，否则一句话里会出现两次「加载失败」。
+String _failureReason(String error) {
+  const prefix = '首页加载失败：';
+  return error.startsWith(prefix) ? error.substring(prefix.length) : error;
 }
 
 /// What the home screen says when a source cannot answer or cannot be reached.

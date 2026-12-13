@@ -1639,11 +1639,12 @@ void main() {
     await tester.pumpWidget(LcbApp(store: store));
     await tester.pump(const Duration(milliseconds: 900));
 
-    // No fixture stands in for the missing answer: the page uses the original's
-    // empty-site headline, offers a retry, and keeps the spinner out of the way.
+    // No fixture stands in for the missing answer: the page says the load
+    // failed and offers a retry, instead of claiming the site has no content.
     expect(find.text(demo.homeSections.first.title), findsNothing);
-    expect(find.text('这里空空如也'), findsOneWidget);
-    expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsOneWidget);
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.text('这里空空如也'), findsNothing);
+    expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsNothing);
     expect(find.text('可以重试一次，或者换一个平台看看它有没有片单。'), findsNothing);
     expect(find.text('重试'), findsOneWidget);
     expect(find.textContaining('的首页没有取到片单'), findsNothing);

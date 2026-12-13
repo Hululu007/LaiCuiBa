@@ -93,4 +93,49 @@ void main() {
     await tester.tap(find.text('重试'));
     expect(retried, 1);
   });
+
+  testWidgets('站点没答上来：说加载失败并给原因，不说成站点没内容', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: homeFailureNotice(
+            // 数据层的原样串，页面要去掉「首页加载失败：」这层前缀。
+            error: '首页加载失败：二小 在 8 秒内没有响应',
+            mounted: false,
+            onInstall: () {},
+            onRetry: () {},
+            onPickSite: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.text('二小 在 8 秒内没有响应'), findsOneWidget);
+    expect(find.text('这里空空如也'), findsNothing);
+    expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsNothing);
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.text('换个平台'), findsOneWidget);
+    expect(find.text('去安装 Node.js'), findsNothing);
+  });
+
+  testWidgets('站点答了但没片单：仍用没有推荐内容的说法', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: homeFailureNotice(
+            error: null,
+            mounted: false,
+            onInstall: () {},
+            onRetry: () {},
+            onPickSite: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('这里空空如也'), findsOneWidget);
+    expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsOneWidget);
+    expect(find.text('加载失败'), findsNothing);
+  });
 }

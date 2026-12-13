@@ -128,8 +128,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('还没有资源'), findsNothing);
-    expect(find.text('这里空空如也'), findsOneWidget);
-    expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsOneWidget);
-    expect(find.textContaining('网络超时'), findsNothing);
+    // 拉不到列表是失败，不是「这个站点没有推荐内容」：标题说加载失败，
+    // 正文给原因，用户才知道该重试而不是换站点。
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.text('网络超时'), findsOneWidget);
+    expect(find.text('这里空空如也'), findsNothing);
+    expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsNothing);
   });
 }
