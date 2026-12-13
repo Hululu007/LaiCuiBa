@@ -804,6 +804,13 @@ python tool/ci_release.py release-body 0.5.0
 这批图必须重画或替换，`lib/core/assets.dart` 里的键名保持不变即可平滑换图。
 字体 `LcbSerif` 为 SIL OFL 1.1，可随软件分发。
 
+**字体分工（易被反复问到，先写在这里）**：`LcbSerif` 是**标题衬线体**，只用在
+hero 大标题（42/19px）与无海报时的占位标题（22px），共三处；其余正文、分区标题、
+卡片标题一律走 `LcbText.body`（Windows 下是系统「Microsoft YaHei UI」）。这不是漏接
+—— 原版首页的分区标题「综艺」与卡片标题放大后都是黑体，衬线只出现在大标题上。
+另需注意：`Microsoft YaHei UI` 是 Windows 专有族名，Android 上没有同名字体，
+Flutter 会静默回落到 Roboto/Noto，所以两端正文观感本来就不同。
+
 **脚本层面**：`cat_host.js`、`widgets/*.js`、`php/*.php`、`python/*.py` 是原版
 以资源文件形式附带的明文脚本，复制在 `../.probe/bcl106-hosts/`，**仅作协议参考，
 不进本仓库**。Phase 2 落地时按协议重写，不搬运原文件。
