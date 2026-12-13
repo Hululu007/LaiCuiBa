@@ -1429,6 +1429,8 @@ class TvBoxHost {
         <String>[
           '-s', 'emulator-5568',
           '--window-title', 'LaiCuiBa TVBox - Source configuration',
+          // 固定为设备宽度的一半（960），高度按 16:9 自动算是 540，与原版兼容环境窗口一致。
+          '--window-width=960',
         ],
         workingDirectory: paths.scrcpyDir,
         environment: env,

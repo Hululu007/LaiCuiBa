@@ -399,6 +399,8 @@ void main() {
       expect(scrcpyArgs, contains('--window-title'));
       final idx = scrcpyArgs.indexOf('--window-title');
       expect(scrcpyArgs[idx + 1], 'LaiCuiBa TVBox - Source configuration');
+      // 固定为设备宽度的一半，避免窗口按屏幕高度自动铺满。
+      expect(scrcpyArgs, contains('--window-width=960'));
     });
 
     test('运行中进入设置页刷新，状态不被探测冲回已安装', () async {
