@@ -365,7 +365,11 @@ class _ShellState extends State<Shell> {
       if (_search.isOpen) _search.close();
       _search.open();
     });
-    _header.push('', () {}, showSearch: false);
+    // 标题写片名而不是空串：搜索态下 `_HeaderContent` 直接返回搜索框、不渲染
+    // 标题，所以今天两者看起来一样；但空标题 + 一个空的返回回调只是靠「搜索
+    // 分支永远先返回」才不出事，一旦哪天多一个渲染标题的分支，就是一条空白
+    // 标题配一个点不动的返回箭头。
+    _header.push(keyword, () {}, showSearch: false);
     // TextField 的输入框控制器由用户输入时自己维护；这里代码触发跳转，必须
     // 同步写一次，搜索框才会显示片名（setQuery 只更新状态，不碰控制器）。
     _search.text.text = keyword;
