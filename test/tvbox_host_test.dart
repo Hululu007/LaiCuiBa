@@ -390,6 +390,20 @@ void main() {
       expect(host.status.phase, TvBoxPhase.running);
     });
 
+    test('启动后把 adbd 提权到 root（jar 投递需要 chown/chmod/读 uid）', () async {
+      final host = makeHost();
+      await host.start();
+
+      final joined = adbCalls.map((c) => c.join(' ')).join('\n');
+      expect(joined, contains('root'));
+      // root 必须在装宿主 apk 之前发出，这样 JarStager 全程都在 root 下跑。
+      final rootIdx = adbCalls.indexWhere((c) => c.length == 1 && c.first == 'root');
+      final installIdx = adbCalls.indexWhere((c) => c.contains('install'));
+      expect(rootIdx, isNot(-1));
+      expect(installIdx, isNot(-1));
+      expect(rootIdx, lessThan(installIdx));
+    });
+
     test('源配置窗口标题锁定为 LaiCuiBa TVBox - Source configuration', () async {
       final host = makeHost();
       await host.start();

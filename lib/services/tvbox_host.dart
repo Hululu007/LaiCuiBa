@@ -1332,6 +1332,13 @@ class TvBoxHost {
       onStage?.call('正在等待环境就绪…');
       await _waitForBoot(timeout: bootTimeout);
 
+      // 2.5) adbd 提权到 root：jar 投递要 chown/chmod 400/读宿主应用私有
+      // 目录的 uid，这些在 shell（uid 2000）下全部 Permission denied，而宿主
+      // 包不可调试、run-as 也不可用，所以唯一的通道就是 root adbd。boot 后
+      // 立刻做，让后面装 apk、am start、forward 以及后续 JarStager 全程都在
+      // root 下跑。
+      await _ensureAdbdRoot();
+
       // 3) 宿主 apk：引擎里 apk 没变、且 guest 里确实装着，就跳过重装。
       // 双条件缺一不可——只看本地指纹会踩原版的坑（标记在、包被清掉）。
       await _ensureHostApk(env, onStage: onStage);
@@ -1409,6 +1416,20 @@ class TvBoxHost {
 
   Future<void> _runAdb(List<String> args, {Map<String, String>? env}) async {
     await _adbRunner(args, environment: env);
+  }
+
+  /// 把 guest 的 adbd 提权到 root，供 jar 投递（chown/chmod 400/读 uid）用。
+  ///
+  /// `adb root` 会重启 adbd，成功与否看返回文本；失败不是致命的（部分
+  /// userdebug 镜像不允许 root），这里只警告不抛，真正的失败会由 JarStager
+  /// 在读到 uid=0 时给出更贴近现场的错误。
+  Future<void> _ensureAdbdRoot() async {
+    try {
+      final out = await _adbRunner(<String>['root']);
+      debugPrint('TvBox adbd root: ${out.trim()}');
+    } on Object catch (e) {
+      debugPrint('TvBox adbd root failed (non-fatal): $e');
+    }
   }
 
   /// getprop 在 boot 早期会短暂失败，这里吞掉异常让轮询继续。
