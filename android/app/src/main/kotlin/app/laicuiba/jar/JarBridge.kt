@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.util.Base64
 import app.laicuiba.LcbActivityRef
+import app.laicuiba.ProxyPort
 import app.laicuiba.dialog.SpiderDialog
 import com.fongmi.quickjs.host.Host
 import com.github.catvod.crawler.Spider
@@ -680,7 +681,13 @@ object JarBridge {
 
         return when (op) {
             "ping" -> reply { "jar-1.1.9" }
-            "port" -> reply { null }
+            // Dart reports the proxy listener it just bound. Forward it to
+            // catvod's static Proxy port, which `Spider.proxyUrl` reads; without
+            // this every jar proxy address came out as 127.0.0.1:-1.
+            "port" -> reply {
+                ProxyPort.accept(request.optInt("port", 0))
+                null
+            }
             "call" -> reply {
                 val key = request.optString("key")
                 val jar = request.optString("jar")

@@ -41,6 +41,9 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import 'port_probe.dart';
+import 'source_host.dart';
+import 'remote_jar_host.dart';
+import 'jar_stager.dart';
 
 // ---------------------------------------------------------------------------
 // 公开状态模型
@@ -1113,6 +1116,31 @@ class TvBoxHost {
   static bool _tokenValid(String t) =>
       RegExp(r'^[a-f0-9]{64}$').hasMatch(t);
 
+  /// A jar host that drives spiders over the host's RPC (10079), for the
+  /// desktop build to hand to [ScriptRuntime.hostFactory].
+  ///
+  /// This is the **own**-guest path only: the guest process and its token are
+  /// this class's own, so `start()` has already forwarded 10079 and [token] is
+  /// the same secret the `am start` passed in — the returned host needs nothing
+  /// else. Jars are staged into the guest by a [JarStager] built on the same
+  /// adb runner and the same [hostPackageName], so a push never races the
+  /// process that owns the forward.
+  ///
+  /// There is deliberately no *attached* variant here: driving 原版 BieCuiLe's
+  /// `com.langhuan.tv` guest would need a token we never generated, so that
+  /// mode is out of scope. If it is ever added, it belongs in a separate
+  /// session type rather than being inferred from this method's return value.
+  SourceHost jarHost() {
+    return RemoteJarHost(
+      rpcUri: Uri.parse('http://127.0.0.1:10079/rpc'),
+      token: token(),
+      jarPathFor: (address) => JarStager(
+        adb: (args) async => _adbRunner(args),
+        hostPackage: hostPackageName,
+      ).stage(address),
+    );
+  }
+
   // -------------------------------------------------------------------------
   // 宿主 apk 是否需要重装
   // -------------------------------------------------------------------------
@@ -1316,10 +1344,15 @@ class TvBoxHost {
         '--es', 'desktop_host_token', token(),
       ], env: env);
 
-      // 5) forward 9978。
+      // 5) forward 9978（播放代理）与 10079（RPC）。原版 BieCuiLe 客户端
+      // 二进制里 `tcp:10079` 是写死字面量，jar 源走 `POST /rpc` + x-host-token。
       onStage?.call('正在连接片源中转…');
       await _runAdb(
         <String>['forward', 'tcp:9978', 'tcp:9978'],
+        env: env,
+      );
+      await _runAdb(
+        <String>['forward', 'tcp:10079', 'tcp:10079'],
         env: env,
       );
 
@@ -1421,6 +1454,11 @@ class TvBoxHost {
     _scrcpy = null;
     try {
       await _adbRunner(<String>['forward', '--remove', 'tcp:9978']);
+    } on Object {
+      // ignore
+    }
+    try {
+      await _adbRunner(<String>['forward', '--remove', 'tcp:10079']);
     } on Object {
       // ignore
     }

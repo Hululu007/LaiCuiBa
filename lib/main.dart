@@ -23,8 +23,7 @@ import 'services/short_drama_startup.dart';
 import 'services/spider_session.dart';
 import 'services/store.dart';
 import 'services/tvbox_controller.dart'
-    show tvboxAutostartKey, tvboxController;
-import 'services/ui_locale.dart';
+    show tvboxAutostartKey, tvboxController;import 'services/ui_locale.dart';
 import 'services/widgets/widget_models.dart';
 import 'services/widgets/widget_runtime.dart';
 import 'ui/shell.dart';
@@ -142,14 +141,13 @@ Future<void> main() async {
       jsDataDir:
           jsAvailable && !Platform.isAndroid ? '$dataRoot${sep}jssrc' : null,
       androidJsHost: Platform.isAndroid,
-      androidJarHost: Platform.isAndroid,
       hostFactory: Platform.isAndroid
           ? (kind) => kind == 'jar'
               ? AndroidJarHost()
               : kind == 'js'
               ? AndroidQuickJsHost()
               : ChaquopyPyHost()
-          : null,
+          : (kind) => kind == 'jar' ? tvboxController.host.jarHost() : null,
     );
     debugPrint(
       'LcbScript: python=$pyReady js=$jsReady',

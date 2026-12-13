@@ -2,6 +2,7 @@ package app.laicuiba.quickjs
 
 import android.content.Context
 import app.laicuiba.LcbActivityRef
+import app.laicuiba.ProxyPort
 import app.laicuiba.dialog.SpiderDialog
 import com.fongmi.quickjs.crawler.Spider
 import com.github.catvod.Runtime
@@ -164,7 +165,13 @@ object QuickJsBridge {
 
         return when (request.optString("op")) {
             "ping" -> reply { "quickjs-1.1.9" }
-            "port" -> reply { null }
+            // Same handshake as JarBridge: the static port behind
+            // `Global.proxyUrl` (`do=js`) is only useful once Dart's listener
+            // port lands here.
+            "port" -> reply {
+                ProxyPort.accept(request.optInt("port", 0))
+                null
+            }
             "call" -> reply {
                 val key = request.optString("key")
                 val path = request.optString("path")

@@ -34,7 +34,6 @@ void main() {
       hostScript: '',
       cacheDir: Directory.systemTemp,
       androidJsHost: true,
-      androidJarHost: true,
       hostFactory: (kind) => _RecordingHost(kind, ports),
     );
     addTearDown(runtime.dispose);
@@ -81,7 +80,6 @@ void main() {
       hostScript: '',
       cacheDir: Directory.systemTemp,
       androidJsHost: true,
-      androidJarHost: true,
       hostFactory: (kind) => _RecordingHost(kind, {}, failStart: kind == 'jar'),
     );
     addTearDown(runtime.dispose);

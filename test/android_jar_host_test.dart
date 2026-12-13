@@ -122,7 +122,6 @@ void main() {
       pythonPath: '',
       hostScript: '',
       cacheDir: Directory.systemTemp,
-      androidJarHost: true,
       hostFactory: (kind) {
         kinds.add(kind);
         return AndroidJarHost(
@@ -151,7 +150,6 @@ void main() {
       pythonPath: '',
       hostScript: '',
       cacheDir: Directory.systemTemp,
-      androidJarHost: true,
       hostFactory: (kind) => AndroidJarHost(
         exec: (request) async => jsonEncode({
           'id': jsonDecode(request)['id'],
@@ -182,6 +180,37 @@ void main() {
     );
     expect(client, isNull);
     expect(runtime.lastError, contains('当前平台不支持 jar'));
+    await runtime.dispose();
+  });
+
+  test('desktop accepts a jar site when the factory supplies a host', () async {
+    final kinds = <String>[];
+    final runtime = ScriptRuntime(
+      pythonPath: '',
+      hostScript: '',
+      cacheDir: Directory.systemTemp,
+      hostFactory: (kind) {
+        kinds.add(kind);
+        // Only jar is overridden; js/py fall back to _buildHost (null here).
+        return kind == 'jar'
+            ? AndroidJarHost(
+                exec: (request) async => jsonEncode({
+                  'id': jsonDecode(request)['id'],
+                  'ok': true,
+                  'result': 'jar',
+                }),
+              )
+            : null;
+      },
+    );
+    expect(runtime.supportsJar, isTrue);
+
+    final client = await runtime.sourceFor(
+      source: _sourceWithJar(),
+      site: const SiteInfo(key: 'k', name: 'x', api: 'csp_X'),
+    );
+    expect(client, isNotNull, reason: runtime.lastError);
+    expect(kinds, contains('jar'));
     await runtime.dispose();
   });
 }

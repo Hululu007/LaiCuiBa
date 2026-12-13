@@ -124,7 +124,6 @@ class ScriptRuntime implements ScriptSources {
     this.jsDataDir,
     this.hostFactory,
     this.androidJsHost = false,
-    this.androidJarHost = false,
   });
 
   final String pythonPath;
@@ -140,8 +139,9 @@ class ScriptRuntime implements ScriptSources {
 
   /// Overrides how a child is built, for tests that drive a fake host and for
   /// Android's in-process runtimes. Null means the real host for the requested
-  /// runtime. [kind] is `py` or `js`.
-  final SourceHost Function(String kind)? hostFactory;
+  /// runtime. [kind] is `py`, `js` or `jar`. A null return falls back to
+  /// [_buildHost], so a factory only has to answer for the kinds it overrides.
+  final SourceHost? Function(String kind)? hostFactory;
 
   /// A source file larger than this is not a source. Bounded so a URL that
   /// points at a video cannot fill the disk.
@@ -191,13 +191,11 @@ class ScriptRuntime implements ScriptSources {
   /// tests keep the old path and its assertions.
   final bool androidJsHost;
 
-  /// True when `csp_*` sites are served by the in-process Android jar host.
-  /// Desktop has no DexClassLoader, so such sites report "unsupported" there
-  /// instead of being mistaken for a broken local file.
-  final bool androidJarHost;
-
-  /// Whether a `csp_*` jar site can run at all.
-  bool get supportsJar => androidJarHost && hostFactory != null;
+  /// True when a `csp_*` jar site can run. The only source of truth is
+  /// [hostFactory]: on Android it returns the in-process [AndroidJarHost], on
+  /// desktop a [RemoteJarHost] bound to the compat host's RPC. `_buildHost`
+  /// has no jar fallback, so a null factory means no jar runtime anywhere.
+  bool get supportsJar => hostFactory != null;
 
   @override
   Future<TvBoxSource?> sourceFor({
