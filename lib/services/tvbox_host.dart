@@ -1228,9 +1228,35 @@ class TvBoxHost {
   }
 
   /// 启动整条链路。失败时抛 [TvBoxHostException] 并置 failed 状态。
+  ///
+  /// 一次启动只对应一个 emulator。设置页那一行没有防抖，连点两下就会起两个
+  /// emulator 抢同一个 AVD：第二个在 AVD 锁上直接失败，第一个变成没人引用
+  /// 的孤儿（既 stop 不到，也确认不了它是否起好了）。第二次点击挂在同一次
+  /// 启动上，两个调用拿到同一个结果。
   Future<void> start({
     void Function(String stage)? onStage,
     // 精简 AVD 首启实测 67s（本机），低端机留足余量，避免原版式的假死超时。
+    Duration bootTimeout = const Duration(seconds: 240),
+    Duration portTimeout = const Duration(seconds: 30),
+  }) {
+    final inFlight = _starting;
+    if (inFlight != null) return inFlight;
+    // 清空必须在赋值之后异步发生：`_start` 可能同步就抛（未安装），那时的
+    // 清空会先执行、再被 `??=` 写回一个已失败的 future，按钮就永久卡住了。
+    final run = _start(
+      onStage: onStage,
+      bootTimeout: bootTimeout,
+      portTimeout: portTimeout,
+    ).whenComplete(() => _starting = null);
+    _starting = run;
+    return run;
+  }
+
+  /// The start currently in flight, or null. Cleared by [start] when it ends.
+  Future<void>? _starting;
+
+  Future<void> _start({
+    void Function(String stage)? onStage,
     Duration bootTimeout = const Duration(seconds: 240),
     Duration portTimeout = const Duration(seconds: 30),
   }) async {
@@ -1309,10 +1335,10 @@ class TvBoxHost {
         throw const TvBoxHostException('兼容环境端口暂不可用（9978 未就绪）');
       }
 
-      // 7) scrcpy 投屏，作为「配置窗口」。失败不影响环境本身。
-      onStage?.call('正在打开源配置窗口…');
-      await _startScrcpy(env);
-
+      // 7) 后台宿主就绪即完成。这里刻意不拉 scrcpy 窗口：自动启动只要求
+      // 宿主在后台跑起来，弹窗必须由用户手动点「打开源配置窗口」触发。
+      // 唯一开窗入口是 openConfigWindow()，经 TvBoxController.openWindow()
+      // 暴露给那个手动按钮。
       _emit(TvBoxStatus(
         phase: TvBoxPhase.running,
         version: _readVersion(),

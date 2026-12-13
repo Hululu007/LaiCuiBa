@@ -80,7 +80,7 @@ void main() {
     expect(reply.status, 200);
     expect(reply.mime, 'application/json');
     expect(utf8.decode(reply.body), '{"ok":1}');
-    expect(reply.headers['X-Test'], 'yes');
+    expect(reply.headers['X-Test'], ['yes']);
   });
 
   test('Android js host is selected by kind, without node.exe', () async {

@@ -16,6 +16,7 @@ class _RecordingHost extends TvBoxHost {
   final bool startThrows;
   int startCalls = 0;
   int stopCalls = 0;
+  int openWindowCalls = 0;
   TvBoxStatus? _forcedStatus;
 
   @override
@@ -34,6 +35,11 @@ class _RecordingHost extends TvBoxHost {
   @override
   Future<void> stop() async {
     stopCalls++;
+  }
+
+  @override
+  Future<void> openConfigWindow() async {
+    openWindowCalls++;
   }
 
   /// 让 current.isReady 为真，模拟"环境正在运行"。
@@ -177,6 +183,8 @@ void main() {
       final didStart = await c.autostartIfEnabled(enabled: true);
       expect(didStart, isTrue);
       expect(host.startCalls, 1);
+      // 自动启动只拉后台宿主，绝不弹「源配置窗口」——那是手动入口的事。
+      expect(host.openWindowCalls, 0);
       expect(c.current.phase, TvBoxPhase.installed);
     });
 

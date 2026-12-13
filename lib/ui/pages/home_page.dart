@@ -89,6 +89,16 @@ class _HomePageState extends State<HomePage> {
   bool _loadingMore = false;
   bool _feedComplete = true;
 
+  /// Owns the page's scroll position so the page can ask, without waiting for
+  /// a gesture, whether the rails it painted actually made it scrollable.
+  final ScrollController _railScroll = ScrollController();
+
+  @override
+  void dispose() {
+    _railScroll.dispose();
+    super.dispose();
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -224,6 +234,9 @@ class _HomePageState extends State<HomePage> {
       // answered in full, so there is nothing left to append.
       _feedComplete = !store.hasScriptHome || !store.scriptFeedHasMore;
     });
+    // The first batch is on screen: if it did not fill the window, the wait for
+    // a scroll gesture that can never happen starts here.
+    _pullWhileShort(store, id);
   }
 
   /// Appends the next batch of categories when the page reaches the bottom.
@@ -231,30 +244,50 @@ class _HomePageState extends State<HomePage> {
   /// a fling cannot stack duplicate requests on the serial JNI worker.
   Future<void> _loadMore(AppStore store) async {
     if (_loadingMore || _feedComplete || !store.hasScriptHome) return;
+    final id = _askedId;
+    final site = _askedSite;
     setState(() => _loadingMore = true);
     try {
       final more = await store.scriptCatalogueMore();
-      if (!mounted) return;
+      // A source switch while this was in flight makes the batch someone
+      // else's rails. Appending them would mix two catalogues on the new page
+      // and then cache the mixture under the new source's key.
+      if (id == null || !_current(id, site)) return;
       if (more == null || more.sections.isEmpty) {
         setState(() => _feedComplete = true);
         return;
       }
       final merged = [...?_sections, ...more.sections];
-      final id = _askedId;
-      if (id != null) {
-        store.homeFeed.put(
-          HomeFeedCache.keyOf(id, _askedSite),
-          sections: merged,
-          siteName: _feedSite,
-        );
-      }
+      store.homeFeed.put(
+        HomeFeedCache.keyOf(id, site),
+        sections: merged,
+        siteName: _feedSite,
+      );
       setState(() {
         _sections = merged;
         _feedComplete = !store.scriptFeedHasMore;
       });
     } finally {
       if (mounted) setState(() => _loadingMore = false);
+      _pullWhileShort(store, id);
     }
+  }
+
+  /// A page shorter than the window cannot be scrolled, so there is no
+  /// `ScrollEndNotification` to ask for the next batch and the categories after
+  /// the first batch stay unreachable -- the case for a source whose first
+  /// batch mostly came back empty, or one with a single short rail. After every
+  /// paint that can change the page height, look at the view: while it has
+  /// nothing to scroll, keep pulling. [id] is the source the paint belongs to,
+  /// so a stale paint cannot drive the page that replaced it.
+  void _pullWhileShort(AppStore store, String? id) {
+    if (id == null || widget.inlineContent != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_railScroll.hasClients) return;
+      if (_askedId != id) return;
+      if (_railScroll.position.maxScrollExtent > 0) return;
+      _loadMore(store);
+    });
   }
 
   /// The active source's name, for the notices that name who did not answer.
@@ -355,6 +388,7 @@ class _HomePageState extends State<HomePage> {
           return false;
         },
         child: SingleChildScrollView(
+          controller: _railScroll,
           child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

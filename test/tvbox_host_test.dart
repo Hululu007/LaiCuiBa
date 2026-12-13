@@ -189,6 +189,7 @@ void main() {
       List<TvBoxStatus>? statuses,
       List<String>? capturedLogs,
       bool hostPackagePresent = true,
+      Future<void>? gate,
     }) {
       return TvBoxHost(
         paths: paths,
@@ -202,6 +203,8 @@ void main() {
         },
         adbRunner: (args, {environment}) async {
           adbCalls.add(args);
+          // 让第一次启动停在 boot 轮询里，好观察「启动还没结束」时的第二次点击。
+          if (gate != null) await gate;
           if (adbThrow != null && adbThrow(args.join(' '))) {
             throw const TvBoxHostException('adb 模拟失败');
           }
@@ -222,7 +225,7 @@ void main() {
       );
     }
 
-    test('完整链路依次执行 emulator→install→am start→forward→scrcpy', () async {
+    test('start 只后台拉起宿主，不弹源配置窗口', () async {
       final statuses = <TvBoxStatus>[];
       final host = makeHost(statuses: statuses);
       await host.start(onStage: stages.add);
@@ -231,10 +234,10 @@ void main() {
       expect(stages, contains('正在等待环境就绪…'));
       expect(stages, contains('正在安装兼容宿主…'));
       expect(stages, contains('正在连接片源中转…'));
-      // 2 个进程：emulator + scrcpy。
-      expect(launched.length, 2);
-      expect(launched[0], paths.emulatorExe);
-      expect(launched[1], paths.scrcpyExe);
+      // 只有 emulator 一个进程，不拉 scrcpy；开窗由 openConfigWindow 负责。
+      expect(launched.length, 1);
+      expect(launched.single, paths.emulatorExe);
+      expect(stages, isNot(contains('正在打开源配置窗口…')));
       // adb 调用序列含 install / am start / forward。
       final joined = adbCalls.map((c) => c.join(' ')).join('\n');
       expect(joined, contains('install -r'));
@@ -246,8 +249,37 @@ void main() {
       expect(statuses.last.phase, TvBoxPhase.running);
     });
 
-    test('首次启动装宿主并写入 apk 指纹', () async {
+    test('启动还没结束时再点一次，不会起第二个 emulator', () async {
+      final gate = Completer<void>();
+      final host = makeHost(gate: gate.future);
+
+      final first = host.start();
+      final second = host.start();
+      gate.complete();
+      await Future.wait(<Future<void>>[first, second]);
+
+      // 一个 AVD 只能有一个 emulator；第二个会被 AVD 锁顶掉，第一个则成了
+      // 没人引用的孤儿进程。两次点击必须挂在同一次启动上。
+      expect(launched.where((exe) => exe == paths.emulatorExe).length, 1);
+      expect(identical(first, second), isTrue);
+      expect(host.status.phase, TvBoxPhase.running);
+    });
+
+    test('启动同步失败之后还能再启动一次', () async {
+      // 未安装时 start 在第一个 await 之前就抛：清理动作必须排在赋值之后，
+      // 否则失败的 future 会一直留在 _starting 里，装上插件也点不动了。
+      root.deleteSync(recursive: true);
       final host = makeHost();
+      await expectLater(host.start(), throwsA(isA<TvBoxHostException>()));
+
+      _createFakeInstall(paths);
+      await host.start();
+
+      expect(host.status.phase, TvBoxPhase.running);
+      expect(launched.where((exe) => exe == paths.emulatorExe).length, 1);
+    });
+
+    test('首次启动装宿主并写入 apk 指纹', () async {      final host = makeHost();
       await host.start(onStage: stages.add);
 
       final joined = adbCalls.map((c) => c.join(' ')).join('\n');
@@ -321,15 +353,15 @@ void main() {
     test('运行中重开配置窗口只拉 scrcpy，不重走启动链路、不弹阶段', () async {
       final host = makeHost();
       await host.start(onStage: stages.add);
-      // start 后：emulator + scrcpy 两个进程，adb 若干。
-      expect(launched.length, 2);
+      // start 后只有 emulator；窗口要手动点「打开源配置窗口」才起。
+      expect(launched.length, 1);
       final adbAfterStart = adbCalls.length;
       final stagesAfterStart = stages.length;
 
       await host.openConfigWindow();
 
       // 只多起一个 scrcpy 进程，且不是 emulator。
-      expect(launched.length, 3);
+      expect(launched.length, 2);
       expect(launched.last, paths.scrcpyExe);
       // 没有任何新的 adb 调用（不重装宿主、不 am start、不 forward、不探活）。
       expect(adbCalls.length, adbAfterStart);
@@ -361,7 +393,8 @@ void main() {
     test('源配置窗口标题锁定为 LaiCuiBa TVBox - Source configuration', () async {
       final host = makeHost();
       await host.start();
-      // 第二个进程是 scrcpy，标题作为独立参数传入。
+      await host.openConfigWindow();
+      // 开窗后最后一个进程是 scrcpy，标题作为独立参数传入。
       final scrcpyArgs = launchedArgs.last;
       expect(scrcpyArgs, contains('--window-title'));
       final idx = scrcpyArgs.indexOf('--window-title');

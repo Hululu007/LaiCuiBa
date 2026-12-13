@@ -33,6 +33,8 @@ const tvboxPluginTitle = 'TVBox 环境插件';
 const tvboxPluginSubtitle = '请使用随 Windows 版本单独提供的环境插件 ZIP';
 const tvboxInstallTitle = '从文件安装环境插件';
 const tvboxInstallSubtitle = '可重新安装或升级，保留源配置与登录信息';
+/// 安装进行中才出现的取消行：1.6 GB 解压要几十秒到几分钟，没有出口只能干等。
+const tvboxCancelInstall = '取消安装';
 const tvboxAutostartTitle = '自动启动 TVBox 兼容环境';
 const tvboxStatusTitle = '兼容环境状态';
 const tvboxUninstall = '卸载环境插件';
@@ -147,6 +149,11 @@ class _TvBoxEnvRowsState extends State<TvBoxEnvRows> {
   bool _installing = false;
   String? _installProgress;
 
+  /// 已经点过「取消安装」。取消是协作式的：worker 要让出事件循环才看得到
+  /// 信号，一个 4 GB 的 system.img 写入期间可能几秒没反应，期间必须拦住
+  /// 重复点击，否则会连发多条 cancel。
+  bool _cancelling = false;
+
   /// 上一次安装结束的时刻。解压搬到后台 isolate 后不再卡帧，但卡顿期间
   /// 用户连点的指针事件会在恢复后成批投递；此时 [_installing] 已复位，
   /// 会立刻二次弹出文件框。用一个很短冷却窗吃掉这批积压点击。
@@ -173,11 +180,12 @@ class _TvBoxEnvRowsState extends State<TvBoxEnvRows> {
     try {
       final msg = await _c.install(
         onProgress: (done, total) {
-          if (!mounted) return;
+          // 已请求取消时不再让解压进度盖掉「正在取消安装…」。
+          if (!mounted || _cancelling) return;
           setState(() => _installProgress = '正在解压 $done/$total…');
         },
         onStage: (stage) {
-          if (!mounted) return;
+          if (!mounted || _cancelling) return;
           setState(() => _installProgress = stage);
         },
       );
@@ -189,16 +197,36 @@ class _TvBoxEnvRowsState extends State<TvBoxEnvRows> {
       if (mounted) {
         setState(() {
           _installing = false;
+          _cancelling = false;
           _installProgress = null;
         });
       }
     }
   }
 
+  /// 点「取消安装」：只置标志，安装自己的 finally 会收尾并给出结果文案。
+  void _cancelInstall() {
+    if (!_installing || _cancelling) return;
+    setState(() {
+      _cancelling = true;
+      // 进度文案可能每秒都在被解压进度覆盖，取消后由这里钉住，免得用户
+      // 以为点了没反应又要再点一次。
+      _installProgress = '正在取消安装…';
+    });
+    _c.cancelInstall();
+  }
+
   Future<void> _openWindow() async {
-    if (_c.current.isBusy) {
-      widget.onMessage('环境正在启动或停止，请稍候');
+    final phase = _c.current.phase;
+    if (phase == TvBoxPhase.stopping) {
+      widget.onMessage('环境正在停止，请稍候');
       return;
+    }
+    // 启动中（多见于开机自动启动）时点开窗不拒绝：openWindow 会挂在
+    // 那次 in-flight 启动上，等宿主就绪后自动开窗。先给一句反馈免得
+    // 用户以为点了没反应。
+    if (phase == TvBoxPhase.starting) {
+      widget.onMessage('环境正在启动，就绪后会自动打开配置窗口');
     }
     try {
       await _c.openWindow(onStage: (stage) {
@@ -266,6 +294,16 @@ class _TvBoxEnvRowsState extends State<TvBoxEnvRows> {
                     value: _installing ? '安装中' : null,
                     onTap: _installing ? null : _install,
                   ),
+                  // 安装期间唯一的出口：1.6 GB 解压 + 校验要几分钟，此前
+                  // 只能等（点安装行也没反应），用户会以为卡住。
+                  if (_installing) ...[
+                    const _Divider(),
+                    _BareRow(
+                      title: tvboxCancelInstall,
+                      subtitle: _cancelling ? '正在释放在用文件…' : null,
+                      onTap: _cancelling ? null : _cancelInstall,
+                    ),
+                  ],
                   // 未安装时开关与状态行都是死操作/无意义信息，一并隐藏；
                   // 只有装了插件才显示这两个行。
                   if (installed) ...[

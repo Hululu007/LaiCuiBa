@@ -156,7 +156,7 @@ class LocalProxyServer {
     int status,
     String mime,
     Object body, {
-    Map<String, String> headers = const {},
+    Map<String, List<String>> headers = const {},
   }) async {
     final response = request.response;
     response.statusCode = status;
@@ -167,7 +167,10 @@ class LocalProxyServer {
     for (final entry in headers.entries) {
       // Framing headers describe the child's transfer, not ours.
       if (_skipHeader(entry.key)) continue;
+      if (entry.value.isEmpty) continue;
       try {
+        // A list keeps repeated headers repeated (`set-cookie` must not be
+        // comma-joined); a single value is the same call with one element.
         response.headers.set(entry.key, entry.value);
       } on Object {
         // A header the response refuses (a bad name, a duplicate) is not worth

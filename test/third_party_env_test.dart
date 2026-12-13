@@ -1,9 +1,11 @@
-import 'package:flutter/cupertino.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/main.dart';
+import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/services/tvbox_controller.dart'
     show TvBoxController, tvboxAutostartKey;
@@ -138,6 +140,59 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('打开源配置窗口'), findsOneWidget);
     expect(find.text('停止 TVBox 兼容环境'), findsOneWidget);
+  });
+
+  testWidgets('安装期间出现取消行，点了走协作式取消', (tester) async {
+    tester.view.physicalSize = const Size(1344, 850);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    final host = _CancelHost();
+    final controller = TvBoxController(
+      host: host,
+      zipOpener: () async => 'fake.zip',
+    );
+    final messages = <String>[];
+    await tester.pumpWidget(
+      StoreScope(
+        store: store,
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TvBoxEnvRows(
+                onMessage: messages.add,
+                controller: controller,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // 没在安装时不该有取消行——那是无处可点的死操作。
+    expect(find.text(tvboxCancelInstall), findsNothing);
+
+    await tester.tap(find.text(tvboxInstallTitle));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(tvboxCancelInstall), findsOneWidget);
+    expect(find.text('正在解压 1/100…'), findsOneWidget);
+
+    await tester.tap(find.text(tvboxCancelInstall));
+    await tester.pump();
+    // 取消信号已发出，等 worker 自己收尾；期间文案被钉住，不被进度覆盖。
+    expect(host.cancelRequests, 1);
+    expect(find.text('正在取消安装…'), findsOneWidget);
+    expect(find.text('正在释放在用文件…'), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(messages, ['已取消安装']);
+    expect(find.text(tvboxCancelInstall), findsNothing);
+    expect(find.text('安装中'), findsNothing);
   });
 
   test('详情页状态行只映射运行态，装了没启动显示未启动', () {
@@ -298,21 +353,44 @@ void main() {
       expect(fake.started, 0);
     });
 
-    test('非运行中走完整 start，不重开窗口', () async {
+    test('非运行中先后台 start 再开窗，手动点击必有窗口', () async {
       final fake = _WindowHost(phase: TvBoxPhase.installed);
       final controller = TvBoxController(host: fake);
       await controller.openWindow();
-      expect(fake.opened, 0);
       expect(fake.started, 1);
+      expect(fake.opened, 1);
+    });
+
+    test('启动中点击开窗：挂在 in-flight 启动上，就绪后才开窗', () async {
+      final gate = Completer<void>();
+      // 模拟自动启动正在进行：start 返回一个尚未完成的 future。
+      final fake = _WindowHost(phase: TvBoxPhase.starting, startGate: gate.future);
+      final controller = TvBoxController(host: fake);
+
+      var finished = false;
+      final opening = controller.openWindow().whenComplete(() => finished = true);
+      await Future<void>.delayed(Duration.zero);
+      // 启动还没就绪，不能提前开窗，也不能把这次点击丢掉。
+      expect(fake.started, 1);
+      expect(fake.opened, 0);
+      expect(finished, isFalse);
+
+      gate.complete();
+      await opening;
+      // 启动完成后紧接着开窗——一次点击完成复合入口的全部语义。
+      expect(fake.opened, 1);
+      expect(finished, isTrue);
     });
   });
 }
 
 /// 记录 openConfigWindow / start 调用次数与可控 phase 的宿主桩。
 class _WindowHost extends TvBoxHost {
-  _WindowHost({required this.phase});
+  _WindowHost({required this.phase, this.startGate});
 
   final TvBoxPhase phase;
+  /// 非空时 start() 会挂在这里，用来模拟「已有启动正在进行中」。
+  final Future<void>? startGate;
   int opened = 0;
   int started = 0;
 
@@ -331,6 +409,7 @@ class _WindowHost extends TvBoxHost {
     Duration portTimeout = const Duration(seconds: 30),
   }) async {
     started++;
+    if (startGate != null) await startGate;
   }
 }
 
@@ -351,5 +430,39 @@ class _ProgressHost extends TvBoxHost {
       onProgress?.call(i, 3);
     }
     return const TvBoxManifest(version: '1.0.0', files: []);
+  }
+}
+
+/// 安装会一直挂着、直到 cancelInstall() 被调用的宿主桩。
+///
+/// 真实链路是「置标志 → 后台 isolate 轮询发现 → 自己收尾」，桩里把它压缩成
+/// 一个 Completer：UI 侧只需要验证取消入口存在、点了会发出唯一一条取消。
+class _CancelHost extends TvBoxHost {
+  final Completer<void> _cancelled = Completer<void>();
+  int cancelRequests = 0;
+
+  @override
+  TvBoxStatus probeInstalled() =>
+      const TvBoxStatus(phase: TvBoxPhase.notInstalled);
+
+  @override
+  void cancelInstall() {
+    cancelRequests++;
+    if (!_cancelled.isCompleted) _cancelled.complete();
+  }
+
+  @override
+  Future<TvBoxManifest> installFromZip(
+    String zipPath, {
+    void Function(int done, int total)? onProgress,
+    void Function(String stage)? onStage,
+    bool Function()? isCancelled,
+  }) async {
+    onProgress?.call(1, 100);
+    await _cancelled.future;
+    // 给「正在取消安装…」一个可观察的窗口，也模拟 worker 收尾要花的时间。
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    onProgress?.call(2, 100);
+    throw const TvBoxInstallCancelled();
   }
 }

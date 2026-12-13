@@ -97,14 +97,25 @@ class TvBoxController {
     }
   }
 
+  /// 取消正在进行的安装。
+  ///
+  /// 只是置一个标志位，真正的收尾由 [TvBoxHost.installFromZip] 的轮询发现后
+  /// 转成协作式退出（后台 isolate 自己关 ZIP 句柄、删暂存），所以这个方法
+  /// 立刻返回、不抛异常。安装未在进行时调用无副作用。
+  void cancelInstall() => host.cancelInstall();
+
   /// 启动环境。返回阶段提示流由 [onStage] 给出；失败抛 TvBoxHostException。
   Future<void> start({void Function(String)? onStage}) => host.start(onStage: onStage);
 
-  /// 「打开源配置窗口」入口：环境已在运行时只重拉配置窗口，不重走启动链路；
-  /// 未运行则走完整 [start()]。[onStage] 只在真正启动时有阶段提示。
-  Future<void> openWindow({void Function(String)? onStage}) {
-    if (current.isReady) return host.openConfigWindow();
-    return start(onStage: onStage);
+  /// 「打开源配置窗口」入口——这是唯一会弹出配置窗口的手动操作。
+  ///
+  /// 环境已在运行时只重拉配置窗口，不重走启动链路；未运行则先在后台
+  /// 拉起宿主（start 不弹窗），再开窗。自动启动走 [autostartIfEnabled]，
+  /// 只调 [start]，不会经过这里，所以后台启动不会弹出任何窗口。
+  /// [onStage] 只在真正启动宿主时有阶段提示。
+  Future<void> openWindow({void Function(String)? onStage}) async {
+    if (!current.isReady) await start(onStage: onStage);
+    return host.openConfigWindow();
   }
 
   /// 停止环境。

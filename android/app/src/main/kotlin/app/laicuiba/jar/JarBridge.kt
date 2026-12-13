@@ -304,7 +304,16 @@ object JarBridge {
         }
     }
 
-    /** `com.github.catvod.spider.Proxy.proxy(Map)` is the jar's localProxy. */
+    /**
+     * `com.github.catvod.spider.Proxy.proxy(Map)` is the jar's localProxy.
+     *
+     * Every loaded jar that has one is kept, not just the last one asked for:
+     * FongMi's `JarLoader.proxy` asks `recent` first and then every other jar's
+     * Proxy before calling the request a failure, because a config can carry
+     * several jars whose proxies each handle their own parameters. With one
+     * slot, a proxy request that belongs to the other jar failed outright once
+     * `recentJar` had been taken over by another site.
+     */
     private fun proxyMethod(jar: String): Method? {
         val key = loaderKey(jar)
         proxyMethods[key]?.let { return it }
@@ -319,22 +328,45 @@ object JarBridge {
         }
     }
 
-    @Suppress("UNCHECKED_CAST")
     private fun proxy(params: Map<String, String>, jar: String): Map<String, Any> {
-        val target = jar.ifEmpty { recentJar }
-        val method = if (target.isEmpty()) null else proxyMethod(target)
-        val result = if (method == null) {
-            null
-        } else {
-            try {
+        val preferred = jar.ifEmpty { recentJar }
+        val preferredKey = if (preferred.isEmpty()) "" else loaderKey(preferred)
+        var failure: Throwable? = null
+
+        // One jar's answer, or null when it declined: either it has no Proxy
+        // class, or its proxy threw for parameters it does not own. A jar's
+        // proxy is a dispatcher, so FongMi logs the failure and tries the next
+        // jar instead of failing the request. `failure` keeps the last one, so
+        // when nobody answers the caller still sees why.
+        fun ask(method: Method?, key: String): Array<*>? {
+            if (method == null) return null
+            return try {
                 method.invoke(null, params) as? Array<*>
-            } catch (e: InvocationTargetException) {
-                val cause = e.cause
-                if (cause is Exception) throw cause
-                throw e
+            } catch (e: Throwable) {
+                val missing = RuntimeModule.MissingException.find(e)
+                if (missing != null) throw missing
+                android.util.Log.w("LcbJarBridge", "proxy declined by $key", e)
+                failure = e
+                null
             }
         }
-        if (result == null || result.size < 3) throw IllegalStateException("代理没有返回有效结果")
+
+        var result = if (preferred.isEmpty()) null else ask(proxyMethod(preferred), preferredKey)
+        if (result == null) {
+            for ((key, method) in proxyMethods) {
+                if (key == preferredKey) continue
+                result = ask(method, key)
+                if (result != null) break
+            }
+        }
+        if (result == null || result.size < 3) {
+            val cause = failure
+            throw if (cause == null) {
+                IllegalStateException("代理没有返回有效结果")
+            } else {
+                IllegalStateException("代理没有返回有效结果", cause)
+            }
+        }
         val status = (result[0] as? Number)?.toInt() ?: 200
         val mime = result[1]?.toString() ?: "application/octet-stream"
         val body = when (val raw = result[2]) {
@@ -348,8 +380,12 @@ object JarBridge {
             "mime" to mime,
             "body" to Base64.encodeToString(body, Base64.NO_WRAP),
         )
+        // catvod's proxies return `Map<String, List<String>>` as often as
+        // `Map<String, String>` (FongMi wraps whatever it gets into JSON). Pass
+        // the map through as it is: a blind cast to Map<String, String> erased
+        // the list-ness and Dart re-stringified `set-cookie` as "[a, b]".
         if (result.size > 3 && result[3] is Map<*, *>) {
-            out["headers"] = result[3] as Map<String, String>
+            out["headers"] = result[3] as Map<*, *>
         }
         return out
     }

@@ -113,7 +113,7 @@ void main() {
     final reply = await host.proxy({'do': 'test'});
     expect(reply.status, 200);
     expect(utf8.decode(reply.body), '{"ok":1}');
-    expect(reply.headers['X-Test'], 'yes');
+    expect(reply.headers['X-Test'], ['yes']);
   });
 
   test('ScriptRuntime routes csp_ sites to a jar host', () async {
