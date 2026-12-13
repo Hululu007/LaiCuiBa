@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
 
 import 'site_parser.dart';
@@ -88,54 +88,64 @@ Future<ZipScanResult> scanZipConfigs(String zipPath) async {
     );
   }
 
-  final Archive archive;
+  // Streamed like the import itself: the scan runs on every package the user
+  // opens, and reading a few hundred megabytes of jars and covers into RAM
+  // just to list a handful of json configs is what made big packs crash. The
+  // handle is closed on every path out -- Windows keeps a locked ZIP
+  // unreplaceable until it is released.
+  final input = InputFileStream(zipPath);
   try {
-    archive = ZipDecoder().decodeBytes(await file.readAsBytes());
-  } on Object {
-    return ZipScanResult(
-      configs: const [],
-      totalFiles: 0,
-      dependencyCount: 0,
-      error: '不是有效的 ZIP：${p.basename(zipPath)}',
-    );
-  }
+    final Archive archive;
+    try {
+      archive = ZipDecoder().decodeStream(input);
+    } on Object {
+      return ZipScanResult(
+        configs: const [],
+        totalFiles: 0,
+        dependencyCount: 0,
+        error: '不是有效的 ZIP：${p.basename(zipPath)}',
+      );
+    }
 
-  final configs = <ZipConfigEntry>[];
-  var total = 0;
-  for (final entry in archive) {
-    if (!entry.isFile) continue;
-    total++;
-    final name = entry.name.replaceAll('\\', '/');
-    if (!name.toLowerCase().endsWith('.json')) continue;
-    // Strip a possible UTF-8 BOM before decoding, matching importPaths.
-    final bytes = entry.content;
-    final text = _decode(bytes);
-    final parsed = parseConfig(text);
-    if (!parsed.ok || parsed.sites.isEmpty) continue;
-    configs.add(
-      ZipConfigEntry(
-        path: name,
-        label: _configLabel(name),
-        siteCount: parsed.sites.length,
-        spider: parsed.spider,
-        lives: parsed.lives,
-      ),
-    );
-  }
+    final configs = <ZipConfigEntry>[];
+    var total = 0;
+    for (final entry in archive) {
+      if (!entry.isFile) continue;
+      total++;
+      final name = entry.name.replaceAll('\\', '/');
+      if (!name.toLowerCase().endsWith('.json')) continue;
+      // Strip a possible UTF-8 BOM before decoding, matching importPaths.
+      final bytes = entry.content;
+      final text = _decode(bytes);
+      final parsed = parseConfig(text);
+      if (!parsed.ok || parsed.sites.isEmpty) continue;
+      configs.add(
+        ZipConfigEntry(
+          path: name,
+          label: _configLabel(name),
+          siteCount: parsed.sites.length,
+          spider: parsed.spider,
+          lives: parsed.lives,
+        ),
+      );
+    }
 
-  if (configs.isEmpty) {
+    if (configs.isEmpty) {
+      return ZipScanResult(
+        configs: const [],
+        totalFiles: total,
+        dependencyCount: total,
+        error: '包里没有找到可导入的配置（含站点的 json）',
+      );
+    }
     return ZipScanResult(
-      configs: const [],
+      configs: configs,
       totalFiles: total,
-      dependencyCount: total,
-      error: '包里没有找到可导入的配置（含站点的 json）',
+      dependencyCount: total - configs.length,
     );
+  } finally {
+    input.close();
   }
-  return ZipScanResult(
-    configs: configs,
-    totalFiles: total,
-    dependencyCount: total - configs.length,
-  );
 }
 
 /// Renders `tvbox/tvbox.json` as `tvbox · tvbox`: the first path segment is

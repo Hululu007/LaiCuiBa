@@ -694,7 +694,9 @@ class _ShellState extends State<Shell> {
     String? url;
     if (eps.isNotEmpty) {
       final i = (episodeIndex ?? 0).clamp(0, eps.length - 1);
-      url = eps[i].url;
+      // This branch hands the address straight to the player without a
+      // PlayTarget, so the IDNA fix has to happen here too.
+      url = PlayTarget.normalizePlayUrl(eps[i].url);
     }
     // 直播频道的 id 就是 `<平台>_rid:<房间号>`，detail 会把它写进 play_url。
     // 它既不是地址，也没有可续播的时间轴，播放页要按直播显示。

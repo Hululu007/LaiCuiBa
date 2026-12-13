@@ -26,6 +26,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
@@ -47,6 +48,35 @@ object JarBridge {
     private val loaders = ConcurrentHashMap<String, DexClassLoader>()
     private val spiders = ConcurrentHashMap<String, Spider>()
     private val proxyMethods = ConcurrentHashMap<String, Method>()
+
+    /**
+     * One in-flight initialization per spider key, joined by every later caller.
+     *
+     * `future.get(22s)` alone used to be the whole contract: on timeout the
+     * caller got an error while the task kept occupying [initWorker], so the
+     * user's retry queued behind it and repeated the jar download instead of
+     * continuing the one already running. Now a retry joins this entry -- it
+     * either gets the finished spider or keeps waiting on the same download --
+     * and a genuine failure removes its own entry so the next tap starts over.
+     */
+    private class JarInit {
+        lateinit var future: Future<Spider>
+    }
+
+    private val inits = ConcurrentHashMap<String, JarInit>()
+
+    /**
+     * One monitor per jar (md5 of its address) instead of one global lock.
+     *
+     * Resolving a jar is slow: a 32 MB download, `Path.setReadOnly`, the dex
+     * build and the jar's own `Init.init`. Held on `this`, that serialized
+     * every other jar's spider construction and every proxy request behind it;
+     * per-jar it only serializes work on the *same* jar, which is all the
+     * duplicate-dex protection ever needed.
+     */
+    private val jarLocks = ConcurrentHashMap<String, Any>()
+
+    private fun lockFor(loaderKey: String): Any = jarLocks.computeIfAbsent(loaderKey) { Any() }
 
     /**
      * A real in-memory cookie jar for the spiders, mirroring catvod's own
@@ -169,7 +199,7 @@ object JarBridge {
     private fun loader(jar: String): DexClassLoader {
         val key = loaderKey(jar)
         loaders[key]?.let { return it }
-        synchronized(this) {
+        synchronized(lockFor(key)) {
             loaders[key]?.let { return it }
             val ctx = context ?: error("Jar host has no Android Context")
             val parts = jar.split(";md5;")
@@ -232,11 +262,34 @@ object JarBridge {
     private fun spider(key: String, jar: String, api: String, ext: String): Spider {
         recentJar = jar
         spiders[key]?.let { return it }
-        val future = initWorker.submit<Spider> { createSpider(key, jar, api, ext) }
+        // Join the initialization already running for this key instead of
+        // queueing a second one on the single init worker. The task is never
+        // interrupted on timeout: an interrupted Download leaves a truncated
+        // jar in Path.jar(), and a jar's Init.init ignores interrupts anyway.
+        // Joining is what stops retries from multiplying the work.
+        var entry = inits[key]
+        if (entry == null) {
+            val self = JarInit()
+            self.future = initWorker.submit<Spider> {
+                try {
+                    createSpider(key, jar, api, ext)
+                } catch (t: Throwable) {
+                    // Identity-checked so a slower, older attempt can never
+                    // drop an entry that already belongs to a newer one.
+                    inits.remove(key, self)
+                    throw t
+                }
+            }
+            entry = inits.putIfAbsent(key, self) ?: self
+        }
         return try {
-            future.get(WORKER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            entry.future.get(WORKER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         } catch (e: TimeoutException) {
-            throw IllegalStateException("jar 初始化超时（${WORKER_TIMEOUT_SECONDS}s）", e)
+            throw IllegalStateException(
+                "jar 初始化超过 ${WORKER_TIMEOUT_SECONDS}s 仍未完成（首次使用要下载 jar）；" +
+                    "稍后重试会接着这次初始化继续等，不会重复下载",
+                e,
+            )
         } catch (e: ExecutionException) {
             val cause = e.cause ?: e
             if (cause is Exception) throw cause
@@ -250,7 +303,10 @@ object JarBridge {
 
     /** Runs only on [initWorker], so shared native helpers are unpacked once at a time. */
     private fun createSpider(key: String, jar: String, api: String, ext: String): Spider {
-        synchronized(this) {
+        // Same per-jar monitor as [loader]: mark read-only + dex + the jar's own
+        // Init.init must not overlap with another thread resolving that jar,
+        // while construction of a *different* jar is free to proceed.
+        synchronized(lockFor(loaderKey(jar))) {
             spiders[key]?.let { return it }
             val ctx = context ?: error("Jar host has no Android Context")
             val className = if (api.startsWith("csp_")) api.substring(4) else api
@@ -572,7 +628,12 @@ object JarBridge {
                 proxy(params, request.optString("jar"))
             }
             "release" -> reply {
-                spiders.remove(request.optString("key"))?.close()
+                val key = request.optString("key")
+                spiders.remove(key)?.close()
+                // Drop the init entry too: it may already hold a completed
+                // future, and joining it on the next call would hand back the
+                // spider we just closed.
+                inits.remove(key)
                 null
             }
             "stop" -> reply {
@@ -582,6 +643,7 @@ object JarBridge {
                 // references is the best we can do until the process restarts.
                 proxyMethods.clear()
                 loaders.clear()
+                inits.clear()
                 recentJar = ""
                 null
             }

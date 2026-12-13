@@ -87,6 +87,34 @@ void main() {
     });
   });
 
+  test('扫描与解压都不留住 ZIP 句柄，同一路径可立刻覆盖', () async {
+    // Streaming replaces readAsBytes, which is easy to get wrong: a stream left
+    // open locks the ZIP on Windows, so re-downloading to the same path fails
+    // until the app exits. Overwriting that very path proves it was released.
+    final zip = await makeZip({'pkg/a.json': configWithDeps}, 'pkg.zip');
+    expect((await scanZipConfigs(zip.path)).configs.length, 1);
+
+    final unpack = await Directory.systemTemp.createTemp('zip_pkg_out_');
+    addTearDown(() {
+      try {
+        unpack.deleteSync(recursive: true);
+      } on Object {
+        // Temp dir on Windows; a leftover costs nothing.
+      }
+    });
+    final imported = await importZipConfigs(
+      zip.path,
+      ['pkg/a.json'],
+      packageName: 'pkg',
+      unpackTo: unpack,
+    );
+    expect(imported.count, 2); // 一份配置 + 它拆出来的一个直播源
+
+    await zip.writeAsBytes(utf8.encode('not a zip'), flush: true);
+    final rescan = await scanZipConfigs(zip.path);
+    expect(rescan.ok, isFalse);
+  });
+
   group('importZipConfigs', () {
     test('解压保结构、固化相对路径、按包名分组、拆直播', () async {
       final zip = await makeZip({

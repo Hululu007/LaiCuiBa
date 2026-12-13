@@ -406,34 +406,50 @@ class ScriptRuntime implements ScriptSources {
   }
 
   Future<SourceHost?> _startHost(String kind) async {
-    LocalProxyServer? server;
-    SourceHost? host;
+    final host = hostFactory?.call(kind) ?? _buildHost(kind);
+    if (host == null) {
+      final runtime = kind == 'js' ? 'Node' : kind == 'jar' ? 'jar' : 'Python';
+      _lastError = '没有可用的 $runtime 运行时';
+      _failedAt[kind] = DateTime.now();
+      _starting.remove(kind);
+      return null;
+    }
+    LocalProxyServer? ownServer;
     try {
-      host = hostFactory?.call(kind) ?? _buildHost(kind);
-      if (host == null) {
-        final runtime = kind == 'js' ? 'Node' : kind == 'jar' ? 'jar' : 'Python';
-        _lastError = '没有可用的 $runtime 运行时';
-        _failedAt[kind] = DateTime.now();
-        _starting.remove(kind);
-        return null;
+      // One listener serves every runtime. It routes /proxy through
+      // [_activeHost], which is shared, so a second runtime needs no port of
+      // its own -- and starting one used to overwrite [_server], leaving the
+      // previous listener bound and unreachable: nothing stopped it until the
+      // process exited, and `port` reported 0 while a host was still running.
+      final running = _server;
+      final LocalProxyServer server;
+      if (running != null && running.isRunning) {
+        server = running;
+      } else {
+        ownServer = LocalProxyServer(hostProvider: () => _activeHost ?? host);
+        // The listener must be up before the host is told its port; a source
+        // that caches `getProxyUrl()` during `init` would otherwise keep a dead
+        // one.
+        await ownServer.start();
+        _server = ownServer;
+        server = ownServer;
       }
-      final created = host;
-      // The listener must be up before the host is told its port; a source that
-      // caches `getProxyUrl()` during `init` would otherwise keep a dead one.
-      server = LocalProxyServer(hostProvider: () => _activeHost ?? created);
-      final port = await server.start();
-      _server = server;
-      _hosts[kind] = created;
-      await created.start(dartPort: port);
+      _hosts[kind] = host;
+      await host.start(dartPort: server.port);
       _failedAt.remove(kind);
-      return created;
+      return host;
     } on Object catch (e) {
       _lastError = '$e';
       _failedAt[kind] = DateTime.now();
       _hosts.remove(kind);
-      await host?.stop();
-      await server?.stop();
-      if (identical(_server, server)) _server = null;
+      await host.stop();
+      // Only a listener this call opened is closed here: a failure of the
+      // second runtime must not take the first runtime's proxy down with it.
+      final own = ownServer;
+      if (own != null) {
+        await own.stop();
+        if (identical(_server, own)) _server = null;
+      }
       _starting.remove(kind);
       return null;
     }

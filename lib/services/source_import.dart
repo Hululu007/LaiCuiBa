@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/models.dart';
@@ -125,29 +125,42 @@ Future<ImportOutcome> importZip(
   // Validate before touching the disk: a truncated download or an HTML error
   // page saved as `.zip` used to reach `deleteSync` first, taking the package
   // already imported under the same name down with it.
+  //
+  // Read the archive through a file stream, never `readAsBytes`: market
+  // packages carry jars and cover images and run to hundreds of megabytes, and
+  // the whole file in RAM on top of the file being written is what took the
+  // app down on a large pack. Entries are read one at a time instead. The
+  // stream holds the file open, so it is closed on every path out of here --
+  // Windows keeps a locked ZIP unreplaceable until the handle goes away.
+  final input = InputFileStream(zipPath);
   final Archive archive;
   try {
-    archive = ZipDecoder().decodeBytes(await file.readAsBytes());
+    archive = ZipDecoder().decodeStream(input);
   } on Object {
+    input.close();
     final outcome = ImportOutcome()
       ..skipped.add('不是有效的 ZIP：${_baseName(zipPath)}');
     return outcome;
   }
 
-  final bool wrote;
   try {
-    wrote = _unpackArchive(archive, target);
-  } on Object {
-    final outcome = ImportOutcome()
-      ..skipped.add('解压失败：${_baseName(zipPath)}');
-    return outcome;
-  }
-  if (!wrote) {
-    // The previous package is still in place; importing it again would only
-    // duplicate its sources.
-    final outcome = ImportOutcome()
-      ..skipped.add('ZIP 里没有可导入的文件：${_baseName(zipPath)}');
-    return outcome;
+    final bool wrote;
+    try {
+      wrote = _unpackArchive(archive, target);
+    } on Object {
+      final outcome = ImportOutcome()
+        ..skipped.add('解压失败：${_baseName(zipPath)}');
+      return outcome;
+    }
+    if (!wrote) {
+      // The previous package is still in place; importing it again would only
+      // duplicate its sources.
+      final outcome = ImportOutcome()
+        ..skipped.add('ZIP 里没有可导入的文件：${_baseName(zipPath)}');
+      return outcome;
+    }
+  } finally {
+    input.close();
   }
   return importDirectory(target.path, scriptDir: scriptDir);
 }
@@ -185,76 +198,91 @@ Future<ImportOutcome> importZipConfigs(
   // Validate before touching the disk: a truncated download or an HTML error
   // page saved as `.zip` used to reach `deleteSync` first, taking the package
   // already imported under the same name down with it.
-  final Archive archive;
+  //
+  // Streamed, not `readAsBytes`: a market pack's jars and covers make the
+  // archive far larger than the extracted configs, and holding all of it in
+  // RAM exhausted memory on big packs. The stream locks the file on Windows,
+  // so every exit from here goes through the `finally` that closes it.
+  final input = InputFileStream(zipPath);
   try {
-    archive = ZipDecoder().decodeBytes(await file.readAsBytes());
-  } on Object {
-    outcome.skipped.add('不是有效的 ZIP：${_baseName(zipPath)}');
-    return outcome;
-  }
-
-  // Unpack into a staging area beside `imported/` and swap it in only after
-  // every file landed. The previous package is either left exactly as it was
-  // or replaced as a whole — never deleted up front and then half-written.
-  // A rename moves no data, so the extra step costs one directory operation,
-  // not a second copy of the package.
-  final bool wrote;
-  try {
-    wrote = _unpackArchive(archive, target);
-  } on Object {
-    outcome.skipped.add('解压失败：${_baseName(zipPath)}');
-    return outcome;
-  }
-  if (!wrote) {
-    outcome.skipped.add('ZIP 里没有文件：${_baseName(zipPath)}');
-    return outcome;
-  }
-
-  final selected = selectedPaths.map((s) => s.replaceAll('\\', '/')).toSet();
-  for (final path in selected) {
-    // Only extract entries that were actually in the archive, so a forged
-    // selection path cannot point the source at an arbitrary local file.
-    if (!archive.any((e) => e.isFile && e.name.replaceAll('\\', '/') == path)) {
-      continue;
+    final Archive archive;
+    try {
+      archive = ZipDecoder().decodeStream(input);
+    } on Object {
+      outcome.skipped.add('不是有效的 ZIP：${_baseName(zipPath)}');
+      return outcome;
     }
-    final configFile = File(
-      '${target.path}${Platform.pathSeparator}'
-      '${path.replaceAll('/', Platform.pathSeparator)}',
-    );
-    if (!configFile.existsSync()) continue;
-    final parsed = parseConfig(await _readText(configFile));
-    if (!parsed.ok || parsed.sites.isEmpty) continue;
+    // Entry names only -- listing them reads no content, and the membership
+    // test below has to keep working after the stream is closed.
+    final archiveFiles = <String>{
+      for (final entry in archive)
+        if (entry.isFile) entry.name.replaceAll('\\', '/'),
+    };
 
-    final configDir = configFile.parent.path;
-    final parentId = _newId(outcome);
-    final name = _configDisplayName(path);
-    outcome.sources.add(
-      SourceInfo(
-        id: parentId,
-        type: parsed.isPureCms ? 'cms' : 'tvbox',
-        name: name,
-        url: configFile.path,
-        spider: _jarAddress(_absolutize(parsed.spider, configDir)),
-        sites: [
-          for (final site in parsed.sites)
-            site.copyWith(
-              api: _absolutize(site.api, configDir),
-              ext: _absolutize(site.ext, configDir),
-            ),
-        ],
-        homeSite: parsed.sites.first.key,
-        groupName: packageName.trim(),
-      ),
-    );
-    outcome.sources.addAll(
-      liveSourcesFrom(
-        parsed.lives,
-        parentId: parentId,
-        parentName: packageName.trim(),
-      ),
-    );
+    // Unpack into a staging area beside `imported/` and swap it in only after
+    // every file landed. The previous package is either left exactly as it was
+    // or replaced as a whole — never deleted up front and then half-written.
+    // A rename moves no data, so the extra step costs one directory operation,
+    // not a second copy of the package.
+    final bool wrote;
+    try {
+      wrote = _unpackArchive(archive, target);
+    } on Object {
+      outcome.skipped.add('解压失败：${_baseName(zipPath)}');
+      return outcome;
+    }
+    if (!wrote) {
+      outcome.skipped.add('ZIP 里没有文件：${_baseName(zipPath)}');
+      return outcome;
+    }
+    input.close();
+
+    final selected = selectedPaths.map((s) => s.replaceAll('\\', '/')).toSet();
+    for (final path in selected) {
+      // Only extract entries that were actually in the archive, so a forged
+      // selection path cannot point the source at an arbitrary local file.
+      if (!archiveFiles.contains(path)) continue;
+      final configFile = File(
+        '${target.path}${Platform.pathSeparator}'
+        '${path.replaceAll('/', Platform.pathSeparator)}',
+      );
+      if (!configFile.existsSync()) continue;
+      final parsed = parseConfig(await _readText(configFile));
+      if (!parsed.ok || parsed.sites.isEmpty) continue;
+
+      final configDir = configFile.parent.path;
+      final parentId = _newId(outcome);
+      final name = _configDisplayName(path);
+      outcome.sources.add(
+        SourceInfo(
+          id: parentId,
+          type: parsed.isPureCms ? 'cms' : 'tvbox',
+          name: name,
+          url: configFile.path,
+          spider: _jarAddress(_absolutize(parsed.spider, configDir)),
+          sites: [
+            for (final site in parsed.sites)
+              site.copyWith(
+                api: _absolutize(site.api, configDir),
+                ext: _absolutize(site.ext, configDir),
+              ),
+          ],
+          homeSite: parsed.sites.first.key,
+          groupName: packageName.trim(),
+        ),
+      );
+      outcome.sources.addAll(
+        liveSourcesFrom(
+          parsed.lives,
+          parentId: parentId,
+          parentName: packageName.trim(),
+        ),
+      );
+    }
+    return outcome;
+  } finally {
+    input.close();
   }
-  return outcome;
 }
 
 /// Resolves a config-relative address (`./lib/x.js`) against the directory the

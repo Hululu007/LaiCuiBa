@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'idna_host.dart' show normalizeUriHost;
+
 /// What the player needs to open one episode: the URL and whatever headers the
 /// source requires alongside it.
 ///
@@ -8,10 +10,35 @@ import 'dart:convert';
 /// resolving them separately would either open the player twice or play the
 /// first second without the header the CDN wants.
 class PlayTarget {
-  const PlayTarget({required this.url, this.headers = const {}});
+  PlayTarget({required String url, this.headers = const {}})
+    : url = normalizePlayUrl(url);
 
   final String url;
   final Map<String, String> headers;
+
+  /// Returns [raw] with a Chinese (percent-encoded) host turned into IDNA
+  /// punycode, and byte-for-byte identical otherwise.
+  ///
+  /// A playback address comes straight out of a source's answer, and Dart's
+  /// [Uri] keeps a non-ASCII host as `%E9%A5%AD...`; the socket layer reads that
+  /// `%` as an IPv6 zone id and refuses to connect, so the episode silently
+  /// fails even though the same host works for covers and configs. Every
+  /// `PlayTarget` is built here, which makes this the one place the player's
+  /// addresses pass through.
+  ///
+  /// Only the host is rewritten, and only when it needs it: `Uri.toString()`
+  /// re-serialises the whole URL, and a CDN's path/query signature must stay
+  /// exactly as the source sent it.
+  static String normalizePlayUrl(String raw) {
+    // Local paths, `magnet:` (no `//`) and live channel ids are not URLs.
+    if (!raw.contains('://')) return raw;
+    final uri = Uri.tryParse(raw);
+    if (uri == null) return raw;
+    final fixed = normalizeUriHost(uri);
+    // normalizeUriHost returns the very same instance when there is nothing to
+    // do, which is the signal to keep the original string untouched.
+    return identical(fixed, uri) ? raw : fixed.toString();
+  }
 
   static final RegExp _liveId = RegExp(
     r'^[A-Za-z]+[ _]rid:\d+$',
@@ -38,14 +65,14 @@ class PlayTarget {
   static String playUrl(Object? raw) {
     if (raw is String) {
       final text = raw.trim();
-      return isLiveId(text) ? '' : text;
+      return isLiveId(text) ? '' : normalizePlayUrl(text);
     }
     if (raw is List) {
       for (final item in raw) {
         if (item is! String) continue;
         final text = item.trim();
         if (text.startsWith('http://') || text.startsWith('https://')) {
-          return text;
+          return normalizePlayUrl(text);
         }
       }
     }
