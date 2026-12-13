@@ -520,7 +520,7 @@ SiteInfo? _siteFromMap(Object? entry) {
       name: display,
       type: '${map['type'] ?? ''}',
       api: '${map['api'] ?? ''}',
-      ext: '${map['ext'] ?? ''}',
+      ext: _extText(map['ext']),
       enabled: false,
     );
   }
@@ -530,8 +530,26 @@ SiteInfo? _siteFromMap(Object? entry) {
     name: display,
     type: '${map['type'] ?? ''}',
     api: '${map['api'] ?? ''}',
-    ext: '${map['ext'] ?? ''}',
+    ext: _extText(map['ext']),
   );
+}
+
+/// The `ext` a site carries, as the string a spider's `init` will receive.
+///
+/// TVBox configs write `ext` in two shapes: most often a JSON **object**
+/// (`"ext": {"site": "http://…"}`), occasionally a plain string (a `$`-line
+/// config, or a fork that pre-encodes it). A string is passed through
+/// untouched -- it already *is* the ext. Anything else has to be re-encoded as
+/// standard JSON: `'${map['ext']}'` would call `Map.toString()`, yielding
+/// `{site: http://…}` with no quotes at all, and a Gson-based spider then reads
+/// `//` as a line comment, fails to parse, ends up with an empty object and
+/// NPEs on `ext.get("site").getAsString()`. That is a silent whole-source
+/// failure, so the encoding has to be explicit here.
+String _extText(Object? raw) {
+  if (raw == null) return '';
+  if (raw is String) return raw;
+  if (raw is Map || raw is List) return jsonEncode(raw);
+  return '$raw';
 }
 
 String? _firstString(Map<String, dynamic> map, List<String> keys) {

@@ -56,6 +56,49 @@ void main() {
       expect(result.count, 2);
     });
 
+    test('an object ext is re-encoded as standard JSON, not Dart toString', () {
+      // Real shape from a 小虎斑 config: `ext` is a JSON object whose values are
+      // `http://…` addresses. Interpolating that Map gave `{tyitoken: http://…}`
+      // -- no quotes -- so a Gson-based spider read `//` as a line comment,
+      // failed to parse, and NPE'd on `ext.get("site").getAsString()`. Every
+      // such source then loaded nothing at all.
+      const config = '''
+{
+  "sites": [
+    {
+      "key": "guazi",
+      "name": "瓜子|4k网盘",
+      "type": 3,
+      "api": "csp_MoggCAT",
+      "ext": {
+        "tyitoken": "http://127.0.0.1:9978/file/TVBox/tyitoken.txt",
+        "site": "http://38.76.197.172:16969/"
+      }
+    }
+  ]
+}
+''';
+      final result = parseConfig(config);
+      expect(result.ok, isTrue, reason: result.error);
+
+      final ext = result.sites.single.ext;
+      // Must be parseable JSON, and must still carry both keys.
+      final decoded = jsonDecode(ext) as Map<String, dynamic>;
+      expect(decoded['site'], 'http://38.76.197.172:16969/');
+      expect(decoded['tyitoken'], startsWith('http://'));
+      // The exact defect: Dart's Map.toString would have produced this.
+      expect(ext, isNot(contains('tyitoken: http')));
+    });
+
+    test('a string ext passes through untouched', () {
+      // `$`-line and fork-pre-encoded configs hand over a string; it is already
+      // the ext, so it must not be re-quoted or escaped.
+      const config =
+          '[{"key":"a","name":"甲","api":"csp_X","ext":"{\\"site\\":\\"http://x/\\"}"}]';
+      final result = parseConfig(config);
+      expect(result.sites.single.ext, '{"site":"http://x/"}');
+    });
+
     test('accepts a nested document', () {
       const config = '{"config":{"sites":[{"key":"a","name":"甲"}]}}';
       final result = parseConfig(config);
