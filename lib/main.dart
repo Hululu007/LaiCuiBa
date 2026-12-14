@@ -150,6 +150,10 @@ Future<void> main() async {
       hostFactory: Platform.isAndroid
           ? (kind) => kind == 'py' ? ChaquopyPyHost() : null
           : (kind) => kind == 'jar' ? tvboxController.host.jarHost() : null,
+      // Android's factory only answers `py`; without this, supportsJar reads
+      // the non-null factory as "jar works here" and the failure surfaces as
+      // a missing runtime after the user has already picked the site.
+      jarAvailable: !Platform.isAndroid,
     );
     debugPrint(
       'LcbScript: python=$pyReady js=$jsAvailable',

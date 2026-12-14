@@ -123,6 +123,7 @@ class ScriptRuntime implements ScriptSources {
     this.jsHostScript,
     this.jsDataDir,
     this.hostFactory,
+    this.jarAvailable,
   });
 
   final String pythonPath;
@@ -141,6 +142,10 @@ class ScriptRuntime implements ScriptSources {
   /// runtime. [kind] is `py`, `js` or `jar`. A null return falls back to
   /// [_buildHost], so a factory only has to answer for the kinds it overrides.
   final SourceHost? Function(String kind)? hostFactory;
+
+  /// Whether a jar runtime can exist on this platform at all. Null means
+  /// "infer from [hostFactory]"; see [supportsJar].
+  final bool? jarAvailable;
 
   /// A source file larger than this is not a source. Bounded so a URL that
   /// points at a video cannot fill the disk.
@@ -181,11 +186,14 @@ class ScriptRuntime implements ScriptSources {
   bool get supportsJs =>
       nodePath != null && jsHostScript != null && jsDataDir != null;
 
-  /// True when a `csp_*` jar site can run. The only source of truth is
-  /// [hostFactory]: on desktop it returns a [RemoteJarHost] bound to the TVBox
-  /// compat host's RPC. `_buildHost` has no jar fallback, so a null factory
-  /// means no jar runtime anywhere.
-  bool get supportsJar => hostFactory != null;
+  /// True when a `csp_*` jar site can run.
+  ///
+  /// A non-null [hostFactory] is not enough to answer this. Android's factory
+  /// only claims `py` (the in-process Python), so a non-null factory there used
+  /// to advertise a jar runtime that [_startHost] could not deliver -- the user
+  /// was told "没有可用的 jar 运行时" instead of "this platform has none".
+  /// Assemblies whose factory answers a subset pass [jarAvailable] instead.
+  bool get supportsJar => jarAvailable ?? hostFactory != null;
 
   @override
   Future<TvBoxSource?> sourceFor({
@@ -199,7 +207,9 @@ class ScriptRuntime implements ScriptSources {
       return null;
     }
     if (jarSite && !supportsJar) {
-      _lastError = '这个源是 jar 站点（${site.api}），当前平台不支持 jar 运行时';
+      _lastError =
+          '这个源是 jar 站点（${site.api}），本版不含 jar 运行时'
+          '（它由 Windows 端的 TVBox 兼容环境插件提供）';
       return null;
     }
 
