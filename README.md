@@ -280,3 +280,10 @@ MIT — see [LICENSE](LICENSE). LaiCuiBa is independent from the original
 BieCuiLe 1.0.6 build and shares no code with it. Bundled third-party components
 keep their own licenses: `libmpv` via media_kit, the OFL-licensed title font,
 and the assembled Node / Python runtimes.
+
+One bundled binary is not ours and not built from this tree:
+`assets/tvbox-host.apk`, the Android guest that runs `csp_*` jar spiders on the
+desktop build. It is the BieCuiLe 1.0.6 host with the package renamed to
+`app.laicuiba.tv` and self-signed, so it cannot be reproduced from source yet.
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) records where it came from and
+what that means for redistribution.
