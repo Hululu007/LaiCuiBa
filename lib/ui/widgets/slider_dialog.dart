@@ -123,7 +123,7 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
                     Text(
                       t.label,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: LcbType.labelSmall,
                         color: LcbColors.sysGray,
                       ),
                     ),
@@ -135,7 +135,7 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
               padding: const EdgeInsets.only(top: 10),
               child: Text(
                 widget.footer!,
-                style: TextStyle(fontSize: 12, color: LcbColors.dialogQuiet),
+                style: TextStyle(fontSize: LcbType.caption, color: LcbColors.dialogQuiet),
               ),
             ),
           if (_hasConfirm) ...[
@@ -150,13 +150,13 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
                   foregroundColor: Colors.white,
                   elevation: 0,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(LcbRadius.card),
                   ),
                   // 同输入弹框：Material 按钮要显式继承主题字体。
                   textStyle: TextStyle(
                     fontFamily: buttonText?.fontFamily,
                     fontFamilyFallback: buttonText?.fontFamilyFallback,
-                    fontSize: 16,
+                    fontSize: LcbType.section,
                     fontWeight: FontWeight.w700,
                   ),
                 ),

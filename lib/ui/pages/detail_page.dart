@@ -436,7 +436,7 @@ class _Hero extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(LcbRadius.panel),
                 child: SizedBox(
                   width: 204,
                   height: 306,
@@ -478,7 +478,7 @@ class _Hero extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 34,
+                          fontSize: LcbType.hero,
                           fontWeight: FontWeight.w700,
                           color: Colors.white,
                           height: 1.15,
@@ -496,7 +496,7 @@ class _Hero extends StatelessWidget {
                             item.overview!,
                             maxLines: 2,
                             style: const TextStyle(
-                              fontSize: 13,
+                              fontSize: LcbType.bodyLarge,
                               height: 1.62,
                               color: Color(0xFFE2E2E2),
                             ),
@@ -548,7 +548,7 @@ class _Hero extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(LcbRadius.card),
                     child: SizedBox(
                       width: 124,
                       height: 186,
@@ -585,7 +585,7 @@ class _Hero extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 22,
+                            fontSize: LcbType.display,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
                             height: 1.18,
@@ -604,7 +604,7 @@ class _Hero extends StatelessWidget {
                   item.overview!,
                   maxLines: 3,
                   style: const TextStyle(
-                    fontSize: 12.5,
+                    fontSize: LcbType.body,
                     height: 1.5,
                     color: Color(0xFFE2E2E2),
                   ),
@@ -715,13 +715,13 @@ class _MetaChips extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
               color: const Color(0x1AFFFFFF),
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(LcbRadius.chip),
               border: Border.all(color: const Color(0x33FFFFFF)),
             ),
             child: Text(
               label,
               style: const TextStyle(
-                fontSize: 12.5,
+                fontSize: LcbType.body,
                 height: 1.3,
                 color: Colors.white,
               ),
@@ -836,7 +836,7 @@ class _PillButtonState extends State<_PillButton> {
           padding: const EdgeInsets.symmetric(horizontal: 20),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(21),
+            borderRadius: LcbRadius.pill(42),
             border: Border.all(
               color: primary ? Colors.transparent : const Color(0x2EFFFFFF),
             ),
@@ -854,7 +854,7 @@ class _PillButtonState extends State<_PillButton> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 14,
+                    fontSize: LcbType.title,
                     fontWeight: FontWeight.w500,
                     color: Colors.white,
                   ),
@@ -882,7 +882,7 @@ class _SectionTitle extends StatelessWidget {
     return Text(
       text,
       style: TextStyle(
-        fontSize: 20,
+        fontSize: LcbType.display,
         fontWeight: FontWeight.w700,
         color: LcbColors.text,
         height: 1.2,
@@ -956,7 +956,7 @@ class _EpisodeHeader extends StatelessWidget {
               Text(
                 '共 $total 集',
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: LcbType.body,
                   fontWeight: FontWeight.w600,
                   color: LcbColors.textSecondary,
                 ),
@@ -1081,7 +1081,7 @@ class _EpisodeHeader extends StatelessWidget {
               Text(
                 '共 $total 集',
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: LcbType.body,
                   fontWeight: FontWeight.w600,
                   color: LcbColors.textSecondary,
                 ),
@@ -1145,12 +1145,12 @@ class _RangePill extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected ? LcbColors.episodeAccent : LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(LcbRadius.card),
           ),
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: LcbType.body,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
               color: selected ? Colors.white : LcbColors.text,
             ),
@@ -1195,7 +1195,7 @@ class _DetailLoadState extends StatelessWidget {
               const SizedBox(height: 16),
               Text(
                 '正在获取剧集…',
-                style: TextStyle(fontSize: 14, color: dim),
+                style: TextStyle(fontSize: LcbType.title, color: dim),
               ),
             ] else ...[
               Icon(
@@ -1207,7 +1207,7 @@ class _DetailLoadState extends StatelessWidget {
               Text(
                 error ?? '这个平台没有提供剧集列表',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, color: dim),
+                style: TextStyle(fontSize: LcbType.title, color: dim),
               ),
               if (onRetry != null) ...[
                 const SizedBox(height: 14),
@@ -1332,7 +1332,7 @@ class _EpisodeChipState extends State<_EpisodeChip> {
         ? LcbColors.episodePillSelected
         : (_hover ? LcbColors.hoverPill : LcbColors.episodePill);
     final style = TextStyle(
-      fontSize: 12.5,
+      fontSize: LcbType.body,
       fontWeight: FontWeight.w600,
       color: selected ? LcbColors.episodeAccent : LcbColors.text,
     );
@@ -1367,7 +1367,7 @@ class _EpisodeChipState extends State<_EpisodeChip> {
           padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(LcbRadius.card),
           ),
           child: Tooltip(
             message: widget.tooltip,
@@ -1434,7 +1434,7 @@ class _CastRail extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: LcbType.body,
                         height: 1.0,
                         fontWeight: FontWeight.w600,
                         color: LcbColors.text,
@@ -1465,12 +1465,12 @@ class _CategoryRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             decoration: BoxDecoration(
               color: LcbColors.categoryChip,
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(LcbRadius.control),
             ),
             child: Text(
               c,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: LcbType.title,
                 height: 1.3,
                 color: LcbColors.text,
               ),
@@ -1536,7 +1536,7 @@ class _LineChipState extends State<_LineChip> {
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(LcbRadius.control),
       ),
       child: Row(
         // Sized by its contents, even when Wrap offers the full card width.
@@ -1551,7 +1551,7 @@ class _LineChipState extends State<_LineChip> {
           Text(
             _label,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: LcbType.body,
               fontWeight: FontWeight.w600,
               color: LcbColors.text,
             ),
@@ -1582,7 +1582,7 @@ class _LineChipState extends State<_LineChip> {
       context: context,
       position: position,
       color: LcbColors.dialogSurface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(LcbRadius.card)),
       items: [
         for (final (i, name) in names.indexed)
           PopupMenuItem<int>(
@@ -1590,7 +1590,7 @@ class _LineChipState extends State<_LineChip> {
             child: Text(
               name,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: LcbType.bodyLarge,
                 fontWeight:
                     i == widget.selectedLine ? FontWeight.w600 : FontWeight.w400,
                 color: i == widget.selectedLine
@@ -1626,7 +1626,7 @@ class _RefreshButton extends StatelessWidget {
           height: 24,
           decoration: BoxDecoration(
             color: LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(LcbRadius.sm),
           ),
           child: Icon(
             CupertinoIcons.refresh,
@@ -1663,7 +1663,7 @@ class _FilterChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
             color: LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(LcbRadius.control),
           ),
           child: Row(
             // Without this, Wrap's bounded maxWidth makes every filter a full
@@ -1675,7 +1675,7 @@ class _FilterChip extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: LcbType.body,
                   fontWeight: FontWeight.w600,
                   color: LcbColors.text,
                 ),

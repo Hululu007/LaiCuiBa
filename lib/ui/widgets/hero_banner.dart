@@ -391,7 +391,7 @@ class _HeroPoster extends StatelessWidget {
       width: height * 0.71,
       height: height,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(LcbRadius.panel),
         boxShadow: const [
           BoxShadow(
             color: Color(0x59000000),
@@ -492,13 +492,13 @@ class _MetaTag extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: const Color(0xFF212526),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(LcbRadius.chip),
         border: Border.all(color: const Color(0xFF5F6262)),
       ),
       child: Text(
         label,
         style: const TextStyle(
-          fontSize: 12,
+          fontSize: LcbType.caption,
           fontWeight: FontWeight.w400,
           color: Colors.white,
           height: 1.2,
@@ -551,7 +551,7 @@ class _PillButtonState extends State<_PillButton> {
           padding: const EdgeInsets.symmetric(horizontal: 26),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(LcbRadius.control),
             border: filled
                 ? null
                 : Border.all(color: const Color(0x59FFFFFF), width: 1),
@@ -573,7 +573,7 @@ class _PillButtonState extends State<_PillButton> {
               Text(
                 widget.label,
                 style: const TextStyle(
-                  fontSize: 13,
+                  fontSize: LcbType.bodyLarge,
                   fontWeight: FontWeight.w600,
                   color: fg,
                 ),
@@ -614,7 +614,7 @@ class _Dot extends StatelessWidget {
             color: active
                 ? (activeColor ?? LcbColors.primary)
                 : const Color(0xFFA2A2AC),
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: LcbRadius.pill(6),
           ),
         ),
       ),

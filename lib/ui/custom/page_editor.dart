@@ -264,7 +264,7 @@ class _PageEditorState extends State<PageEditorContent> {
               Text(
                 widget.page == null ? '新建页面' : '编辑页面',
                 style: TextStyle(
-                  fontSize: 17,
+                  fontSize: LcbType.section,
                   fontWeight: FontWeight.w700,
                   color: LcbColors.text,
                 ),
@@ -302,7 +302,7 @@ class _PageEditorState extends State<PageEditorContent> {
                 children: [
                   Text(
                     '启用轮播图',
-                    style: TextStyle(fontSize: 15, color: LcbColors.text),
+                    style: TextStyle(fontSize: LcbType.subtitle, color: LcbColors.text),
                   ),
                   const Spacer(),
                   Switch(
@@ -337,7 +337,7 @@ class _PageEditorState extends State<PageEditorContent> {
 padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
           child: Text(
             '点下方 + 新增组件区域：先选展示方式，再选数据来自哪个组件仓库、TMDB 或资源的分类。',
-            style: TextStyle(fontSize: 12.5, color: LcbColors.settingsQuiet),
+            style: TextStyle(fontSize: LcbType.body, color: LcbColors.settingsQuiet),
           ),
         ),
         for (var i = 0; i < _sections.length; i++) ...[
@@ -357,7 +357,7 @@ padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
             padding: const EdgeInsets.only(top: 8),
             child: Text(
               _error!,
-              style: TextStyle(fontSize: 12, color: LcbColors.sysRed),
+              style: TextStyle(fontSize: LcbType.caption, color: LcbColors.sysRed),
             ),
           ),
         const SizedBox(height: 18),
@@ -386,7 +386,7 @@ padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
   Widget _card(List<Widget> rows) => DecoratedBox(
     decoration: BoxDecoration(
       color: LcbColors.card,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(LcbRadius.panel),
     ),
     child: Column(children: rows),
   );
@@ -407,14 +407,14 @@ padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
           children: [
             Text(
               title,
-              style: TextStyle(fontSize: 15, color: LcbColors.text),
+              style: TextStyle(fontSize: LcbType.subtitle, color: LcbColors.text),
             ),
             const Spacer(),
             if (value != null)
               Text(
                 value,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: LcbType.bodyLarge,
                   color: LcbColors.settingsQuiet,
                 ),
               ),
@@ -488,7 +488,7 @@ class _PageNameDialogState extends State<_PageNameDialog> {
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
                 color: LcbColors.dialogField,
-                borderRadius: BorderRadius.circular(13),
+                borderRadius: BorderRadius.circular(LcbRadius.field),
               ),
               child: Row(
                 children: [
@@ -544,7 +544,7 @@ class _PageIconGlyph extends StatelessWidget {
   Widget build(BuildContext context) {
     if (iconPath.isNotEmpty) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(LcbRadius.xs),
         child: Image.file(
           File(iconPath),
           width: 20,
@@ -588,7 +588,7 @@ class _SectionLabel extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Text(
       text,
-      style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
+      style: TextStyle(fontSize: LcbType.caption, color: LcbColors.textSecondary),
     ),
   );
 }
@@ -621,7 +621,7 @@ class _SectionRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: LcbColors.card,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(LcbRadius.control),
       ),
       child: Row(
         children: [
@@ -634,12 +634,12 @@ class _SectionRow extends StatelessWidget {
                 children: [
                   Text(
                     title.isEmpty ? '未命名区域' : title,
-                    style: TextStyle(fontSize: 13.5, color: LcbColors.text),
+                    style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.text),
                   ),
                   Text(
                     '${section.view.label} · ${section.source.label}',
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: LcbType.label,
                       color: LcbColors.textSecondary,
                     ),
                   ),

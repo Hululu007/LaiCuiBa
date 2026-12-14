@@ -599,7 +599,7 @@ class _HomePageState extends State<HomePage> {
                             const SizedBox(width: 10),
                             Text('正在加载更多…',
                                 style: TextStyle(
-                                    fontSize: 12.5,
+                                    fontSize: LcbType.body,
                                     color: LcbColors.textSecondary)),
                           ],
                         )
@@ -608,7 +608,7 @@ class _HomePageState extends State<HomePage> {
                               '已经到底了',
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                  fontSize: 12.5,
+                                  fontSize: LcbType.body,
                                   color: LcbColors.textTertiary),
                             )
                           : const SizedBox(height: 0),
@@ -722,7 +722,7 @@ class HomeNotice extends StatelessWidget {
                 title,
                 style: TextStyle(
                   fontFamily: LcbText.body,
-                  fontSize: 18,
+                  fontSize: LcbType.heading,
                   fontWeight: FontWeight.w600,
                   color: LcbColors.text,
                 ),
@@ -732,7 +732,7 @@ class HomeNotice extends StatelessWidget {
                 subtitle,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: LcbType.title,
                   height: 1.6,
                   color: LcbColors.settingsQuiet,
                 ),
@@ -743,7 +743,7 @@ class HomeNotice extends StatelessWidget {
                   hint!,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: LcbType.bodyLarge,
                     color: LcbColors.textSecondary.withValues(alpha: 0.6),
                   ),
                 ),
@@ -759,13 +759,13 @@ class HomeNotice extends StatelessWidget {
                       backgroundColor: LcbColors.primary,
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(25),
+                        borderRadius: LcbRadius.pill(50),
                       ),
                     ),
                     child: LText(
                       primaryActionLabel,
                       style: const TextStyle(
-                        fontSize: 16,
+                        fontSize: LcbType.section,
                         fontWeight: FontWeight.w600,
                         color: Colors.white,
                       ),
@@ -909,7 +909,7 @@ class _EmptyCatalogue extends StatelessWidget {
             Text(
               '$name 的影片库里还没有内容',
               style: TextStyle(
-                fontSize: 15,
+                fontSize: LcbType.subtitle,
                 color: LcbColors.textSecondary,
               ),
             ),
@@ -918,7 +918,7 @@ class _EmptyCatalogue extends StatelessWidget {
               '在服务器上添加电影或剧集后，重新选择一次这个源即可刷新',
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: LcbType.bodyLarge,
                 color: LcbColors.textSecondary.withValues(alpha: 0.75),
               ),
             ),

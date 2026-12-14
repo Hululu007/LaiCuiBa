@@ -36,7 +36,7 @@ class PlayerPanelShell extends StatelessWidget {
     );
     return LcbGlassSurface(
       color: const Color(0xF21C1C1E),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(LcbRadius.card),
       child: Container(
         width: width,
         constraints: BoxConstraints(maxHeight: maxHeight),
@@ -75,7 +75,7 @@ class PanelGroupHeader extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: LcbType.labelSmall,
           fontWeight: FontWeight.w600,
           letterSpacing: 0.4,
           color: LcbColors.quietLabel,
@@ -143,7 +143,7 @@ class _PanelRowState extends State<PanelRow> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: LcbType.bodyLarge,
                           fontWeight: widget.selected
                               ? FontWeight.w600
                               : FontWeight.w400,
@@ -157,7 +157,7 @@ class _PanelRowState extends State<PanelRow> {
                           Text(
                             widget.label,
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: LcbType.bodyLarge,
                               fontWeight: widget.selected
                                   ? FontWeight.w600
                                   : FontWeight.w400,
@@ -169,7 +169,7 @@ class _PanelRowState extends State<PanelRow> {
                           Text(
                             widget.subtitle!,
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: LcbType.labelSmall,
                               color: LcbColors.quietLabel,
                             ),
                           ),
@@ -182,7 +182,7 @@ class _PanelRowState extends State<PanelRow> {
                 Text(
                   widget.detail!,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: LcbType.labelSmall,
                     color: LcbColors.quietLabel,
                   ),
                 ),
@@ -213,7 +213,7 @@ class PanelNote extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: LcbType.labelSmall,
           height: 1.5,
           color: LcbColors.quietLabel,
         ),

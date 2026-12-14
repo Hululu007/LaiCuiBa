@@ -151,7 +151,7 @@ class BadgePng extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: BoxDecoration(
             color: const Color(0xFF3D3D3F),
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(LcbRadius.xs),
           ),
           child: Image.network(
             url,
@@ -196,12 +196,12 @@ class _BadgeChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
       decoration: BoxDecoration(
         color: _color.withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(LcbRadius.chip),
       ),
       child: Text(
         label,
         style: const TextStyle(
-          fontSize: 10.5,
+          fontSize: LcbType.micro,
           fontWeight: FontWeight.w600,
           color: Colors.white,
           height: 1.1,

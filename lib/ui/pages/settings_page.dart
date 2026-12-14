@@ -1011,7 +1011,7 @@ class _SettingsPageState extends State<SettingsPage> {
       DecoratedBox(
         decoration: BoxDecoration(
           color: LcbColors.card,
-          borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
         ),
         child: ReorderableListView.builder(
           shrinkWrap: true,
@@ -1561,7 +1561,7 @@ padding: const EdgeInsets.only(top: 168),
                 LText(
                   '还没有下载',
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: LcbType.section,
                     fontWeight: FontWeight.w600,
                     color: LcbColors.text,
                   ),
@@ -1570,7 +1570,7 @@ padding: const EdgeInsets.only(top: 168),
                 LText(
                   '在影视详情页点「下载」，逐集复制播放地址，交给自己的下载工具',
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: LcbType.body,
                     color: LcbColors.settingsQuiet,
                   ),
                 ),
@@ -2190,7 +2190,7 @@ padding: const EdgeInsets.only(top: 168),
           children: [
             const SizedBox(height: LcbDialogShell.titleGap),
             ClipRRect(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(LcbRadius.sheet),
               child: Container(
                 key: const ValueKey('home-layout-dialog-group'),
                 color: LcbColors.dialogGroup,
@@ -2217,7 +2217,7 @@ padding: const EdgeInsets.only(top: 168),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 14,
+                                          fontSize: LcbType.title,
                                           fontWeight: FontWeight.w600,
                                           color: LcbColors.dialogTitle,
                                         ),
@@ -2229,7 +2229,7 @@ padding: const EdgeInsets.only(top: 168),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 12,
+                                          fontSize: LcbType.caption,
                                           height: 1.3,
                                           color: LcbColors.quietLabel,
                                         ),
@@ -2335,7 +2335,7 @@ padding: const EdgeInsets.only(top: 168),
               decoration: BoxDecoration(
                 color: LcbColors.card,
                 borderRadius:
-                    BorderRadius.circular(LcbMetrics.settingsCardRadius),
+                    BorderRadius.circular(LcbRadius.panel),
               ),
               child: _Row(
                 icon: entryIcons[id] ?? CupertinoIcons.square_grid_2x2,
@@ -3858,7 +3858,7 @@ class _BadgePreviewCard extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
         decoration: BoxDecoration(
           color: LcbColors.dialogGroup,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -3866,7 +3866,7 @@ class _BadgePreviewCard extends StatelessWidget {
             Text(
               title,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: LcbType.section,
                 fontWeight: FontWeight.w600,
                 color: LcbColors.dialogTitle,
               ),
@@ -3876,7 +3876,7 @@ class _BadgePreviewCard extends StatelessWidget {
             Text(
               subtitle,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: LcbType.caption,
                 color: LcbColors.subtleLabel,
               ),
             ),
@@ -3924,7 +3924,7 @@ class _Note extends StatelessWidget {
         child: LText(
           text,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: LcbType.body,
             height: 1.55,
             color: LcbColors.settingsQuiet,
           ),
@@ -4000,7 +4000,7 @@ class _BgSliderState extends State<_BgSlider> {
                 ? '模糊 ${_value.round()}'
                 : '遮挡 ${(_value * 100).round()}%',
             style: TextStyle(
-              fontSize: 13,
+              fontSize: LcbType.bodyLarge,
               fontWeight: FontWeight.w600,
               color: LcbColors.text,
             ),
@@ -4047,7 +4047,7 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
           Center(
             child: Text(
               '永和九年，岁在癸丑。The quick brown fox 0123456789',
-              style: TextStyle(fontSize: 15 * _scale, color: LcbColors.text),
+              style: TextStyle(fontSize: LcbType.subtitle * _scale, color: LcbColors.text),
             ),
           ),
           const SizedBox(height: 10),
@@ -4055,7 +4055,7 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
             children: [
               Text(
                 'A',
-                style: TextStyle(fontSize: 11, color: LcbColors.settingsQuiet),
+                style: TextStyle(fontSize: LcbType.labelSmall, color: LcbColors.settingsQuiet),
               ),
               Expanded(
                 child: Slider(
@@ -4068,7 +4068,7 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
               ),
               Text(
                 'A',
-                style: TextStyle(fontSize: 19, color: LcbColors.settingsQuiet),
+                style: TextStyle(fontSize: LcbType.heading, color: LcbColors.settingsQuiet),
               ),
             ],
           ),
@@ -4076,7 +4076,7 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
           Text(
             '当前 ${(_scale * 100).round()}%',
             style: TextStyle(
-              fontSize: 14,
+              fontSize: LcbType.title,
               fontWeight: FontWeight.w600,
               color: LcbColors.text,
             ),
@@ -4102,7 +4102,7 @@ class _GroupLabel extends StatelessWidget {
       child: LText(
         text,
         style: TextStyle(
-          fontSize: 13,
+          fontSize: LcbType.bodyLarge,
           fontWeight: FontWeight.w600,
           color: LcbColors.settingsQuiet,
         ),
@@ -4123,7 +4123,7 @@ class _Card extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: LcbColors.card,
-        borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+        borderRadius: BorderRadius.circular(LcbRadius.panel),
       ),
       child: child,
     );
@@ -4141,7 +4141,7 @@ class _Group extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: LcbColors.card,
-        borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+        borderRadius: BorderRadius.circular(LcbRadius.panel),
       ),
       child: Column(
         children: [
@@ -4287,7 +4287,7 @@ class _RowState extends State<_Row> {
           padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 16),
           decoration: BoxDecoration(
             color: _hover ? Colors.black.withValues(alpha: 0.025) : null,
-            borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+            borderRadius: BorderRadius.circular(LcbRadius.panel),
           ),
           child: Row(
             children: [
@@ -4313,7 +4313,7 @@ class _RowState extends State<_Row> {
                       child: LText(
                         widget.title,
                         style: TextStyle(
-                          fontSize: 16,
+                          fontSize: LcbType.section,
                           fontWeight: FontWeight.w600,
                           color: LcbColors.text,
                         ),
@@ -4328,7 +4328,7 @@ class _RowState extends State<_Row> {
                             ? null
                             : TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: LcbType.body,
                           color: LcbColors.settingsQuiet,
                         ),
                       ),
@@ -4458,7 +4458,7 @@ class _VersionFooter extends StatelessWidget {
               child: Text(
                 '${LcbAppInfo.name} ${LcbAppInfo.version}（${LcbAppInfo.build}）',
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: LcbType.caption,
                   color: LcbColors.primary,
                 ),
               ),
@@ -4486,7 +4486,7 @@ class _Switch extends StatelessWidget {
       height: 30,
       decoration: BoxDecoration(
         color: value ? LcbColors.primaryDim : LcbColors.switchOff,
-        borderRadius: BorderRadius.circular(15),
+        borderRadius: LcbRadius.pill(30),
       ),
       child: AnimatedAlign(
         duration: const Duration(milliseconds: 160),
@@ -4559,7 +4559,7 @@ class _DanmakuSourceEmptyState extends StatelessWidget {
             LText(
               '还没有弹幕源',
               style: TextStyle(
-                fontSize: 16,
+                fontSize: LcbType.section,
                 fontWeight: FontWeight.w600,
                 color: LcbColors.text,
               ),
@@ -4574,7 +4574,7 @@ class _DanmakuSourceEmptyState extends StatelessWidget {
                   '可以填自己部署的 LogVar 弹幕 API 地址、弹弹play 开放平台的应用凭证，或者下载一个弹幕插件直接在本机运行。播放时会按片名和集数自动匹配弹幕。',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: LcbType.body,
                     height: 1.5,
                     color: LcbColors.settingsQuiet,
                   ),
@@ -4593,12 +4593,12 @@ class _DanmakuSourceEmptyState extends StatelessWidget {
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(horizontal: 32),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(LcbRadius.card),
                   ),
                 ),
                 child: const LText(
                   '添加弹幕源',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: LcbType.title, fontWeight: FontWeight.w600),
                 ),
               ),
             ),
@@ -4801,12 +4801,12 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: _busy ? LcbColors.primaryContainer : LcbColors.primary,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(LcbRadius.control),
               ),
               child: LText(
                 _busy ? '导出中…' : '导出备份',
                 style: const TextStyle(
-                  fontSize: 15,
+                  fontSize: LcbType.subtitle,
                   fontWeight: FontWeight.w600,
                   color: Colors.white,
                 ),
@@ -4820,7 +4820,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: LText(
               _error!,
-              style: TextStyle(fontSize: 12.5, color: LcbColors.sysRed),
+              style: TextStyle(fontSize: LcbType.body, color: LcbColors.sysRed),
             ),
           ),
         ],
@@ -4939,7 +4939,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
                 Expanded(
                   child: LText(
                     allIncluded ? '去掉全部' : '全部保留',
-                    style: TextStyle(fontSize: 14, color: LcbColors.text),
+                    style: TextStyle(fontSize: LcbType.title, color: LcbColors.text),
                   ),
                 ),
                 Icon(
@@ -5003,7 +5003,7 @@ class _BackupCategoryRow extends StatelessWidget {
                       LText(
                         title,
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: LcbType.subtitle,
                           fontWeight: FontWeight.w600,
                           color: LcbColors.text,
                         ),
@@ -5012,7 +5012,7 @@ class _BackupCategoryRow extends StatelessWidget {
                       LText(
                         subtitle,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: LcbType.label,
                           color: LcbColors.settingsQuiet,
                         ),
                       ),
@@ -5091,7 +5091,7 @@ class _BackupItemRow extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: LcbType.title,
                           fontWeight: FontWeight.w500,
                           color: LcbColors.text,
                         ),
@@ -5102,7 +5102,7 @@ class _BackupItemRow extends StatelessWidget {
                             ? item.sizeLabel
                             : '${item.sizeLabel} · ${item.detail}',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: LcbType.label,
                           color: LcbColors.settingsQuiet,
                         ),
                       ),
@@ -5272,7 +5272,7 @@ class _IconPacksSectionState extends State<_IconPacksSection> {
 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 18),
             child: LText(
               '还没有图标包',
-              style: TextStyle(fontSize: 14, color: LcbColors.settingsQuiet),
+              style: TextStyle(fontSize: LcbType.title, color: LcbColors.settingsQuiet),
             ),
           ),
         for (final pack in _packs) ...[
@@ -5300,7 +5300,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 18),
             child: LText(
               _message!,
               key: const ValueKey('icon-pack-message'),
-              style: TextStyle(fontSize: 13, color: LcbColors.sysBlue),
+              style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.sysBlue),
             ),
           ),
       ],
@@ -5339,7 +5339,7 @@ class _IconPackUrlDialogState extends State<_IconPackUrlDialog> {
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
                 color: LcbColors.dialogField,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(LcbRadius.card),
               ),
               child: TextField(
                 controller: _controller,
@@ -5347,7 +5347,7 @@ class _IconPackUrlDialogState extends State<_IconPackUrlDialog> {
                 maxLines: 1,
                 decoration: InputDecoration(
                   hintText: 'https://.../icons.json',
-                  hintStyle: TextStyle(fontSize: 14, color: LcbColors.fieldHint),
+                  hintStyle: TextStyle(fontSize: LcbType.title, color: LcbColors.fieldHint),
                   prefixIcon: Icon(
                     Icons.link,
                     size: 17,
@@ -5357,7 +5357,7 @@ class _IconPackUrlDialogState extends State<_IconPackUrlDialog> {
                   isDense: true,
                   contentPadding: EdgeInsets.zero,
                 ),
-                style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+                style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
               ),
             ),
             const SizedBox(height: 16),
@@ -5427,7 +5427,7 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
               color: LcbColors.dialogField,
-              borderRadius: BorderRadius.circular(13),
+              borderRadius: BorderRadius.circular(LcbRadius.field),
             ),
             child: TextField(
               controller: _controller,
@@ -5438,7 +5438,7 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
               decoration: InputDecoration(
                 labelText: '图标包名称',
                 labelStyle: TextStyle(
-                  fontSize: 14,
+                  fontSize: LcbType.title,
                   color: LcbColors.dialogQuiet,
                 ),
                 border: InputBorder.none,
@@ -5451,7 +5451,7 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
                         onPressed: () => setState(() => _controller.clear()),
                       ),
               ),
-              style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+              style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
             ),
           ),
           const SizedBox(height: 22),
@@ -5507,7 +5507,7 @@ class _PlatformLimitDialogState extends State<_PlatformLimitDialog> {
                 filled: true,
                 fillColor: LcbColors.altFieldFill,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(LcbRadius.control),
                   borderSide: BorderSide.none,
                 ),
                 suffixIcon: IconButton(
@@ -5568,7 +5568,7 @@ class _WidgetAddressDialogState extends State<_WidgetAddressDialog> {
             '填写组件脚本（.js / .rex）的地址，也可以是列出多个组件地址的 JSON 仓库索引。'
             'REXENC 模块会提交到 Rex 解密服务自动处理。只安装来源可信的组件：组件可以访问网络。',
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: LcbType.body,
               height: 1.45,
               color: LcbColors.textSecondary,
             ),
@@ -5581,7 +5581,7 @@ class _WidgetAddressDialogState extends State<_WidgetAddressDialog> {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
               color: LcbColors.dialogField,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(LcbRadius.card),
             ),
             child: TextField(
               controller: _controller,
@@ -5589,13 +5589,13 @@ class _WidgetAddressDialogState extends State<_WidgetAddressDialog> {
               maxLines: 1,
               decoration: InputDecoration(
                 hintText: 'https://example.com/widgets/demo.js',
-                hintStyle: TextStyle(fontSize: 14, color: LcbColors.fieldHint),
+                hintStyle: TextStyle(fontSize: LcbType.title, color: LcbColors.fieldHint),
                 icon: Icon(Icons.link, size: 17, color: LcbColors.quietLabel),
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
               ),
-              style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+              style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
             ),
           ),
           const SizedBox(height: 22),
@@ -5658,7 +5658,7 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
           color: LcbColors.dialogField,
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(LcbRadius.field),
         ),
         child: TextField(
           controller: controller,
@@ -5668,14 +5668,14 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
             labelText: label,
             hintText: hint,
             labelStyle: TextStyle(
-              fontSize: 14,
+              fontSize: LcbType.title,
               color: LcbColors.dialogQuiet,
             ),
             border: InputBorder.none,
             isDense: true,
             contentPadding: EdgeInsets.zero,
           ),
-          style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+          style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
         ),
       );
 
@@ -5722,7 +5722,7 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
           Text(
             'Key 只保存在本机，不进备份。内核自己画字幕时拿不到文字，AI 翻译要换成 MPV 或 Exo；本客户端用的就是 MPV。'
             '图形字幕（PGS、VobSub）是图片，没有文字可翻。内封字幕要等句子出现才翻，会晚一两秒；字幕文字会发给你配置的大模型服务。',
-            style: TextStyle(fontSize: 11.5, color: LcbColors.textSecondary),
+            style: TextStyle(fontSize: LcbType.label, color: LcbColors.textSecondary),
           ),
           const SizedBox(height: 22),
           LcbDialogButton(
@@ -5990,7 +5990,7 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
                     child: SizedBox(
                       height: 3,
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(2),
+                        borderRadius: BorderRadius.circular(LcbRadius.hairline),
                         child: LinearProgressIndicator(
                           value: _progress,
                           backgroundColor: LcbColors.cardDivider,
@@ -6099,7 +6099,7 @@ class _NodeUrlBox extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
           color: LcbColors.altFieldFill,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(LcbRadius.control),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -6110,7 +6110,7 @@ class _NodeUrlBox extends StatelessWidget {
               child: Text(
                 url,
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: LcbType.title,
                   height: 1.45,
                   color: LcbColors.text,
                 ),

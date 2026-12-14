@@ -93,13 +93,13 @@ class _SubtitleSearchDialogState extends State<SubtitleSearchDialog> {
 padding: const EdgeInsets.only(bottom: 10),
                 child: Text(
                   '字幕来自公开的字幕网站，仅供个人学习使用。下载后记在这一集上，下次播放自动挂上。',
-                  style: TextStyle(fontSize: 11.5, color: LcbColors.textSecondary),
+                  style: TextStyle(fontSize: LcbType.label, color: LcbColors.textSecondary),
                 ),
               ),
               if (widget.sites.isEmpty)
                 Text(
                   '没有可用的字幕网站，点这里设置',
-                  style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
+                  style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.textSecondary),
                 )
               else ...[
                 DropdownButtonFormField<String>(
@@ -139,7 +139,7 @@ padding: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(
                     _message!,
-                    style: TextStyle(fontSize: 12.5, color: LcbColors.sysRed),
+                    style: TextStyle(fontSize: LcbType.body, color: LcbColors.sysRed),
                   ),
                 ),
               if (_hits.isNotEmpty)
@@ -153,12 +153,12 @@ padding: const EdgeInsets.only(bottom: 10),
                       return ListTile(
                         dense: true,
                         enabled: !_busy,
-                        title: Text(hit.title, style: const TextStyle(fontSize: 13)),
+                        title: Text(hit.title, style: const TextStyle(fontSize: LcbType.bodyLarge)),
                         subtitle: hit.language.isEmpty
                             ? null
                             : Text(
                                 hit.language,
-                                style: const TextStyle(fontSize: 11.5),
+                                style: const TextStyle(fontSize: LcbType.label),
                               ),
                         trailing: const Icon(Icons.download, size: 15),
                         onTap: () => _download(hit),

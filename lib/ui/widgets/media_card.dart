@@ -39,7 +39,7 @@ class SectionHeader extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontFamily: LcbText.body,
-              fontSize: 18,
+              fontSize: LcbType.heading,
               fontWeight: FontWeight.w700,
               color: LcbColors.text,
               height: 1.15,
@@ -80,7 +80,7 @@ class _MoreButtonState extends State<_MoreButton> {
             LText(
               widget.label,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: LcbType.body,
                 color: _hover ? LcbColors.primary : LcbColors.textSecondary,
               ),
             ),
@@ -161,7 +161,7 @@ class _LandscapeCardState extends State<LandscapeCard> {
                     duration: const Duration(milliseconds: 160),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(
-                        LcbMetrics.cardRadius,
+                        LcbRadius.card,
                       ),
                       boxShadow: _hover
                           ? const [
@@ -207,7 +207,7 @@ class _LandscapeCardState extends State<LandscapeCard> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: LcbType.title,
                         height: 1.43,
                         fontWeight: FontWeight.w500,
                         color: LcbColors.text,
@@ -221,7 +221,7 @@ class _LandscapeCardState extends State<LandscapeCard> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: LcbType.caption,
                     height: 1.33,
                     color: LcbColors.textSecondary,
                   ),
@@ -294,7 +294,7 @@ class _PosterCardState extends State<PosterCard> {
                     duration: const Duration(milliseconds: 160),
                     transform: Matrix4.translationValues(0, _hover ? -3 : 0, 0),
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(LcbRadius.card),
                       boxShadow: _hover
                           ? const [
                               BoxShadow(
@@ -347,7 +347,7 @@ class _PosterCardState extends State<PosterCard> {
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
                                   color: const Color(0x99000000),
-                                  borderRadius: BorderRadius.circular(12),
+                                  borderRadius: BorderRadius.circular(LcbRadius.card),
                                 ),
                                 child: const Icon(
                                   CupertinoIcons.ellipsis,
@@ -372,7 +372,7 @@ class _PosterCardState extends State<PosterCard> {
                     child: Text.rich(
                       TextSpan(
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: LcbType.title,
                           height: 1.43,
                           fontWeight: FontWeight.w500,
                           color: LcbColors.text,
@@ -383,7 +383,7 @@ class _PosterCardState extends State<PosterCard> {
                             TextSpan(
                               text: ' · ${widget.item.year}',
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: LcbType.caption,
                                 fontWeight: FontWeight.w400,
                                 color: LcbColors.textSecondary,
                               ),

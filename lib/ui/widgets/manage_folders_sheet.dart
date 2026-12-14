@@ -102,7 +102,7 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
               color: LcbColors.dialogField,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(LcbRadius.control),
             ),
             child: Row(
               children: [
@@ -116,7 +116,7 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
                     decoration: InputDecoration(
                       hintText: '收藏夹名称',
                       hintStyle: TextStyle(
-                        fontSize: 14,
+                        fontSize: LcbType.title,
                         color: LcbColors.fieldHint,
                       ),
                       border: InputBorder.none,
@@ -124,7 +124,7 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
                       contentPadding: EdgeInsets.zero,
                     ),
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: LcbType.title,
                       color: LcbColors.dialogTitle,
                     ),
                   ),
@@ -153,12 +153,12 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(LcbRadius.control),
                 ),
                 textStyle: TextStyle(
                   fontFamily: buttonText?.fontFamily,
                   fontFamilyFallback: buttonText?.fontFamilyFallback,
-                  fontSize: 16,
+                  fontSize: LcbType.section,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -205,14 +205,14 @@ padding: const EdgeInsets.symmetric(vertical: 24),
               child: Text(
                 '还没有收藏夹',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: LcbColors.settingsQuiet),
+                style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.settingsQuiet),
               ),
             )
           else
             Container(
               decoration: BoxDecoration(
                 color: LcbColors.dialogGroup,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(LcbRadius.panel),
               ),
               child: ReorderableListView.builder(
                 shrinkWrap: true,
@@ -311,7 +311,7 @@ class _FolderRow extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: LcbType.title,
                 fontWeight: FontWeight.w600,
                 color: LcbColors.text,
               ),
@@ -321,7 +321,7 @@ class _FolderRow extends StatelessWidget {
           Text(
             '$count',
             key: manageFoldersCountKey,
-            style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
+            style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.textSecondary),
           ),
           const SizedBox(width: 8),
           ClickGestureDetector(

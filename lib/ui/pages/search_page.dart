@@ -162,7 +162,7 @@ class _SearchHistory extends StatelessWidget {
               Text(
                 '搜索历史',
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: LcbType.bodyLarge,
                   fontWeight: FontWeight.w600,
                   height: 1.0,
                   color: LcbColors.textTitle,
@@ -177,7 +177,7 @@ class _SearchHistory extends StatelessWidget {
                   child: Text(
                     '清空',
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: LcbType.title,
                       height: 1.0,
                       color: LcbColors.primaryDim,
                     ),
@@ -203,7 +203,7 @@ class _SearchHistory extends StatelessWidget {
           Text(
             '长按可删除单条',
             style: TextStyle(
-              fontSize: 12,
+              fontSize: LcbType.caption,
               height: 1.0,
               color: LcbColors.textTertiary,
             ),
@@ -237,14 +237,14 @@ class _HistoryChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         decoration: BoxDecoration(
           color: LcbColors.card,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(LcbRadius.sheet),
         ),
         child: Text(
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 14,
+            fontSize: LcbType.title,
             height: 1.0,
             color: LcbColors.text,
           ),
@@ -338,7 +338,7 @@ class _CenteredNote extends StatelessWidget {
           Text(
             title,
             style: TextStyle(
-              fontSize: 20,
+              fontSize: LcbType.display,
               fontWeight: FontWeight.w600,
               height: 1.0,
               color: LcbColors.text,
@@ -348,7 +348,7 @@ class _CenteredNote extends StatelessWidget {
           Text(
             subtitle,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: LcbType.title,
               height: 1.0,
               color: LcbColors.settingsQuiet,
             ),
@@ -377,7 +377,7 @@ class _SuggestionPanel extends StatelessWidget {
         child: Container(
           decoration: BoxDecoration(
             color: LcbColors.card,
-            borderRadius: BorderRadius.circular(LcbMetrics.cardRadius),
+            borderRadius: BorderRadius.circular(LcbRadius.card),
             boxShadow: const [
               BoxShadow(
                 color: Color(0x14000000),
@@ -387,7 +387,7 @@ class _SuggestionPanel extends StatelessWidget {
             ],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(LcbMetrics.cardRadius),
+            borderRadius: BorderRadius.circular(LcbRadius.card),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -449,7 +449,7 @@ class _SuggestionRowState extends State<_SuggestionRow> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: LcbType.bodyLarge,
                       height: 1.0,
                       color: LcbColors.text,
                     ),
@@ -574,14 +574,14 @@ class _SearchSiteOverlay extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
           decoration: BoxDecoration(
             color: const Color(0x99000000),
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(LcbRadius.xs),
           ),
           child: Text(
             site,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 11,
+              fontSize: LcbType.labelSmall,
               height: 1.0,
               fontWeight: FontWeight.w500,
               color: Colors.white,
@@ -649,11 +649,11 @@ class _SiteChips extends StatelessWidget {
     // 测量样式和 _Chip / _OverflowLabel 的渲染保持一致：
     // chip 宽 = 左右 padding 32 + 标签 + 间隔 5 + 数字；尾标 = 图标 13 + 间隔 8 + 文字。
     const chipStyle = TextStyle(
-      fontSize: 13,
+      fontSize: LcbType.bodyLarge,
       fontWeight: FontWeight.w600,
       height: 1.0,
     );
-    const tailStyle = TextStyle(fontSize: 13, height: 1.0);
+    const tailStyle = TextStyle(fontSize: LcbType.bodyLarge, height: 1.0);
     double chipWidth(String label, int count) =>
         32 +
         measureTextWidth(label, chipStyle) +
@@ -790,7 +790,7 @@ class _Chip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
             color: selected ? LcbColors.primaryDim : LcbColors.card,
-            borderRadius: BorderRadius.circular(17),
+            borderRadius: BorderRadius.circular(LcbRadius.sheet),
           ),
           // Center(widthFactor: 1) keeps the chip hugging its label: a plain
           // `alignment:` on the Container would stretch it across the row, which
@@ -803,7 +803,7 @@ class _Chip extends StatelessWidget {
                 Text(
                   label,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: LcbType.bodyLarge,
                     fontWeight: FontWeight.w600,
                     height: 1.0,
                     color: selected ? Colors.white : LcbColors.text,
@@ -813,7 +813,7 @@ class _Chip extends StatelessWidget {
                 Text(
                   '$count',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: LcbType.bodyLarge,
                     fontWeight: FontWeight.w600,
                     height: 1.0,
                     color: selected ? Colors.white : LcbColors.text,
@@ -848,7 +848,7 @@ class _OverflowLabel extends StatelessWidget {
         Text(
           '还有 $hidden 个站点',
           style: TextStyle(
-            fontSize: 13,
+            fontSize: LcbType.bodyLarge,
             height: 1.0,
             color: LcbColors.settingsQuiet,
           ),
@@ -924,12 +924,12 @@ class _ResultCardState extends State<_ResultCard> {
           padding: const EdgeInsets.only(left: 10, right: 12),
           decoration: BoxDecoration(
             color: _hover ? LcbColors.hover : LcbColors.card,
-            borderRadius: BorderRadius.circular(LcbMetrics.cardRadius),
+            borderRadius: BorderRadius.circular(LcbRadius.card),
           ),
           child: Row(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(LcbRadius.sm),
                 child: SizedBox(
                   width: 60,
                   height: 90,
@@ -951,7 +951,7 @@ class _ResultCardState extends State<_ResultCard> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 16,
+                          fontSize: LcbType.section,
                           fontWeight: FontWeight.w600,
                           height: 1.0,
                           color: LcbColors.text,
@@ -963,7 +963,7 @@ class _ResultCardState extends State<_ResultCard> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: LcbType.body,
                           height: 1.0,
                           color: LcbColors.settingsQuiet,
                         ),
@@ -1046,7 +1046,7 @@ class _SiteTag extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: LcbColors.primaryContainer,
-        borderRadius: BorderRadius.circular(LcbMetrics.chipRadius),
+        borderRadius: BorderRadius.circular(LcbRadius.chip),
       ),
       // widthFactor keeps the pill hugging its text: a plain `alignment:` on the
       // Container would stretch it across the whole row instead.
@@ -1055,7 +1055,7 @@ class _SiteTag extends StatelessWidget {
         child: Text(
           site,
           style: TextStyle(
-            fontSize: 11,
+            fontSize: LcbType.labelSmall,
             height: 1.0,
             color: LcbColors.primaryDim,
           ),

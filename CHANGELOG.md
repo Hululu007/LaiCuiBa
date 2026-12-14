@@ -9,6 +9,15 @@ the user, without implementation details (file names, libraries, build flags,
 endpoints). The English category headings are translated to Chinese when the
 release body is published.
 
+## [Unreleased]
+
+### 变更
+- 统一了界面里的圆角与字号。之前同一类卡片在不同页面会差一两像素，看着像没对齐，其实是逐页对着截图手调留下的；现在按类别归到同一档，同类控件看起来一致了。
+- 圆形和胶囊按钮的圆度改为跟着按钮高度走，以后调整按钮尺寸也不会出现「不够圆」的方角。
+
+### 修复
+- 错误提示、日历上的标记点、状态图标这类颜色在暗色模式下不变色的问题已修正，现在会跟着主题走。
+
 ## [0.5.3] - 2026-12-14
 
 ### 新增

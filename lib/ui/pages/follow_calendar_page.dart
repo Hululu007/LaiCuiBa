@@ -254,12 +254,12 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: LcbColors.primaryDim,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(LcbRadius.card),
                   ),
                 ),
                 child: const Text(
                   '去登录',
-                  style: TextStyle(fontSize: 15, color: Colors.white),
+                  style: TextStyle(fontSize: LcbType.subtitle, color: Colors.white),
                 ),
               ),
             ),
@@ -280,7 +280,7 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                   child: Text(
                     '短剧追更  ${shortFollows.length} 部',
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: LcbType.title,
                       color: LcbColors.textSecondary,
                     ),
                   ),
@@ -304,7 +304,7 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                 child: Text(
                   _shortMessage!,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: LcbType.body,
                     color: LcbColors.primary,
                   ),
                 ),
@@ -318,12 +318,12 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: LcbColors.primaryContainer,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(LcbRadius.chip),
                   ),
                   child: Text(
                     'S${follow.season}',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: LcbType.labelSmall,
                       color: LcbColors.primaryDim,
                     ),
                   ),
@@ -346,7 +346,7 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                 subtitle: Text(
                   _shortDramaSubtitle(follow),
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: LcbType.caption,
                     color: LcbColors.textSecondary,
                   ),
                 ),
@@ -366,7 +366,7 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                     child: Text(
                       '追更中  ${store.follows.length} 部 · ${platform.label}',
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: LcbType.title,
                         color: LcbColors.textSecondary,
                       ),
                     ),
@@ -405,19 +405,19 @@ class _FollowCalendarPageState extends State<FollowCalendarPage> {
                           ? entry.airDate.substring(5, 10)
                           : entry.airDate,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: LcbType.caption,
                         color: LcbColors.textSecondary,
                       ),
                     ),
                   ),
                   title: Text(
                     entry.showTitle,
-                    style: const TextStyle(fontSize: 14),
+                    style: const TextStyle(fontSize: LcbType.title),
                   ),
                   subtitle: Text(
                     '${entry.episodeLabel} ${entry.episodeTitle}',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: LcbType.caption,
                       color: LcbColors.textSecondary,
                     ),
                   ),
@@ -454,14 +454,14 @@ class _EmptyHint extends StatelessWidget {
         Text(
           title,
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 16, color: LcbColors.text),
+          style: TextStyle(fontSize: LcbType.section, color: LcbColors.text),
         ),
         const SizedBox(height: 8),
         Text(
           subtitle,
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: LcbType.body,
             color: LcbColors.textSecondary,
             height: 1.5,
           ),

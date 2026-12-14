@@ -92,7 +92,7 @@ class _ZipImportDialogState extends State<ZipImportDialog> {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(LcbRadius.control),
           ),
           child: Row(
             children: [
@@ -104,7 +104,7 @@ class _ZipImportDialogState extends State<ZipImportDialog> {
                   widget.packageName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, color: LcbColors.text),
+                  style: TextStyle(fontSize: LcbType.title, color: LcbColors.text),
                 ),
               ),
               GestureDetector(
@@ -123,7 +123,7 @@ class _ZipImportDialogState extends State<ZipImportDialog> {
             Expanded(
               child: Text(
                 '找到 ${widget.configs.length} 份配置。包内依赖文件会一起保存。',
-                style: TextStyle(fontSize: 12.5, color: LcbColors.settingsQuiet),
+                style: TextStyle(fontSize: LcbType.body, color: LcbColors.settingsQuiet),
               ),
             ),
             GestureDetector(
@@ -131,9 +131,9 @@ class _ZipImportDialogState extends State<ZipImportDialog> {
               behavior: HitTestBehavior.opaque,
               child: Text(
                 _allSelected ? '取消全选' : '全选',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  color: Color(0xFFFF3B30),
+                style: TextStyle(
+                  fontSize: LcbType.body,
+                  color: LcbColors.sysRed,
                 ),
               ),
             ),
@@ -178,13 +178,13 @@ class _ZipImportDialogState extends State<ZipImportDialog> {
               children: [
                 Text(
                   config.label,
-                  style: TextStyle(fontSize: 15, color: LcbColors.text),
+                  style: TextStyle(fontSize: LcbType.subtitle, color: LcbColors.text),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   '${config.path} · ${config.siteCount} 个站点',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: LcbType.caption,
                     color: LcbColors.textTertiary,
                   ),
                 ),

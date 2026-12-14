@@ -149,7 +149,7 @@ class _LcbKeyCaptureDialogState extends State<LcbKeyCaptureDialog> {
             '请按下新的快捷键',
             key: LcbKeyCaptureDialog.promptKey,
             style: TextStyle(
-              fontSize: 16,
+              fontSize: LcbType.section,
               fontWeight: FontWeight.w600,
               color: LcbColors.dialogTitle,
             ),
@@ -159,7 +159,7 @@ class _LcbKeyCaptureDialogState extends State<LcbKeyCaptureDialog> {
             widget.hint,
             key: LcbKeyCaptureDialog.hintKey,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: LcbColors.quietLabel),
+            style: TextStyle(fontSize: LcbType.caption, color: LcbColors.quietLabel),
           ),
         ],
       ),

@@ -110,9 +110,9 @@ Widget releaseNotesView(String body) {
   final blocks = parseReleaseNotes(body);
   if (blocks.isEmpty) return const SizedBox.shrink();
 
-  final bodyStyle = TextStyle(fontSize: 13, color: LcbColors.text);
+  final bodyStyle = TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.text);
   final headingStyle = TextStyle(
-    fontSize: 13,
+    fontSize: LcbType.bodyLarge,
     fontWeight: FontWeight.w700,
     color: LcbColors.text,
   );

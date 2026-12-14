@@ -259,7 +259,7 @@ class _ResourceSearchBar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
           color: LcbColors.searchFill,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(LcbRadius.control),
         ),
         child: Row(
           children: [
@@ -274,13 +274,13 @@ class _ResourceSearchBar extends StatelessWidget {
                 autofocus: true,
                 cursorColor: LcbColors.primary,
                 onChanged: state.setQuery,
-                style: TextStyle(fontSize: 13.5, color: LcbColors.text),
+                style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.text),
                 decoration: InputDecoration(
                   isDense: true,
                   border: InputBorder.none,
                   hintText: '在 $total 个资源里查找',
                   hintStyle: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: LcbType.bodyLarge,
                     color: LcbColors.textTertiary,
                   ),
                 ),
@@ -332,7 +332,7 @@ class _GroupHeader extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: LcbType.bodyLarge,
                   fontWeight: FontWeight.w600,
                   color: LcbColors.textSecondary,
                 ),
@@ -341,7 +341,7 @@ class _GroupHeader extends StatelessWidget {
               Text(
                 '$count',
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: LcbType.caption,
                   color: LcbColors.textTertiary,
                 ),
               ),
@@ -374,7 +374,7 @@ class _SelectFooter extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
           color: LcbColors.card,
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(LcbRadius.field),
         ),
         child: Row(
           children: [
@@ -390,7 +390,7 @@ class _SelectFooter extends StatelessWidget {
               child: Text(
                 allPicked ? '取消全选' : '全选',
                 style: TextStyle(
-                  fontSize: 13.5,
+                  fontSize: LcbType.bodyLarge,
                   color: LcbColors.primary,
                 ),
               ),
@@ -399,7 +399,7 @@ class _SelectFooter extends StatelessWidget {
             Text(
               '已选 $count 个',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: LcbType.bodyLarge,
                 color: LcbColors.textSecondary,
               ),
             ),
@@ -414,7 +414,7 @@ class _SelectFooter extends StatelessWidget {
               child: Text(
                 '删除',
                 style: TextStyle(
-                  fontSize: 13.5,
+                  fontSize: LcbType.bodyLarge,
                   color: count == 0 ? LcbColors.textTertiary : LcbColors.sysRed,
                 ),
               ),
@@ -458,7 +458,7 @@ class _NoMatchHint extends StatelessWidget {
             '没有名字、地址或站点含「$query」的资源',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: LcbType.bodyLarge,
               color: LcbColors.textSecondary,
             ),
           ),
@@ -634,7 +634,7 @@ class _SourceCard extends StatelessWidget {
             decoration: BoxDecoration(
               color: LcbColors.card,
               borderRadius: BorderRadius.circular(
-                LcbMetrics.settingsCardRadius,
+                LcbRadius.panel,
               ),
               border: Border.all(
                 color: selected
@@ -674,7 +674,7 @@ class _SourceCard extends StatelessWidget {
                   height: 40,
                   decoration: BoxDecoration(
                     color: LcbColors.dialogField,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(LcbRadius.control),
                   ),
                   // An applied 图标包 / 本地图标 is copied per source and wins;
                   // then a bundled-pack pick; then the type glyph.
@@ -718,7 +718,7 @@ class _SourceCard extends StatelessWidget {
                       Text(
                         source.name,
                         style: TextStyle(
-                          fontSize: 16,
+                          fontSize: LcbType.section,
                           fontWeight: FontWeight.w700,
                           color: LcbColors.text,
                         ),
@@ -727,7 +727,7 @@ class _SourceCard extends StatelessWidget {
                       Text(
                         _status,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: LcbType.body,
                           color: selected
                               ? LcbColors.primary
                               : LcbColors.textTertiary,
@@ -740,7 +740,7 @@ class _SourceCard extends StatelessWidget {
                 Text(
                   source.type.sourceTypeLabel,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: LcbType.labelSmall,
                     fontWeight: FontWeight.w500,
                     color: LcbColors.textSecondary,
                   ),
@@ -749,7 +749,7 @@ class _SourceCard extends StatelessWidget {
                 Text(
                   _latency,
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: LcbType.title,
                     fontWeight: FontWeight.w600,
                     color: LcbColors.sysRed,
                   ),
@@ -934,7 +934,7 @@ class _FavoritesSearchBar extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: LcbColors.searchFill,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(LcbRadius.control),
       ),
       child: Row(
         children: [
@@ -949,13 +949,13 @@ class _FavoritesSearchBar extends StatelessWidget {
               autofocus: true,
               cursorColor: LcbColors.primary,
               onChanged: onQuery,
-              style: TextStyle(fontSize: 13.5, color: LcbColors.text),
+              style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.text),
               decoration: InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
                 hintText: '在收藏中查找',
                 hintStyle: TextStyle(
-                  fontSize: 13.5,
+                  fontSize: LcbType.bodyLarge,
                   color: LcbColors.textTertiary,
                 ),
               ),
@@ -1015,11 +1015,11 @@ class _FavoritesEmpty extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: LcbColors.primaryDim,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(LcbRadius.sheet),
                   ),
                   child: const Text(
                     '查看全部',
-                    style: TextStyle(fontSize: 13, color: Colors.white),
+                    style: TextStyle(fontSize: LcbType.bodyLarge, color: Colors.white),
                   ),
                 ),
               ),
@@ -1103,12 +1103,12 @@ class _FolderChip extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 7, 16, 7),
         decoration: BoxDecoration(
           color: selected ? LcbColors.primaryDim : LcbColors.card,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(LcbRadius.sheet),
         ),
         child: Text(
           '$label $count',
           style: TextStyle(
-            fontSize: 15,
+            fontSize: LcbType.subtitle,
             fontWeight: FontWeight.w500,
             color: textColor,
           ),
@@ -1324,7 +1324,7 @@ class _HistoryGridCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(LcbRadius.sm),
                 child: SizedBox(
                   width: width,
                   height: width * 1.5,
@@ -1340,7 +1340,7 @@ class _HistoryGridCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: LcbType.bodyLarge,
                   fontWeight: FontWeight.w600,
                   color: LcbColors.text,
                 ),
@@ -1351,7 +1351,7 @@ class _HistoryGridCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: LcbType.caption,
                   color: LcbColors.settingsQuiet,
                 ),
               ),
@@ -1405,7 +1405,7 @@ class _EmptyHint extends StatelessWidget {
             title,
             style: TextStyle(
               fontFamily: LcbText.body,
-              fontSize: 18,
+              fontSize: LcbType.heading,
               fontWeight: FontWeight.w600,
               color: LcbColors.text,
             ),
@@ -1415,7 +1415,7 @@ class _EmptyHint extends StatelessWidget {
             subtitle,
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: LcbType.title,
               height: 1.6,
               color: LcbColors.settingsQuiet,
             ),
@@ -1431,13 +1431,13 @@ class _EmptyHint extends StatelessWidget {
                   backgroundColor: LcbColors.primary,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(25),
+                    borderRadius: LcbRadius.pill(50),
                   ),
                 ),
                 child: LText(
                   actionLabel ?? '添加资源',
                   style: const TextStyle(
-                    fontSize: 16,
+                    fontSize: LcbType.section,
                     fontWeight: FontWeight.w600,
                     color: Colors.white,
                   ),
@@ -1516,13 +1516,13 @@ class _HistoryRow extends StatelessWidget {
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: LcbColors.card,
-            borderRadius: BorderRadius.circular(LcbMetrics.cardRadius),
+            borderRadius: BorderRadius.circular(LcbRadius.card),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(LcbRadius.sm),
                 child: SizedBox(
                   width: 64,
                   height: 80,
@@ -1543,7 +1543,7 @@ class _HistoryRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 16,
+                        fontSize: LcbType.section,
                         fontWeight: FontWeight.w600,
                         color: LcbColors.text,
                       ),
@@ -1554,7 +1554,7 @@ class _HistoryRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: LcbType.body,
                         color: LcbColors.textSecondary,
                       ),
                     ),
@@ -1563,7 +1563,7 @@ class _HistoryRow extends StatelessWidget {
                       height: 2,
                       decoration: BoxDecoration(
                         color: const Color(0x33FFFFFF),
-                        borderRadius: BorderRadius.circular(1),
+                        borderRadius: BorderRadius.circular(LcbRadius.hairline),
                       ),
                       child: FractionallySizedBox(
                         alignment: Alignment.centerLeft,
@@ -1577,7 +1577,7 @@ class _HistoryRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: LcbType.body,
                         color: LcbColors.textTertiary,
                       ),
                     ),

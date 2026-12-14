@@ -71,7 +71,7 @@ class LcbDialogShell extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPadding),
         decoration: BoxDecoration(
           color: LcbColors.dialogSurface,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(LcbRadius.sheet),
           boxShadow: const [
             BoxShadow(
               color: Color(0x33000000),
@@ -99,7 +99,7 @@ class LcbDialogShell extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 16,
+                          fontSize: LcbType.section,
                           fontWeight: FontWeight.w600,
                           color: LcbColors.dialogTitle,
                         ),
@@ -244,7 +244,7 @@ class LcbDialogField extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: LcbColors.searchFill,
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(LcbRadius.field),
       ),
       child: TextField(
         controller: controller,
@@ -253,12 +253,12 @@ class LcbDialogField extends StatelessWidget {
         autofocus: autofocus,
         onChanged: onChanged,
         cursorColor: LcbColors.primary,
-        style: TextStyle(fontSize: 14, height: 1.3, color: LcbColors.text),
+        style: TextStyle(fontSize: LcbType.title, height: 1.3, color: LcbColors.text),
         decoration: InputDecoration(
           isDense: true,
           hintText: hint,
           hintStyle: TextStyle(
-            fontSize: 14,
+            fontSize: LcbType.title,
             color: LcbColors.textTertiary,
           ),
           prefixIcon: icon == null
@@ -304,6 +304,6 @@ class LcbDialogNote extends StatelessWidget {
   Widget build(BuildContext context) => Text(
     text,
     textAlign: TextAlign.center,
-    style: TextStyle(fontSize: 11.5, height: 1.5, color: effectiveColor),
+    style: TextStyle(fontSize: LcbType.label, height: 1.5, color: effectiveColor),
   );
 }

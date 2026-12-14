@@ -60,7 +60,7 @@ class _LcbTextAreaDialogState extends State<LcbTextAreaDialog> {
           Text(
             widget.helper,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: LcbType.bodyLarge,
               height: 1.45,
               color: LcbColors.sysGray,
             ),
@@ -71,10 +71,10 @@ class _LcbTextAreaDialogState extends State<LcbTextAreaDialog> {
             controller: _controller,
             maxLines: 7,
             minLines: 7,
-            style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+            style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
             decoration: InputDecoration(
               hintText: widget.hint,
-              hintStyle: TextStyle(fontSize: 14, color: LcbColors.textTertiary),
+              hintStyle: TextStyle(fontSize: LcbType.title, color: LcbColors.textTertiary),
               filled: true,
               fillColor: LcbColors.dialogField,
               contentPadding: const EdgeInsets.symmetric(
@@ -82,15 +82,15 @@ class _LcbTextAreaDialogState extends State<LcbTextAreaDialog> {
                 vertical: 12,
               ),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(LcbRadius.card),
                 borderSide: BorderSide.none,
               ),
               enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(LcbRadius.card),
                 borderSide: BorderSide.none,
               ),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(LcbRadius.card),
                 borderSide: BorderSide.none,
               ),
             ),
@@ -105,12 +105,12 @@ class _LcbTextAreaDialogState extends State<LcbTextAreaDialog> {
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(LcbRadius.card),
                 ),
                 textStyle: TextStyle(
                   fontFamily: buttonText?.fontFamily,
                   fontFamilyFallback: buttonText?.fontFamilyFallback,
-                  fontSize: 16,
+                  fontSize: LcbType.section,
                   fontWeight: FontWeight.w700,
                 ),
               ),

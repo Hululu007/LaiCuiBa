@@ -30,7 +30,7 @@ class _CustomHomePageState extends State<CustomHomePage> {
       return Center(
         child: Text(
           '这个页面已经被删除，请在首页左上角换回资源自己的首页',
-          style: TextStyle(fontSize: 14, color: LcbColors.textSecondary),
+          style: TextStyle(fontSize: LcbType.title, color: LcbColors.textSecondary),
         ),
       );
     }
@@ -53,7 +53,7 @@ padding: const EdgeInsets.symmetric(vertical: 60),
               child: Center(
                 child: Text(
                   '这个页面还没有组件',
-                  style: TextStyle(fontSize: 14, color: LcbColors.textSecondary),
+                  style: TextStyle(fontSize: LcbType.title, color: LcbColors.textSecondary),
                 ),
               ),
             ),
@@ -122,7 +122,7 @@ class _CustomCarouselState extends State<_CustomCarousel> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('轮播图：${data.error}',
-                    style: TextStyle(fontSize: 13, color: LcbColors.textSecondary)),
+                    style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.textSecondary)),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: _retry,
@@ -197,7 +197,7 @@ class _CustomSectionState extends State<_CustomSection> {
                 Text(
                   '${data.error}',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: LcbType.bodyLarge,
                     color: LcbColors.textSecondary,
                   ),
                 ),

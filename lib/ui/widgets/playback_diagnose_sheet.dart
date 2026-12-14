@@ -20,7 +20,7 @@ Future<void> showPlaybackDiagnoseSheet(
     isScrollControlled: true,
     backgroundColor: LcbColors.card,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(LcbRadius.sheet)),
     ),
     builder: (_) => _PlaybackDiagnoseSheet(
       config: config,
@@ -126,7 +126,7 @@ class _PlaybackDiagnoseSheetState extends State<_PlaybackDiagnoseSheet> {
                   const Expanded(
                     child: Text(
                       'AI 播放诊断',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                      style: TextStyle(fontSize: LcbType.section, fontWeight: FontWeight.w700),
                     ),
                   ),
                   IconButton(
@@ -138,7 +138,7 @@ class _PlaybackDiagnoseSheetState extends State<_PlaybackDiagnoseSheet> {
               Text(
                 '把这一场的播放状态和日志交给大模型分析，结论由大模型给出，仅供参考。地址只发送主机和路径，不会带账号、密钥等参数。',
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: LcbType.caption,
                   height: 1.5,
                   color: LcbColors.textSecondary,
                 ),
@@ -149,11 +149,11 @@ class _PlaybackDiagnoseSheetState extends State<_PlaybackDiagnoseSheet> {
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: LcbColors.surface,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(LcbRadius.control),
                   ),
                   child: const Text(
                     '还没有配置大模型。在 设置 → AI 大模型 里填好服务商、API Key 和模型后再来。',
-                    style: TextStyle(fontSize: 13, height: 1.5),
+                    style: TextStyle(fontSize: LcbType.bodyLarge, height: 1.5),
                   ),
                 )
               else ...[
@@ -193,7 +193,7 @@ class _PlaybackDiagnoseSheetState extends State<_PlaybackDiagnoseSheet> {
                 if (!result.ok)
                   Text(
                     result.error ?? '',
-                    style: const TextStyle(fontSize: 13, color: Colors.redAccent),
+                    style: const TextStyle(fontSize: LcbType.bodyLarge, color: Colors.redAccent),
                   )
                 else ...[
                   _MarkdownBody(text: result.markdown),
@@ -253,7 +253,7 @@ class _MarkdownBody extends StatelessWidget {
             child: Text.rich(
               TextSpan(
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: LcbType.bodyLarge,
                   height: 1.55,
                   color: LcbColors.text,
                 ),

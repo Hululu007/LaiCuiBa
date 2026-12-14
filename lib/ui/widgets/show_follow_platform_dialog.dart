@@ -54,7 +54,7 @@ class _FollowPlatformDialog extends StatelessWidget {
   }) => Container(
     decoration: BoxDecoration(
       color: LcbColors.dialogGroup,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(LcbRadius.panel),
     ),
     child: Material(
       type: MaterialType.transparency,
@@ -70,7 +70,7 @@ class _FollowPlatformDialog extends StatelessWidget {
             title: Text(
               name,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: LcbType.title,
                 fontWeight: FontWeight.w600,
                 color: LcbColors.text,
               ),
@@ -78,7 +78,7 @@ class _FollowPlatformDialog extends StatelessWidget {
             subtitle: Text(
               status,
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: LcbType.label,
                 color: LcbColors.textSecondary,
               ),
             ),
@@ -102,14 +102,14 @@ class _FollowPlatformDialog extends StatelessWidget {
             title: Text(
               '在 $name 里手动搜索',
               style: TextStyle(
-                fontSize: 14,
+                fontSize: LcbType.title,
                 fontWeight: FontWeight.w600,
                 color: LcbColors.text,
               ),
             ),
             subtitle: Text(
               '自动匹配不对时，自己指定作品',
-              style: TextStyle(fontSize: 11.5, color: LcbColors.textSecondary),
+              style: TextStyle(fontSize: LcbType.label, color: LcbColors.textSecondary),
             ),
             trailing: Icon(
               Icons.chevron_right,

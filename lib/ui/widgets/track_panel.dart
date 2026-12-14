@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
 import '../../services/track_choice.dart';
 import 'player_panel_chrome.dart';
 
@@ -55,7 +56,7 @@ class TrackPanel extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: 16, vertical: 18),
           child: Text(
             '这条流没有可切换的线路或音轨',
-            style: TextStyle(fontSize: 12.5, color: Color(0xFFB8B8BE)),
+            style: TextStyle(fontSize: LcbType.body, color: Color(0xFFB8B8BE)),
           ),
         ),
       );

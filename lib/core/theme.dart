@@ -498,6 +498,118 @@ abstract final class LcbColors {
   static Color get sysSky => _active.sysSky;
 }
 
+/// 圆角令牌。所有取值都能在现状里找到出处，不是新设计的尺度：
+/// 6 / 12 / 13 / 14 是原版 1.1.9 实测值（分类 chip、海报卡、表单输入框、
+/// 设置卡），其中 13 被样式基线测试锁定，不能改。
+///
+/// 收敛只动**没有基线锁定**的值：9 / 5 / 7 / 11 / 17 / 18 共 21 处，
+/// 按最近档归位，逐处差异 ≤2px。13 与 15 保留 —— 前者是表单输入框的实测值，
+/// 后者是开关胶囊（高度 30）的半径，都不是漂移。
+abstract final class LcbRadius {
+  /// 贴合线：进度条、细分隔。
+  static const hairline = 2.0;
+
+  /// 小标签、角标底板。
+  static const xs = 4.0;
+
+  /// 分类 chip（原版实测 6）。
+  static const chip = 6.0;
+
+  /// 小控件：行内按钮、图标底。
+  static const sm = 8.0;
+
+  /// 搜索框、行控件、次级按钮。
+  static const control = 10.0;
+
+  /// 媒体卡、对话框内的块（原版海报卡 12）。
+  static const card = 12.0;
+
+  /// 表单输入框（原版实测 13，与卡片的 12 是两档，不是笔误）。
+  static const field = 13.0;
+
+  /// 设置卡、信息面板（原版实测 14）。
+  static const panel = 14.0;
+
+  /// 大面板、弹层、底部 sheet。
+  static const sheet = 16.0;
+
+  /// 唯一的有理由例外：420 宽的追更 sheet 在原版里明显更圆，
+  /// 归到 16 会肉眼可见地变方，因此单列一档。
+  static const sheetLarge = 28.0;
+
+  /// 胶囊的半径必须等于高度的一半，写成字面量后按钮一改高就不圆了。
+  /// 现存的 25 / 24 / 21 / 15 / 3 都是这么来的（50 / 48 / 42 / 30 / 6 高），
+  /// 改用本函数或 [pillBorder]。
+  static BorderRadius pill(double height) => BorderRadius.circular(height / 2);
+
+  /// 胶囊描边，用于 `shape:` 参数。
+  static const pillBorder = StadiumBorder();
+}
+
+/// 字号令牌。取值来自现状出现频次，并与 [buildBclTheme] 已声明的
+/// textTheme 档位对齐 —— 12 / 13 / 11.5 / 11 在原版里本来就分层存在。
+///
+/// 新增这一层的原因是 [body]：`fontSize: 12.5` 出现 81 次，是事实上的
+/// 正文尺寸，但它没有名字，于是每一处都得重新写一遍字面量，也就每次都
+/// 有机会写成 12 或 13。
+abstract final class LcbType {
+  /// 角标、计数、极小注释。
+  static const micro = 10.0;
+
+  /// 次级标签（textTheme.labelSmall）。
+  static const labelSmall = 11.0;
+
+  /// 标签（textTheme.labelMedium）。
+  static const label = 11.5;
+
+  /// 注释文字（textTheme.bodySmall）。
+  static const caption = 12.0;
+
+  /// 正文（出现 81 次的事实标准）。
+  static const body = 12.5;
+
+  /// 正文强调、按钮文字（textTheme.bodyMedium / titleSmall）。
+  static const bodyLarge = 13.0;
+
+  /// 列表主文字、卡片标题（textTheme.bodyLarge）。
+  static const title = 14.0;
+
+  /// 区块标题（textTheme.titleMedium）。
+  static const subtitle = 15.0;
+
+  /// 页面区块大标题。
+  static const section = 16.0;
+
+  /// 详情页标题（textTheme.titleLarge）。
+  static const heading = 18.0;
+
+  /// 大标题。
+  static const display = 20.0;
+
+  /// 主视觉标题。
+  static const hero = 28.0;
+}
+
+/// 间距令牌。只供新代码使用，存量不做机械替换 —— 理由见下方注释。
+///
+/// 间距的语义完全依赖布局上下文：同一个 8，可能是卡片间距、可能是内边距、
+/// 也可能是图标与文字的空隙。把 721 处字面量替换成 `LcbSpace.gap` 会
+/// 降低可读性而不增加约束力，因为「gap」本身没有信息量。
+/// 间距真正的规则是 4px 网格（含 2px 半档），这条规则由
+/// `tool/verify_style.dart` 的 lint 守住，比 token 更有效。
+abstract final class LcbSpace {
+  static const grid = 4.0;
+  static const half = 2.0;
+
+  /// 网格上取整数倍，等价于 `4 * n`，供新代码表达意图。
+  static const xs = 4.0;
+  static const sm = 8.0;
+  static const md = 12.0;
+  static const lg = 16.0;
+  static const xl = 20.0;
+  static const xxl = 24.0;
+}
+
 abstract final class LcbMetrics {
   static const sidebarWidth = 224.0;
   static const headerHeight = 60.0;
@@ -526,8 +638,8 @@ abstract final class LcbMetrics {
   /// Vertical poster card, measured 196x294 (exactly 2:3) with an 18px gutter.
   static const posterWidth = 196.0;
   static const posterGap = 18.0;
-  static const cardRadius = 12.0;
-  static const settingsCardRadius = 14.0;
+  /// 海报卡、设置卡、chip 的圆角统一由 [LcbRadius] 提供；这里不再保留
+  /// 转发常量 —— 两个名字指向同一个值，只是给后来者多一次选错的机会。
 
   /// Row box excluding the 1px divider under it. Six rows plus five dividers
   /// span 417px in the original (90..507), i.e. 69.5 per row in total.
@@ -536,7 +648,6 @@ abstract final class LcbMetrics {
   /// Rows without a subtitle collapse to this: the 关于 card measures 62px on
   /// its single-line rows against 68.5 for the two-line rows beside them.
   static const settingsRowCompactHeight = 62.0;
-  static const chipRadius = 6.0;
 
   /// Hero height is adaptive: min(contentWidth * 0.37, windowHeight * 0.54).
   /// Fitted against 1920x1040 (561) and 1400x900 (430).
@@ -633,7 +744,7 @@ ThemeData buildBclTheme({
       backgroundColor: LcbColors.snackBarBg,
       contentTextStyle: TextStyle(
         fontFamily: bodyFont,
-        fontSize: 14,
+        fontSize: LcbType.title,
         color: LcbColors.snackBarFg,
       ),
     ),

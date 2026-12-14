@@ -64,7 +64,7 @@ class _SubtitleSitesSettingsState extends State<SubtitleSitesSettings> {
 padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
           child: Text(
             '字幕来自公开的字幕网站，仅供个人学习使用。下载后记在这一集上，下次播放自动挂上。',
-            style: TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
+            style: TextStyle(fontSize: LcbType.body, color: LcbColors.textSecondary),
           ),
         ),
         const SizedBox(height: 12),
@@ -73,7 +73,7 @@ padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
             child: Text(
               '没有可用的字幕网站，点上面添加',
-              style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
+              style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.textSecondary),
             ),
           ),
         for (final site in _sites) ...[
@@ -97,7 +97,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
   Widget _card(List<Widget> rows) => DecoratedBox(
     decoration: BoxDecoration(
       color: LcbColors.card,
-      borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+      borderRadius: BorderRadius.circular(LcbRadius.panel),
     ),
     child: Column(children: rows),
   );
@@ -127,7 +127,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
                   Text(
                     title,
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: LcbType.subtitle,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
                     ),
@@ -137,7 +137,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: LcbType.caption,
                       color: LcbColors.textSecondary,
                     ),
                   ),
@@ -147,7 +147,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
             if (value != null)
               Text(
                 value,
-                style: TextStyle(fontSize: 12, color: LcbColors.sysRed),
+                style: TextStyle(fontSize: LcbType.caption, color: LcbColors.sysRed),
               ),
           ],
         ),
@@ -190,7 +190,7 @@ class _SubtitleSiteDialogState extends State<_SubtitleSiteDialog> {
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
           color: LcbColors.dialogField,
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(LcbRadius.field),
         ),
         child: TextField(
           controller: controller,
@@ -199,14 +199,14 @@ class _SubtitleSiteDialogState extends State<_SubtitleSiteDialog> {
             labelText: label,
             hintText: hint,
             labelStyle: TextStyle(
-              fontSize: 14,
+              fontSize: LcbType.title,
               color: LcbColors.dialogQuiet,
             ),
             border: InputBorder.none,
             isDense: true,
             contentPadding: EdgeInsets.zero,
           ),
-          style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+          style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
         ),
       );
 

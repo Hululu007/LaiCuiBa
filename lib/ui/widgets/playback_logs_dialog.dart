@@ -70,7 +70,7 @@ class _PlaybackLogsDialogState extends State<_PlaybackLogsDialog> {
         width: _width,
         child: Material(
           color: LcbColors.surface,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(LcbRadius.sheet),
           clipBehavior: Clip.antiAlias,
           child: Padding(
             padding: const EdgeInsets.all(22),
@@ -83,7 +83,7 @@ class _PlaybackLogsDialogState extends State<_PlaybackLogsDialog> {
                     const Expanded(
                       child: Text(
                         '播放日志',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                        style: TextStyle(fontSize: LcbType.heading, fontWeight: FontWeight.w600),
                       ),
                     ),
                     IconButton(
@@ -96,7 +96,7 @@ class _PlaybackLogsDialogState extends State<_PlaybackLogsDialog> {
                 Text(
                   '每次播放单独存一个日志文件；最多保留 20 个、合计不超过 50 MB，'
                   '每个不超过 8 MB。日志只记地址的主机和路径，不记账号、密钥等参数。',
-                  style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
+                  style: TextStyle(fontSize: LcbType.caption, color: LcbColors.textSecondary),
                 ),
                 const SizedBox(height: 14),
                 SizedBox(
@@ -115,10 +115,10 @@ class _PlaybackLogsDialogState extends State<_PlaybackLogsDialog> {
                             return ListTile(
                               dense: true,
                               leading: const Icon(CupertinoIcons.doc_text),
-                              title: Text(f.name, style: const TextStyle(fontSize: 13)),
+                              title: Text(f.name, style: const TextStyle(fontSize: LcbType.bodyLarge)),
                               subtitle: Text(
                                 '${f.createdAt.toString().substring(0, 19)} · ${f.bytes ~/ 1024} KB',
-                                style: const TextStyle(fontSize: 11),
+                                style: const TextStyle(fontSize: LcbType.labelSmall),
                               ),
                               trailing: TextButton(
                                 onPressed: () => _exportOne(f),
@@ -132,7 +132,7 @@ class _PlaybackLogsDialogState extends State<_PlaybackLogsDialog> {
                   const SizedBox(height: 8),
                   Text(
                     _message!,
-                    style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
+                    style: TextStyle(fontSize: LcbType.caption, color: LcbColors.textSecondary),
                   ),
                 ],
                 const SizedBox(height: 12),

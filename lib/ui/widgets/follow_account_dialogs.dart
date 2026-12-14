@@ -66,7 +66,7 @@ class _LoginPlatformDialog extends StatelessWidget {
       key: key,
       decoration: BoxDecoration(
         color: LcbColors.dialogGroup,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(LcbRadius.panel),
       ),
       child: ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -88,7 +88,7 @@ class _LoginPlatformDialog extends StatelessWidget {
                     Text(
                       name,
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: LcbType.title,
                         fontWeight: FontWeight.w600,
                         color: LcbColors.dialogTitle,
                       ),
@@ -98,7 +98,7 @@ class _LoginPlatformDialog extends StatelessWidget {
                     Text(
                       status,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: LcbType.label,
                         color: LcbColors.dialogQuiet,
                       ),
                     ),
@@ -345,14 +345,14 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
               decoration: BoxDecoration(
                 color: LcbColors.dialogGroup,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(LcbRadius.panel),
               ),
               child: Column(
                 children: [
                   Text(
                     '在浏览器中授权',
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: LcbType.bodyLarge,
                       color: LcbColors.dialogQuiet,
                     ),
                   ),
@@ -364,7 +364,7 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
                     child: Text(
                       _device!.userCode,
                       style: TextStyle(
-                        fontSize: 34,
+                        fontSize: LcbType.hero,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 2,
                         color: LcbColors.dialogTitle,
@@ -385,7 +385,7 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
                       Text(
                         '等待授权 剩余 $_countdownLabel',
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: LcbType.body,
                           color: LcbColors.dialogQuiet,
                         ),
                       ),
@@ -422,14 +422,14 @@ class _TraktLoginDialogState extends State<_TraktLoginDialog> {
             Text(
               '请在浏览器里登录（没有账号可以先注册），在倒计时结束前点授权。'
               '应用放在后台即可，授权后会自动完成登录。',
-              style: TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
+              style: TextStyle(fontSize: LcbType.body, color: LcbColors.textSecondary),
             ),
           ],
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(
               _error!,
-              style: const TextStyle(fontSize: 12.5, color: Color(0xFFFF3B30)),
+              style: TextStyle(fontSize: LcbType.body, color: LcbColors.sysRed),
             ),
             const SizedBox(height: 12),
             FilledButton(
@@ -528,7 +528,7 @@ class _BangumiLoginDialogState extends State<_BangumiLoginDialog> {
           Text(
             '在 bangumi.tv 网页登录后创建一个个人令牌（Access Token），'
             '粘贴到下面。令牌只保存在本机，不进备份。',
-            style: TextStyle(fontSize: 13, color: LcbColors.dialogQuiet),
+            style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.dialogQuiet),
           ),
           const SizedBox(height: 16),
           // 输入框底色用外层 49px 容器兜住，TextField 透明叠加，
@@ -538,7 +538,7 @@ class _BangumiLoginDialogState extends State<_BangumiLoginDialog> {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
               color: LcbColors.dialogField,
-              borderRadius: BorderRadius.circular(13),
+              borderRadius: BorderRadius.circular(LcbRadius.field),
             ),
             child: TextField(
               controller: _controller,
@@ -547,21 +547,21 @@ class _BangumiLoginDialogState extends State<_BangumiLoginDialog> {
               decoration: InputDecoration(
                 hintText: '粘贴 Access Token',
                 hintStyle: TextStyle(
-                  fontSize: 14,
+                  fontSize: LcbType.title,
                   color: LcbColors.fieldHint,
                 ),
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
               ),
-              style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+              style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
             ),
           ),
           if (_error != null) ...[
             const SizedBox(height: 10),
             Text(
               _error!,
-              style: const TextStyle(fontSize: 12.5, color: Color(0xFFFF3B30)),
+              style: TextStyle(fontSize: LcbType.body, color: LcbColors.sysRed),
             ),
           ],
           const SizedBox(height: 18),

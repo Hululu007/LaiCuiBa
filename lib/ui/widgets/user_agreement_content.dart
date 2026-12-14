@@ -125,7 +125,7 @@ class UserAgreementContent extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
           color: LcbColors.dialogGroup,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
         ),
         child: Row(
           children: [
@@ -134,7 +134,7 @@ class UserAgreementContent extends StatelessWidget {
               height: 28,
               decoration: BoxDecoration(
                 color: LcbColors.accentTint,
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: BorderRadius.circular(LcbRadius.sm),
               ),
               child: Icon(
                 CupertinoIcons.calendar,
@@ -146,7 +146,7 @@ class UserAgreementContent extends StatelessWidget {
             LText(
               '最后更新：2026-12-04',
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: LcbType.bodyLarge,
                 color: LcbColors.dialogQuiet,
               ),
             ),
@@ -175,7 +175,7 @@ class _SectionCard extends StatelessWidget {
   final _AgreementSection section;
 
   static TextStyle get _body => TextStyle(
-        fontSize: 13.5,
+        fontSize: LcbType.bodyLarge,
         height: 1.55,
         color: LcbColors.dialogQuiet,
       );
@@ -185,7 +185,7 @@ class _SectionCard extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         decoration: BoxDecoration(
           color: LcbColors.dialogGroup,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -193,7 +193,7 @@ class _SectionCard extends StatelessWidget {
             LText(
               section.title,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: LcbType.section,
                 fontWeight: FontWeight.w700,
                 color: LcbColors.dialogTitle,
                 height: 1.4,

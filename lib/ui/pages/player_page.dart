@@ -9,6 +9,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../core/platform_info.dart';
+import '../../core/theme.dart';
 import '../../core/store_scope.dart';
 import '../../models/models.dart';
 import '../../services/ai/ai_repair.dart';
@@ -1404,7 +1405,7 @@ class _PlayerPageState extends State<PlayerPage> {
         backgroundColor: const Color(0xFF1C1C1E),
         title: Text(
           '这个字幕包里有 ${files.length} 个字幕',
-          style: const TextStyle(fontSize: 15, color: Colors.white),
+          style: const TextStyle(fontSize: LcbType.subtitle, color: Colors.white),
         ),
         content: SizedBox(
           width: 360,
@@ -1416,7 +1417,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   dense: true,
                   title: Text(
                     f.label,
-                    style: const TextStyle(fontSize: 13, color: Colors.white),
+                    style: const TextStyle(fontSize: LcbType.bodyLarge, color: Colors.white),
                   ),
                   onTap: () => Navigator.of(context).pop(f),
                 ),
@@ -2254,11 +2255,11 @@ class _PlayerPageState extends State<PlayerPage> {
                     ),
                     decoration: BoxDecoration(
                       color: const Color(0xB3000000),
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(LcbRadius.sheet),
                     ),
                     child: Text(
                       _notice!,
-                      style: const TextStyle(fontSize: 13, color: Colors.white),
+                      style: const TextStyle(fontSize: LcbType.bodyLarge, color: Colors.white),
                     ),
                   ),
                 ),
@@ -2631,7 +2632,7 @@ class _TopBar extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 16,
+                            fontSize: LcbType.section,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
                             shadows: [
@@ -2645,7 +2646,7 @@ class _TopBar extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 12,
+                              fontSize: LcbType.caption,
                               color: Color(0xFFE0E0E4),
                               shadows: [
                                 Shadow(color: Color(0x99000000), blurRadius: 4),
@@ -2672,7 +2673,7 @@ class _TopBar extends StatelessWidget {
                         child: const Text(
                           'MPV',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: LcbType.caption,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
                             shadows: [
@@ -2794,7 +2795,7 @@ class _TopIconState extends State<_TopIcon> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: _hover ? const Color(0x33FFFFFF) : Colors.transparent,
-              borderRadius: BorderRadius.circular(5),
+              borderRadius: BorderRadius.circular(LcbRadius.chip),
             ),
             child: Icon(
               widget.icon,

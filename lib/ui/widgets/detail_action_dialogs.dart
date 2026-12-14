@@ -190,7 +190,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
       titleActions: [
         Text(
           '共 ${widget.episodes.length} 集',
-          style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
+          style: TextStyle(fontSize: LcbType.caption, color: LcbColors.textSecondary),
         ),
       ],
       child: Column(
@@ -204,7 +204,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
             decoration: BoxDecoration(
               color: LcbColors.card,
               borderRadius: BorderRadius.circular(
-                LcbMetrics.settingsCardRadius,
+                LcbRadius.panel,
               ),
             ),
             child: Row(
@@ -214,7 +214,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                   child: Text(
                     '复制播放地址，交给下载工具',
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: LcbType.body,
                       color: LcbColors.textSecondary,
                     ),
                   ),
@@ -236,7 +236,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                     ),
                     minimumSize: const Size(0, 40),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(LcbRadius.sm),
                     ),
                   ),
                 ),
@@ -254,7 +254,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                 decoration: BoxDecoration(
                   color: LcbColors.card,
                   borderRadius: BorderRadius.circular(
-                    LcbMetrics.settingsCardRadius,
+                    LcbRadius.panel,
                   ),
                 ),
                 child: ListView.separated(
@@ -276,12 +276,12 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: LcbColors.surface,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(LcbRadius.sm),
                       ),
                       child: Text(
                         '${i + 1}',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: LcbType.caption,
                           color: LcbColors.textSecondary,
                         ),
                       ),
@@ -289,7 +289,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                     title: Text(
                       '${i + 1}. ${widget.episodes[i]}',
                       style: TextStyle(
-                        fontSize: 13.5,
+                        fontSize: LcbType.bodyLarge,
                         color: LcbColors.text,
                       ),
                     ),
@@ -498,7 +498,7 @@ class _FollowDialogState extends State<_FollowDialog> {
       titleActions: [
         Text(
           widget.store.followPlatform.label,
-          style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
+          style: TextStyle(fontSize: LcbType.caption, color: LcbColors.textSecondary),
         ),
       ],
       child: Column(
@@ -508,7 +508,7 @@ class _FollowDialogState extends State<_FollowDialog> {
           const SizedBox(height: LcbDialogShell.titleGap),
           Text(
             '正在 ${widget.store.followPlatform.label} 里匹配「${widget.title}」',
-            style: TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
+            style: TextStyle(fontSize: LcbType.body, color: LcbColors.textSecondary),
           ),
           const SizedBox(height: 12),
           if (_searching)
@@ -540,7 +540,7 @@ class _FollowDialogState extends State<_FollowDialog> {
                           ? null
                           : Text(
                               '${match.year}',
-                              style: const TextStyle(fontSize: 12),
+                              style: const TextStyle(fontSize: LcbType.caption),
                             ),
                       trailing: FilledButton.tonal(
                         onPressed: _acting ? null : () => _toggle(match, followed),
@@ -555,7 +555,7 @@ class _FollowDialogState extends State<_FollowDialog> {
             const SizedBox(height: 10),
             Text(
               _message!,
-              style: TextStyle(fontSize: 12.5, color: LcbColors.primary),
+              style: TextStyle(fontSize: LcbType.body, color: LcbColors.primary),
             ),
           ],
         ],
@@ -641,7 +641,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
           Container(
             decoration: BoxDecoration(
               color: LcbColors.dialogGroup,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(LcbRadius.panel),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -658,7 +658,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
                 ],
                 _row(
                   key: favoriteFolderNewKey,
-                  boxColor: const Color(0xFF34C759),
+                  boxColor: LcbColors.sysGreen,
                   icon: Icons.add,
                   label: '新建收藏夹',
                   trailing: Icon(
@@ -679,7 +679,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
                 color: LcbColors.dialogField,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(LcbRadius.card),
               ),
               child: Row(
                 children: [
@@ -708,7 +708,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
           Text(
             '再点一次已选的收藏夹就是不收藏。',
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: LcbType.label,
               color: LcbColors.textSecondary,
             ),
           ),
@@ -721,7 +721,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
                 backgroundColor: LcbColors.primary,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(LcbRadius.control),
                 ),
               ),
               child: const Text('确定'),
@@ -757,7 +757,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: boxColor,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(LcbRadius.control),
               ),
               child: Icon(icon, size: 20, color: Colors.white),
             ),
@@ -767,7 +767,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
                 label,
                 // 1.1.9「收藏到分组」选项行文字半粗体，与其它操作菜单一致。
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: LcbType.title,
                   fontWeight: FontWeight.w600,
                   color: LcbColors.text,
                 ),
@@ -792,7 +792,7 @@ class _FavoriteFolderDialogState extends State<_FavoriteFolderDialog> {
           : Text(
               '$count',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: LcbType.bodyLarge,
                 color: selected ? LcbColors.primary : LcbColors.textSecondary,
               ),
             ),

@@ -115,7 +115,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     ),
     minimumSize: WidgetStateProperty.all(const Size(0, 34)),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    textStyle: WidgetStateProperty.all(const TextStyle(fontSize: 12)),
+    textStyle: WidgetStateProperty.all(const TextStyle(fontSize: LcbType.caption)),
   );
 
   late bool _silence = widget.skippedVersion == widget.result.release!.version;
@@ -357,11 +357,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       children: [
         Row(
           children: [
-            const Text('正在下载更新…', style: TextStyle(fontSize: 12)),
+            const Text('正在下载更新…', style: TextStyle(fontSize: LcbType.caption)),
             const Spacer(),
             Text(
               '${(_progress * 100).round()}%',
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: LcbType.caption),
             ),
           ],
         ),
@@ -421,7 +421,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   /// already opened the settings page; coming back offers 继续安装 as the
   /// primary action so the user doesn't have to reopen the dialog.
   List<Widget> _doneActions(bool newer, bool compact) {
-    final status = Text(_status ?? '', style: const TextStyle(fontSize: 12));
+    final status = Text(_status ?? '', style: const TextStyle(fontSize: LcbType.caption));
     final awaitingConsent = _needConsent && _lastAsset != null;
 
     if (awaitingConsent) {
@@ -573,7 +573,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                   Text(
                     '当前 ${LcbAppInfo.version}（${LcbAppInfo.build}）',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: LcbType.caption,
                       color: LcbColors.settingsVersion,
                     ),
                   ),
@@ -585,7 +585,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                     Text(
                       downloadHintFor(platform),
                       style: TextStyle(
-                          fontSize: 12, color: LcbColors.settingsQuiet),
+                          fontSize: LcbType.caption, color: LcbColors.settingsQuiet),
                     ),
                     const SizedBox(height: 14),
                     Row(
@@ -593,7 +593,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                         const Icon(Icons.notifications_off_outlined, size: 16),
                         const SizedBox(width: 6),
                         const Text('不再提示这个版本',
-                            style: TextStyle(fontSize: 12)),
+                            style: TextStyle(fontSize: LcbType.caption)),
                         const Spacer(),
                         Checkbox(
                           value: _silence,

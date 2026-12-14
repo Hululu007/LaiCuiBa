@@ -1123,7 +1123,7 @@ class _ShellState extends State<Shell> {
                         choice.title,
                         key: const ValueKey('home-browse-heading'),
                         style: TextStyle(
-                          fontSize: 17,
+                          fontSize: LcbType.section,
                           fontWeight: FontWeight.w700,
                           color: LcbColors.text,
                         ),
@@ -1603,7 +1603,7 @@ class _Sidebar extends StatelessWidget {
                     child: LText(
                       group.$1,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: LcbType.labelSmall,
                         fontWeight: FontWeight.w600,
                         color: LcbColors.sidebarLabel,
                         height: 1,
@@ -1684,7 +1684,7 @@ class _NavItemState extends State<_NavItem> {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(LcbRadius.control),
           ),
           child: Row(
             children: [
@@ -1693,7 +1693,7 @@ class _NavItemState extends State<_NavItem> {
               LText(
                 widget.text,
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: LcbType.title,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                   color: fg,
                 ),
@@ -1768,7 +1768,7 @@ class _HeaderContent extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontSize: 18,
+          fontSize: LcbType.heading,
           fontWeight: FontWeight.w600,
           color: LcbColors.text,
         ),
@@ -1900,7 +1900,7 @@ class _HeaderContent extends StatelessWidget {
                 LText(
                   header.title,
                   style: TextStyle(
-                    fontSize: 18,
+                    fontSize: LcbType.heading,
                     fontWeight: FontWeight.w600,
                     color: LcbColors.text,
                   ),
@@ -2015,7 +2015,7 @@ class _HeaderContent extends StatelessWidget {
               LText(
                 header.title,
                 style: TextStyle(
-                  fontSize: 18,
+                  fontSize: LcbType.heading,
                   fontWeight: FontWeight.w600,
                   color: LcbColors.text,
                 ),
@@ -2061,7 +2061,7 @@ class _HeaderContent extends StatelessWidget {
                 LText(
                   header.title,
                   style: TextStyle(
-                    fontSize: 18,
+                    fontSize: LcbType.heading,
                     fontWeight: FontWeight.w600,
                     color: LcbColors.text,
                   ),
@@ -2070,7 +2070,7 @@ class _HeaderContent extends StatelessWidget {
                   Text(
                     header.subtitle!,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: LcbType.labelSmall,
                       color: LcbColors.settingsQuiet,
                     ),
                   ),
@@ -2178,13 +2178,13 @@ class _TmdbHeaderButton extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 13),
       decoration: BoxDecoration(
         color: LcbColors.dialogGroup,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(LcbRadius.panel),
       ),
       child: Center(
         child: Text(
           'TMDB',
           style: TextStyle(
-            fontSize: 11,
+            fontSize: LcbType.labelSmall,
             fontWeight: FontWeight.w600,
             color: LcbColors.settingsQuiet,
           ),
@@ -2228,7 +2228,7 @@ class _BackButtonState extends State<_BackButton> {
                 ? (_hover ? LcbColors.hoverCircle : LcbColors.searchFill)
                 : (_hover ? LcbColors.hover : Colors.transparent),
             shape: isCircle ? BoxShape.circle : BoxShape.rectangle,
-            borderRadius: isCircle ? null : BorderRadius.circular(8),
+            borderRadius: isCircle ? null : BorderRadius.circular(LcbRadius.sm),
           ),
           child: Icon(
             Icons.arrow_back,
@@ -2264,7 +2264,7 @@ class _SourceGlyphPainter extends CustomPainter {
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromLTWH(0.5, 0.5, size.width - 1, size.height - 1),
-        const Radius.circular(1.5),
+        const Radius.circular(LcbRadius.hairline),
       ),
       Paint()
         ..color = color
@@ -2324,7 +2324,7 @@ class _SourceChipState extends State<_SourceChip> {
           padding: const EdgeInsets.only(left: 10, right: 9),
           decoration: BoxDecoration(
             color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(LcbRadius.sm),
           ),
           child: Row(
             children: [
@@ -2346,7 +2346,7 @@ class _SourceChipState extends State<_SourceChip> {
               Text(
                 widget.label,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: LcbType.body,
                   fontWeight: FontWeight.w600,
                   letterSpacing: -0.5,
                   color: LcbColors.text,
@@ -2400,7 +2400,7 @@ class _IconGhostState extends State<_IconGhost> {
           height: 32,
           decoration: BoxDecoration(
             color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(LcbRadius.sm),
           ),
           child: Icon(
             widget.icon,
@@ -2448,7 +2448,7 @@ class _HeaderGlyphState extends State<_HeaderGlyph> {
           height: 32,
           decoration: BoxDecoration(
             color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(LcbRadius.sm),
           ),
           child: Icon(
             widget.icon,
@@ -2481,7 +2481,7 @@ class _HeaderAction extends StatelessWidget {
       minimumSize: Size.zero,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     ),
-    child: Text(label, style: TextStyle(fontSize: 15, color: color)),
+    child: Text(label, style: TextStyle(fontSize: LcbType.subtitle, color: color)),
   );
 }
 
@@ -2518,7 +2518,7 @@ class _MineHeaderTabs extends StatelessWidget {
                 Text(
                   label,
                   style: TextStyle(
-                    fontSize: 18,
+                    fontSize: LcbType.heading,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                     color: selected ? LcbColors.text : LcbColors.settingsQuiet,
                   ),
@@ -2559,7 +2559,7 @@ class _MineHeaderTabs extends StatelessWidget {
           Text(
             '已选 ${store.selectedHistoryKeys.length}',
             style: TextStyle(
-              fontSize: 18,
+              fontSize: LcbType.heading,
               fontWeight: FontWeight.w600,
               color: LcbColors.text,
             ),
@@ -2691,7 +2691,7 @@ class _HeaderIconButtonState extends State<_HeaderIconButton> {
           height: 32,
           decoration: BoxDecoration(
             color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(LcbRadius.sm),
           ),
           child: Icon(
             widget.icon,
@@ -2735,7 +2735,7 @@ class _HeaderToolIconState extends State<_HeaderToolIcon> {
       height: 32,
       decoration: BoxDecoration(
         color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(LcbRadius.sm),
       ),
       child: Icon(
         widget.icon,
@@ -2773,7 +2773,7 @@ class _CompactSearchButton extends StatelessWidget {
       height: 36,
       decoration: BoxDecoration(
         color: LcbColors.searchFill,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(LcbRadius.control),
       ),
       child: Icon(
         CupertinoIcons.search,
@@ -2811,7 +2811,7 @@ class _SearchBoxState extends State<_SearchBox> {
           padding: const EdgeInsets.only(left: 12, right: 12),
           decoration: BoxDecoration(
             color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(LcbRadius.control),
           ),
           child: Row(
             children: [
@@ -2824,7 +2824,7 @@ class _SearchBoxState extends State<_SearchBox> {
               Text(
                 '搜索...',
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: LcbType.body,
                   color: LcbColors.textSecondary,
                 ),
               ),
@@ -2886,7 +2886,7 @@ class _SearchField extends StatelessWidget {
       padding: const EdgeInsets.only(left: 14, right: 6),
       decoration: BoxDecoration(
         color: LcbColors.searchFill,
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(LcbRadius.field),
       ),
       child: Row(
         children: [
@@ -2905,7 +2905,7 @@ class _SearchField extends StatelessWidget {
               cursorColor: LcbColors.primary,
               cursorWidth: 1.5,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: LcbType.section,
                 height: 1.2,
                 color: LcbColors.text,
               ),
@@ -2914,7 +2914,7 @@ class _SearchField extends StatelessWidget {
                 border: InputBorder.none,
                 hintText: '全网搜索影视',
                 hintStyle: TextStyle(
-                  fontSize: 16,
+                  fontSize: LcbType.section,
                   height: 1.2,
                   color: LcbColors.textSecondary,
                 ),
@@ -2967,12 +2967,12 @@ class _StrictPill extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: on ? LcbColors.primaryDim : LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(LcbRadius.panel),
           ),
           child: Text(
             '严格',
             style: TextStyle(
-              fontSize: 13,
+              fontSize: LcbType.bodyLarge,
               fontWeight: FontWeight.w600,
               height: 1.0,
               color: on ? Colors.white : LcbColors.text,
@@ -3034,7 +3034,7 @@ class _CancelButton extends StatelessWidget {
           child: Text(
             '取消',
             style: TextStyle(
-              fontSize: 15,
+              fontSize: LcbType.subtitle,
               height: 1.0,
               color: LcbColors.primaryDim,
             ),
@@ -3059,12 +3059,12 @@ class _KeyCap extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: const Color(0xFFDEDEE1),
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(LcbRadius.chip),
       ),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: LcbType.labelSmall,
           fontWeight: FontWeight.w600,
           height: 1,
           color: LcbColors.textTitle,

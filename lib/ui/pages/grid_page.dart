@@ -276,7 +276,7 @@ class _GridPageState extends State<GridPage> {
                         ? '共 ${_items.length} 个频道'
                         : '共 ${_items.length} 部',
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: LcbType.body,
                       color: LcbColors.textTertiary,
                     ),
                   )
@@ -354,7 +354,7 @@ class _Centred extends StatelessWidget {
         children: [
           Text(
             title,
-            style: TextStyle(fontSize: 15, color: LcbColors.textSecondary),
+            style: TextStyle(fontSize: LcbType.subtitle, color: LcbColors.textSecondary),
           ),
           const SizedBox(height: 8),
           SizedBox(
@@ -363,7 +363,7 @@ class _Centred extends StatelessWidget {
               subtitle,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: LcbType.bodyLarge,
                 color: LcbColors.textSecondary.withValues(alpha: 0.75),
               ),
             ),

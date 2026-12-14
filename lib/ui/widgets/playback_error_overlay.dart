@@ -61,7 +61,7 @@ class PlaybackErrorOverlay extends StatelessWidget {
               Text(
                 isLive ? '这个台的线路都打不开' : '这一集打不开',
                 style: const TextStyle(
-                  fontSize: 16,
+                  fontSize: LcbType.section,
                   fontWeight: FontWeight.w600,
                   color: Colors.white,
                 ),
@@ -71,7 +71,7 @@ class PlaybackErrorOverlay extends StatelessWidget {
                 isLive ? '多半是线路失效了，换个台试试' : playbackFailureHint(raw),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  fontSize: 13,
+                  fontSize: LcbType.bodyLarge,
                   height: 1.5,
                   color: Color(0xE6FFFFFF),
                 ),
@@ -138,7 +138,7 @@ class _Action extends StatelessWidget {
           color: filled
               ? (enabled ? LcbColors.primaryDim : const Color(0x66FFFFFF))
               : Colors.transparent,
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(LcbRadius.control),
           border: filled
               ? null
               : Border.all(color: const Color(0x59FFFFFF), width: 1),
@@ -146,7 +146,7 @@ class _Action extends StatelessWidget {
         child: Text(
           label,
           style: const TextStyle(
-            fontSize: 13,
+            fontSize: LcbType.bodyLarge,
             fontWeight: FontWeight.w600,
             color: Colors.white,
           ),

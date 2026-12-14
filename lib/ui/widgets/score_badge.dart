@@ -22,12 +22,12 @@ class ScoreBadge extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: LcbColors.scoreGreen,
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(LcbRadius.xs),
           ),
           child: const Text(
             '豆',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: LcbType.labelSmall,
               fontWeight: FontWeight.w700,
               color: Colors.white,
               height: 1,
@@ -38,7 +38,7 @@ class ScoreBadge extends StatelessWidget {
         Text(
           score.toStringAsFixed(1),
           style: const TextStyle(
-            fontSize: 13,
+            fontSize: LcbType.bodyLarge,
             fontWeight: FontWeight.w600,
             color: Colors.white,
             height: 1,

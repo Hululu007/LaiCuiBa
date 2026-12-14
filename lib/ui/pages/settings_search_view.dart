@@ -73,7 +73,7 @@ class _SettingsSearchViewState extends State<SettingsSearchView> {
           height: 40,
           decoration: BoxDecoration(
             color: LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(LcbRadius.control),
           ),
           child: Row(
             children: [
@@ -94,7 +94,7 @@ class _SettingsSearchViewState extends State<SettingsSearchView> {
                     border: InputBorder.none,
                     isDense: true,
                   ),
-                  style: TextStyle(fontSize: 14, color: LcbColors.text),
+                  style: TextStyle(fontSize: LcbType.title, color: LcbColors.text),
                   onChanged: (v) => setState(() => _query = v.trim()),
                 ),
               ),
@@ -125,7 +125,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10),
           child: Text(
             '${results.length} 个结果',
             key: const ValueKey('settings-search-count'),
-            style: TextStyle(fontSize: 12, color: LcbColors.settingsQuiet),
+            style: TextStyle(fontSize: LcbType.caption, color: LcbColors.settingsQuiet),
           ),
         ),
         const SizedBox(height: 10),
@@ -158,7 +158,7 @@ class _SettingsSearchResult extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
           color: LcbColors.card,
-          borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
         ),
         child: Row(
           children: [
@@ -183,7 +183,7 @@ class _SettingsSearchResult extends StatelessWidget {
                   Text(
                     entry.title,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: LcbType.title,
                       fontWeight: FontWeight.w500,
                       color: LcbColors.text,
                     ),
@@ -192,7 +192,7 @@ class _SettingsSearchResult extends StatelessWidget {
                   Text(
                     entry.path,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: LcbType.caption,
                       color: LcbColors.settingsQuiet,
                     ),
                   ),

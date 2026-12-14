@@ -142,7 +142,7 @@ class _Slider extends StatelessWidget {
             width: 44,
             child: Text(
               label,
-              style: const TextStyle(fontSize: 12.5, color: Colors.white),
+              style: const TextStyle(fontSize: LcbType.body, color: Colors.white),
             ),
           ),
           Expanded(
@@ -160,7 +160,7 @@ class _Slider extends StatelessWidget {
             child: Text(
               '$value',
               textAlign: TextAlign.right,
-              style: const TextStyle(fontSize: 11, color: Color(0xFFB8B8BE)),
+              style: const TextStyle(fontSize: LcbType.labelSmall, color: Color(0xFFB8B8BE)),
             ),
           ),
         ],
@@ -185,7 +185,7 @@ class _ResetRow extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: Text(
           '恢复原始画面',
-          style: TextStyle(fontSize: 13, color: LcbColors.primary),
+          style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.primary),
         ),
       ),
     );

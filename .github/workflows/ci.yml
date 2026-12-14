@@ -32,6 +32,12 @@ jobs:
       - name: Analyze
         run: flutter analyze
 
+      # Keeps radii and font sizes on the shared tokens. The drift this guards
+      # against - a per-screen `BorderRadius.circular(13)` - is invisible in
+      # review and only shows up as "why does this card look almost right".
+      - name: Check style tokens
+        run: dart run tool/verify_style.dart
+
       # E2E tests that need assets/runtime/{node,python} skip themselves when
       # those binaries are absent, so no runtime sync is required here. Local
       # runs with the runtimes present exercise the skipped cases.

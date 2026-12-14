@@ -279,7 +279,7 @@ class _ImportGroupFormState extends State<_ImportGroupForm> {
           Text(
             '这批 ${widget.count} 个资源可以放进同一个分组，留空则继续按资源类型'
             '自动分组。',
-            style: _noteStyle().copyWith(fontSize: 13, height: 1.6),
+            style: _noteStyle().copyWith(fontSize: LcbType.bodyLarge, height: 1.6),
           ),
           const SizedBox(height: 14),
           LcbDialogField(
@@ -304,12 +304,12 @@ class _ImportGroupFormState extends State<_ImportGroupForm> {
                       ),
                       decoration: BoxDecoration(
                         color: LcbColors.card,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(LcbRadius.sm),
                       ),
                       child: Text(
                         name,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: LcbType.body,
                           color: LcbColors.textSecondary,
                         ),
                       ),
@@ -361,7 +361,7 @@ Widget _sheet({required String title, required Widget child}) => LcbDialogShell(
 );
 
 TextStyle _noteStyle() => TextStyle(
-  fontSize: 11.5,
+  fontSize: LcbType.label,
   height: 1.5,
   color: LcbColors.settingsQuiet,
 );
@@ -855,7 +855,7 @@ class _GroupLabel extends StatelessWidget {
       padding: const EdgeInsets.only(left: 9, bottom: 8),
       child: Text(
         text,
-        style: TextStyle(fontSize: 12, color: LcbColors.settingsQuiet),
+        style: TextStyle(fontSize: LcbType.caption, color: LcbColors.settingsQuiet),
       ),
     );
   }
@@ -873,7 +873,7 @@ class _Group extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: LcbColors.card,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(LcbRadius.card),
       ),
       child: Column(
         children: [
@@ -933,7 +933,7 @@ class _MenuRowState extends State<_MenuRow> {
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 16),
           decoration: BoxDecoration(
             color: _hover ? LcbColors.dialogHover : null,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(LcbRadius.control),
           ),
           child: Row(
             children: [
@@ -955,7 +955,7 @@ class _MenuRowState extends State<_MenuRow> {
                     Text(
                       widget.title,
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: LcbType.title,
                         fontWeight: FontWeight.w600,
                         color: LcbColors.text,
                       ),
@@ -966,7 +966,7 @@ class _MenuRowState extends State<_MenuRow> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: LcbType.caption,
                         color: LcbColors.settingsQuiet,
                       ),
                     ),
