@@ -1,5 +1,11 @@
 name: Develop
 
+# A tag push titles a Release run with the commit it was cut from; a manual
+# dispatch has no such message, and GitHub would fall back to the bare workflow
+# name, leaving every run indistinguishable in the list. Read it like a release
+# prepare commit instead, and name the run after the commit it builds.
+run-name: 'chore(develop): prepare dev-${{ github.sha }}'
+
 # On-demand bundles from the GPLv3 branch. Nothing is published: the three
 # files land in this run's artifacts, each as its own download so a single
 # platform can be taken without pulling the other two.
@@ -8,8 +14,8 @@ name: Develop
 # wall clock (Windows and the two APKs build in parallel), and develop is
 # pushed far more often than a testable bundle is actually wanted. Three things
 # keep it cheap: concurrency (a new run supersedes a queued one), a -dev.<sha>
-# suffix so a bundle can be traced to its commit, and a dev- artifact prefix so
-# it is never confused with a release asset.
+# suffix so a bundle can be traced to its commit, and artifact names that end
+# with that version so nothing is ever mistaken for a release asset.
 on:
   workflow_dispatch:
     inputs:
@@ -58,10 +64,16 @@ jobs:
     with:
       version: ${{ needs.stamp.outputs.version }}
       ref: ${{ inputs.ref }}
-      artifact-prefix: dev-
+      # The version goes on the end of each artifact name, so a download is
+      # traceable to a commit without opening the run while the platform name
+      # still leads.
+      artifact-suffix: -${{ needs.stamp.outputs.version }}
       # develop carries the GPLv3 runtimes, whose modules compile with
       # sourceCompatibility 21 and against a compileSdk the runner does not
       # ship. master's release keeps the defaults (17, none).
+      #
+      # The SDK package is "platforms;android-37.0", not "android-37": API 37
+      # is published in minor versions, and the bare name does not resolve.
       java-version: '21'
-      android-sdk-platform: '37'
+      android-sdk-platform: '37.0'
     secrets: inherit

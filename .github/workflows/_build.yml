@@ -19,8 +19,11 @@ on:
         required: false
         default: ''
         type: string
-      artifact-prefix:
-        description: Prefix for the artifact names, so dev runs are obvious in the UI.
+      artifact-suffix:
+        description: >-
+          Appended to the artifact names, e.g. "-0.5.2-dev.abc1234". Lets a dev
+          build carry its version while the platform name stays first; the
+          release leaves it empty because its run page is already the version.
         required: false
         default: ''
         type: string
@@ -130,7 +133,7 @@ jobs:
 
       - uses: actions/upload-artifact@v6
         with:
-          name: ${{ inputs.artifact-prefix }}windows-x64
+          name: windows-x64${{ inputs.artifact-suffix }}
           path: LaiCuiBa-${{ inputs.version }}-windows-x64.zip
           if-no-files-found: error
 
@@ -314,12 +317,12 @@ jobs:
       # together forces a download of both even when only one is wanted.
       - uses: actions/upload-artifact@v6
         with:
-          name: ${{ inputs.artifact-prefix }}android-arm64-v8a
+          name: android-arm64-v8a${{ inputs.artifact-suffix }}
           path: LaiCuiBa-${{ inputs.version }}-android-arm64-v8a.apk
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v6
         with:
-          name: ${{ inputs.artifact-prefix }}android-armeabi-v7a
+          name: android-armeabi-v7a${{ inputs.artifact-suffix }}
           path: LaiCuiBa-${{ inputs.version }}-android-armeabi-v7a.apk
           if-no-files-found: error
