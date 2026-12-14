@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A tag push is deliberate, so never cancel one release for another.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   # Keep this job Flutter-free. Jobs run on isolated runners, so any Flutter
   # setup or pub get done here would have to be repeated in both build jobs.
@@ -37,279 +42,25 @@ jobs:
         id: version
         run: echo "version=$(python tool/ci_release.py version)" >> "$GITHUB_OUTPUT"
 
-  build-windows:
-    name: Build Windows x64
+  build:
+    name: Build bundles
     needs: preflight
-    runs-on: windows-latest
-    env:
-      VERSION: ${{ needs.preflight.outputs.version }}
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.44.9'
-          channel: stable
-          cache: true
-
-      # Use the minor version, not an exact patch: setup-python only ships a
-      # limited set of patches per Ubuntu image, so pinning 3.11.9 breaks when
-      # ubuntu-latest moves to a newer image (e.g. 26.04). Chaquopy targets
-      # CPython 3.11 and the build step asserts major.minor == (3, 11), so any
-      # 3.11.x patch is fine.
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.11'
-
-      - name: Check pinned toolchain
-        run: dart run tool/verify_toolchain.dart
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      # Analyze runs once here, not in every build job. Tests are run locally
-      # before tagging; on CI they cost ~90s and would only repeat that work.
-      - name: Analyze
-        run: flutter analyze
-
-      - name: Enable Windows desktop
-        run: flutter config --enable-windows-desktop
-
-      - name: Build release
-        run: flutter build windows --release
-
-      - name: Add Node and Python runtimes
-        shell: pwsh
-        run: |
-          $runtime = 'build/windows/x64/runner/Release/runtime'
-          $nodeDir = Join-Path $runtime 'node'
-          $pyDir = Join-Path $runtime 'python'
-          $pyHostDir = Join-Path $runtime 'pyhost'
-
-          New-Item -ItemType Directory -Force -Path $nodeDir, $pyDir, $pyHostDir | Out-Null
-
-          Invoke-WebRequest -Uri 'https://nodejs.org/dist/v18.20.4/node-v18.20.4-win-x64.zip' -OutFile 'node.zip'
-          Expand-Archive -Path 'node.zip' -DestinationPath '.' -Force
-          Copy-Item 'node-v18.20.4-win-x64/node.exe' (Join-Path $nodeDir 'node.exe') -Force
-          Copy-Item 'assets/runtime/node/*.js' $nodeDir -Force
-
-          Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip' -OutFile 'python.zip'
-          Expand-Archive -Path 'python.zip' -DestinationPath $pyDir -Force
-          $pth = Join-Path $pyDir 'python311._pth'
-          $lines = Get-Content $pth | ForEach-Object {
-            if ($_ -eq '#import site') { 'import site' } else { $_ }
-          }
-          $lines += 'Lib\site-packages'
-          Set-Content -Path $pth -Value $lines -Encoding ascii
-
-          python -m pip install --target (Join-Path $pyDir 'Lib/site-packages') `
-            requests==2.34.2 lxml==6.1.3 pycryptodome==3.24.1 `
-            pyquery==2.1.0 beautifulsoup4==4.15.0
-
-          Copy-Item 'assets/runtime/pyhost/*' $pyHostDir -Recurse -Force
-
-          & (Join-Path $nodeDir 'node.exe') --version
-          & (Join-Path $pyDir 'python.exe') -c 'import requests, lxml, pyquery, Crypto; print("python runtime ok")'
-
-      - name: Package
-        shell: pwsh
-        run: |
-          $source = 'build/windows/x64/runner/Release'
-          if (-not (Test-Path $source)) { throw "Missing Windows build output: $source" }
-          $asset = "LaiCuiBa-${env:VERSION}-windows-x64.zip"
-          Compress-Archive -Path "$source/*" -DestinationPath $asset -Force
-          Get-Item $asset | Select-Object Name, Length
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: windows-x64
-          path: LaiCuiBa-${{ needs.preflight.outputs.version }}-windows-x64.zip
-          if-no-files-found: error
-
-  build-android:
-    name: Build Android APK
-    needs: preflight
-    runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ needs.preflight.outputs.version }}
-    steps:
-      - uses: actions/checkout@v6
-
-      # Maven Central rate-limits GitHub Actions' shared egress IP and returns
-      # 429 for Kotlin artifacts. A warm Gradle cache avoids most of those
-      # fetches; the build step also retries with real backoff.
-      - uses: actions/cache@v5
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/**/*.gradle.kts', 'pubspec.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
-
-      # QuickJS/catvod (the GPLv3 runtimes) compile Java 21 pattern-matching
-      # and records, so javac 17 fails with "invalid source/release: 21".
-      # Keep the runner JDK in sync with sourceCompatibility/jvmTarget in all
-      # three module builds (app, catvod, quickjs).
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      # okhttp 5.5.1 from the GPLv3 catvod runtime forces compileSdk 37, newer
-      # than the SDK platform preinstalled on hosted runners. AGP does not
-      # auto-install it in CI, so install it explicitly (and accept licenses)
-      # before the build. Guard with a directory check to keep it idempotent.
-      - name: Install Android SDK platform 37
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          echo "Android SDK root: $SDK_ROOT"
-          if [ ! -d "$SDK_ROOT/platforms/android-37" ]; then
-            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-            if [ ! -x "$SDKMANAGER" ]; then
-              SDKMANAGER=$(find "$SDK_ROOT" -path '*/bin/sdkmanager' -type f 2>/dev/null | head -1)
-            fi
-            if [ -z "$SDKMANAGER" ]; then
-              echo "::error::sdkmanager not found under $SDK_ROOT"
-              exit 1
-            fi
-            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-            "$SDKMANAGER" "platforms;android-37"
-          fi
-          test -d "$SDK_ROOT/platforms/android-37"
-
-      # Chaquopy compiles the bundled .py sources (and its pip dependencies)
-      # with a matching CPython at build time. build.gradle.kts pins 3.11 and
-      # reads LAI_CUI_BA_BUILD_PYTHON; the bare fallback path is Windows-only,
-      # so the Linux runner must provide the interpreter explicitly. Use the
-      # minor version rather than an exact patch: setup-python ships only a
-      # limited set of patches per Ubuntu image, and pinning 3.11.9 breaks on
-      # ubuntu-latest 26.04. Chaquopy targets 3.11 and the build step asserts
-      # major.minor == (3, 11), so any 3.11.x patch works.
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.11'
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.44.9'
-          channel: stable
-          cache: true
-
-      - name: Check pinned toolchain
-        run: dart run tool/verify_toolchain.dart
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Enable Android
-        run: flutter config --enable-android
-
-      # The 429 in CI comes from the Flutter SDK included build ':gradle',
-      # which has its own repositories and never sees the main build's
-      # pluginManagement block. An init script is the only way to prepend a
-      # mirror to both builds; init.d is picked up by every Gradle invocation,
-      # including the one flutter build starts internally, so no build command
-      # has to change. The file is not named *.gradle.kts, so the cache key
-      # below stays valid. The script must also declare the upstream repos
-      # explicitly: configuring pluginManagement.repositories replaces the
-      # implicit gradlePluginPortal(), and the kotlin-dsl plugin marker lives
-      # only there (Aliyun's public mirror returns 404 for it).
-      - name: Configure Gradle dependency mirror
-        run: |
-          mkdir -p "$HOME/.gradle/init.d"
-          cp android/ci-mirror.init.gradle "$HOME/.gradle/init.d/ci-mirror.gradle"
-
-      # APKs must share one signing identity with local builds: Android blocks
-      # upgrades when the certificate changes. The keystore is never committed;
-      # CI restores it from Secrets and fails loudly if they are absent rather
-      # than silently falling back to a per-runner debug key.
-      - name: Restore release signing key
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Missing Android signing secret: $name"
-              exit 1
-            fi
-          done
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/laicuiba-player.keystore
-          cat > android/key.properties <<EOF
-          storeFile=app/laicuiba-player.keystore
-          storePassword=$STORE_PASSWORD
-          keyAlias=$KEY_ALIAS
-          keyPassword=$KEY_PASSWORD
-          EOF
-          test -s android/app/laicuiba-player.keystore
-          test -s android/key.properties
-
-      - name: Build release APKs
-        run: |
-          # setup-python puts 3.11 at the front of PATH; Chaquopy's buildPython
-          # must be that exact interpreter (major.minor must match its target).
-          export LAI_CUI_BA_BUILD_PYTHON="$(command -v python)"
-          "$LAI_CUI_BA_BUILD_PYTHON" -c 'import sys; assert sys.version_info[:2] == (3, 11); print("Chaquopy build Python:", sys.version)'
-          chmod +x android/gradlew
-          # One APK per ABI, matching the original's x64 / x32 releases.
-          # Chaquopy needs an explicit abiFilters and AGP forbids that with
-          # splits.abi, so build twice with --target-platform instead. Flutter
-          # passes -Pdisable-abi-filtering so our per-ABI filter survives.
-          #
-          # Flutter's own retry waits 100ms, which is useless against Maven
-          # Central's 429. Retry with increasing backoff per ABI instead, so
-          # one throttled dependency fetch does not fail the whole release.
-          build_apk() {
-            local platform="$1" abi="$2" attempt=1 delay
-            while :; do
-              echo "::group::Build $abi (attempt $attempt)"
-              if flutter build apk --release \
-                  --target-platform="$platform" \
-                  -Pdisable-abi-filtering=true; then
-                echo "::endgroup::"
-                cp "build/app/outputs/flutter-apk/app-release.apk" \
-                  "LaiCuiBa-${VERSION}-android-$abi.apk"
-                return 0
-              fi
-              echo "::endgroup::"
-              if [ "$attempt" -ge 4 ]; then
-                echo "::error::$abi build failed after $attempt attempts"
-                return 1
-              fi
-              delay=$((attempt * 30))
-              echo "::warning::$abi build failed; retrying in ${delay}s"
-              sleep "$delay"
-              attempt=$((attempt + 1))
-            done
-          }
-
-          while IFS=: read -r platform abi; do
-            build_apk "$platform" "$abi"
-          done <<'EOF'
-          android-arm64:arm64-v8a
-          android-arm:armeabi-v7a
-          EOF
-
-      - name: Package
-        run: |
-          for abi in arm64-v8a armeabi-v7a; do
-            asset="LaiCuiBa-${VERSION}-android-$abi.apk"
-            test -f "$asset"
-            ls -l "$asset"
-          done
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: android-apks
-          path: LaiCuiBa-${{ needs.preflight.outputs.version }}-android-*.apk
-          if-no-files-found: error
+    uses: ./.github/workflows/_build.yml
+    permissions:
+      contents: read
+    with:
+      version: ${{ needs.preflight.outputs.version }}
+      # The GPLv3 runtimes on this branch compile with sourceCompatibility 21
+      # and against a compileSdk the runner does not ship, so both lines are
+      # pinned here. master's build tolerates the same values, which keeps one
+      # file valid on both branches instead of forking the release path.
+      java-version: '21'
+      android-sdk-platform: '37.0'
+    secrets: inherit
 
   release:
     name: Publish GitHub Release
-    needs: [preflight, build-windows, build-android]
+    needs: [preflight, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -336,5 +87,5 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             artifacts/windows-x64/LaiCuiBa-${{ needs.preflight.outputs.version }}-windows-x64.zip
-            artifacts/android-apks/LaiCuiBa-${{ needs.preflight.outputs.version }}-android-arm64-v8a.apk
-            artifacts/android-apks/LaiCuiBa-${{ needs.preflight.outputs.version }}-android-armeabi-v7a.apk
+            artifacts/android-arm64-v8a/LaiCuiBa-${{ needs.preflight.outputs.version }}-android-arm64-v8a.apk
+            artifacts/android-armeabi-v7a/LaiCuiBa-${{ needs.preflight.outputs.version }}-android-armeabi-v7a.apk
