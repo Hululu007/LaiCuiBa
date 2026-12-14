@@ -62,7 +62,7 @@ class FakeCmsSource extends CmsSource {
     MediaItem item, {
     String? flag,
     int? nid,
-  }) async => const PlayTarget(url: 'https://cdn.example/fake.m3u8');
+  }) async => PlayTarget(url: 'https://cdn.example/fake.m3u8');
 
   @override
   Future<ProbeReport> probe({int siteCount = 0}) async => ProbeReport(

@@ -357,12 +357,37 @@ class SpiderClient {
     }
   }
 
+  /// Hands a card's raw `action` instruction back to the source verbatim.
+  ///
+  /// Config-panel sources (csp_ConfigCAT / csp_MyCloudCAT / csp_MarketCAT) ship
+  /// dozens of instructions whose meaning lives entirely inside the jar/py/js
+  /// source ("网盘排序", "quarkClean", a zip url ...). The shell must not
+  /// enumerate or reinterpret them: it forwards the string and the source
+  /// decides whether to toggle a switch, open a panel via `dialog()` or do
+  /// nothing. Returns the source's raw reply (usually `{}`); null means the
+  /// source could not be reached.
+  Future<Map<String, dynamic>?> action(
+    String storeKey,
+    String type,
+    String instruction,
+  ) async =>
+      _call(storeKey, type, 'action', {'action': instruction});
+
   static const _emptyList = SpiderList(
     items: [],
     page: 1,
     pageCount: 1,
     total: 0,
   );
+
+  /// MarketCAT 的动作字段在不同 catvod 版本里叫 action 或 vod_action。
+  static String? _vodAction(Map<String, dynamic> vod) {
+    for (final key in const ['action', 'vod_action']) {
+      final raw = vod[key] as String?;
+      if (raw != null && raw.trim().isNotEmpty) return raw.trim();
+    }
+    return null;
+  }
 
   SpiderList _listFrom(Map<String, dynamic> json) {
     final list = (json['list'] as List?) ?? const [];
@@ -423,6 +448,10 @@ class SpiderClient {
       episodes: firstLineEpisodes,
       playLines: lines,
       siteKey: siteKey,
+      // 应用市场类源（csp_MarketCAT）用 action 下发点击指令：zip 直链 /
+      // `说明-<url>` / 纯文字开关。不同版本 catvod 的键名在 action 与
+      // vod_action 之间变过，两个都认；普通影视源没有这个字段。
+      action: _vodAction(vod),
     );
   }
 

@@ -78,7 +78,7 @@ void main() {
     expect(reply.status, 302);
     expect(reply.mime, 'application/vnd.apple.mpegurl');
     expect(utf8.decode(reply.body), '#EXTM3U\n');
-    expect(reply.headers['Location'], 'http://127.0.0.1:9978/hls');
+    expect(reply.headers['Location'], ['http://127.0.0.1:9978/hls']);
   });
 
   test('ChaquopyPyHost 解析 sites 与错误应答', () async {

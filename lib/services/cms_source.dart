@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models/models.dart';
+import 'idna_host.dart';
 import 'network_settings.dart';
 import 'play_target.dart';
 import 'source_catalogue.dart';
@@ -233,7 +234,7 @@ class CmsSource {
     lastError = null;
     Uri uri;
     try {
-      final base = Uri.parse(site.api.trim());
+      final base = normalizeUriHost(Uri.parse(site.api.trim()));
       uri = base.replace(
         queryParameters: {...base.queryParameters, ...params},
       );

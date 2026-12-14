@@ -24,6 +24,10 @@ dependencies:
   archive: ^4.7.1
   crypto: ^3.0.8
   path: ^1.9.1
+  # Pure-Dart AES for the TVBox `2423` encrypted-subscription format. Kept
+  # dependency-light and platform-neutral so Windows decodes the same bytes;
+  # mirrors the upstream Decoder.verify cbc() path.
+  pointycastle: ^3.9.1
   # Mature building blocks for the update check/download path. Both are pure
   # Dart (no native libraries), so they replace hand-rolled HTTP streaming and
   # dotted-version parsing without adding platform bulk.

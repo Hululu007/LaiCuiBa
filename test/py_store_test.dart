@@ -164,6 +164,14 @@ void main() {
       expect(isScriptApi('csp_SomeSite'), isFalse);
     });
 
+    test('csp_ names a jar spider, not a script or a file path', () {
+      expect(isCspApi('csp_DouDouGuard'), isTrue);
+      expect(isCspApi('  CSP_WoGGGuard  '), isTrue);
+      expect(isCspApi('https://x/a.jar'), isFalse);
+      expect(isCspApi('main.py'), isFalse);
+      expect(isScriptApi('csp_DouDouGuard'), isFalse);
+    });
+
     test('a .py with a query string still counts', () {
       const source = SourceInfo(
         id: 'py-2',
@@ -183,6 +191,23 @@ void main() {
       );
       expect(store.scriptSitesOf(mount), isEmpty);
       expect(store.scriptSitesOf(null), isEmpty);
+    });
+
+    test('csp_ sites of a tvbox config are routed to the runtime', () {
+      const config = SourceInfo(
+        id: 'f',
+        type: 'tvbox',
+        name: '饭太硬',
+        url: 'http://www.example/tv',
+        spider: 'https://x/spider.jpg;md5;abc',
+        sites: [
+          SiteInfo(key: 'd1', name: '点播', api: 'csp_DouDouGuard'),
+          SiteInfo(key: 'cms', name: '接口', api: 'https://a/x'),
+          SiteInfo(key: 'd2', name: '玩偶', api: 'csp_WoGGGuard'),
+        ],
+      );
+      final sites = store.scriptSitesOf(config);
+      expect(sites.map((s) => s.key).toList(), ['d1', 'd2']);
     });
   });
 
@@ -214,8 +239,11 @@ void main() {
         await addPySource();
 
         final feed = await store.scriptCatalogue();
-        expect(feed!.ok, isFalse);
-        expect(feed.error, contains('没有返回分类'));
+        // An empty category list is a valid answer, not a failed refresh: the
+        // page shows the note instead of flashing 重试 on every revisit.
+        expect(feed!.ok, isTrue);
+        expect(feed.note, contains('没有返回分类'));
+        expect(feed.error, isNull);
         expect(feed.sections, isEmpty);
       },
     );

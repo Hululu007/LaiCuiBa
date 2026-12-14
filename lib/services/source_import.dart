@@ -2,7 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
+import 'package:path/path.dart' as p;
 
 import '../models/models.dart';
 import 'live_split.dart';
@@ -141,38 +142,206 @@ Future<ImportOutcome> importZip(
       unpackTo ??
       Directory(
         '${appDataDirectory().path}${Platform.pathSeparator}imported'
-        '${Platform.pathSeparator}${_safeSegment(stem)}',
+        '${Platform.pathSeparator}${sanitizeImportSegment(stem)}',
       );
-  if (target.existsSync()) target.deleteSync(recursive: true);
-  target.createSync(recursive: true);
 
+  // Validate before touching the disk: a truncated download or an HTML error
+  // page saved as `.zip` used to reach `deleteSync` first, taking the package
+  // already imported under the same name down with it.
+  //
+  // Read the archive through a file stream, never `readAsBytes`: market
+  // packages carry jars and cover images and run to hundreds of megabytes, and
+  // the whole file in RAM on top of the file being written is what took the
+  // app down on a large pack. Entries are read one at a time instead. The
+  // stream holds the file open, so it is closed on every path out of here --
+  // Windows keeps a locked ZIP unreplaceable until the handle goes away.
+  final input = InputFileStream(zipPath);
   final Archive archive;
   try {
-    archive = ZipDecoder().decodeBytes(await file.readAsBytes());
+    archive = ZipDecoder().decodeStream(input);
   } on Object {
-    final outcome = ImportOutcome()..skipped.add('不是有效的 ZIP：${_baseName(zipPath)}');
+    input.close();
+    final outcome = ImportOutcome()
+      ..skipped.add('不是有效的 ZIP：${_baseName(zipPath)}');
     return outcome;
   }
 
-  var written = 0;
-  for (final entry in archive) {
-    if (!entry.isFile) continue;
-    final name = entry.name.replaceAll('\\', '/');
-    if (name.startsWith('/') || name.contains('..')) continue;
-    final out = File(
-      '${target.path}${Platform.pathSeparator}'
-      '${name.replaceAll('/', Platform.pathSeparator)}',
-    );
-    out.parent.createSync(recursive: true);
-    out.writeAsBytesSync(Uint8List.fromList(entry.content));
-    written++;
+  try {
+    final bool wrote;
+    try {
+      wrote = _unpackArchive(archive, target);
+    } on Object {
+      final outcome = ImportOutcome()
+        ..skipped.add('解压失败：${_baseName(zipPath)}');
+      return outcome;
+    }
+    if (!wrote) {
+      // The previous package is still in place; importing it again would only
+      // duplicate its sources.
+      final outcome = ImportOutcome()
+        ..skipped.add('ZIP 里没有可导入的文件：${_baseName(zipPath)}');
+      return outcome;
+    }
+  } finally {
+    input.close();
   }
-  final outcome = await importDirectory(target.path, scriptDir: scriptDir);
-  if (written == 0 && outcome.skipped.isEmpty) {
-    // A file that is not a zip decodes to an empty archive rather than throwing.
-    outcome.skipped.add('ZIP 里没有可导入的文件：${_baseName(zipPath)}');
+  return importDirectory(target.path, scriptDir: scriptDir);
+}
+
+/// Imports the configs the user ticked in 「选择要导入的配置」.
+///
+/// Unlike [importZip] (which flattens everything into independent sources),
+/// this keeps the archive's directory layout so a config can still find its
+/// `./custom_spider_cat.jar` and `./lib/xxx.js` dependencies. Relative paths
+/// inside the config are rewritten to absolute paths at import time -- the
+/// same "import once, freeze the address" rule local py sources use -- so the
+/// runtime needs no changes and every downstream consumer sees a real path.
+///
+/// [packageName] becomes the group name so the resource page shows one chip
+/// per imported zip (原版「小虎斑 1」). [unpackTo] injects the extraction
+/// directory in tests; production uses `imported/<package>` under app data.
+Future<ImportOutcome> importZipConfigs(
+  String zipPath,
+  Iterable<String> selectedPaths, {
+  required String packageName,
+  Directory? unpackTo,
+}) async {
+  final outcome = ImportOutcome();
+  final file = File(zipPath);
+  if (!file.existsSync()) {
+    outcome.skipped.add('压缩包不存在：$zipPath');
+    return outcome;
   }
-  return outcome;
+  final target =
+      unpackTo ??
+      Directory(
+        '${appDataDirectory().path}${Platform.pathSeparator}imported'
+        '${Platform.pathSeparator}${sanitizeImportSegment(packageName)}',
+      );
+  // Validate before touching the disk: a truncated download or an HTML error
+  // page saved as `.zip` used to reach `deleteSync` first, taking the package
+  // already imported under the same name down with it.
+  //
+  // Streamed, not `readAsBytes`: a market pack's jars and covers make the
+  // archive far larger than the extracted configs, and holding all of it in
+  // RAM exhausted memory on big packs. The stream locks the file on Windows,
+  // so every exit from here goes through the `finally` that closes it.
+  final input = InputFileStream(zipPath);
+  try {
+    final Archive archive;
+    try {
+      archive = ZipDecoder().decodeStream(input);
+    } on Object {
+      outcome.skipped.add('不是有效的 ZIP：${_baseName(zipPath)}');
+      return outcome;
+    }
+    // Entry names only -- listing them reads no content, and the membership
+    // test below has to keep working after the stream is closed.
+    final archiveFiles = <String>{
+      for (final entry in archive)
+        if (entry.isFile) entry.name.replaceAll('\\', '/'),
+    };
+
+    // Unpack into a staging area beside `imported/` and swap it in only after
+    // every file landed. The previous package is either left exactly as it was
+    // or replaced as a whole — never deleted up front and then half-written.
+    // A rename moves no data, so the extra step costs one directory operation,
+    // not a second copy of the package.
+    final bool wrote;
+    try {
+      wrote = _unpackArchive(archive, target);
+    } on Object {
+      outcome.skipped.add('解压失败：${_baseName(zipPath)}');
+      return outcome;
+    }
+    if (!wrote) {
+      outcome.skipped.add('ZIP 里没有文件：${_baseName(zipPath)}');
+      return outcome;
+    }
+    input.close();
+
+    final selected = selectedPaths.map((s) => s.replaceAll('\\', '/')).toSet();
+    for (final path in selected) {
+      // Only extract entries that were actually in the archive, so a forged
+      // selection path cannot point the source at an arbitrary local file.
+      if (!archiveFiles.contains(path)) continue;
+      final configFile = File(
+        '${target.path}${Platform.pathSeparator}'
+        '${path.replaceAll('/', Platform.pathSeparator)}',
+      );
+      if (!configFile.existsSync()) continue;
+      final parsed = parseConfig(await _readText(configFile));
+      if (!parsed.ok || parsed.sites.isEmpty) continue;
+
+      final configDir = configFile.parent.path;
+      final parentId = _newId(outcome);
+      final name = _configDisplayName(path);
+      outcome.sources.add(
+        SourceInfo(
+          id: parentId,
+          type: parsed.isPureCms ? 'cms' : 'tvbox',
+          name: name,
+          url: configFile.path,
+          spider: _jarAddress(_absolutize(parsed.spider, configDir)),
+          sites: [
+            for (final site in parsed.sites)
+              site.copyWith(
+                api: _absolutize(site.api, configDir),
+                ext: _absolutize(site.ext, configDir),
+              ),
+          ],
+          homeSite: parsed.sites.first.key,
+          groupName: packageName.trim(),
+        ),
+      );
+      outcome.sources.addAll(
+        liveSourcesFrom(
+          parsed.lives,
+          parentId: parentId,
+          parentName: packageName.trim(),
+        ),
+      );
+    }
+    return outcome;
+  } finally {
+    input.close();
+  }
+}
+
+/// Resolves a config-relative address (`./lib/x.js`) against the directory the
+/// config was extracted into. Absolute http/file addresses pass through.
+String _absolutize(String value, String configDir) {
+  final address = value.trim();
+  if (address.isEmpty) return '';
+  if (!address.startsWith('./') && !address.startsWith('../')) return value;
+  return p.normalize(p.join(configDir, address.replaceAll('/', p.separator)));
+}
+
+/// A jar address is frozen into the `file://` form FongMi/TVBox's JarLoader
+/// understands, rather than a bare absolute path. Remote (`http(s)`) and
+/// `url;md5;checksum` addresses are left untouched; only a local absolute path
+/// produced by [_absolutize] gets the scheme. `site.api`/`site.ext` stay bare:
+/// the js/py runtime reads them with `File(path)` directly.
+String _jarAddress(String value) {
+  final address = value.trim();
+  if (address.isEmpty) return address;
+  if (address.startsWith('http://') ||
+      address.startsWith('https://') ||
+      address.contains(';md5;')) {
+    return address;
+  }
+  if (address.startsWith('file:')) return address;
+  // Keep the path literal: FongMi/TVBox's Path.local only strips "file:/" and
+  // never URL-decodes, so percent-encoding a Chinese dir (Uri.file) makes the
+  // jar unfindable. `file://` + an absolute path is the native TVBox form.
+  return 'file://$address';
+}
+
+String _configDisplayName(String archivePath) {
+  final parts = archivePath.split('/');
+  final file = parts.isEmpty ? archivePath : parts.last;
+  final dot = file.lastIndexOf('.');
+  return dot <= 0 ? file : file.substring(0, dot);
 }
 
 /// Counts channels in an M3U / TXT live list.
@@ -259,6 +428,7 @@ Future<void> _importOne(
           url: path,
           sites: parsed.sites,
           homeSite: parsed.sites.first.key,
+          spider: parsed.spider,
         ),
       );
       outcome.sources.addAll(
@@ -356,9 +526,27 @@ String _stem(String name) {
   return dot <= 0 ? name : name.substring(0, dot);
 }
 
-String _safeSegment(String value) {
-  final cleaned = value.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
-  return cleaned.isEmpty ? 'package' : cleaned;
+/// Folds any label into exactly one directory name under `imported/`.
+///
+/// Both ZIP entry points derive their target folder from this label and move
+/// the previous directory aside when the new one lands, so a label of plain
+/// dots is not cosmetic: `..` resolves to the app data root and `...` one level
+/// above `imported/`, and that move would take the user's sources, settings and
+/// cache with it. Windows also strips trailing dots and spaces and refuses the
+/// reserved device names, so those are folded here instead of failing at
+/// `createSync`.
+String sanitizeImportSegment(String value) {
+  var cleaned = value
+      .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
+      .replaceAll(RegExp(r'[\x00-\x1f]'), '')
+      .trim();
+  cleaned = cleaned.replaceAll(RegExp(r'[.\s]+$'), '');
+  if (cleaned.isEmpty) return 'package';
+  if (RegExp(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])$', caseSensitive: false)
+      .hasMatch(cleaned)) {
+    return '_$cleaned';
+  }
+  return cleaned;
 }
 
 /// Microsecond stamps collide when a folder holds hundreds of files, so the
@@ -375,5 +563,72 @@ Future<String> _readText(File file) async {
     // structure readable ("名称 + 一行一个地址") even when the names come out
     // garbled, which is enough to count channels and to keep the file.
     return latin1.decode(bytes);
+  }
+}
+
+/// A ZIP entry worth writing: a regular file whose normalised name stays
+/// inside the extraction directory.
+bool _importable(ArchiveFile entry) {
+  if (!entry.isFile) return false;
+  final name = entry.name.replaceAll('\\', '/');
+  return !name.startsWith('/') && !name.contains('..');
+}
+
+/// Writes [archive] underneath [target] through a staging directory.
+///
+/// Returns false when the archive held no file worth writing. Throws when the
+/// writing itself failed — a staging directory is cleaned up either way, and
+/// whatever [target] already held is left untouched.
+bool _unpackArchive(Archive archive, Directory target) {
+  final staging = _stagingFor(target);
+  final retired = Directory('${staging.path}__old');
+  _deleteTreeQuietly(staging);
+  staging.createSync(recursive: true);
+
+  var written = 0;
+  try {
+    for (final entry in archive) {
+      if (!_importable(entry)) continue;
+      final name = entry.name.replaceAll('\\', '/');
+      final out = File('${staging.path}${Platform.pathSeparator}'
+          '${name.replaceAll('/', Platform.pathSeparator)}');
+      out.parent.createSync(recursive: true);
+      out.writeAsBytesSync(Uint8List.fromList(entry.content));
+      written++;
+    }
+    if (written == 0) {
+      _deleteTreeQuietly(staging);
+      return false;
+    }
+    // Move the old directory aside, put the new one in its place, and move the
+    // old one back if that last rename cannot happen.
+    target.parent.createSync(recursive: true);
+    if (target.existsSync()) target.renameSync(retired.path);
+    try {
+      staging.renameSync(target.path);
+    } on Object {
+      if (retired.existsSync()) retired.renameSync(target.path);
+      rethrow;
+    }
+  } on Object {
+    _deleteTreeQuietly(staging);
+    rethrow;
+  }
+  _deleteTreeQuietly(retired);
+  return true;
+}
+
+/// Staging directory for [target]: `<parent>__staging__<name>`, a sibling of
+/// `imported/` rather than a child, so a half-written extraction never looks
+/// like an imported package to anything that lists them.
+Directory _stagingFor(Directory target) => Directory(
+  '${target.parent.path}__staging__${p.basename(target.path)}',
+);
+
+void _deleteTreeQuietly(Directory dir) {
+  try {
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+  } on Object {
+    // A leftover costs disk space only; the caller already reported failure.
   }
 }

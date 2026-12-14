@@ -21,6 +21,8 @@ import 'services/runtime_paths.dart';
 import 'services/short_drama_startup.dart';
 import 'services/spider_session.dart';
 import 'services/store.dart';
+import 'services/tvbox_controller.dart'
+    show tvboxAutostartKey, tvboxController;
 import 'services/ui_locale.dart';
 import 'services/widgets/widget_models.dart';
 import 'services/widgets/widget_runtime.dart';
@@ -130,12 +132,12 @@ Future<void> main() async {
   // The TVBox script runtimes: CPython serves `.py` sites, Node serves `.js`
   // sites. Either can be missing without disabling the other. Sources pulled
   // from a config are fetched once and kept under `pysrc/`.
+  //
+  // On desktop a `csp_*` jar site is served by the TVBox compat guest's RPC
+  // host; Android keeps its in-process Chaquopy Python host only (no bundled
+  // GPL QuickJS / jar runtime in this MIT build).
   final pyPaths = PyRuntimePaths.resolve(executableDir: executableDir);
   final jsAvailable = runtime != null && runtime.jsAvailable;
-  // On Android Python sources run inside Chaquopy (no python.exe to probe).
-  // 猫源 also runs in-process via the JNI Node host above. Single-file TVBox
-  // `.js` sites still need js_site_host.js, which is not bundled on Android,
-  // so they stay honestly unavailable there.
   final pyReady = Platform.isAndroid || pyPaths.available;
   if (pyReady || jsAvailable) {
     store.scripts = ScriptRuntime(
@@ -145,7 +147,9 @@ Future<void> main() async {
       nodePath: jsAvailable ? runtime.node : null,
       jsHostScript: jsAvailable ? runtime.jsSiteHost : null,
       jsDataDir: jsAvailable ? '$dataRoot${sep}jssrc' : null,
-      hostFactory: Platform.isAndroid ? () => ChaquopyPyHost() : null,
+      hostFactory: Platform.isAndroid
+          ? (kind) => kind == 'py' ? ChaquopyPyHost() : null
+          : (kind) => kind == 'jar' ? tvboxController.host.jarHost() : null,
     );
     debugPrint(
       'LcbScript: python=$pyReady js=$jsAvailable',
@@ -224,6 +228,7 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
   late String _tvMode;
   late Brightness _platformBrightness;
   Timer? _updateTimer;
+  Timer? _tvboxAutostartTimer;
 
   // This State owns MaterialApp, so its own context sits ABOVE the Navigator.
   // A dialog must be shown with a context from inside the Navigator subtree.
@@ -252,11 +257,20 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     // 原版启动时检查更新并弹窗。延迟到首帧后，避免拖慢启动；widget test
     // 通常在几十毫秒内结束，dispose 会取消这个 timer，不会打网络。
     _updateTimer = Timer(const Duration(seconds: 2), _startupUpdateCheck);
+    // TVBox 兼容环境按「自动启动」偏好静默拉起。比更新检查再晚一点，
+    // 让首帧与设置页先就绪；仅桌面端（Android 原生支持 TVBox，不走环境）。
+    if (!Platform.isAndroid) {
+      _tvboxAutostartTimer = Timer(
+        const Duration(seconds: 4),
+        _startupTvBoxAutostart,
+      );
+    }
   }
 
   @override
   void dispose() {
     _updateTimer?.cancel();
+    _tvboxAutostartTimer?.cancel();
     widget.store.removeListener(_onStoreChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -290,6 +304,15 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
         );
       },
     );
+  }
+
+  /// 静默自动启动 TVBox 兼容环境。偏好默认开启；未安装插件、已在运行
+  /// 或启动失败都由控制器吞掉，绝不弹窗打断用户。
+  Future<void> _startupTvBoxAutostart() async {
+    if (!mounted) return;
+    final enabled =
+        widget.store.settings.extra[tvboxAutostartKey] as bool? ?? true;
+    await tvboxController.autostartIfEnabled(enabled: enabled);
   }
 
   /// Only a font-scale change needs a new ThemeData; rebuilding for every

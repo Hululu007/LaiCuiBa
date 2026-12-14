@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models/models.dart';
+import 'config_decoder.dart';
 import 'github_mirrors.dart';
+import 'idna_host.dart';
 import 'network_settings.dart';
 import 'site_parser.dart';
 
@@ -12,6 +14,7 @@ class FetchResult {
   const FetchResult({
     this.sites = const [],
     this.lives = const [],
+    this.spider = '',
     this.latencyMs = 0,
     this.error,
     this.note,
@@ -21,6 +24,7 @@ class FetchResult {
   const FetchResult.failure(String message, {this.latencyMs = 0})
     : sites = const [],
       lives = const [],
+      spider = '',
       error = message,
       note = null,
       raw = null;
@@ -31,6 +35,8 @@ class FetchResult {
   /// separate 直播 sources; carried here so the caller can do the same without
   /// fetching the address twice.
   final List<LiveEntry> lives;
+  /// The config's top-level `spider` jar address for `csp_*` sites.
+  final String spider;
 
   /// The fetched document before parsing. Kept so a caller that recognises a
   /// different kind of subscription (an uzVideo extension catalogue, say) can
@@ -59,6 +65,13 @@ class FetchResult {
 final _checksum = RegExp(r'^[0-9a-fA-F]{32}$|^[0-9a-fA-F]{64}$');
 
 const _maxBytes = 8 * 1024 * 1024;
+
+/// FongMi/TV identifies to every subscription as OkHttp's default UA. Some
+/// providers (饭太硬 among them) split on it: the same /tv address returns a
+/// disguised config to an okhttp client but a browser navigation portal to a
+/// Mozilla UA. Our own UA got us the portal and a phantom "let id =" site.
+/// A user-supplied UA in settings still overrides this, as everywhere else.
+const _configUserAgent = 'okhttp/3.14.9';
 
 /// Fetches a TVBox / catvod config and parses it into sites.
 ///
@@ -89,7 +102,11 @@ Future<FetchResult> fetchConfig(
   // a mirror. Try the registered candidates in order and stop at the first
   // answer; a local or ordinary HTTP address has exactly one candidate.
   for (final candidate in GitHubMirrors.documentUrls(target)) {
-    final response = await _get(candidate, timeout: timeout);
+    final response = await _get(
+      candidate,
+      timeout: timeout,
+      userAgent: _configUserAgent,
+    );
     latency += response.latencyMs;
     if (response.error == null && response.body != null) {
       text = response.body;
@@ -110,7 +127,11 @@ Future<FetchResult> fetchConfig(
     final real = target.substring(0, target.length - 4);
     String? secondText;
     for (final candidate in GitHubMirrors.documentUrls(real)) {
-      final response = await _get(candidate, timeout: timeout);
+      final response = await _get(
+        candidate,
+        timeout: timeout,
+        userAgent: _configUserAgent,
+      );
       latency += response.latencyMs;
       if (response.error == null && response.body != null) {
         secondText = response.body;
@@ -127,11 +148,17 @@ Future<FetchResult> fetchConfig(
     body = secondText;
   }
 
+  // TVBox subscriptions often hide the document behind a JPEG header and a
+  // base64 payload (饭太硬 /tv) or a CBC wrapper. Decode before any structural
+  // check so the JSONC parser sees the real document, not binary junk.
+  body = decodeConfigBody(body);
+
   final parsed = parseConfig(body);
   if (parsed.ok && parsed.count > 0) {
     return FetchResult(
       sites: parsed.sites,
       lives: parsed.lives,
+      spider: parsed.spider,
       latencyMs: latency,
       note: parsed.silenced > 0 ? '其中 ${parsed.silenced} 个默认不参与搜索' : null,
       raw: body,
@@ -140,7 +167,12 @@ Future<FetchResult> fetchConfig(
   // A subscription that only carries `lives` is still a valid source: the
   // caller splits it into live cards just like a mixed config.
   if (parsed.ok && parsed.lives.isNotEmpty) {
-    return FetchResult(lives: parsed.lives, latencyMs: latency, raw: body);
+    return FetchResult(
+      lives: parsed.lives,
+      spider: parsed.spider,
+      latencyMs: latency,
+      raw: body,
+    );
   }
 
   if (_looksLikeJs(body)) {
@@ -198,14 +230,19 @@ class _Response {
 Future<_Response> _get(
   String url, {
   required Duration timeout,
+  String? userAgent,
 }) async {
-  final uri = Uri.tryParse(url);
-  if (uri == null || !uri.hasScheme) {
+  final parsed = Uri.tryParse(url);
+  if (parsed == null || !parsed.hasScheme) {
     return const _Response(error: '地址格式不对');
   }
-  if (uri.scheme != 'http' && uri.scheme != 'https') {
+  if (parsed.scheme != 'http' && parsed.scheme != 'https') {
     return const _Response(error: '只支持 http / https 地址');
   }
+  // Dart percent-encodes non-ASCII hosts (中文域名 → %E9...), but the socket
+  // layer rejects a host with '%' unless it is an IPv6 link-local address.
+  // Convert those labels to IDNA punycode before connecting.
+  final uri = normalizeUriHost(parsed);
 
   final client = NetworkSettings.createHttpClient(connectionTimeout: timeout);
   final watch = Stopwatch()..start();
@@ -214,7 +251,7 @@ Future<_Response> _get(
     request.headers.set(
       HttpHeaders.userAgentHeader,
       NetworkSettings.userAgent(
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) LaiCuiBa/0.1',
+        userAgent ?? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) LaiCuiBa/0.1',
       ),
     );
     request.headers.set(HttpHeaders.acceptHeader, '*/*');

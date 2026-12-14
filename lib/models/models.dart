@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// String-list fields read back from a persisted cache. Source payloads are
 /// loosely typed, so coerce rather than trust the cast.
 List<String> _lcbStrings(Object? raw) => (raw as List?)
@@ -26,6 +28,7 @@ class MediaItem {
     this.siteKey,
     this.sourceName,
     this.live = false,
+    this.action,
   });
 
   final String id;
@@ -84,6 +87,17 @@ class MediaItem {
   /// 可空是为了热重载：新增字段时旧对象读回来是 null，读取处一律按 false 兜底。
   final bool? live;
 
+  /// 应用市场类源（`csp_MarketCAT`）条目的动作指令。源用这个字段告诉宿主
+  /// 点按后该做什么：zip 直链表示下载并更新本地源包，`说明-<url>` 表示打开
+  /// 网站，纯文字（如 更新提示开关）是应用内动作。空值表示普通影视卡片。
+  /// 可空是为了热重载：旧对象读回来是 null，读取处一律当普通卡片兜底。
+  final String? action;
+
+  /// 导航/推荐源（如「导航|万事顺遂」的 `csp_DoubanCAT`）给出的条目本身没有
+  /// 播放地址，源用 `msearch:<站外id>` 前缀明确告诉宿主「这是去别处搜的入口」。
+  /// 原版点这类条目直接跳搜索页按片名搜，不进没有选集的详情页。
+  bool get isSearchLink => id.startsWith('msearch:');
+
   /// Same record, re-tagged with [siteKey]. Used when the store attributes
   /// fixture cards to the sites the config declared.
   MediaItem withSiteKey(String? siteKey) => MediaItem(
@@ -105,6 +119,7 @@ class MediaItem {
     siteKey: siteKey ?? this.siteKey,
     sourceName: sourceName,
     live: live,
+    action: action,
   );
 
   /// Keeps a usable poster from [other] when a fresh detail response has none.
@@ -127,6 +142,7 @@ class MediaItem {
     siteKey: siteKey,
     sourceName: sourceName,
     live: live,
+    action: action,
   );
 
   /// Same record with the fields only a detail fetch can supply. Every
@@ -160,6 +176,7 @@ class MediaItem {
     siteKey: siteKey,
     sourceName: sourceName,
     live: live,
+    action: action,
   );
 
   /// Same record with manually scraped TMDB artwork/meta applied. Only the
@@ -188,6 +205,7 @@ class MediaItem {
     siteKey: siteKey,
     sourceName: sourceName,
     live: live,
+    action: action,
   );
 
   /// Persisted only for the home feed cache: cold start paints last week's
@@ -213,6 +231,7 @@ class MediaItem {
     if (siteKey != null) 'siteKey': siteKey,
     if (sourceName != null) 'sourceName': sourceName,
     if (live != null) 'live': live,
+    if (action != null) 'action': action,
   };
 
   factory MediaItem.fromJson(Map<String, dynamic> json) => MediaItem(
@@ -237,6 +256,7 @@ class MediaItem {
     siteKey: json['siteKey'] as String?,
     sourceName: json['sourceName'] as String?,
     live: json['live'] as bool?,
+    action: json['action'] as String?,
   );
 }
 
@@ -537,6 +557,143 @@ class HistoryEntry {
 ///
 /// [key] is the stable identifier the original also stores on history rows
 /// (`flutter.history[].siteKey`), so it has to survive a config reload.
+/// Repairs an `ext` that an older build wrote out as Dart's `Map.toString()`.
+///
+/// Before `site_parser` started encoding objects properly, a config whose `ext`
+/// was an object was interpolated straight into a string, so the store ended up
+/// holding things like:
+///
+/// ```
+/// {site: http://38.76.197.172:16969/, key: value}
+/// ```
+///
+/// No quotes on either side. Gson's lenient mode then reads the `//` in a URL as
+/// a line comment, the whole value fails to parse, `ext` collapses to an empty
+/// object, and the spider NPEs inside `init` on `ext.get("site")` — a failure
+/// whose stack trace never mentions the config at all.
+///
+/// Fixing the writer does not heal rows already on disk, so this runs on the way
+/// in. It only returns a rewritten value when the result is confirmed to be a
+/// JSON object; anything ambiguous is passed through untouched, because a
+/// guessed value would be worse than the broken one it replaced.
+String repairLegacyExtText(String raw) {
+  final text = raw.trim();
+  if (text.length < 2 || !text.startsWith('{') || !text.endsWith('}')) {
+    return raw;
+  }
+  // Already valid JSON: nothing to repair.
+  if (_isJsonContainer(text)) return raw;
+  final repaired = _stringMapToJson(text);
+  if (repaired != null && _isJsonContainer(repaired)) return repaired;
+  return raw;
+}
+
+bool _isJsonContainer(String text) {
+  try {
+    final decoded = jsonDecode(text);
+    return decoded is Map || decoded is List;
+  } on FormatException {
+    return false;
+  }
+}
+
+/// Rewrites `{k: v, k2: v2}` into `{"k":"v","k2":"v2"}`. Returns null whenever
+/// the shape is not confidently a flat string map.
+String? _stringMapToJson(String text) {
+  final body = text.substring(1, text.length - 1);
+  final parts = _splitTopLevel(body);
+  if (parts.isEmpty) return null;
+  final out = <String, Object?>{};
+  for (final part in parts) {
+    final sep = _topLevelColon(part);
+    if (sep <= 0) return null;
+    final key = part.substring(0, sep).trim();
+    // A quoted key means this is not the Map.toString() shape, so back off
+    // rather than risk corrupting an unusual (but valid) payload.
+    if (key.isEmpty || key.contains('"') || key.contains("'")) return null;
+    out[key] = _legacyValue(part.substring(sep + 1).trim());
+  }
+  return jsonEncode(out);
+}
+
+Object? _legacyValue(String raw) {
+  if (raw.isEmpty) return '';
+  if (raw.startsWith('{') && raw.endsWith('}')) {
+    final nested = _stringMapToJson(raw);
+    if (nested != null && _isJsonContainer(nested)) {
+      final decoded = jsonDecode(nested);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    }
+    return raw;
+  }
+  if (raw == 'true') return true;
+  if (raw == 'false') return false;
+  if (raw == 'null') return null;
+  final asInt = int.tryParse(raw);
+  if (asInt != null) return asInt;
+  final asDouble = double.tryParse(raw);
+  if (asDouble != null) return asDouble;
+  // Map.toString() leaves strings bare; strip quotes only if there really are
+  // a matching pair, so a value that legitimately starts with one survives.
+  if (raw.length >= 2 &&
+      ((raw.startsWith('"') && raw.endsWith('"')) ||
+          (raw.startsWith("'") && raw.endsWith("'")))) {
+    return raw.substring(1, raw.length - 1);
+  }
+  return raw;
+}
+
+/// Splits on commas that are not inside a nested `{}`/`[]` or a quoted run.
+List<String> _splitTopLevel(String body) {
+  final parts = <String>[];
+  var depth = 0;
+  var quote = '';
+  var start = 0;
+  for (var i = 0; i < body.length; i++) {
+    final ch = body[i];
+    if (quote.isNotEmpty) {
+      if (ch == quote) quote = '';
+      continue;
+    }
+    if (ch == '"' || ch == "'") {
+      quote = ch;
+    } else if (ch == '{' || ch == '[') {
+      depth++;
+    } else if (ch == '}' || ch == ']') {
+      depth--;
+    } else if (ch == ',' && depth == 0) {
+      parts.add(body.substring(start, i));
+      start = i + 1;
+    }
+  }
+  final last = body.substring(start).trim();
+  if (last.isNotEmpty) parts.add(last);
+  return parts;
+}
+
+/// Index of the first `:` outside quotes and nesting, or -1.
+int _topLevelColon(String part) {
+  var depth = 0;
+  var quote = '';
+  for (var i = 0; i < part.length; i++) {
+    final ch = part[i];
+    if (quote.isNotEmpty) {
+      if (ch == quote) quote = '';
+      continue;
+    }
+    if (ch == '"' || ch == "'") {
+      quote = ch;
+    } else if (ch == '{' || ch == '[') {
+      depth++;
+    } else if (ch == '}' || ch == ']') {
+      depth--;
+    } else if (ch == ':' && depth == 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 class SiteInfo {
   const SiteInfo({
     required this.key,
@@ -590,7 +747,9 @@ class SiteInfo {
     name: json['name'] as String? ?? json['key'] as String? ?? '',
     type: '${json['type'] ?? ''}',
     api: json['api'] as String? ?? '',
-    ext: json['ext'] as String? ?? '',
+    // Older builds stored the Dart `Map.toString()` shape here; heal it on read
+    // so already-imported sources work without being re-imported.
+    ext: repairLegacyExtText(json['ext'] as String? ?? ''),
     enabled: json['enabled'] as bool? ?? true,
   );
 }
@@ -663,6 +822,7 @@ class SourceInfo {
     this.groupName = '',
     this.iconId = '',
     this.iconPath = '',
+    this.spider = '',
   });
 
   final String id;
@@ -671,6 +831,12 @@ class SourceInfo {
   final String url;
   final String username;
   final String password;
+
+  /// The config's top-level `spider` address -- a jar holding the `csp_*`
+  /// spiders the config's sites name in their `api`. Empty for configs that
+  /// need no jar (CMS, live, a script site). Kept on the source, not per site:
+  /// one TVBox config ships one jar shared by all of its sites.
+  final String spider;
 
   /// The access token an Emby / Jellyfin login returned, plus the user id it
   /// belongs to. The password is never persisted -- a token is what the server
@@ -733,6 +899,7 @@ class SourceInfo {
     String? groupName,
     String? iconId,
     String? iconPath,
+    String? spider,
   }) => SourceInfo(
     id: id,
     type: type ?? this.type,
@@ -752,6 +919,7 @@ class SourceInfo {
     groupName: groupName ?? this.groupName,
     iconId: iconId ?? this.iconId,
     iconPath: iconPath ?? this.iconPath,
+    spider: spider ?? this.spider,
   );
 
   /// Replaces one site by key, leaving the rest in order. Used by the editor to
@@ -786,6 +954,7 @@ class SourceInfo {
     if (groupName.isNotEmpty) 'groupName': groupName,
     if (iconId.isNotEmpty) 'iconId': iconId,
     if (iconPath.isNotEmpty) 'iconPath': iconPath,
+    if (spider.isNotEmpty) 'spider': spider,
   };
 
   factory SourceInfo.fromJson(Map<String, dynamic> json) => SourceInfo(
@@ -810,6 +979,7 @@ class SourceInfo {
     groupName: json['groupName'] as String? ?? '',
     iconId: json['iconId'] as String? ?? '',
     iconPath: json['iconPath'] as String? ?? '',
+    spider: json['spider'] as String? ?? '',
   );
 }
 

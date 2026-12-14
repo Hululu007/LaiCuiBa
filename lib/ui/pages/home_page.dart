@@ -83,10 +83,21 @@ class _HomePageState extends State<HomePage> {
   /// added while this page was already mounted.
   bool _syncPending = false;
 
-  /// Set when a background refresh of already-cached rails failed. The rails
-  /// stay up (they are a real answer, just an older one) and this line says so,
-  /// instead of either hiding the failure or wiping the page for it.
-  String? _staleError;
+  /// Script sources paint only the first few categories, then append more as
+  /// the page reaches the bottom. These two drive that footer: one guards
+  /// against double fetches, the other says when every category has arrived.
+  bool _loadingMore = false;
+  bool _feedComplete = true;
+
+  /// Owns the page's scroll position so the page can ask, without waiting for
+  /// a gesture, whether the rails it painted actually made it scrollable.
+  final ScrollController _railScroll = ScrollController();
+
+  @override
+  void dispose() {
+    _railScroll.dispose();
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -146,7 +157,8 @@ class _HomePageState extends State<HomePage> {
           ? ''
           : store.homeFeed.siteNameOf(key!);
       _failed = false;
-      _staleError = null;
+      _loadingMore = false;
+      _feedComplete = true;
       _mount = id != null && store.hasMount;
     });
     if (id != null) _loadFeed(store, id, site);
@@ -186,16 +198,25 @@ class _HomePageState extends State<HomePage> {
     if (feed == null || !feed.ok) {
       setState(() {
         _feedError = feed?.error ?? '源没有返回片单';
-        // Say it failed. Keeping fixtures on screen here was the old behaviour,
-        // and it made a dead source look exactly like a working one -- the whole
-        // reason the fixtures are off. Cached rails are a different thing: they
-        // are what this source really said, so they stay and the line above the
-        // rails says they are old.
-        if (hadContent) {
-          _staleError = _feedError;
-        } else {
-          _failed = true;
-        }
+        // A config-panel source (声明 dialog, empty first answer, ...) often
+        // gives nothing on a revisit even though its cached rails are real.
+        // The original stays quiet in that case; a 「下面是上次的片单 / 重试」
+        // banner on every revisit was the complaint. With cached rails we keep
+        // them silently. Only a source with no answer at all is a failure.
+        if (!hadContent) _failed = true;
+      });
+      return;
+    }
+    // The source answered, just with no categories this time. Keep the rails
+    // it gave us last time instead of replacing them with an empty page and
+    // crying failure -- the original stays quiet for such sources, and the
+    // 「重试」 banner was firing on every revisit for config panels.
+    if (feed.sections.isEmpty &&
+        feed.note != null &&
+        _sections?.isNotEmpty == true) {
+      setState(() {
+        _feedError = feed.note;
+        _feedComplete = true;
       });
       return;
     }
@@ -208,8 +229,64 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       _sections = feed.sections;
       _feedSite = siteName.isEmpty ? _feedSite : siteName;
-      _staleError = null;
       _feedError = feed.error ?? feed.note;
+      // Only script sources hold a category cursor; every other source already
+      // answered in full, so there is nothing left to append.
+      _feedComplete = !store.hasScriptHome || !store.scriptFeedHasMore;
+    });
+    // The first batch is on screen: if it did not fill the window, the wait for
+    // a scroll gesture that can never happen starts here.
+    _pullWhileShort(store, id);
+  }
+
+  /// Appends the next batch of categories when the page reaches the bottom.
+  /// Only script sources paginate; the guard keeps a single in-flight fetch so
+  /// a fling cannot stack duplicate requests on the serial JNI worker.
+  Future<void> _loadMore(AppStore store) async {
+    if (_loadingMore || _feedComplete || !store.hasScriptHome) return;
+    final id = _askedId;
+    final site = _askedSite;
+    setState(() => _loadingMore = true);
+    try {
+      final more = await store.scriptCatalogueMore();
+      // A source switch while this was in flight makes the batch someone
+      // else's rails. Appending them would mix two catalogues on the new page
+      // and then cache the mixture under the new source's key.
+      if (id == null || !_current(id, site)) return;
+      if (more == null || more.sections.isEmpty) {
+        setState(() => _feedComplete = true);
+        return;
+      }
+      final merged = [...?_sections, ...more.sections];
+      store.homeFeed.put(
+        HomeFeedCache.keyOf(id, site),
+        sections: merged,
+        siteName: _feedSite,
+      );
+      setState(() {
+        _sections = merged;
+        _feedComplete = !store.scriptFeedHasMore;
+      });
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+      _pullWhileShort(store, id);
+    }
+  }
+
+  /// A page shorter than the window cannot be scrolled, so there is no
+  /// `ScrollEndNotification` to ask for the next batch and the categories after
+  /// the first batch stay unreachable -- the case for a source whose first
+  /// batch mostly came back empty, or one with a single short rail. After every
+  /// paint that can change the page height, look at the view: while it has
+  /// nothing to scroll, keep pulling. [id] is the source the paint belongs to,
+  /// so a stale paint cannot drive the page that replaced it.
+  void _pullWhileShort(AppStore store, String? id) {
+    if (id == null || widget.inlineContent != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_railScroll.hasClients) return;
+      if (_askedId != id) return;
+      if (_railScroll.position.maxScrollExtent > 0) return;
+      _loadMore(store);
     });
   }
 
@@ -237,7 +314,6 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       _failed = false;
       _feedError = null;
-      _staleError = null;
       // Rails already on screen stay up while the retry runs: blanking them
       // would trade a readable page for a spinner the user just complained about.
       if (_sections == null) _feedSite = '';
@@ -291,11 +367,29 @@ class _HomePageState extends State<HomePage> {
         ],
       );
     }
+    // The end-of-feed note replaces the page's old bottom breathing room
+    // instead of stacking underneath it. Otherwise the 44px that used to sit
+    // before the screen edge lands between the last poster row and the note.
+    final showFooter =
+        store.hasScriptHome && answered != null && answered.isNotEmpty;
+    // One source of truth for the gap between sections. The end-of-feed note
+    // is laid out as if it were just another section, so it uses this same
+    // gap instead of a hand-picked number that drifts when sections change.
+    const sectionGap = 35.0;
 
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: true),
-      child: SingleChildScrollView(
-        child: Column(
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification is ScrollEndNotification &&
+              notification.metrics.extentAfter < 200) {
+            _loadMore(store);
+          }
+          return false;
+        },
+        child: SingleChildScrollView(
+          controller: _railScroll,
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (hero.isNotEmpty && store.settings.homeBannerEnabled)
@@ -350,21 +444,16 @@ class _HomePageState extends State<HomePage> {
                 return Padding(
                   // 手机端轮播图自带底部渐变和指示点，紧接的 17+35 会叠成
                   // 52px 空白；把第一段的顶部间距收窄，桌面端保持原样。
-                  padding: EdgeInsets.only(top: phone ? 4 : 17, bottom: 44),
+                  padding: EdgeInsets.only(
+                    top: phone ? 4 : 17,
+                    // With the end-of-feed note showing, keep the bottom
+                    // clearance below the note, not between the last rail
+                    // and it. Other sources still need the old clearance.
+                    bottom: showFooter ? 0 : 44,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 缓存铺上来了，但这一次没重新取到：说出来，别让旧片单
-                      // 假装是刚拿到的。
-                      if (_staleError != null)
-                        Padding(
-                          padding: EdgeInsets.fromLTRB(pad, 0, pad, 4),
-                          child: _StaleRailsNote(
-                            message: _staleError!,
-                            siteName: _feedSite,
-                            onRetry: () => _retry(store),
-                          ),
-                        ),
                       // 继续观看 only renders when there is watch history;
                       // the original hides the whole rail when it is empty.
                       if (continueWatching.isNotEmpty) ...[
@@ -413,7 +502,7 @@ class _HomePageState extends State<HomePage> {
                           height:
                               phone && si == 0 && continueWatching.isEmpty
                                   ? 8
-                                  : 35,
+                                  : sectionGap,
                         ),
                         Padding(
                           padding: EdgeInsets.symmetric(horizontal: pad),
@@ -485,8 +574,49 @@ class _HomePageState extends State<HomePage> {
                 );
               },
             ),
+            // Script sources load categories in batches on scroll. Centered so
+            // it reads as the end of the feed rather than a stray row;
+            // only script sources show it, and only once rails are on screen.
+            if (showFooter)
+              SizedBox(
+                width: double.infinity,
+                child: Padding(
+                  // Same gap the sections use, so the note reads as one more
+                  // section. The page's bottom clearance lives below it.
+                  padding: const EdgeInsets.fromLTRB(0, sectionGap, 0, 44),
+                  child: _loadingMore
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: LcbColors.primaryDim,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text('正在加载更多…',
+                                style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: LcbColors.textSecondary)),
+                          ],
+                        )
+                      : _feedComplete
+                          ? Text(
+                              '已经到底了',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: LcbColors.textTertiary),
+                            )
+                          : const SizedBox(height: 0),
+                ),
+              ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -495,57 +625,6 @@ class _HomePageState extends State<HomePage> {
 /// The line above cached rails when this round's refresh failed: the page keeps
 /// showing what the source said last time, and says exactly that instead of
 /// either pretending the fetch worked or throwing the page away.
-class _StaleRailsNote extends StatelessWidget {
-  const _StaleRailsNote({
-    required this.message,
-    required this.siteName,
-    required this.onRetry,
-  });
-
-  final String message;
-  final String siteName;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final who = siteName.isEmpty ? '这个平台' : siteName;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 9, 6, 9),
-      decoration: BoxDecoration(
-        color: LcbColors.card,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            CupertinoIcons.exclamationmark_circle,
-            size: 15,
-            color: LcbColors.textTertiary,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '$who 这次没答上来（$message），下面是上次的片单',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
-            ),
-          ),
-          TextButton(
-            onPressed: onRetry,
-            style: TextButton.styleFrom(
-              minimumSize: const Size(0, 30),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: const Text('重试', style: TextStyle(fontSize: 12.5)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// Builds the home page's failure notice. Kept as a pure helper so the rule
 /// that an unsupported architecture gets no install shortcut is testable
 /// against the exact widget the page renders.

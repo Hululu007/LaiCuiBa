@@ -351,6 +351,69 @@ class _ShellState extends State<Shell> {
     );
   }
 
+  /// 导航/推荐源（如「导航|万事顺遂」）的条目用 `msearch:` 前缀标明它没有
+  /// 播放地址、是去别处搜的入口。原版点这类卡片直接跳搜索页并按片名搜；这里
+  /// 复用搜索模式，把标题写进输入框后立刻提交，全局搜索所有有播放地址的源。
+  void _openSearchFor(String keyword) {
+    if (keyword.trim().isEmpty) return;
+    setState(() {
+      _detail = null;
+      _detailRaw = null;
+      _detailEpisode = null;
+      _detailLoading = false;
+      _detailError = null;
+      if (_search.isOpen) _search.close();
+      _search.open();
+    });
+    // 标题写片名而不是空串：搜索态下 `_HeaderContent` 直接返回搜索框、不渲染
+    // 标题，所以今天两者看起来一样；但空标题 + 一个空的返回回调只是靠「搜索
+    // 分支永远先返回」才不出事，一旦哪天多一个渲染标题的分支，就是一条空白
+    // 标题配一个点不动的返回箭头。
+    _header.push(keyword, () {}, showSearch: false);
+    // TextField 的输入框控制器由用户输入时自己维护；这里代码触发跳转，必须
+    // 同步写一次，搜索框才会显示片名（setQuery 只更新状态，不碰控制器）。
+    _search.text.text = keyword;
+    _search.setQuery(keyword);
+    _search.submit();
+  }
+
+  /// Hands a card's raw action back to its source instead of opening a detail
+  /// page. The shell is a host: every card that carries an instruction —
+  /// config panels (网弹|设置, 我的|网盘), market cards (说明-<url>, zip 直链,
+  /// 更新提示开关), anything else — is forwarded verbatim. Only the source
+  /// knows what its own action means; we never enumerate or reinterpret it.
+  /// Hands a card's action to its source without blocking later taps.
+  ///
+  /// A config panel can take a minute to appear, and a jar stuck in its own
+  /// poll loop shows nothing at all for minutes. The tap itself gives no
+  /// feedback, so a silence notice is raised once the wait clearly isn't
+  /// instant. Repeating the same card does not start a second call (the source
+  /// joins the one already running); different cards stay independent, because
+  /// blocking them would turn one slow panel into a dead site.
+  Future<void> _forwardAction(MediaItem item) async {
+    final notice = Timer(const Duration(milliseconds: 1200), () {
+      _toast('源正在处理，请稍候…');
+    });
+    try {
+      final ok = await _store.sourceAction(item);
+      if (mounted && !ok) _toast('源没有响应这个操作');
+    } finally {
+      notice.cancel();
+    }
+  }
+
+  /// A non-empty action means the source wants to handle this card itself,
+  /// not open a detail/player page. No verb list, no shell-side interpretation.
+  bool _isSourceAction(MediaItem item) =>
+      (item.action?.trim().isNotEmpty ?? false);
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
   void _closeSearch() {
     if (!_search.isOpen) return;
     setState(() => _search.close());
@@ -372,6 +435,19 @@ class _ShellState extends State<Shell> {
   /// Pushes the detail page into the content column; the sidebar keeps its
   /// selection so the back arrow returns exactly where the user came from.
   void _openDetail(MediaItem item, {int? episodeIndex}) {
+    // 凡是带 action 的卡片（配置面板、市场动作、任何自定义指令）都原样交还
+    // 给源，壳子不枚举、不解释；进详情对它没有意义。
+    if (_isSourceAction(item)) {
+      unawaited(_forwardAction(item));
+      return;
+    }
+    // 导航源的条目（id = msearch:<站外id>）自身没有播放地址：进详情只会得到
+    // 一个没有选集、点播放没反应的空页。原版对这类条目直接跳搜索页按片名搜，
+    // 这里对齐同一行为，且对所有入口（首页/轮播/网格/收藏）统一生效。
+    if (item.isSearchLink) {
+      _openSearchFor(item.title);
+      return;
+    }
     final raw = _store.detailOf(item);
     final resolved = _withManualTmdb(raw);
     setState(() {
@@ -536,6 +612,17 @@ class _ShellState extends State<Shell> {
   /// it the work resumes the episode it was last watched on -- pressing 播放 on
   /// a series used to always start 第1集, even with 第39集 in the history.
   void _playItem(MediaItem item, {int? episodeIndex}) {
+    // 带 action 的卡片一律交还源执行，不开播放器。
+    if (_isSourceAction(item)) {
+      unawaited(_forwardAction(item));
+      return;
+    }
+    // 轮播/网格/继续观看的「播放」按钮与卡片点击一样：导航源（msearch:）条目
+    // 本身没有播放地址，原版是跳搜索页按片名搜，而不是开一个空播放器。
+    if (item.isSearchLink) {
+      _openSearchFor(item.title);
+      return;
+    }
     // As with _openDetail, a TVBox/jar card already carries its play lines;
     // re-asking the source here just delays 播放 by one detailContent round-trip.
     // Lightweight cards (history/favourite) have no lines and still need the
@@ -611,7 +698,9 @@ class _ShellState extends State<Shell> {
     String? url;
     if (eps.isNotEmpty) {
       final i = (episodeIndex ?? 0).clamp(0, eps.length - 1);
-      url = eps[i].url;
+      // This branch hands the address straight to the player without a
+      // PlayTarget, so the IDNA fix has to happen here too.
+      url = PlayTarget.normalizePlayUrl(eps[i].url);
     }
     // 直播频道的 id 就是 `<平台>_rid:<房间号>`，detail 会把它写进 play_url。
     // 它既不是地址，也没有可续播的时间轴，播放页要按直播显示。

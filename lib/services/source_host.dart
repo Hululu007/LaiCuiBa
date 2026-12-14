@@ -136,6 +136,7 @@ class SourceHost {
     required String method,
     String ext = '',
     List<Object?> args = const [],
+    Duration? timeout,
   }) async {
     final reply = await _send('call', {
       'key': key,
@@ -143,7 +144,7 @@ class SourceHost {
       'ext': ext,
       'method': method,
       'args': jsonEncode(args),
-    });
+    }, timeout: timeout);
     final result = reply['result'];
     return result is String ? result : (result == null ? '' : '$result');
   }
@@ -199,6 +200,14 @@ class SourceHost {
       headers: headersOf(result['headers']),
     );
   }
+
+  /// Associates a source key with the runtime-specific coordinates needed to
+  /// load it. Script hosts ignore this; a jar host overrides it to remember
+  /// which jar (and which `csp_*` class) a key must be resolved against.
+  ///
+  /// Kept as a no-op default so adding a new host kind never forces every
+  /// existing host and test fake to grow the same parameter.
+  void bind(String key, {String jar = '', String api = ''}) {}
 
   /// Drops the source instance so the next call re-runs its `init`.
   Future<void> release(String key) async {
@@ -276,25 +285,36 @@ class SourceHost {
 
   /// Shared by the in-process Android host, which decodes the same proxy
   /// reply but never goes through a stdin/stdout pipe.
-  static Map<String, String> headersOf(Object? raw) {
-    if (raw is Map) {
-      return {
-        for (final entry in raw.entries) '${entry.key}': '${entry.value}',
-      };
-    }
+  ///
+  /// A header may repeat (HTTP allows it; `set-cookie` requires it), and catvod
+  /// proxies hand back `Map<String, List<String>>` about as often as
+  /// `Map<String, String>`. Values are kept as lists so a downstream response
+  /// can still emit them one by one -- flattening them into one string turned
+  /// `set-cookie` into `[a, b]`, which no client can read.
+  static Map<String, List<String>> headersOf(Object? raw) {
+    if (raw is Map) return _headerMapOf(raw);
     if (raw is String && raw.trim().isNotEmpty) {
       try {
         final decoded = jsonDecode(raw);
-        if (decoded is Map) {
-          return {
-            for (final entry in decoded.entries) '${entry.key}': '${entry.value}',
-          };
-        }
+        if (decoded is Map) return _headerMapOf(decoded);
       } on FormatException {
         return const {};
       }
     }
     return const {};
+  }
+
+  static Map<String, List<String>> _headerMapOf(Map<dynamic, dynamic> raw) {
+    final headers = <String, List<String>>{};
+    for (final entry in raw.entries) {
+      final name = '${entry.key}';
+      if (name.isEmpty) continue;
+      final value = entry.value;
+      headers[name] = value is List
+          ? [for (final item in value) '$item']
+          : ['$value'];
+    }
+    return headers;
   }
 }
 
@@ -323,7 +343,11 @@ class SourceProxyResponse {
   final int status;
   final String mime;
   final List<int> body;
-  final Map<String, String> headers;
+
+  /// Header name → every value the source sent for it. A list rather than a
+  /// single string because repeating a header is legal and common (`set-cookie`
+  /// may only be repeated, never comma-joined).
+  final Map<String, List<String>> headers;
 }
 
 class SourceHostException implements Exception {

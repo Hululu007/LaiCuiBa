@@ -306,6 +306,7 @@ class _PagedHost extends FakePyHost {
     required String method,
     String ext = '',
     List<Object?> args = const [],
+    Duration? timeout,
   }) async {
     calls.add(method);
     if (method != 'category') throw StateError('没有实现 $method');

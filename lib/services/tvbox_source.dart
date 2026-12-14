@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 
 import '../models/models.dart';
 import 'play_target.dart';
@@ -82,6 +85,100 @@ class TvBoxSource {
     bool quick = false,
     String page = '1',
   }) => _list('search', [keyword, quick, page]);
+
+  /// Hands a card's raw `action` string to the source verbatim (catvod
+  /// `Spider.action`). Config-panel sources own the meaning of their own
+  /// instructions; the shell never enumerates or reinterprets them.
+  ///
+  /// A source may not implement `action` at all (older jars raise on an
+  /// unknown verb). That is "no answer", never a crash into the UI.
+  ///
+  /// Config-panel jars answer most actions with an empty body after opening
+  /// their own dialog (e.g. `网盘排序`). That is a successful hand-off, not a
+  /// refusal: only a failed host call means the source did not respond.
+  ///
+  /// The same card tapped again joins the call already running instead of
+  /// starting a second one: a jar action can poll for minutes inside its own
+  /// loop (`csp_ConfigCAT`'s `Config.dowork`), and repeating it would stack
+  /// identical waits on the host's worker pool without doing anything new.
+  /// Different cards stay independent -- blocking them would turn one slow
+  /// panel into a dead site, which is worse than the risk it avoids.
+  Future<Map<String, dynamic>?> action(String instruction) {
+    final ticket = '$key\u0000$instruction';
+    final running = _actionsInFlight[ticket];
+    if (running != null) return running;
+    final attempt = _runAction(instruction);
+    _actionsInFlight[ticket] = attempt;
+    return attempt.whenComplete(() {
+      if (identical(_actionsInFlight[ticket], attempt)) {
+        _actionsInFlight.remove(ticket);
+      }
+    });
+  }
+
+  Future<Map<String, dynamic>?> _runAction(String instruction) async {
+    try {
+      return await _actionOnce(instruction);
+    } on TimeoutException {
+      // A login/QR panel that stayed open past the budget is a successful
+      // hand-off: the source already drew its UI, the user simply did not
+      // finish. catvod's own Dialog suspends its timeout while open, but jars
+      // that build an AlertDialog themselves (B站/UC/百度 login) do not, so the
+      // call only unwinds when the panel is gone. Reporting 「源没有响应」 here
+      // would be a late false alarm from an action that clearly responded.
+      return const <String, dynamic>{};
+    } on Object catch (e) {
+      // Config jars can fail their very first panel while ActivityThread still
+      // holds a stale/null ActivityClientRecord from the startup permission
+      // request; the next call works. Retry once before telling the user the
+      // source did not answer, without enumerating or changing the instruction.
+      debugPrint('LcbAction first attempt [$instruction]: $e');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      try {
+        return await _actionOnce(instruction);
+      } on Object catch (retryError) {
+        debugPrint('LcbAction error [$instruction]: $retryError');
+        return null;
+      }
+    }
+  }
+
+  /// Channel budget for one action, 30s beyond the host's own ten-minute
+  /// `JarBridge.ACTION_TIMEOUT_MILLIS`. The host therefore always answers
+  /// first (an expired action comes back as an empty success); this timer only
+  /// fires when the plugin channel itself goes silent, and [_runAction] treats
+  /// that expiry the same way instead of reporting 「源没有响应」.
+  static const Duration _actionChannelTimeout =
+      Duration(minutes: 10, seconds: 30);
+
+  /// Actions still running, keyed by source id + instruction.
+  static final Map<String, Future<Map<String, dynamic>?>> _actionsInFlight =
+      <String, Future<Map<String, dynamic>?>>{};
+
+  Future<Map<String, dynamic>> _actionOnce(String instruction) async {
+    final body = await host.call(
+      key: key,
+      path: path,
+      method: 'action',
+      ext: ext,
+      args: [instruction],
+      // A login/QR panel waits for the user, not for the network. The host
+      // enforces the real ten-minute action budget and force-releases the call
+      // with an empty success; this channel budget sits 30s beyond it, so the
+      // tap never turns into 「源没有响应」 while a panel is still open.
+      timeout: _actionChannelTimeout,
+    );
+    final trimmed = body.trim();
+    // Config-panel jars usually answer `action` by opening their own dialog
+    // and returning null (`JSONObject.NULL` arrives as the string "null").
+    // That is a successful hand-off, not a refusal: only a failed host call
+    // means the source did not respond.
+    if (trimmed.isEmpty || trimmed == 'null') {
+      return const <String, dynamic>{};
+    }
+    final decoded = jsonDecode(trimmed);
+    return decoded is Map ? Map<String, dynamic>.from(decoded) : const {};
+  }
 
   /// The full record for [item], with play lines. Returns null when the source
   /// has nothing for that id (a removed title, a dead site).

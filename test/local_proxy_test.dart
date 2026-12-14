@@ -22,7 +22,11 @@ void main() {
         status: 200,
         mime: 'video/vnd.mpegurl',
         body: utf8.encode('#EXTM3U\n#EXT-X-VERSION:3\n'),
-        headers: const {'x-source': 'fixture'},
+        headers: const {
+          'x-source': ['fixture'],
+          // 两个 Set-Cookie 只能分行发送，逗号拼成一条就会丢其中一个会话。
+          'set-cookie': ['a=1; Path=/', 'b=2; Path=/'],
+        },
       ),
     );
     server = LocalProxyServer(hostProvider: () => host);
@@ -74,6 +78,12 @@ void main() {
     expect(response.statusCode, 200);
     expect(response.headers.contentType?.mimeType, 'video/vnd.mpegurl');
     expect(response.headers.value('x-source'), 'fixture');
+    // A source that sends two cookies must not have them flattened into one
+    // "[a=1; Path=/, b=2; Path=/]" line: the second session disappears.
+    expect(response.headers['set-cookie'], [
+      'a=1; Path=/',
+      'b=2; Path=/',
+    ]);
     // Proxied answers must never be cached: the same URL can hand back a new
     // token on the next request.
     expect(response.headers.value('cache-control'), 'no-store');

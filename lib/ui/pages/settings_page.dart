@@ -45,11 +45,12 @@ import '../../services/store.dart';
 import '../../services/system_browser.dart' show openInSystemBrowser;
 import '../../services/tmdb_cache.dart';
 import '../../services/track_choice.dart';
+import '../../services/tvbox_controller.dart' show tvboxController;
 import '../../services/widgets/widget_center.dart';
 import '../widgets/ai_model_settings.dart' show AiModelSettingsContent;
 import '../widgets/push_recognition.dart' show PushRecognitionPage;
 import '../widgets/third_party_env.dart'
-    show TvBoxEnvRows, thirdPartyEnvRows;
+    show TvBoxEnvRows, thirdPartyEnvRows, tvboxPluginStatusLabel;
 import '../../services/widgets/widget_models.dart' show CustomPage;
 import '../page_header.dart';
 import '../cat_panel_launcher.dart' show openCatPanel;
@@ -193,6 +194,11 @@ class _SettingsPageState extends State<SettingsPage> {
     // never visited this session (e.g. a runtime installed in an earlier one).
     if (detectLcbPlatform() == LcbPlatform.android) {
       _primeNodeStatus();
+    } else {
+      // 桌面端：TVBox 环境插件的探测原本只在详情页发生，导致设置首页和
+      // 中间入口页首帧先显示「未安装」，进入详情页后才刷新成「已安装」。
+      // 这里在设置页初始化时同步探测一次，两页首帧就是真实状态。
+      tvboxController.refresh();
     }
   }
 
@@ -688,7 +694,8 @@ class _SettingsPageState extends State<SettingsPage> {
               subtitle: lcbIsMobilePlatform
                   ? 'Node.js 运行环境'
                   : 'TVBox 兼容环境',
-              value: '未安装',
+              valueListenable: tvboxController.status,
+              valueResolver: () => tvboxPluginStatusLabel(tvboxController.status.value),
               onTap: () => _open(lcbThirdPartyEnvSub),
             ),
           ],
@@ -855,11 +862,7 @@ class _SettingsPageState extends State<SettingsPage> {
         );
       case 'TVBox 兼容环境':
         return [
-          TvBoxEnvRows(
-            onNotice: () => _toast(
-              '本版用内置 Node 与 Python 运行时跑猫源 / TVBox 影视源，不加载第三方环境插件',
-            ),
-          ),
+          TvBoxEnvRows(onMessage: _toast),
         ];
       case '推送识别':
         return [

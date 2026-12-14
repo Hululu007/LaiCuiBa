@@ -187,6 +187,13 @@ class AppStore extends ChangeNotifier {
   /// 测试之间不会互相喂片单。
   final HomeFeedCache homeFeed = HomeFeedCache();
 
+  /// The in-progress lazy home feed for the script source+site currently on
+  /// screen. Holds the category list and cursor so scrolling to the bottom
+  /// continues where the first paint stopped. Dropped whenever the source or
+  /// site changes, the same events that invalidate [homeFeed].
+  TvBoxCatalogue? _scriptFeed;
+  String? _scriptFeedKey;
+
   /// 详情页剧集列表的上一次成功答案。跟 [homeFeed] 一样挂在 store 上，
   /// 每次 AppStore.load() 都是新实例，测试之间不会互相喂详情。
   final DetailCache detailCache = DetailCache();
@@ -1602,7 +1609,7 @@ class AppStore extends ChangeNotifier {
     if (source == null) return const [];
     if (source.type == 'py' || source.type == 'js') {
       if (source.sites.isNotEmpty) return source.sites;
-      if (!isScriptApi(source.url)) return const [];
+      if (!isRuntimeApi(source.url)) return const [];
       return [
         SiteInfo(key: source.id, name: source.name, api: source.url),
       ];
@@ -1610,7 +1617,7 @@ class AppStore extends ChangeNotifier {
     if (source.type == 'tvbox') {
       return [
         for (final site in source.sites)
-          if (isScriptApi(site.api)) site,
+          if (isRuntimeApi(site.api)) site,
       ];
     }
     return const [];
@@ -1663,7 +1670,33 @@ class AppStore extends ChangeNotifier {
         siteName: site.name,
       );
     }
-    return TvBoxCatalogue(client, siteName: site.name).load();
+    final key = '${source.id}|${site.key}';
+    // Only reuse the cursor for the same source+site; a switch must start a
+    // fresh feed rather than continue the previous one's category list.
+    final existing = _scriptFeedKey == key ? _scriptFeed : null;
+    final feed = existing ?? TvBoxCatalogue(client, siteName: site.name);
+    _scriptFeedKey = key;
+    _scriptFeed = feed;
+    return feed.load();
+  }
+
+  /// Fetches the next batch of categories for the home page and returns only
+  /// the new rails, or null when every category has been loaded. Callers append
+  /// these to what [scriptCatalogue] already painted.
+  Future<CatalogueFeed?> scriptCatalogueMore() async {
+    final feed = _scriptFeed;
+    if (feed == null) return null;
+    return feed.loadMore();
+  }
+
+  /// True when the current script feed still has categories left to fetch.
+  bool get scriptFeedHasMore => _scriptFeed?.hasMore ?? false;
+
+  /// Forget the lazy feed so the next [scriptCatalogue] starts from the first
+  /// category. Paired with the homeFeed drop on source changes.
+  void _dropScriptFeed() {
+    _scriptFeed = null;
+    _scriptFeedKey = null;
   }
 
   /// The script client behind one [site] of the active source.
@@ -2768,6 +2801,7 @@ class AppStore extends ChangeNotifier {
     // 「重新选择一次这个源即可刷新」——切走再切回时详情缓存也要跟着失效，
     // 否则用户按提示操作后仍看到上一次的剧集列表。
     detailCache.drop(id);
+    _dropScriptFeed();
     _current = id;
     await _prefs.setString(_kCurrent, jsonEncode(id));
     notifyListeners();
@@ -2825,6 +2859,45 @@ class AppStore extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  /// Hands a card's raw `action` instruction back to the source that produced
+  /// the card. Config-panel sources (csp_ConfigCAT / csp_MyCloudCAT / csp_MarketCAT)
+  /// own the meaning of their instructions: the shell forwards the string
+  /// verbatim and never enumerates or reinterprets it. Returns true only when
+  /// the source was reached and answered; false leaves the UI free to say so.
+  ///
+  /// The card carries a `siteKey`; find the source owning that site so a card
+  /// still routes correctly after the user switches platforms.
+  Future<bool> sourceAction(MediaItem item) async {
+    final instruction = item.action?.trim() ?? '';
+    if (instruction.isEmpty) return false;
+    final siteKey = item.siteKey;
+    SourceInfo? owner;
+    SiteInfo? site;
+    for (final source in _sources) {
+      for (final candidate in scriptSitesOf(source)) {
+        if (siteKey != null && candidate.key == siteKey) {
+          owner = source;
+          site = candidate;
+          break;
+        }
+      }
+      if (owner != null) break;
+    }
+    // An untagged card from a single-site source still resolves to that source.
+    owner ??= currentSource;
+    if (owner == null) return false;
+    site ??= _scriptSiteOf(owner, item);
+    if (site == null) return false;
+    try {
+      final client = await _scriptClientFor(owner, site);
+      if (client == null) return false;
+      final reply = await client.action(instruction);
+      return reply != null;
+    } on Object {
+      return false;
+    }
   }
 
   /// Display name for a `siteKey` that history / favourites / cards carry.
@@ -2971,7 +3044,7 @@ class AppStore extends ChangeNotifier {
         } finally {
           client.close();
         }
-      } else if (scripts != null && isScriptApi(site.api)) {
+      } else if (scripts != null && isRuntimeApi(site.api)) {
         final client = await _scriptClientFor(source, site);
         if (client == null) {
           error = scripts!.lastError ?? '脚本宿主没有启动';
@@ -3123,7 +3196,7 @@ class AppStore extends ChangeNotifier {
 
   static String? _firstScriptKey(List<SiteInfo> sites) {
     for (final site in sites) {
-      if (isScriptApi(site.api)) return site.key;
+      if (isRuntimeApi(site.api)) return site.key;
     }
     return null;
   }
@@ -3137,6 +3210,7 @@ class AppStore extends ChangeNotifier {
     if (index < 0) return;
     // 重新检测意味着站点/线路可能变了，旧详情里的 playLines 不再可信。
     detailCache.drop(sourceId);
+    _dropScriptFeed();
     _sources[index] = _sources[index].copyWith(
       latencyMs: report.latencyMs,
       movieCount: report.ok ? report.movieCount : 0,
@@ -3229,6 +3303,7 @@ class AppStore extends ChangeNotifier {
     final index = _sources.indexWhere((existing) => existing.id == source.id);
     if (index < 0) return;
     detailCache.drop(source.id);
+    _dropScriptFeed();
     _sources[index] = source;
     await _persistSources();    notifyListeners();
   }
@@ -3258,6 +3333,7 @@ class AppStore extends ChangeNotifier {
     for (final removed in gone) {
       homeFeed.drop(removed);
       detailCache.drop(removed);
+      _dropScriptFeed();
     }
     if (_current == null || gone.contains(_current)) {
       _current = _sources.isNotEmpty ? _sources.first.id : null;
@@ -3279,6 +3355,7 @@ class AppStore extends ChangeNotifier {
     for (final id in gone) {
       homeFeed.drop(id);
       detailCache.drop(id);
+      _dropScriptFeed();
     }
     if (_current == null || gone.contains(_current)) {
       _current = _sources.isNotEmpty ? _sources.first.id : null;

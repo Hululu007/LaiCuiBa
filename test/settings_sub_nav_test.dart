@@ -8,6 +8,8 @@ import 'package:lai_cui_ba/core/app_info.dart' show LcbAppInfo;
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/services/tvbox_host.dart'
+    show TvBoxHost, TvBoxPhase, TvBoxStatus;
 import 'package:lai_cui_ba/services/ui_locale.dart';
 import 'package:lai_cui_ba/ui/pages/settings_page.dart'
     show
@@ -53,6 +55,16 @@ int _switchCount(WidgetTester tester) => find
     .length;
 
 void main() {
+  // 「第三方环境插件配置」的文案取决于本机是否装过插件：开发机装过就会显示
+  // 「已安装」，整套 1.1.9 文案断言随之失败。把探测结果钉死在未安装，让这个
+  // 文件不依赖测试机的磁盘状态。
+  setUp(() {
+    TvBoxHost.debugProbedStatus = const TvBoxStatus(
+      phase: TvBoxPhase.notInstalled,
+    );
+  });
+  tearDown(() => TvBoxHost.debugProbedStatus = null);
+
   testWidgets('外观 → 语言 弹框的选项行按 1.1.9 半粗体', (tester) async {
     await _pumpApp(tester);
     await tester.tap(find.text('设置').first);
@@ -727,17 +739,44 @@ void main() {
 
     await tester.tap(find.text('TVBox 兼容环境'));
     await tester.pumpAndSettle();
-    // 1.1.9 第二页：两张卡片共六行 + 两段说明。
+    // 未安装时只留安装入口：自动启动、状态、开窗、停止都是点了只会报错的
+    // 死操作，组件整行隐藏——文案断言跟着这个事实走。
+    expect(find.text('TVBox 环境插件'), findsOneWidget);
+    expect(find.text('从文件安装环境插件'), findsOneWidget);
+    expect(find.text('自动启动 TVBox 兼容环境'), findsNothing);
+    expect(find.text('兼容环境状态'), findsNothing);
+    expect(find.text('打开源配置窗口'), findsNothing);
+    expect(find.text('停止 TVBox 兼容环境'), findsNothing);
+    expect(find.textContaining('环境插件与主程序分开提供'), findsOneWidget);
+    expect(find.text('已安装'), findsNothing);
+    expect(find.text('运行中'), findsNothing);
+  });
+
+  testWidgets('1.1.9 设置文案：装好插件后详情页给出全部操作行', (tester) async {
+    TvBoxHost.debugProbedStatus = const TvBoxStatus(phase: TvBoxPhase.installed);
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('第三方环境插件配置'));
+    await tester.pumpAndSettle();
+    expect(find.text('已安装'), findsOneWidget);
+    await tester.tap(find.text('第三方环境插件配置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TVBox 兼容环境'));
+    await tester.pumpAndSettle();
+
     expect(find.text('TVBox 环境插件'), findsOneWidget);
     expect(find.text('从文件安装环境插件'), findsOneWidget);
     expect(find.text('自动启动 TVBox 兼容环境'), findsOneWidget);
     expect(find.text('兼容环境状态'), findsOneWidget);
     expect(find.text('打开源配置窗口'), findsOneWidget);
-    expect(find.text('停止 TVBox 兼容环境'), findsOneWidget);
+    expect(find.text('卸载环境插件'), findsOneWidget);
     expect(find.textContaining('环境插件与主程序分开提供'), findsOneWidget);
     expect(find.textContaining('源自带的原生配置、扫码登录'), findsOneWidget);
-    // 未接入操作只给诚实说明，不伪造已经安装或已经启动。
-    expect(find.text('已安装'), findsNothing);
+    // 装好但没启动：没有可选可停的东西，不摆死操作。
+    expect(find.text('未安装'), findsNothing);
+    expect(find.text('停止 TVBox 兼容环境'), findsNothing);
     expect(find.text('运行中'), findsNothing);
   });
 

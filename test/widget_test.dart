@@ -58,6 +58,7 @@ class _PerSiteHost extends FakePyHost {
     required String method,
     String ext = '',
     List<Object?> args = const [],
+    Duration? timeout,
   }) async {
     calls.add(method);
     if (method == 'home') {
@@ -1376,7 +1377,7 @@ void main() {
     );
   });
 
-  testWidgets('重取失败时旧片单留着，并说清这是上次的', (tester) async {
+  testWidgets('重取失败时旧片单静默留着，不弹上次的片单提示', (tester) async {
     tester.view.physicalSize = const Size(1920, 1040);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -1416,9 +1417,57 @@ void main() {
     await tester.tap(find.text('首页').last);
     await tester.pumpAndSettle();
 
-    // 旧的片单还在，并且明说这是上次的，没有假装刚取到。
+    // 旧的片单还在，且和空分类一样静默——不再弹「下面是上次的片单/重试」，
+    // 那个提示在每次回访都会跳出来，是反复收到的抱怨。
     expect(find.text('夹具电影'), findsWidgets);
-    expect(find.textContaining('下面是上次的片单'), findsOneWidget);
+    expect(find.textContaining('下面是上次的片单'), findsNothing);
+  });
+
+  testWidgets('源答了但没有分类时不弹重试，旧片单照常留着', (tester) async {
+    tester.view.physicalSize = const Size(1920, 1040);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    final host = FakePyHost(
+      bodies: {
+        'home': (_) => '{"class":[{"type_id":"1","type_name":"纪录片"}]}',
+        'category': (_) =>
+            '{"list":[{"vod_id":"1001","vod_name":"夹具电影",'
+                '"vod_pic":"http://example.invalid/m.jpg","vod_remarks":"HD"}]}',
+      },
+    );
+    store.scripts = FakeScriptSources(host);
+    await store.addSource(
+      const SourceInfo(
+        id: 'py-home-empty',
+        type: 'py',
+        name: '本地 Python 源',
+        url: r'D://sources//main.py',
+      ),
+    );
+    await store.selectSource('py-home-empty');
+
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('夹具电影'), findsWidgets);
+
+    // 配置面板这一类源第二次可能答一个空的 class，这不是请求失败。
+    host.bodies['home'] = (_) => '{"class":[]}';
+    await tester.tap(find.text('资源').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('首页').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('夹具电影'), findsWidgets);
+    expect(find.textContaining('下面是上次的片单'), findsNothing);
+    expect(find.textContaining('重试'), findsNothing);
+
+    // Let the poster disk cache's 220ms throttle drain before disposing.
+    await tester.pump(const Duration(milliseconds: 500));
   });
 
   testWidgets('首页大图的播放按钮真的开播', (tester) async {

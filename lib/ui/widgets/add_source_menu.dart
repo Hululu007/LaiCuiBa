@@ -12,8 +12,12 @@ import '../../services/emby_client.dart';
 import '../../services/webdav_client.dart';
 import '../../services/script_runtime.dart' show isCatBundleAddress;
 import '../../services/source_import.dart';
+import '../../services/zip_package.dart'
+    show scanZipConfigs, zipPackageName;
 import 'lcb_dialog_shell.dart';
 import 'source_dialogs.dart';
+import 'zip_import_dialog.dart'
+    show showZipImportDialog;
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
 
@@ -144,9 +148,57 @@ Future<void> _importZip(BuildContext context) async {
   const group = XTypeGroup(label: 'ZIP 本地包', extensions: ['zip']);
   final file = await openFile(acceptedTypeGroups: [group]);
   if (file == null || !context.mounted) return;
-  final outcome = await importZip(file.path);
+  await importZipPath(context, file.path);
+}
+
+/// 导入一个已在本地的 ZIP 包：列出配置让用户勾选、导入、切到第一份并提示。
+/// 本地文件选择与应用市场「本地源更新」下载完成后都走这一条，行为保持一致。
+Future<void> importZipPath(BuildContext context, String path) async {
+  // 原版流程：先列出包里的配置让用户勾选，再决定导入哪几份。
+  final scan = await scanZipConfigs(path);
   if (!context.mounted) return;
-  await _finishImport(context, outcome);
+  if (!scan.ok || scan.configs.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(scan.error ?? '包里没有可导入的配置')),
+    );
+    return;
+  }
+  final packageName = zipPackageName(path);
+  final selected = await showZipImportDialog(
+    context,
+    packageName: packageName,
+    configs: scan.configs,
+    dependencyCount: scan.dependencyCount,
+  );
+  if (!context.mounted || selected == null || selected.isEmpty) return;
+
+  final outcome = await importZipConfigs(
+    path,
+    selected,
+    packageName: packageName,
+  );
+  if (!context.mounted) return;
+  if (outcome.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(outcome.summary)),
+    );
+    return;
+  }
+
+  final store = StoreScope.of(context);
+  String? firstId;
+  for (final source in outcome.sources) {
+    final id = await store.addSource(source);
+    firstId ??= id;
+  }
+  // 原版导入后自动切到第一份配置并 Toast「已切换到 …」。
+  if (firstId != null) {
+    await store.selectSource(firstId);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已切换到 ${outcome.sources.first.name}')),
+    );
+  }
 }
 
 /// Stores every source an import produced and reports what happened.

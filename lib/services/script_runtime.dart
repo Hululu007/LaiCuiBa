@@ -35,9 +35,22 @@ bool isJsApi(String api) {
   return !path.endsWith('/index.js') && !path.endsWith(r'\index.js');
 }
 
+/// True when [api] names a jar-backed TVBox spider, e.g. `csp_WoGGGuard`.
+///
+/// The name after `csp_` is a class inside the config's `spider` jar; it is not
+/// a file path, so it must never be handed to [_localFileFor]. On Android the
+/// jar is dex-loaded in-process; other platforms have no DexClassLoader.
+bool isCspApi(String api) => api.trim().toLowerCase().startsWith('csp_');
+
 /// True when [api] is handled by a script runtime at all (Python or js), i.e.
 /// not by the 猫源 host and not a jar.
 bool isScriptApi(String api) => isPyApi(api) || isJsApi(api);
+
+/// True when [api] is served by [ScriptRuntime] in any form -- Python, a
+/// single-file js site, or a `csp_*` jar spider. The store uses this to decide
+/// whether a source has sites the script/jar hosts can answer, as opposed to a
+/// CMS interface, a mount or a cat bundle.
+bool isRuntimeApi(String api) => isScriptApi(api) || isCspApi(api);
 
 /// True when [url] is a catvod (猫源) bundle subscription address: a remote
 /// `.../index.js.md5` checksum or the `.../index.js` entry itself.
@@ -123,9 +136,11 @@ class ScriptRuntime implements ScriptSources {
   final String? jsHostScript;
   final String? jsDataDir;
 
-  /// Overrides how a child is built, for tests that drive a fake host. Null
-  /// means the real host for the requested runtime.
-  final SourceHost Function()? hostFactory;
+  /// Overrides how a child is built, for tests that drive a fake host and for
+  /// Android's in-process runtimes. Null means the real host for the requested
+  /// runtime. [kind] is `py`, `js` or `jar`. A null return falls back to
+  /// [_buildHost], so a factory only has to answer for the kinds it overrides.
+  final SourceHost? Function(String kind)? hostFactory;
 
   /// A source file larger than this is not a source. Bounded so a URL that
   /// points at a video cannot fill the disk.
@@ -161,26 +176,57 @@ class ScriptRuntime implements ScriptSources {
 
   bool get isRunning => _hosts.isNotEmpty;
 
-  /// Whether a `.js` site can run at all.
+  /// Whether a `.js` site can run at all: the synced Node binary,
+  /// js_site_host.js and a writable js data directory are all required.
   bool get supportsJs =>
       nodePath != null && jsHostScript != null && jsDataDir != null;
+
+  /// True when a `csp_*` jar site can run. The only source of truth is
+  /// [hostFactory]: on desktop it returns a [RemoteJarHost] bound to the TVBox
+  /// compat host's RPC. `_buildHost` has no jar fallback, so a null factory
+  /// means no jar runtime anywhere.
+  bool get supportsJar => hostFactory != null;
 
   @override
   Future<TvBoxSource?> sourceFor({
     required SourceInfo source,
     required SiteInfo site,
   }) async {
-    final kind = isJsApi(site.api) ? 'js' : 'py';
+    final jarSite = isCspApi(site.api);
+    final kind = jarSite ? 'jar' : isJsApi(site.api) ? 'js' : 'py';
     if (kind == 'js' && !supportsJs) {
       _lastError = '这个源是 js 站点，但内置的 Node 运行时没有同步进来';
       return null;
     }
-    final path = await _localFileFor(site.api);
-    if (path == null) return null;
+    if (jarSite && !supportsJar) {
+      _lastError = '这个源是 jar 站点（${site.api}），当前平台不支持 jar 运行时';
+      return null;
+    }
+
+    // A `csp_*` api is a spider class inside the config's `spider` jar, not a
+    // file. Its "path" is the jar address on the source; the Java host downloads
+    // and dex-caches it. Without the address the config was imported from a
+    // client that dropped `spider`, so say so instead of forging a local path.
+    final String path;
+    if (jarSite) {
+      final jar = source.spider.trim();
+      if (jar.isEmpty) {
+        _lastError = '这个源缺少 jar 地址（配置里的 spider 字段），请重新导入配置';
+        return null;
+      }
+      path = jar;
+    } else {
+      final local = await _localFileFor(site.api);
+      if (local == null) return null;
+      path = local;
+    }
     final host = await _ensureHost(kind);
     if (host == null) return null;
 
     final key = '${source.id}|${site.key}';
+    if (jarSite) {
+      host.bind(key, jar: path, api: site.api.trim());
+    }
     final existing = _sources[key];
     if (existing != null && existing.path == path) {
       _activeHost = host;
@@ -348,39 +394,59 @@ class ScriptRuntime implements ScriptSources {
   }
 
   Future<SourceHost?> _startHost(String kind) async {
-    LocalProxyServer? server;
-    SourceHost? host;
+    final host = hostFactory?.call(kind) ?? _buildHost(kind);
+    if (host == null) {
+      final runtime = kind == 'js' ? 'Node' : kind == 'jar' ? 'jar' : 'Python';
+      _lastError = '没有可用的 $runtime 运行时';
+      _failedAt[kind] = DateTime.now();
+      _starting.remove(kind);
+      return null;
+    }
+    LocalProxyServer? ownServer;
     try {
-      host = hostFactory?.call() ?? _buildHost(kind);
-      if (host == null) {
-        _lastError = '没有可用的 ${kind == 'js' ? 'Node' : 'Python'} 运行时';
-        _failedAt[kind] = DateTime.now();
-        _starting.remove(kind);
-        return null;
+      // One listener serves every runtime. It routes /proxy through
+      // [_activeHost], which is shared, so a second runtime needs no port of
+      // its own -- and starting one used to overwrite [_server], leaving the
+      // previous listener bound and unreachable: nothing stopped it until the
+      // process exited, and `port` reported 0 while a host was still running.
+      final running = _server;
+      final LocalProxyServer server;
+      if (running != null && running.isRunning) {
+        server = running;
+      } else {
+        ownServer = LocalProxyServer(hostProvider: () => _activeHost ?? host);
+        // The listener must be up before the host is told its port; a source
+        // that caches `getProxyUrl()` during `init` would otherwise keep a dead
+        // one.
+        await ownServer.start();
+        _server = ownServer;
+        server = ownServer;
       }
-      final created = host;
-      // The listener must be up before the host is told its port; a source that
-      // caches `getProxyUrl()` during `init` would otherwise keep a dead one.
-      server = LocalProxyServer(hostProvider: () => _activeHost ?? created);
-      final port = await server.start();
-      _server = server;
-      _hosts[kind] = created;
-      await created.start(dartPort: port);
+      _hosts[kind] = host;
+      await host.start(dartPort: server.port);
       _failedAt.remove(kind);
-      return created;
+      return host;
     } on Object catch (e) {
       _lastError = '$e';
       _failedAt[kind] = DateTime.now();
       _hosts.remove(kind);
-      await host?.stop();
-      await server?.stop();
-      if (identical(_server, server)) _server = null;
+      await host.stop();
+      // Only a listener this call opened is closed here: a failure of the
+      // second runtime must not take the first runtime's proxy down with it.
+      final own = ownServer;
+      if (own != null) {
+        await own.stop();
+        if (identical(_server, own)) _server = null;
+      }
       _starting.remove(kind);
       return null;
     }
   }
 
   SourceHost? _buildHost(String kind) {
+    // A jar host can only come from the injected factory (the TVBox compat
+    // guest's RPC); there is no local DexClassLoader fallback.
+    if (kind == 'jar') return null;
     if (kind == 'js') {
       final node = nodePath;
       final script = jsHostScript;

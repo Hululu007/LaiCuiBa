@@ -31,6 +31,10 @@ class FakePyHost extends PyHost {
   /// The last `ext` a call carried (what `init()` received).
   String? lastExt;
 
+  /// The last call timeout. Actions wait for a user dialog, so they pass a
+  /// much longer budget than a normal network call.
+  Duration? lastTimeout;
+
   @override
   Future<String> call({
     required String key,
@@ -38,9 +42,11 @@ class FakePyHost extends PyHost {
     required String method,
     String ext = '',
     List<Object?> args = const [],
+    Duration? timeout,
   }) async {
     calls.add(method);
     lastExt = ext;
+    lastTimeout = timeout;
     if (method == 'player') lastPlayerArgs = args;
     final body = bodies[method];
     if (body == null) {
