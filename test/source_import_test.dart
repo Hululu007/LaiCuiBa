@@ -77,6 +77,28 @@ void main() {
     expect(outcome.sources.single.name, '别催了的包');
   });
 
+  test('a package carrying a php source keeps it through the restore', () async {
+    // The original 1.1.9 runs php spiders, so a package exported there legitimately
+    // holds one. Restoring it must not drop part of the user's config; the refusal
+    // applies to loose php files (folder / ZIP / picker), not to a package.
+    final file = write(
+      '老客户端导出.bcl',
+      SourcePackage.encode(
+        const SourceInfo(
+          id: 'old-php',
+          type: 'php',
+          name: '老 PHP 源',
+          url: 'http://example.com/spider.php',
+        ),
+      ),
+    );
+
+    final outcome = await importPaths([file.path]);
+
+    expect(outcome.sources.single.type, 'php');
+    expect(outcome.skipped, isEmpty);
+  });
+
   test('a broken .lcb reports why instead of adding nothing silently', () async {
     final file = write('broken.lcb', '{"app":"other","version":1}');
 
@@ -228,6 +250,31 @@ void main() {
     expect(outcome.skipped, isEmpty);
   });
 
+  test('a folder import drops php and says how many it dropped', () async {
+    write('spiders/x.py', 'pass\n');
+    write('spiders/old.php', '<?php echo 1;\n');
+    write('spiders/older.php', '<?php echo 2;\n');
+
+    final outcome = await importDirectory(root.path);
+
+    expect(outcome.sources.map((source) => source.type).toSet(), {'py'});
+    final note = outcome.skipped.single;
+    expect(note, contains('2 个 php 文件'));
+    expect(note, contains('PHP 运行时'));
+    // The count is one note, not one skipped entry per file.
+    expect(outcome.summary, contains('2 个 php 文件'));
+  });
+
+  test('a php path handed straight to the importer is refused', () async {
+    final file = write('spider.php', '<?php echo 1;\n');
+
+    final outcome = await importPaths([file.path]);
+
+    expect(outcome.sources, isEmpty);
+    expect(outcome.skipped.single, contains('spider.php'));
+    expect(outcome.skipped.single, contains('PHP 运行时'));
+  });
+
   test('a missing folder explains itself instead of throwing', () async {
     final outcome = await importDirectory(
       '${root.path}${Platform.pathSeparator}nope',
@@ -278,6 +325,41 @@ void main() {
         '${target.path}${Platform.pathSeparator}pkg'
         '${Platform.pathSeparator}config.json',
       ).existsSync(),
+      isTrue,
+    );
+  });
+
+  test('a php spider inside a ZIP is unpacked but never imported', () async {
+    final archive = Archive();
+    void add(String name, String content) {
+      final bytes = utf8.encode(content);
+      archive.addFile(ArchiveFile(name, bytes.length, bytes));
+    }
+
+    add(
+      'pkg/config.json',
+      jsonEncode({
+        'sites': [
+          {'key': 'p', 'name': 'P 站', 'type': 3},
+        ],
+      }),
+    );
+    add('pkg/spider.php', '<?php echo 1;\n');
+
+    final zip = File('${root.path}${Platform.pathSeparator}带php.zip');
+    zip.writeAsBytesSync(ZipEncoder().encode(archive).toList());
+
+    final target = Directory('${root.path}${Platform.pathSeparator}u3');
+    final outcome = await importZip(zip.path, unpackTo: target);
+
+    expect(outcome.sources.map((source) => source.type).toSet(), {'tvbox'});
+    expect(outcome.skipped.single, contains('1 个 php 文件'));
+    // Dropped from the import, still unpacked on disk: the archive is the
+    // user's own folder and we do not silently rewrite its contents.
+    expect(
+      File('${target.path}${Platform.pathSeparator}pkg'
+              '${Platform.pathSeparator}spider.php')
+          .existsSync(),
       isTrue,
     );
   });

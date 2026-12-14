@@ -68,12 +68,13 @@ void main() {
     expect(find.text('猫源配置与网盘登录'), findsNothing);
 
     await openRow(tester, '第三方环境插件配置');
-    // 手机端原生支持 TVBox，整页换成磁力 / Node.js / PHP 三项入口；
+    // 手机端原生支持 TVBox，整页只留真正能装的 Node.js；磁力与 PHP 两端
+    // 都没有运行时，入口暂时隐藏（子页保留待后续支持）。
     // 「TVBox 兼容环境」入口卡只在电脑端保留。
     expect(find.text('TVBox 兼容环境'), findsNothing);
-    expect(find.text('磁力播放'), findsOneWidget);
+    expect(find.text('磁力播放'), findsNothing);
     expect(find.text('Node.js 运行环境'), findsOneWidget);
-    expect(find.text('PHP 运行环境'), findsOneWidget);
+    expect(find.text('PHP 运行环境'), findsNothing);
 
     await openRow(tester, 'Node.js 运行环境');
     expect(find.text('从文件安装'), findsOneWidget);
