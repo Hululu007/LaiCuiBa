@@ -21,7 +21,7 @@ on:
         type: string
       artifact-suffix:
         description: >-
-          Appended to the artifact names, e.g. "-0.5.2-dev.abc1234". Lets a dev
+          Appended to the artifact names, e.g. "-0.5.3-dev.abc1234". Lets a dev
           build carry its version while the platform name stays first; the
           release leaves it empty because its run page is already the version.
         required: false

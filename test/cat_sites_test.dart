@@ -38,6 +38,41 @@ void main() {
       expect(sites.single.name, 'A²');
     });
 
+    test('decodes ES6 brace escapes \\u{...} including emoji', () {
+      // A real subscription (4TVBox/Cat) names sites with \u{1F349}-style
+      // escapes. The old \\uXXXX-only decoder fell through to the single-char
+      // branch, then int.parse('') threw and every site was lost.
+      final sites = parseCatSites(
+        'meta:{key:"melon",name:"\\u6708\\u4F6C\\u{1F349}\\u74DC",type:3};'
+        'meta:{key:"robot",name:"\\u{1F916}\\u7231\\u770B",type:3};'
+        'meta:{key:"hi",name:"\\u{1F4FA}\\u9891\\u9053",type:3};',
+      );
+      expect(sites.map((s) => s.key), [
+        'nodejs_melon',
+        'nodejs_robot',
+        'nodejs_hi',
+      ]);
+      expect(sites[0].name, '月佬🍉瓜');
+      expect(sites[1].name, '🤖爱看');
+      expect(sites[2].name, '📺频道');
+    });
+
+    test('an out-of-range escape is dropped instead of throwing', () {
+      // The escape comes from a downloaded file. `int.parse` throws on an
+      // oversized run of hex digits and `String.fromCharCodes` throws past
+      // U+10FFFF; either one used to take the whole site list down, and the
+      // ZIP scanner has no handler around it.
+      final sites = parseCatSites(
+        'meta:{key:"a",name:"ok\\u{110000}end",type:3};'
+        'meta:{key:"b",name:"x\\u{FFFFFFFFFFFFFFFFFFFFFF}y",type:3};'
+        'meta:{key:"c",name:"plain",type:3};',
+      );
+
+      expect(sites.map((s) => s.key), ['nodejs_a', 'nodejs_b', 'nodejs_c']);
+      expect(sites[0].name, 'okend');
+      expect(sites[1].name, 'xy');
+    });
+
     test('no meta blocks means an empty list', () {
       expect(parseCatSites('module.exports = { start };'), isEmpty);
     });

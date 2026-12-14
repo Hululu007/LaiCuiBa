@@ -954,6 +954,16 @@ class _ShellState extends State<Shell> {
     _openPlayer(session.item, index + 1, session.lineIndex);
   }
 
+  /// 这一集自然播完了（没配片尾时间点，或用户看到了片尾之后）。只有「还有
+  /// 下一集」的剧集才继续：电影、单集、最后一集就停在最后一帧——自动关掉
+  /// 播放页等于替用户做了个他没要求的决定。
+  void _onFinished(_PlayerSession session) {
+    if (!_store.settings.autoNextEpisode) return;
+    final index = session.episodeIndex;
+    if (index == null || index + 1 >= session.episodes.length) return;
+    _openPlayer(session.item, index + 1, session.lineIndex);
+  }
+
   void _closePlayer() {
     if (!mounted) return;
     final session = _player;
@@ -1312,6 +1322,7 @@ class _ShellState extends State<Shell> {
                 _store.savePlaybackPrefs(volume: volume, rate: rate),
             onEpisode: (i) => _openPlayer(player.item, i, player.lineIndex),
             onOutro: () => _onOutro(player),
+            onFinished: () => _onFinished(player),
             onDurationChanged: _onDurationChanged,
             preloadNotice: preloadNotice,
             onClose: _closePlayer,

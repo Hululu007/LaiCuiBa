@@ -95,6 +95,40 @@ void main() {
       expect(list.items, isEmpty);
     });
 
+    test('bundle 在中文路径下也能加载（非 ASCII 请求体不丢）', () async {
+      // 本地导入的猫源落在 imported/猫源11.20/ 这种目录。jsonEncode 不转义
+      // 中文，request.write 曾抛 invalid characters，被 _post 吞成「无端口回传」。
+      final rt = runtime!;
+      final cnDir = Directory(
+        p.join(Directory.systemTemp.path, 'lcb-猫源-fixture-'),
+      );
+      if (cnDir.existsSync()) cnDir.deleteSync(recursive: true);
+      cnDir.createSync(recursive: true);
+      final src = Directory(
+        p.join(Directory.current.path, 'test', 'fixtures', 'cat_source'),
+      );
+      for (final name in ['index.js', 'index.config.js']) {
+        File(p.join(src.path, name)).copySync(p.join(cnDir.path, name));
+      }
+      final solo = CatHost(nodePath: rt.node, hostScript: rt.hostScript);
+      try {
+        await solo.start();
+        final port = await solo.loadSource('cn-fixture', cnDir.path);
+        expect(port, greaterThan(0));
+        final probe = SpiderClient(port);
+        // 站点 key 由夹具源决定（fixture），与 loadSource 的 id 无关。
+        final classes = await probe.home('fixture', 'fixture');
+        expect(classes, isNotEmpty);
+      } finally {
+        await solo.stop();
+        try {
+          cnDir.deleteSync(recursive: true);
+        } on Object {
+          // 尽力而为。
+        }
+      }
+    });
+
     test('卸载源后端口不再可用', () async {
       // 用独立的 host 验证卸载语义，避免影响上面共享的那份。
       final rt = runtime!;

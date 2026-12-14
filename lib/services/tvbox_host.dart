@@ -1443,14 +1443,7 @@ class TvBoxHost {
       // 5) forward 9978（播放代理）与 10079（RPC）。原版 BieCuiLe 客户端
       // 二进制里 `tcp:10079` 是写死字面量，jar 源走 `POST /rpc` + x-host-token。
       onStage?.call('正在连接片源中转…');
-      await _runAdb(
-        <String>['forward', 'tcp:9978', 'tcp:9978'],
-        env: env,
-      );
-      await _runAdb(
-        <String>['forward', 'tcp:10079', 'tcp:10079'],
-        env: env,
-      );
+      await _ensureForwards(env);
 
       // 6) 探活：**两个**端口都要通才算就绪。
       //
@@ -1527,6 +1520,104 @@ class TvBoxHost {
 
   Future<void> _runAdb(List<String> args, {Map<String, String>? env}) async {
     await _adbRunner(args, environment: env);
+  }
+
+  /// 本机 → guest 的两个转发口：9978 播放代理、10079 jar 中转。
+  ///
+  /// 两个端口号在客户端二进制（`tcp:10079` 是写死字面量）与 guest 侧的监
+  /// 听代码里各存一份，所以这里不能"换个空闲端口"，只能守住原值。
+  static const List<int> _forwardedPorts = <int>[9978, 10079];
+
+  /// 建立两个 forward，并把"本机端口已被占用"这类失败自己救一次。
+  ///
+  /// `adb forward` 会在本机 bind 一个 127.0.0.1 监听器，端口被别人占着时直
+  /// 接失败（`cannot bind to 127.0.0.1:9978 (10048)`，10048 就是
+  /// WSAEADDRINUSE），整个启动流程死在第 5 步——这正是「升级之后环境起不
+  /// 来」最常见的形态。两种成因都能自救，所以先救再报：
+  ///
+  /// 1. 上一次的 forward 规则可能还挂在 adb server 里（客户端被升级强杀，
+  ///    server 是独立常驻进程，规则跟着活下来）。先撤掉再建，最省事；
+  /// 2. 仍失败就 kill-server / start-server 重建 adb：陈旧的本机监听与残留
+  ///    规则都长在旧 server 上，重建即放掉；
+  /// 3. 三次都失败才抛，并带上原始 adb 报错，指向"谁占着端口"。
+  ///
+  /// 第 1 步无条件先做（不是只在失败后做）：残留规则会让新会话的 forward
+  /// 指向一个已经不存在的 guest 端口，探活阶段才炸，报错指向不了根因。
+  Future<void> _ensureForwards(Map<String, String> env) async {
+    await _removeForwards();
+    try {
+      await _addForwards(env);
+      return;
+    } on Object catch (first) {
+      debugPrint('TvBox: forward failed, rebuilding adb server: $first');
+      await _restartAdbServer(env);
+      try {
+        await _addForwards(env);
+        return;
+      } on Object catch (second) {
+        throw TvBoxHostException(
+          '端口转发失败（${_forwardedPorts.join(' / ')}）：$second\n'
+          '若有其他 TVBox、投屏或调试工具占着这两个端口，关掉它们再试一次；'
+          '刚升级完不着急的话，等一两分钟让上一次的连接彻底释放也通常能恢复。',
+        );
+      }
+    }
+  }
+
+  Future<void> _addForwards(Map<String, String> env) async {
+    for (final port in _forwardedPorts) {
+      await _runAdb(
+        <String>['forward', 'tcp:$port', 'tcp:$port'],
+        env: env,
+      );
+    }
+  }
+
+  /// 撤掉本 server 上同名的 forward 规则。本来就没有时 adb 会报错，忽略。
+  Future<void> _removeForwards() async {
+    for (final port in _forwardedPorts) {
+      try {
+        await _runAdb(<String>['forward', '--remove', 'tcp:$port']);
+      } on Object {
+        // 没有这条规则，正是常态。
+      }
+    }
+  }
+
+  /// 重建本机 adb server，并等它重新认回 emulator。
+  ///
+  /// kill-server 作用于本地 server，与具体设备无关，`-s` 会被忽略；
+  /// [_defaultAdbRunner] 固定带 `-s`，不值得为这两条命令分叉一个 runner。
+  Future<void> _restartAdbServer(Map<String, String> env) async {
+    for (final command in <String>['kill-server', 'start-server']) {
+      try {
+        await _runAdb(<String>[command], env: env);
+      } on Object catch (e) {
+        debugPrint('TvBox: adb $command failed (non-fatal): $e');
+      }
+    }
+    // server 重建后设备列表要几秒才回来，这期间 `-s emulator-5568` 会报
+    // device not found；不先等一手，重试的 forward 会以更误导的原因失败。
+    await _waitForDevice(env, timeout: const Duration(seconds: 15));
+  }
+
+  /// 轮询 `adb devices` 直到 emulator 回到列表里。超时不抛——真正的判定交给
+  /// 后面的 forward 重试，那里才拿得到能读懂的错误。
+  Future<void> _waitForDevice(
+    Map<String, String> env, {
+    required Duration timeout,
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (true) {
+      try {
+        final out = await _adbRunner(<String>['devices'], environment: env);
+        if (out.contains(_adbSerial)) return;
+      } on Object {
+        // server 刚起来时第一次查询可能失败，继续轮询。
+      }
+      if (!DateTime.now().isBefore(deadline)) return;
+      await _sleep(const Duration(milliseconds: 300));
+    }
   }
 
   /// 擦掉旧版本留在数据目录里的明文 token（[TvBoxPaths.legacyTokenFile]）。

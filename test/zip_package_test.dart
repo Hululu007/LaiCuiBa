@@ -78,6 +78,27 @@ void main() {
       expect(missing.error, contains('不存在'));
     });
 
+    test('一个 ZIP 里的两个猫源包各列一行', () async {
+      final zip = await makeZip({
+        '猫源/甲/index.js': r'var a={meta:{key:"a",name:"A",type:3},api:"x"};',
+        '猫源/甲/index.config.js': '({})',
+        '猫源/乙/index.js': r'var b={meta:{key:"b",name:"B",type:3},api:"y"};',
+        '猫源/乙/index.config.js': '({})',
+      }, '猫源.zip');
+
+      final scan = await scanZipConfigs(zip.path);
+
+      expect(scan.ok, isTrue);
+      expect(scan.configs, hasLength(2));
+      expect(
+        scan.configs.map((c) => c.path),
+        ['猫源/甲/index.js', '猫源/乙/index.js'],
+      );
+      // 名字取包目录，不重复路径——弹框下一行本来就显示完整路径。
+      expect(scan.configs.map((c) => c.label), ['猫源 · 甲', '猫源 · 乙']);
+      expect(scan.configs.map((c) => c.siteCount), [1, 1]);
+    });
+
     test('包名取 zip 文件名去掉扩展名，并还原百分号编码的中文', () {
       expect(zipPackageName(r'C:\x\小虎斑_20261208.zip'), '小虎斑_20261208');
       expect(
@@ -180,6 +201,51 @@ void main() {
       expect(outcome.sources.where((s) => s.type == 'tvbox').length, 1);
       expect(outcome.sources.first.name, 'b');
       expect(outcome.skipped, isEmpty);
+    });
+
+    test('勾选两个猫源包生成两张 cat 卡片', () async {
+      final zip = await makeZip({
+        '猫源/甲/index.js': r'var a={meta:{key:"a",name:"A",type:3},api:"x"};',
+        '猫源/甲/index.config.js': '({})',
+        '猫源/乙/index.js': r'var b={meta:{key:"b",name:"B",type:3},api:"y"};',
+        '猫源/乙/index.config.js': '({})',
+      }, 'two-cat.zip');
+      final unpack = await Directory.systemTemp.createTemp('zip_unpack_cat_');
+
+      final outcome = await importZipConfigs(
+        zip.path,
+        ['猫源/甲/index.js', '猫源/乙/index.js'],
+        packageName: 'two-cat',
+        unpackTo: unpack,
+      );
+
+      expect(outcome.sources.map((s) => s.type), ['cat', 'cat']);
+      expect(outcome.sources.map((s) => s.name), ['甲', '乙']);
+      expect(
+        outcome.sources.map((s) => s.homeSite),
+        ['nodejs_a', 'nodejs_b'],
+      );
+      expect(outcome.sources.every((s) => s.url.startsWith('file:')), isTrue);
+      expect(outcome.skipped, isEmpty);
+    });
+
+    test('根目录的猫源包用包名命名', () async {
+      final zip = await makeZip({
+        'index.js': r'var a={meta:{key:"a",name:"A",type:3},api:"x"};',
+        'index.config.js': '({})',
+      }, '我的猫源.zip');
+      final unpack = await Directory.systemTemp.createTemp('zip_unpack_root_');
+
+      final outcome = await importZipConfigs(
+        zip.path,
+        ['index.js'],
+        packageName: '我的猫源',
+        unpackTo: unpack,
+      );
+
+      expect(outcome.sources.single.type, 'cat');
+      expect(outcome.sources.single.name, '我的猫源');
+      expect(outcome.sources.single.groupName, '我的猫源');
     });
 
     test('伪造的选择路径不会指向包外文件', () async {

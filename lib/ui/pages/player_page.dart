@@ -241,6 +241,7 @@ class PlayerPage extends StatefulWidget {
     this.onProgress,
     this.onPrefs,
     this.onOutro,
+    this.onFinished,
     this.onDurationChanged,
     this.onSubtitleFile,
     this.preloadNotice,
@@ -453,6 +454,12 @@ class PlayerPage extends StatefulWidget {
   /// the stream playing to its natural end.
   final VoidCallback? onOutro;
 
+  /// Called once when the stream plays to its natural end (mpv reached EOF and
+  /// stopped, rather than the page hitting the configured tail cut-off). The
+  /// shell decides whether that means the next episode or nothing at all; a
+  /// film is left sitting on its last frame instead of being closed.
+  final VoidCallback? onFinished;
+
   /// Reports the stream's duration once known, so the shell can decide whether
   /// the next short episode is worth preloading. Repeated mpv events with the
   /// same value are not reported again.
@@ -545,6 +552,7 @@ class _PlayerPageState extends State<PlayerPage> {
   StreamSubscription<Track>? _trackSub;
   StreamSubscription<List<String>>? _subtitleSub;
   StreamSubscription<String>? _errorSub;
+  StreamSubscription<bool>? _completedSub;
   VoidCallback? _bossListener;
 
   /// media_kit's track objects, indexed by mpv's track id, plus the options the
@@ -656,6 +664,10 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _completed = false;
   bool _outroHandled = false;
 
+  /// Natural end already reported. mpv keeps `completed` true, and seeking
+  /// backwards clears it and lets it fire again, so the callback is gated.
+  bool _finishedHandled = false;
+
   /// A short-lived line explaining an automatic jump, so the viewer is not left
   /// wondering why the picture moved on its own.
   String? _notice;
@@ -758,6 +770,12 @@ class _PlayerPageState extends State<PlayerPage> {
     // 播放器 / mpv 的报错。以前只 debugPrint，打不开时画面一片黑，和加载中
     // 分不出来；现在没出画面就把它摆出来，让「打不开」和「在加载」长得不一样。
     _errorSub = _player.stream.error.listen(_onPlaybackError);
+    // 自然播完：mpv 到 EOF 后 `completed` 置 true，画面停在最后一帧、playing
+    // 变 false。没有这条订阅时整页就僵在那里——「自动播放下一集」缺的正是
+    // 这个信号（片尾跳过走的是另一条路，见 _fireOutro）。
+    _completedSub = _player.stream.completed.listen((done) {
+      if (done) _onPlaybackFinished();
+    });
     _bufferSub = _player.stream.buffer.listen((d) {
       if (_buffer == d) return;
       _buffer = d;
@@ -1794,6 +1812,26 @@ class _PlayerPageState extends State<PlayerPage> {
     });
   }
 
+  /// The stream reached its own end: no tail cut-off was configured, or the
+  /// viewer watched past it. Record the episode as finished first — [dispose]
+  /// writes that full duration to history instead of a resume point a few
+  /// seconds before the end — then let the shell move on.
+  ///
+  /// Live channels never get here: they have no end, and a reconnect looks
+  /// exactly like a completion worth ignoring.
+  void _onPlaybackFinished() {
+    if (widget.isLive || _finishedHandled || _outroHandled) return;
+    _finishedHandled = true;
+    _completed = true;
+    final callback = widget.onFinished;
+    if (callback == null) return;
+    // Hand over after the current stream event, otherwise the shell's rebuild
+    // disposes the player the event is still being read from.
+    scheduleMicrotask(() {
+      if (mounted) callback();
+    });
+  }
+
   /// Every seek made from the UI goes through here, so a drag that happens
   /// before the timeline is known is held instead of landing on zero.
   void _seekTo(Duration target) {
@@ -2012,6 +2050,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _trackSub?.cancel();
     _subtitleSub?.cancel();
     _errorSub?.cancel();
+    _completedSub?.cancel();
     // Report the final position before tearing the player down; this is the
     // single reliable moment to capture where the user left off. Skip it when
     // the timeline moved under us — that position belongs to an ad segment or

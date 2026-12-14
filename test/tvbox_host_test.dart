@@ -306,6 +306,12 @@ void main() {
             throw const TvBoxHostException('adb 模拟失败');
           }
           if (args.contains('getprop')) return Future.value(bootValue);
+          // 重建 adb server 之后会轮询设备列表；不回话就会白等到超时。
+          if (args.contains('devices')) {
+            return Future.value(
+              'List of devices attached\nemulator-5568\tdevice',
+            );
+          }
           // pm path：模拟 guest 里宿主包在/不在。
           if (args.contains('pm') && args.contains('path')) {
             return hostPackagePresent
@@ -588,6 +594,71 @@ void main() {
       expect(host.status.phase, TvBoxPhase.failed);
       // 失败后进设置页刷新，仍应保留 failed，不能回落成已安装。
       expect(host.probeInstalled().phase, TvBoxPhase.failed);
+    });
+
+    test('建 forward 之前先撤掉本 server 上残留的同名规则', () async {
+      // 客户端被升级强杀时 adb server 还活着，它手上的 forward 规则会指到一
+      // 个已经不存在的 guest 端口：不先撤掉，forward 照样"成功"，要到探活
+      // 阶段才炸，报错指向不了根因。
+      final host = makeHost();
+      await host.start();
+
+      final flat = adbCalls.map((c) => c.join(' ')).toList();
+      final removeIdx = flat.indexOf('forward --remove tcp:9978');
+      final forwardIdx = flat.indexOf('forward tcp:9978 tcp:9978');
+      expect(removeIdx, isNot(-1), reason: '启动时必须先清残留规则');
+      expect(forwardIdx, isNot(-1));
+      expect(removeIdx, lessThan(forwardIdx));
+      expect(flat, contains('forward --remove tcp:10079'));
+    });
+
+    test('端口被占用时重建 adb server 再试一次，能自己起来', () async {
+      // 真实报错是 `cannot bind to 127.0.0.1:9978 (10048)`：上一次的 adb
+      // server 还握着那个本机监听。重建 server 就把监听放掉了。
+      var failuresLeft = 1;
+      final host = makeHost(
+        adbThrow: (cmd) {
+          if (!cmd.contains('forward tcp:') || cmd.contains('--remove')) {
+            return false;
+          }
+          if (failuresLeft == 0) return false;
+          failuresLeft--;
+          return true;
+        },
+      );
+      await host.start();
+
+      final flat = adbCalls.map((c) => c.join(' ')).toList();
+      expect(flat, contains('kill-server'));
+      expect(flat, contains('start-server'));
+      // 重建之后重新建过 forward，最终就绪。
+      expect(
+        flat.where((c) => c == 'forward tcp:9978 tcp:9978').length,
+        2,
+        reason: '失败一次、重建 server 后重试一次',
+      );
+      expect(host.status.phase, TvBoxPhase.running);
+    });
+
+    test('两次都建不起来时报端口转发失败，而不是一句 adb 报错', () async {
+      final host = makeHost(
+        adbThrow: (cmd) =>
+            cmd.contains('forward tcp:') && !cmd.contains('--remove'),
+      );
+      Object? caught;
+      try {
+        await host.start();
+      } on Object catch (e) {
+        caught = e;
+      }
+
+      expect(caught, isA<TvBoxHostException>());
+      expect('$caught', contains('端口转发失败'));
+      expect('$caught', contains('9978'));
+      expect('$caught', contains('10079'));
+      // 用户能照着做：关掉占端口的程序 / 等连接释放。
+      expect('$caught', contains('关掉'));
+      expect(host.status.phase, TvBoxPhase.failed);
     });
 
     test('9978 探活失败置 failed', () async {

@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
 
 import '../models/models.dart';
+import 'github_mirrors.dart';
 import 'idna_host.dart';
 import 'network_settings.dart';
 
@@ -15,7 +16,13 @@ import 'network_settings.dart';
 final RegExp _catMetaRe = RegExp(
   r'meta:\{key:"([^"]+)",name:"((?:[^"]|\\.)*)",type:([0-9]+)',
 );
-final RegExp _catEscapeRe = RegExp(r'\\(u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2}|.)');
+final RegExp _catEscapeRe = RegExp(
+  r'\\(u\{[0-9A-Fa-f]+\}|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2}|.)',
+);
+
+/// A `.md5` document is exactly the 32 hex digits of an MD5. Anything else is a
+/// proxy error page or a truncated body, never a checksum.
+final RegExp _md5HexRe = RegExp(r'^[0-9a-f]{32}$');
 
 /// The 「设」config panel and the type-7 网页入口 are not content sites.
 const Set<String> _catNonSites = {'baseset', 'webpage'};
@@ -24,8 +31,22 @@ String _decodeCatName(String raw) => raw.replaceAllMapped(
   _catEscapeRe,
   (m) {
     final token = m.group(1)!;
+    if (token.startsWith(r'u{') && token.endsWith('}')) {
+      // ES6 brace form `\u{1F349}`: variable length, and emoji codepoints
+      // exceed 0xFFFF so fromCharCode would throw -- fromCharCodes emits the
+      // surrogate pair correctly.
+      //
+      // Bounded by hand: the escape comes from a downloaded file, and both
+      // `int.parse` and `fromCharCodes` throw on a malformed one, which would
+      // take the whole site list down. A character we cannot decode is dropped.
+      final cp = int.tryParse(token.substring(2, token.length - 1), radix: 16);
+      if (cp == null || cp > 0x10FFFF) return '';
+      return String.fromCharCodes([cp]);
+    }
     if (token.startsWith('u') || token.startsWith('x')) {
-      return String.fromCharCode(int.parse(token.substring(1), radix: 16));
+      final code = int.tryParse(token.substring(1), radix: 16);
+      // `\u` not followed by hex is not an escape; keep what was written.
+      return code == null ? token : String.fromCharCode(code);
     }
     return token;
   },
@@ -66,16 +87,25 @@ List<SiteInfo> parseCatSites(String indexJs) {
 /// Everything is inert and never throws: failures come back as a result with a
 /// message the caller can show.
 class CatBundle {
-  CatBundle({required this.rootDir, HttpClient? client})
-    : _client =
-          client ??
-          NetworkSettings.createHttpClient(
-            connectionTimeout: const Duration(seconds: 20),
-          );
+  CatBundle({
+    required this.rootDir,
+    HttpClient? client,
+    List<String> Function(String url)? candidates,
+  }) : _client =
+           client ??
+           NetworkSettings.createHttpClient(
+             connectionTimeout: const Duration(seconds: 20),
+           ),
+       _candidates = candidates ?? GitHubMirrors.documentUrls;
 
   /// Where bundles live, e.g. `<appdata>/LaiCuiBa/LaiCuiBa/cat`.
   final Directory rootDir;
   final HttpClient _client;
+
+  /// Candidate addresses to try for one document, in order. Defaults to the
+  /// shared GitHub mirror list; injectable so tests can drive the fallback
+  /// without depending on a public proxy being up.
+  final List<String> Function(String url) _candidates;
 
   static const _maxBytes = 16 * 1024 * 1024;
 
@@ -83,6 +113,18 @@ class CatBundle {
   /// directory that now holds `index.js`. Idempotent: a matching cached copy
   /// is reused without network.
   Future<BundleResult> ensure(String md5Url) async {
+    // A locally imported bundle is already on disk. Never fetch a .md5 or
+    // copy it into the cache: the ZIP importer froze its extraction path and
+    // the runtime only needs that directory to contain index.js.
+    final local = _localBundleDir(md5Url);
+    if (local != null) {
+      final index = File(p.join(local, 'index.js'));
+      if (!index.existsSync()) {
+        return const BundleResult.failure('本地猫源包缺少 index.js');
+      }
+      return BundleResult(local, note: '本地猫源包');
+    }
+
     final base = _stripMd5(md5Url);
     final id = _bundleId(base);
     final dir = Directory(p.join(rootDir.path, id));
@@ -99,8 +141,18 @@ class CatBundle {
       }
       return BundleResult.failure(remoteMd5.error!);
     }
-    final want = remoteMd5.text!.trim();
+    final want = remoteMd5.text!.trim().toLowerCase();
     if (want.isEmpty) return const BundleResult.failure('订阅地址返回空 md5');
+    // A mirror answering with its own error page still sends 200, and that body
+    // would be taken for the checksum -- the download then fails as "checksum
+    // mismatch", pointing at the wrong culprit. Anything that is not 32 hex
+    // digits means the document never arrived.
+    if (!_md5HexRe.hasMatch(want)) {
+      if (indexJs.existsSync()) {
+        return BundleResult(dir.path, note: 'md5 无效，用本地缓存');
+      }
+      return const BundleResult.failure('订阅地址返回的不是 md5');
+    }
 
     if (indexJs.existsSync()) {
       final have = _md5Of(indexJs);
@@ -190,22 +242,65 @@ class CatBundle {
     return base;
   }
 
+  /// Turns a staged local `file:///.../index.js` address into its directory.
+  /// Returns null for remote subscriptions so the normal md5/download path is
+  /// untouched.
+  String? _localBundleDir(String address) {
+    final trimmed = address.trim();
+    if (!trimmed.toLowerCase().startsWith('file:')) return null;
+    try {
+      final base = _stripMd5(trimmed);
+      final path = Uri.parse(base).toFilePath();
+      return path.isEmpty ? null : p.normalize(path);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Fetches [url], trying the shared GitHub mirror list first when the address
+  /// is a raw.githubusercontent.com/ file. `raw.githubusercontent.com` is
+  /// routinely unreachable here while gh-proxy mirrors answer in ~2s, and
+  /// every other GitHub download in the app already goes through [GitHubMirrors].
+  /// The md5 check downstream guarantees a mirror cannot swap the bytes.
+  /// Non-GitHub addresses (local servers, the Android emulator) are fetched
+  /// exactly once, untouched.
   Future<_Bytes> _fetchBytes(String url) async {
+    final candidates = _candidates(url);
+    _Bytes? failure;
+    for (var i = 0; i < candidates.length; i++) {
+      // A mirror that hangs costs a third of the budget instead of a full
+      // minute. The last candidate is the original address, which keeps the
+      // long timeout: it is the one that has to carry when no mirror does.
+      final isLast = i == candidates.length - 1;
+      final result = await _fetchOne(
+        candidates[i],
+        timeout: Duration(seconds: isLast ? 60 : 20),
+      );
+      if (result.error == null) return result;
+      failure = result;
+    }
+    return failure ?? const _Bytes(error: '没有可用的下载地址');
+  }
+
+  Future<_Bytes> _fetchOne(
+    String url, {
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
     try {
       final uri = normalizeUriHost(Uri.parse(url));
-      final request = await _client.getUrl(uri).timeout(const Duration(seconds: 60));
+      final request = await _client.getUrl(uri).timeout(timeout);
       request.headers.set(
         HttpHeaders.userAgentHeader,
         NetworkSettings.userAgent(
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) LaiCuiBa/0.1',
         ),
       );
-      final response = await request.close().timeout(const Duration(seconds: 60));
+      final response = await request.close().timeout(timeout);
       if (response.statusCode != HttpStatus.ok) {
         return _Bytes(error: 'HTTP ${response.statusCode}');
       }
       final bytes = <int>[];
-      await for (final chunk in response.timeout(const Duration(seconds: 60))) {
+      await for (final chunk in response.timeout(timeout)) {
         bytes.addAll(chunk);
         if (bytes.length > _maxBytes) {
           return const _Bytes(error: '内容过大');

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
 
+import 'cat_bundle.dart' show parseCatSites;
 import 'site_parser.dart';
 
 /// One config document found inside a local ZIP resource package.
@@ -108,15 +109,41 @@ Future<ZipScanResult> scanZipConfigs(String zipPath) async {
     }
 
     final configs = <ZipConfigEntry>[];
+    // All names first: a bundle's `index.config.js` may appear after its
+    // `index.js` in the archive, and both have to count as one source.
+    final names = <String>{
+      for (final entry in archive)
+        if (entry.isFile) entry.name.replaceAll('\\', '/').toLowerCase(),
+    };
     var total = 0;
     for (final entry in archive) {
       if (!entry.isFile) continue;
       total++;
       final name = entry.name.replaceAll('\\', '/');
-      if (!name.toLowerCase().endsWith('.json')) continue;
+      final lower = name.toLowerCase();
+
+      if (lower.endsWith('/index.js') || lower == 'index.js') {
+        final dir = lower.substring(0, lower.length - 'index.js'.length);
+        if (names.contains('${dir}index.config.js')) {
+          final sites = parseCatSites(_decode(entry.content));
+          if (sites.isNotEmpty) {
+            configs.add(
+              ZipConfigEntry(
+                path: name,
+                label: _catLabel(name),
+                siteCount: sites.length,
+                spider: '',
+                lives: const [],
+              ),
+            );
+            continue;
+          }
+        }
+      }
+
+      if (!lower.endsWith('.json')) continue;
       // Strip a possible UTF-8 BOM before decoding, matching importPaths.
-      final bytes = entry.content;
-      final text = _decode(bytes);
+      final text = _decode(entry.content);
       final parsed = parseConfig(text);
       if (!parsed.ok || parsed.sites.isEmpty) continue;
       configs.add(
@@ -158,6 +185,19 @@ String _configLabel(String path) {
   final stem = dot <= 0 ? file : file.substring(0, dot);
   final folder = segments.isEmpty ? '' : segments.first;
   return folder.isEmpty ? stem : '$folder · $stem';
+}
+
+/// Renders two bundles in one ZIP as distinct rows:
+/// `猫源/甲/index.js` → `猫源 · 甲`.
+///
+/// The row already prints the full archive path underneath, so spelling the
+/// whole path out here only produced `猫源 · 猫源/甲`. This is the bundle's own
+/// directory name -- the same string the import uses to name the source, so the
+/// picker row and the card it produces read alike.
+String _catLabel(String path) {
+  final segments = path.split('/')..removeWhere((s) => s.isEmpty);
+  if (segments.length < 2) return '猫源';
+  return '猫源 · ${segments[segments.length - 2]}';
 }
 
 String _decode(List<int> bytes) {
