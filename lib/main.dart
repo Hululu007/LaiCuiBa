@@ -12,7 +12,8 @@ import 'core/theme.dart';
 import 'services/chaquopy_py_host.dart';
 import 'services/custom_fonts.dart';
 import 'services/data_locale.dart';
-import 'services/local_script_store.dart' show appDataRoot;
+import 'services/local_script_store.dart'
+    show appDataRoot, dataRootPlacementProblem;
 import 'services/network_settings.dart';
 import 'services/node_channel.dart';
 import 'services/script_runtime.dart';
@@ -88,6 +89,17 @@ Future<void> main() async {
   // Android has neither APPDATA nor a meaningful resolvedExecutable. Use the
   // app's own files dir for caches there; desktop keeps its known layout.
   final dataRoot = appDataRoot();
+  // 数据根落在应用私有目录之外时先报出来：debug 下直接断言，release 只留日志
+  // ——这里报错也不能让壳应用起不来，退一步仍按算出的路径继续。
+  final placementProblem = dataRootPlacementProblem(
+    isAndroid: Platform.isAndroid,
+    dataRoot: dataRoot,
+    currentDirectory: Directory.current.path,
+  );
+  if (placementProblem != null) {
+    debugPrint('LcbDataRoot: $placementProblem');
+  }
+  assert(placementProblem == null, placementProblem);
   final executableDir = Platform.isAndroid
       ? dataRoot
       : File(Platform.resolvedExecutable).parent.path;
