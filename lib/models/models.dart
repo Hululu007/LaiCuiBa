@@ -1113,6 +1113,10 @@ class AppSettings {
     this.introSkipMs = 0,
     this.outroSkipMs = 0,
     this.skipOverrides = const {},
+    // 1.1.10「播完自动下一集」：一集自然播到结尾就接着放下一集。默认开，
+    // 因为看剧的人几乎总是连着看，不想要的人一次就能关掉。它与「跳过片
+    // 头片尾」无关——那条路要用户自己配了片尾时间点才走。
+    this.autoNextEpisode = true,
     this.shortDramaPreload = false,
     this.secondHome = true,
     this.homeCategoryButton = true,
@@ -1278,6 +1282,10 @@ class AppSettings {
   /// 保持成原始 JSON 的原因和 [trackPrefs] 一样：模型层不能 import services，
   /// 语义解释（[SkipOverride]）在 `services/skip_rule.dart`。
   final Map<String, Map<String, int>> skipOverrides;
+
+  /// 一集播到自然结尾时是否自动接着放下一集。只对有下一集的剧集生效：
+  /// 电影、单集、最后一集一律停在最后一帧，不替用户做决定。
+  final bool autoNextEpisode;
 
   final bool shortDramaPreload;
   final bool secondHome;
@@ -1469,6 +1477,7 @@ class AppSettings {
     int? introSkipMs,
     int? outroSkipMs,
     Map<String, Map<String, int>>? skipOverrides,
+    bool? autoNextEpisode,
     bool? shortDramaPreload,
     bool? secondHome,
     bool? homeCategoryButton,
@@ -1567,6 +1576,7 @@ class AppSettings {
       introSkipMs: introSkipMs ?? this.introSkipMs,
       outroSkipMs: outroSkipMs ?? this.outroSkipMs,
       skipOverrides: skipOverrides ?? this.skipOverrides,
+      autoNextEpisode: autoNextEpisode ?? this.autoNextEpisode,
       shortDramaPreload: shortDramaPreload ?? this.shortDramaPreload,
       secondHome: secondHome ?? this.secondHome,
       homeCategoryButton: homeCategoryButton ?? this.homeCategoryButton,
@@ -1668,6 +1678,7 @@ class AppSettings {
     'introSkipMs': introSkipMs,
     'outroSkipMs': outroSkipMs,
     'skipOverrides': skipOverrides,
+    'autoNextEpisode': autoNextEpisode,
     'shortDramaPreload': shortDramaPreload,
     'secondHome': secondHome,
     'homeCategoryButton': homeCategoryButton,
@@ -1801,6 +1812,7 @@ class AppSettings {
       introSkipMs: pop('introSkipMs', 0),
       outroSkipMs: pop('outroSkipMs', 0),
       skipOverrides: _readSkipOverrides(extra.remove('skipOverrides')),
+      autoNextEpisode: pop('autoNextEpisode', true),
       shortDramaPreload: pop('shortDramaPreload', false),
       secondHome: pop('secondHome', true),
       homeCategoryButton: pop('homeCategoryButton', true),

@@ -3074,6 +3074,18 @@ padding: const EdgeInsets.only(top: 168),
               onTap: () => _pickSubtitlePriority(store),
             ),
             _Row(
+              key: const Key('lcb_row_auto_next_episode'),
+              icon: Icons.skip_next,
+              color: LcbColors.sysBlue,
+              title: '播完自动下一集',
+              subtitle: '一集播到结尾直接接着放下一集；电影和最后一集不会跳',
+              toggle: true,
+              toggleValue: store.settings.autoNextEpisode,
+              onToggle: (v) => store.updateSettings(
+                store.settings.copyWith(autoNextEpisode: v),
+              ),
+            ),
+            _Row(
               icon: CupertinoIcons.film,
               color: LcbColors.sysPink,
               title: '短剧预载',
