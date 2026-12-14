@@ -6,6 +6,7 @@ import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/models.dart';
+import 'cat_bundle.dart' show parseCatSites;
 import 'live_split.dart';
 import 'local_script_store.dart' show appDataDirectory, stageLocalScript;
 
@@ -79,8 +80,12 @@ const importableExtensions = [
 Future<ImportOutcome> importPaths(
   Iterable<String> paths, {
   Directory? scriptDir,
+
+  /// Internal seam: importDirectory stages cat bundles first, then hands the
+  /// same outcome to the ordinary file importer so ids stay unique.
+  ImportOutcome? targetOutcome,
 }) async {
-  final outcome = ImportOutcome();
+  final outcome = targetOutcome ?? ImportOutcome();
   for (final path in paths) {
     await _importOne(path, outcome, scriptDir: scriptDir);
   }
@@ -102,10 +107,27 @@ Future<ImportOutcome> importDirectory(
     return outcome;
   }
 
+  final entries = directory.listSync(recursive: true, followLinks: false);
+
+  // A catvod bundle is a directory of `index.js` + `index.config.js`, not a
+  // pair of TVBox spider files. One bundle = one cat source, even when a ZIP
+  // carries several of them side by side.
+  //
+  // Recognition goes through `_catBundleDirOf`, the same test the single-file
+  // and ZIP paths use, so one `index.js` does not import as a cat source from
+  // one entry point and as a plain js spider from another.
+  final catDirs = <String>{};
+  for (final entity in entries) {
+    if (entity is! File) continue;
+    final catDir = _catBundleDirOf(entity.path);
+    if (catDir != null) catDirs.add(catDir);
+  }
+
   final files = <String>[];
   var unrunnable = 0;
-  for (final entity in directory.listSync(recursive: true, followLinks: false)) {
+  for (final entity in entries) {
     if (entity is! File) continue;
+    if (_isCatBundleEntry(entity.path, catDirs)) continue;
     if (_unrunnableExt.contains(_extOf(entity.path))) {
       unrunnable++;
       continue;
@@ -115,7 +137,13 @@ Future<ImportOutcome> importDirectory(
     if (files.length >= limit) break;
   }
   files.sort();
-  final outcome = await importPaths(files, scriptDir: scriptDir);
+
+  final outcome = ImportOutcome();
+  final sortedCatDirs = catDirs.toList()..sort();
+  for (final dir in sortedCatDirs) {
+    _addCatSource(outcome, dir);
+  }
+  await importPaths(files, scriptDir: scriptDir, targetOutcome: outcome);
   if (unrunnable > 0) {
     outcome.skipped.add('$unrunnable 个 php 文件：本版没有 PHP 运行时，未导入');
   }
@@ -260,8 +288,13 @@ Future<ImportOutcome> importZipConfigs(
     }
     input.close();
 
-    final selected = selectedPaths.map((s) => s.replaceAll('\\', '/')).toSet();
-    for (final path in selected) {
+    // Deduplicated: an archive can offer the same entry twice, and importing
+    // it twice would leave two sources pointing at one file.
+    final selectedList = selectedPaths
+        .map((s) => s.replaceAll('\\', '/'))
+        .toSet()
+        .toList();
+    for (final path in selectedList) {
       // Only extract entries that were actually in the archive, so a forged
       // selection path cannot point the source at an arbitrary local file.
       if (!archiveFiles.contains(path)) continue;
@@ -270,6 +303,36 @@ Future<ImportOutcome> importZipConfigs(
         '${path.replaceAll('/', Platform.pathSeparator)}',
       );
       if (!configFile.existsSync()) continue;
+
+      // A catvod bundle counts as one source, not one js spider. Its path is
+      // listed in the picker as `.../index.js`; stage the whole extracted
+      // directory and let the cat host read it from there.
+      //
+      // The sibling `index.config.js` is required, matching how the folder
+      // import and the picker recognise a bundle: a lone `index.js` that merely
+      // parses is an ordinary js spider, and typing it as a cat source would
+      // hand the cat host a directory with no configuration in it.
+      final lower = path.toLowerCase();
+      final isBundleEntry =
+          lower.endsWith('/index.js') || lower == 'index.js';
+      final hasConfig =
+          isBundleEntry &&
+          File(
+            p.join(configFile.parent.path, 'index.config.js'),
+          ).existsSync();
+      if (hasConfig) {
+        final text = await _readText(configFile);
+        if (parseCatSites(text).isNotEmpty) {
+          _addCatSource(
+            outcome,
+            configFile.parent.path,
+            name: _catSourceDisplayName(path, fallback: packageName),
+            groupName: packageName,
+          );
+          continue;
+        }
+      }
+
       final parsed = parseConfig(await _readText(configFile));
       if (!parsed.ok || parsed.sites.isEmpty) continue;
 
@@ -344,6 +407,19 @@ String _configDisplayName(String archivePath) {
   return dot <= 0 ? file : file.substring(0, dot);
 }
 
+/// Two cat bundles in one ZIP both end in `index.js`; the folder is the name
+/// the user can tell apart (`甲/index.js` → `甲`).
+String _catSourceDisplayName(
+  String archivePath, {
+  required String fallback,
+}) {
+  final parts = archivePath.split('/');
+  if (parts.length >= 2 && parts[parts.length - 2].isNotEmpty) {
+    return parts[parts.length - 2];
+  }
+  return fallback.trim().isEmpty ? _configDisplayName(archivePath) : fallback.trim();
+}
+
 /// Counts channels in an M3U / TXT live list.
 ///
 /// `#EXTINF` wins when present (each one is a channel); otherwise bare URLs are
@@ -372,6 +448,14 @@ Future<void> _importOne(
   final file = File(path);
   if (!file.existsSync()) {
     outcome.skipped.add('$base：文件不存在');
+    return;
+  }
+  // The file picker can hand us a catvod `index.js` directly; treat its whole
+  // directory as one cat source instead of one dead js spider card. The folder
+  // and ZIP paths stage their own bundles before they get here.
+  final catDir = _catBundleDirOf(path);
+  if (catDir != null) {
+    _addCatSource(outcome, catDir);
     return;
   }
   final ext = _extOf(path);
@@ -514,6 +598,69 @@ String _extOf(String path) {
   final dot = name.lastIndexOf('.');
   if (dot <= 0) return '';
   return name.substring(dot + 1).toLowerCase();
+}
+
+/// Directory of a catvod bundle when [path] is its `index.js` /
+/// `index.config.js`. A bare `index.js` is not enough: ordinary script files can
+/// carry that name too. Real bundles pair it with `index.config.js` and declare
+/// catvod sites via `meta:{key:...}`.
+String? _catBundleDirOf(String path) {
+  final name = _baseName(path).toLowerCase();
+  if (name != 'index.js' && name != 'index.config.js') return null;
+  final dir = File(path).parent;
+  final index = File(p.join(dir.path, 'index.js'));
+  final config = File(p.join(dir.path, 'index.config.js'));
+  if (!index.existsSync() || !config.existsSync()) return null;
+  return _catBundleDirFromIndex(index);
+}
+
+String? _catBundleDirFromIndex(File indexJs) {
+  try {
+    return parseCatSites(indexJs.readAsStringSync()).isEmpty
+        ? null
+        : indexJs.parent.path;
+  } on Object {
+    // Unreadable/binary index.js is never a catvod bundle we can recognise.
+    return null;
+  }
+}
+
+/// True for every file inside a bundle directory, not just its two canonical
+/// names. A multi-file bundle `require`s its own helpers, and importing those
+/// as standalone js spiders produces cards that fail the moment they open.
+bool _isCatBundleEntry(String path, Set<String> catDirs) =>
+    catDirs.any((dir) => p.isWithin(dir, path));
+
+/// Turns one staged bundle directory into a runnable cat source.
+///
+/// The URL is a `file://` pointer at `index.js`; CatBundle strips the last
+/// segment and loads the directory directly, so no md5 fetch is involved.
+void _addCatSource(
+  ImportOutcome outcome,
+  String dir, {
+  String? name,
+  String? groupName,
+}) {
+  final index = File(p.join(dir, 'index.js'));
+  final fallback = _stem(_baseName(dir));
+  try {
+    final sites = parseCatSites(index.readAsStringSync());
+    if (sites.isEmpty) return;
+    final label = (name ?? '').trim().isEmpty ? fallback : name!.trim();
+    outcome.sources.add(
+      SourceInfo(
+        id: _newId(outcome),
+        type: 'cat',
+        name: label,
+        url: Uri.file(index.path).toString(),
+        sites: sites,
+        homeSite: sites.first.key,
+        groupName: groupName?.trim().isEmpty == false ? groupName!.trim() : '',
+      ),
+    );
+  } on Object catch (error) {
+    outcome.skipped.add('$fallback：读取猫源包失败：$error');
+  }
 }
 
 String _baseName(String path) {

@@ -130,12 +130,28 @@ class CatHost implements CatControl {
       final request = await client
           .postUrl(Uri.parse('http://127.0.0.1:$port$path'))
           .timeout(const Duration(seconds: 5));
-      request.headers.set('content-type', 'application/json');
+      request.headers.set('content-type', 'application/json; charset=utf-8');
       request.headers.set('x-token', token);
-      request.write(jsonEncode(body));
+      // jsonEncode does not \u-escape non-ASCII, and HttpClientRequest.write
+      // rejects characters outside Latin-1. A local cat bundle can live under
+      // a Chinese path (e.g. imported/猫源11.20/index.js); write() threw
+      // "Contains invalid characters" and the catch below hid it as a blank
+      // "无端口回传". Adding raw UTF-8 bytes keeps any path intact.
+      request.add(utf8.encode(jsonEncode(body)));
       final response = await request.close().timeout(const Duration(seconds: 10));
-      if (response.statusCode != HttpStatus.ok) return null;
       final text = await utf8.decodeStream(response);
+      if (response.statusCode != HttpStatus.ok) {
+        // Surface the host's real error (e.g. "index.js 没有导出 start()")
+        // instead of dropping the body and reporting a generic failure.
+        if (text.isNotEmpty) {
+          try {
+            return jsonDecode(text) as Map<String, dynamic>;
+          } on Object {
+            return {'error': 'HTTP ${response.statusCode}: $text'};
+          }
+        }
+        return {'error': 'HTTP ${response.statusCode}'};
+      }
       if (text.isEmpty) return const {};
       return jsonDecode(text) as Map<String, dynamic>;
     } on Object {

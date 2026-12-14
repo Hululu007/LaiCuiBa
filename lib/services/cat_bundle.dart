@@ -83,6 +83,18 @@ class CatBundle {
   /// directory that now holds `index.js`. Idempotent: a matching cached copy
   /// is reused without network.
   Future<BundleResult> ensure(String md5Url) async {
+    // A locally imported bundle is already on disk. Never fetch a .md5 or
+    // copy it into the cache: the ZIP importer froze its extraction path and
+    // the runtime only needs that directory to contain index.js.
+    final local = _localBundleDir(md5Url);
+    if (local != null) {
+      final index = File(p.join(local, 'index.js'));
+      if (!index.existsSync()) {
+        return const BundleResult.failure('本地猫源包缺少 index.js');
+      }
+      return BundleResult(local, note: '本地猫源包');
+    }
+
     final base = _stripMd5(md5Url);
     final id = _bundleId(base);
     final dir = Directory(p.join(rootDir.path, id));
@@ -188,6 +200,21 @@ class CatBundle {
       base = base.substring(0, base.length - marker.length);
     }
     return base;
+  }
+
+  /// Turns a staged local `file:///.../index.js` address into its directory.
+  /// Returns null for remote subscriptions so the normal md5/download path is
+  /// untouched.
+  String? _localBundleDir(String address) {
+    final trimmed = address.trim();
+    if (!trimmed.toLowerCase().startsWith('file:')) return null;
+    try {
+      final base = _stripMd5(trimmed);
+      final path = Uri.parse(base).toFilePath();
+      return path.isEmpty ? null : p.normalize(path);
+    } on Object {
+      return null;
+    }
   }
 
   Future<_Bytes> _fetchBytes(String url) async {

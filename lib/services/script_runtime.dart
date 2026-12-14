@@ -52,8 +52,9 @@ bool isScriptApi(String api) => isPyApi(api) || isJsApi(api);
 /// CMS interface, a mount or a cat bundle.
 bool isRuntimeApi(String api) => isScriptApi(api) || isCspApi(api);
 
-/// True when [url] is a catvod (猫源) bundle subscription address: a remote
-/// `.../index.js.md5` checksum or the `.../index.js` entry itself.
+/// True when [url] addresses a catvod (猫源) bundle: a remote
+/// `.../index.js.md5` checksum / `.../index.js` entry, or the staged local
+/// `file:///.../index.js` written by ZIP / folder import.
 ///
 /// This is the one address-shape test shared by source-type migration, the
 /// add-source form and the runtime gate. Keeping a single definition matters:
@@ -61,6 +62,10 @@ bool isRuntimeApi(String api) => isScriptApi(api) || isCspApi(api);
 /// tagged `cat` while the runtime still refuses to boot it.
 bool isCatBundleAddress(String url) {
   final address = url.trim().toLowerCase();
+  if (address.startsWith('file:')) {
+    // A locally imported catvod bundle points at its staged `index.js`.
+    return address.endsWith('.md5') || address.endsWith('/index.js');
+  }
   if (!address.startsWith('http://') && !address.startsWith('https://')) {
     return false;
   }

@@ -8,6 +8,10 @@ import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/source_import.dart';
 import 'package:lai_cui_ba/services/source_package.dart';
 
+const catBundleIndexJs = r'''
+var demo={meta:{key:"duoduo",name:"\u300C\u76D8\u300D\u591A\u591A",type:3},api:"x"};
+''';
+
 void main() {
   late Directory root;
 
@@ -273,6 +277,116 @@ void main() {
     expect(outcome.sources, isEmpty);
     expect(outcome.skipped.single, contains('spider.php'));
     expect(outcome.skipped.single, contains('PHP 运行时'));
+  });
+
+  test('a catvod bundle becomes one runnable cat source', () async {
+    write('猫源/index.js', catBundleIndexJs);
+    write('猫源/index.config.js', '({ theme: "dark" })');
+
+    final outcome = await importDirectory(root.path);
+
+    expect(outcome.sources, hasLength(1));
+    expect(outcome.skipped, isEmpty);
+    final source = outcome.sources.single;
+    expect(source.type, 'cat');
+    expect(source.name, '猫源');
+    expect(source.url, startsWith('file:'));
+    expect(source.url, endsWith('/index.js'));
+    expect(source.sites, hasLength(1));
+    expect(source.homeSite, 'nodejs_duoduo');
+  });
+
+  test('two bundles in one folder become two cat sources', () async {
+    write('甲/index.js', catBundleIndexJs);
+    write('甲/index.config.js', '({})');
+    write(
+      '乙/index.js',
+      'var b={meta:{key:"other",name:"OTHER",type:3},api:"x"};',
+    );
+    write('乙/index.config.js', '({})');
+
+    final outcome = await importDirectory(root.path);
+
+    expect(outcome.sources.map((s) => s.name).toSet(), {'甲', '乙'});
+    expect(outcome.sources.every((s) => s.type == 'cat'), isTrue);
+    expect(
+      outcome.sources.map((s) => s.homeSite).toSet(),
+      {'nodejs_duoduo', 'nodejs_other'},
+    );
+  });
+
+  test('a picked catvod index.js becomes a cat source', () async {
+    final index = write('index.js', catBundleIndexJs);
+    write('index.config.js', '({})');
+
+    final outcome = await importPaths([index.path]);
+
+    expect(outcome.sources.single.type, 'cat');
+    expect(outcome.skipped, isEmpty);
+  });
+
+  test('a plain index.js without a cat bundle is still imported', () async {
+    final index = write('index.js', 'function init() { return 1; }\n');
+
+    final outcome = await importPaths([index.path]);
+
+    expect(outcome.sources.single.type, 'js');
+    expect(outcome.skipped, isEmpty);
+  });
+
+  test('a folder import treats a lone index.js the way a pick does', () async {
+    // Both entry points have to agree on what a bundle is. A folder import used
+    // to accept any index.js that parsed, so the same file landed as a cat
+    // source from the folder button and as a plain js spider from the file
+    // picker -- two different cards for one file.
+    write('甲/index.js', catBundleIndexJs);
+
+    final fromFolder = await importDirectory(root.path);
+    final fromPick = await importPaths([
+      '${root.path}${Platform.pathSeparator}甲'
+      '${Platform.pathSeparator}index.js',
+    ]);
+
+    expect(fromFolder.sources.single.type, 'js');
+    expect(fromPick.sources.single.type, 'js');
+  });
+
+  test('a bundled helper script is not imported as its own source', () async {
+    // Real bundles split code across files it `require`s. Those are not
+    // spiders: importing them yields cards that error on open.
+    write('甲/index.js', catBundleIndexJs);
+    write('甲/index.config.js', '({})');
+    write('甲/internal.js', 'module.exports = {};\n');
+    write('甲/lib/util.js', 'module.exports = 1;\n');
+
+    final outcome = await importDirectory(root.path);
+
+    expect(outcome.sources, hasLength(1));
+    expect(outcome.sources.single.type, 'cat');
+    expect(outcome.sources.single.name, '甲');
+  });
+
+  test('a catvod ZIP imports its bundle as a cat source', () async {
+    final archive = Archive();
+    void add(String name, String content) {
+      final bytes = utf8.encode(content);
+      archive.addFile(ArchiveFile(name, bytes.length, bytes));
+    }
+
+    add('猫源/index.js', catBundleIndexJs);
+    add('猫源/index.config.js', '({})');
+    final zip = File('${root.path}${Platform.pathSeparator}猫源.zip')
+      ..writeAsBytesSync(ZipEncoder().encode(archive).toList());
+
+    final target = Directory('${root.path}${Platform.pathSeparator}u-cat');
+    final outcome = await importZip(zip.path, unpackTo: target);
+
+    expect(outcome.sources.single.type, 'cat');
+    expect(outcome.skipped, isEmpty);
+    expect(
+      File(Uri.parse(outcome.sources.single.url).toFilePath()).existsSync(),
+      isTrue,
+    );
   });
 
   test('a missing folder explains itself instead of throwing', () async {
