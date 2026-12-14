@@ -36,6 +36,7 @@ import '../../services/data_locale.dart';
 import '../../services/ui_locale.dart';
 import '../../services/icon_packs.dart';
 import '../../services/image_cache_stats.dart';
+import '../../services/local_script_store.dart' show appDataRoot;
 import '../../services/node_channel.dart';
 import '../../services/node_release.dart';
 import '../../services/player/playback_log_store.dart';
@@ -5812,8 +5813,9 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
     required NodeDownloadController controller,
     required void Function(int received, int? total) onProgress,
   }) async {
-    final sep = Platform.pathSeparator;
-    final targetDir = '${Directory.systemTemp.path}${sep}lcb_data';
+    // Install into the persistent app data root, not the Android code_cache
+    // that an app update wipes along with every installed runtime file.
+    final targetDir = appDataRoot();
     final release = NodeRelease(
       install: _node.install,
       controller: controller,

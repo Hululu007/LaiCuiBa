@@ -7,7 +7,11 @@ import 'package:path/path.dart' as p;
 
 import '../models/models.dart';
 import 'live_split.dart';
-import 'local_script_store.dart' show stageLocalScript;
+import 'local_script_store.dart' show appDataDirectory, stageLocalScript;
+
+// 其余服务历史上都从本文件取 appDataDirectory；转发到唯一定义处，避免改动
+// 十几个 import 点，也保证不会再出现第二套目录定义。
+export 'local_script_store.dart' show appDataDirectory;
 import 'site_parser.dart';
 import 'source_package.dart';
 import 'uz_video_split.dart';
@@ -338,23 +342,6 @@ String _configDisplayName(String archivePath) {
   final file = parts.isEmpty ? archivePath : parts.last;
   final dot = file.lastIndexOf('.');
   return dot <= 0 ? file : file.substring(0, dot);
-}
-
-/// `%APPDATA%/LaiCuiBa/LaiCuiBa` on Windows -- the folder the preferences file
-/// already lives in, so imported packages and backups sit together.
-Directory appDataDirectory() {
-  final sep = Platform.pathSeparator;
-  final env = Platform.environment;
-  if (Platform.isWindows) {
-    return Directory(
-      '${env['APPDATA'] ?? Directory.current.path}'
-      '${sep}LaiCuiBa${sep}LaiCuiBa',
-    );
-  }
-  final config =
-      env['XDG_CONFIG_HOME'] ??
-      '${env['HOME'] ?? Directory.current.path}$sep.config';
-  return Directory('$config${sep}lai_cui_ba');
 }
 
 /// Counts channels in an M3U / TXT live list.

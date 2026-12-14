@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/nav.dart' show lcbNavEntryHideKey;
@@ -18,7 +19,12 @@ import 'demo_data.dart' as demo;
 import 'emby_client.dart';
 import 'live_catalogue.dart';
 import 'live_split.dart';
-import 'local_script_store.dart' show stageLocalScript;
+import 'local_script_store.dart'
+    show
+        androidDataRootFromSystemTemp,
+        appDataDirectory,
+        legacyAndroidDataRootFromSystemTemp,
+        stageLocalScript;
 import 'site_parser.dart' show LiveEntry;
 import 'source_catalogue.dart';
 import 'source_import.dart' show countLiveChannels;
@@ -242,6 +248,15 @@ class AppStore extends ChangeNotifier {
   /// marker the copy would be re-attempted on every launch.
   static const _kLocalScriptsStaged = 'localScriptsStaged';
 
+  /// 数据根迁移标记。上一版把数据放到了 `files/lcb_data`，并且已经置位过
+  /// `androidDataRootMigrated`；这次统一到 appDataDirectory() 必须换新 key，
+  /// 否则那些设备不会再迁一次，py/js 源会留在没人读的中间目录。
+  ///
+  /// 旧 key 不再读写：它记录的是另一件事（`code_cache` → `files/lcb_data`），
+  /// 置位与否都说明不了这次搬家做过没有。它已置位的设备照样要迁，见
+  /// test/android_data_root_test.dart 里那条「旧 key 已置位仍要迁」的用例。
+  static const _kAppDataDirectoryMigrated = 'appDataDirectoryMigrated';
+
   /// Earlier builds shipped `danmakuEnabled = true`, so real installs persisted
   /// a true the code-level default can no longer undo (fromJson only falls back
   /// when the key is missing). Flip that stored value off exactly once; after
@@ -350,6 +365,21 @@ class AppStore extends ChangeNotifier {
     // Give those sources their true identity so the stored type matches what
     // the runtime actually does; every other source keeps its chosen type.
     final typesFixed = _migrateSourceTypes(sources);
+    // Android 数据先在会被升级清空的 `code_cache`，上一版又挪到中间目录
+    // `files/lcb_data`。两处都要 rescue 到统一的 appDataDirectory()，并在
+    // 通用本地脚本迁移看到它们之前改写已存的路径。
+    final androidRootMigrated = Platform.isAndroid
+        ? await migrateAndroidDataRoots(
+            sources: sources,
+            prefs: prefs,
+            legacyRoots: [
+              // 先迁较新的中间目录，同名文件由它占坑；code_cache 里的更旧。
+              androidDataRootFromSystemTemp(Directory.systemTemp.path),
+              legacyAndroidDataRootFromSystemTemp(Directory.systemTemp.path),
+            ],
+            newRoot: appDataDirectory().path,
+          )
+        : false;
     // Older builds stored local py/js paths verbatim (e.g. a Desktop file) and
     // left `sites` empty, so the card said 待联网拉取 while the runtime quietly
     // synthesised a site. Copy such files into the data directory once and
@@ -425,6 +455,7 @@ class AppStore extends ChangeNotifier {
       await prefs.setBool(_kSeeded, true);
     } else if (bundledSourceRemoved ||
         typesFixed ||
+        androidRootMigrated ||
         scriptsStaged ||
         liveGroupsFixed) {
       await prefs.setString(
@@ -3632,6 +3663,176 @@ class AppStore extends ChangeNotifier {
       changed = true;
     }
     return changed;
+  }
+
+  /// Rewrite a stored absolute path from the old Android data root to the
+  /// persistent one. Desktop originals, remote URLs and plain site keys are
+  /// returned untouched.
+  @visibleForTesting
+  static String relocateDataRootPath(
+    String value,
+    String legacyRoot,
+    String newRoot,
+  ) {
+    if (value.isEmpty || legacyRoot == newRoot) return value;
+    final normalized = value.replaceAll('\\', '/');
+    final oldRoot = legacyRoot.replaceAll('\\', '/');
+    final targetRoot = newRoot.replaceAll('\\', '/');
+    final prefix = oldRoot.endsWith('/') ? oldRoot : '$oldRoot/';
+    if (!normalized.startsWith(prefix)) return value;
+    return '$targetRoot/${normalized.substring(prefix.length)}';
+  }
+
+  /// Copies [from] into [to], skipping names that already exist there.
+  ///
+  /// Returns how many files could not be copied. One unreadable file must not
+  /// abort the whole tree -- the rest still has to land -- and the caller uses
+  /// the count to decide whether the migration is actually complete.
+  static Future<int> _copyDataTree(Directory from, Directory to) async {
+    var failed = 0;
+    try {
+      await to.create(recursive: true);
+    } on Object catch (e) {
+      debugPrint('LcbDataRoot: could not create ${to.path}: $e');
+      return 1;
+    }
+    await for (final entity in from.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final relative = p.relative(entity.path, from: from.path);
+      final target = File(p.join(to.path, relative));
+      if (target.existsSync()) continue;
+      try {
+        await target.parent.create(recursive: true);
+        await entity.copy(target.path);
+      } on Object catch (e) {
+        debugPrint('LcbDataRoot: could not copy $relative: $e');
+        failed++;
+      }
+    }
+    return failed;
+  }
+
+  /// 一次性把 Android 历史数据迁到统一的 `appDataDirectory()`。
+  ///
+  /// 两个来源都要处理：`code_cache/lcb_data`（最初位置，升级会被清空）和
+  /// `files/lcb_data`（上一版引入的中间位置）。文件用复制而非移动，复制失败
+  /// 不会毁掉唯一副本；目标已有同名文件时保留先迁入的那份。旧目录已被系统
+  /// 清空时同样置位标记——没得救，每次启动重试没有意义。
+  ///
+  /// 先搬完、再改写路径：只要有一个文件没搬成功，这一轮就既不置位标记也不
+  /// 改写任何路径。源文件仍在旧目录里能正常打开，下次启动重试（已成功的文件
+  /// 按同名跳过，重试是幂等的）。反过来先置位再搬，就会得到「路径指到新目录、
+  /// 文件却没进去」——正是这次丢源事故的形态。
+  ///
+  /// 全部搬到位之后才删旧根，见 [_dropMigratedRoots]。
+  @visibleForTesting
+  static Future<bool> migrateAndroidDataRoots({
+    required List<SourceInfo> sources,
+    required SharedPreferences prefs,
+    required List<String> legacyRoots,
+    required String newRoot,
+  }) async {
+    if (prefs.getBool(_kAppDataDirectoryMigrated) ?? false) return false;
+
+    var failed = 0;
+    for (final legacyRoot in legacyRoots) {
+      if (legacyRoot == newRoot) continue;
+      final old = Directory(legacyRoot);
+      if (old.existsSync()) {
+        failed += await _copyDataTree(old, Directory(newRoot));
+      }
+    }
+    if (failed > 0) {
+      debugPrint(
+        'LcbDataRoot: $failed file(s) could not be copied; '
+        'keeping the old paths and retrying next launch',
+      );
+      return false;
+    }
+
+    var changed = false;
+    for (final legacyRoot in legacyRoots) {
+      if (legacyRoot == newRoot) continue;
+      for (var index = 0; index < sources.length; index++) {
+        final source = sources[index];
+        final url = relocateDataRootPath(source.url, legacyRoot, newRoot);
+        var sitesChanged = false;
+        final sites = <SiteInfo>[];
+        for (final site in source.sites) {
+          final api = relocateDataRootPath(site.api, legacyRoot, newRoot);
+          if (api != site.api) {
+            sites.add(site.copyWith(api: api));
+            sitesChanged = true;
+          } else {
+            sites.add(site);
+          }
+        }
+        if (url != source.url || sitesChanged) {
+          sources[index] = source.copyWith(url: url, sites: sites);
+          changed = true;
+        }
+      }
+    }
+    await prefs.setBool(_kAppDataDirectoryMigrated, true);
+    await _dropMigratedRoots(legacyRoots, newRoot: newRoot);
+    return changed;
+  }
+
+  /// 迁移收尾：把已经搬空的旧根删掉。
+  ///
+  /// 复制而不移动，是为了「复制失败时唯一副本还在」；代价是成功后旧根会永久
+  /// 留一份（`files/lcb_data` 里是用户导入的 py/js 源）。搬到位后它就是纯冗余，
+  /// 留着只会让下一次排查分不清在读哪一份。
+  ///
+  /// 删之前逐文件核对「新根里有没有同名对应」：同名即说明要么这次复制进去了，
+  /// 要么目标本来就有更新的一份（复制按同名跳过），两种情况下旧副本都不是唯一
+  /// 真相。核对只看 stat，不读内容。任一文件对不上、或扫描本身失败，就整根
+  /// 留着——多一份副本不会让功能坏，删掉唯一副本才会。删除失败也只记日志。
+  static Future<void> _dropMigratedRoots(
+    List<String> legacyRoots, {
+    required String newRoot,
+  }) async {
+    for (final legacyRoot in legacyRoots) {
+      if (legacyRoot == newRoot) continue;
+      final old = Directory(legacyRoot);
+      if (!old.existsSync()) continue;
+      final unaccounted = await _filesMissingAt(old, newRoot);
+      if (unaccounted.isNotEmpty) {
+        debugPrint(
+          'LcbDataRoot: kept $legacyRoot, ${unaccounted.length} file(s) are '
+          'not at the new root (${unaccounted.take(3).join(', ')})',
+        );
+        continue;
+      }
+      try {
+        await old.delete(recursive: true);
+        debugPrint('LcbDataRoot: removed the migrated root $legacyRoot');
+      } on Object catch (e) {
+        debugPrint('LcbDataRoot: could not remove $legacyRoot: $e');
+      }
+    }
+  }
+
+  /// [from] 下有哪些文件在 [newRoot] 里找不到同名对应（相对路径相同）。
+  static Future<List<String>> _filesMissingAt(
+    Directory from,
+    String newRoot,
+  ) async {
+    final missing = <String>[];
+    try {
+      await for (final entity in from.list(recursive: true, followLinks: false)) {
+        if (entity is! File) continue;
+        final relative = p.relative(entity.path, from: from.path);
+        if (!File(p.join(newRoot, relative)).existsSync()) {
+          missing.add(relative);
+        }
+      }
+    } on Object catch (e) {
+      debugPrint('LcbDataRoot: could not scan ${from.path}: $e');
+      // 扫不完就当「对不上」，让调用方保留这个根。
+      missing.add('<unreadable>');
+    }
+    return missing;
   }
 
   /// One-time copy of local py/js source files into the app's data directory.
