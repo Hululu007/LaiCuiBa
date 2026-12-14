@@ -1,0 +1,67 @@
+name: Develop
+
+# On-demand bundles from the GPLv3 branch. Nothing is published: the three
+# files land in this run's artifacts, each as its own download so a single
+# platform can be taken without pulling the other two.
+#
+# Why manual instead of "every push to develop": a run takes 5-10 minutes of
+# wall clock (Windows and the two APKs build in parallel), and develop is
+# pushed far more often than a testable bundle is actually wanted. Three things
+# keep it cheap: concurrency (a new run supersedes a queued one), a -dev.<sha>
+# suffix so a bundle can be traced to its commit, and a dev- artifact prefix so
+# it is never confused with a release asset.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to build.
+        required: false
+        default: develop
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: develop-build-${{ inputs.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stamp:
+    name: Stamp the dev version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.stamp.outputs.version }}
+      sha: ${{ steps.stamp.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+
+      # The base version stays the pubspec one so a dev bundle sorts next to
+      # the release it descends from; the sha is what makes it identifiable.
+      - name: Compute version
+        id: stamp
+        run: |
+          BASE="$(python tool/ci_release.py version)"
+          SHA="$(git rev-parse --short=7 HEAD)"
+          echo "version=${BASE}-dev.${SHA}" >> "$GITHUB_OUTPUT"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "Building ${BASE}-dev.${SHA} from $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build bundles
+    needs: stamp
+    uses: ./.github/workflows/_build.yml
+    permissions:
+      contents: read
+    with:
+      version: ${{ needs.stamp.outputs.version }}
+      ref: ${{ inputs.ref }}
+      artifact-prefix: dev-
+      # develop carries the GPLv3 runtimes, whose modules compile with
+      # sourceCompatibility 21 and against a compileSdk the runner does not
+      # ship. master's release keeps the defaults (17, none).
+      java-version: '21'
+      android-sdk-platform: '37'
+    secrets: inherit

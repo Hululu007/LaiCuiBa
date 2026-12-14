@@ -1,0 +1,325 @@
+name: Build bundles
+
+# The build core shared by the tag-driven Release and the manual Develop
+# build. It lives in one file so a packaging fix (runtime layout, per-ABI
+# loop, bundle verification) cannot land in one path and drift in the other.
+#
+# Callers pass the version that goes into the asset names, which is the only
+# thing that differs between a release and a dev build: the release uses the
+# pubspec version, the dev build appends -dev.<sha>.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version string embedded in the asset file names.
+        required: true
+        type: string
+      ref:
+        description: Branch or commit to build. Defaults to the caller's ref.
+        required: false
+        default: ''
+        type: string
+      artifact-prefix:
+        description: Prefix for the artifact names, so dev runs are obvious in the UI.
+        required: false
+        default: ''
+        type: string
+      java-version:
+        description: >-
+          Runner JDK. Modules compiled with sourceCompatibility 21 need 21;
+          the plain build stays on 17. The caller decides, because pinning
+          either value here would force the other line to carry it too.
+        required: false
+        default: '17'
+        type: string
+      android-sdk-platform:
+        description: >-
+          Extra Android SDK platform to install before the build, e.g. "37".
+          Empty means rely on what the hosted runner already ships.
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows x64
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+
+      # Use the minor version, not an exact patch: setup-python only ships a
+      # limited set of patches per Ubuntu image, so pinning 3.11.9 breaks when
+      # ubuntu-latest moves to a newer image (e.g. 26.04). Chaquopy targets
+      # CPython 3.11 and the build step asserts major.minor == (3, 11), so any
+      # 3.11.x patch is fine.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Check pinned toolchain
+        run: dart run tool/verify_toolchain.dart
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # Analyze runs once here, not in every build job. Tests are run locally
+      # before tagging; on CI they cost ~90s and would only repeat that work.
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Enable Windows desktop
+        run: flutter config --enable-windows-desktop
+
+      - name: Build release
+        run: flutter build windows --release
+
+      - name: Add Node and Python runtimes
+        shell: pwsh
+        run: |
+          $runtime = 'build/windows/x64/runner/Release/runtime'
+          $nodeDir = Join-Path $runtime 'node'
+          $pyDir = Join-Path $runtime 'python'
+          $pyHostDir = Join-Path $runtime 'pyhost'
+
+          New-Item -ItemType Directory -Force -Path $nodeDir, $pyDir, $pyHostDir | Out-Null
+
+          Invoke-WebRequest -Uri 'https://nodejs.org/dist/v18.20.4/node-v18.20.4-win-x64.zip' -OutFile 'node.zip'
+          Expand-Archive -Path 'node.zip' -DestinationPath '.' -Force
+          Copy-Item 'node-v18.20.4-win-x64/node.exe' (Join-Path $nodeDir 'node.exe') -Force
+          Copy-Item 'assets/runtime/node/*.js' $nodeDir -Force
+
+          Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip' -OutFile 'python.zip'
+          Expand-Archive -Path 'python.zip' -DestinationPath $pyDir -Force
+          $pth = Join-Path $pyDir 'python311._pth'
+          $lines = Get-Content $pth | ForEach-Object {
+            if ($_ -eq '#import site') { 'import site' } else { $_ }
+          }
+          $lines += 'Lib\site-packages'
+          Set-Content -Path $pth -Value $lines -Encoding ascii
+
+          python -m pip install --target (Join-Path $pyDir 'Lib/site-packages') `
+            requests==2.34.2 lxml==6.1.3 pycryptodome==3.24.1 `
+            pyquery==2.1.0 beautifulsoup4==4.15.0
+
+          Copy-Item 'assets/runtime/pyhost/*' $pyHostDir -Recurse -Force
+
+          & (Join-Path $nodeDir 'node.exe') --version
+          & (Join-Path $pyDir 'python.exe') -c 'import requests, lxml, pyquery, Crypto; print("python runtime ok")'
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $source = 'build/windows/x64/runner/Release'
+          if (-not (Test-Path $source)) { throw "Missing Windows build output: $source" }
+          $asset = "LaiCuiBa-${env:VERSION}-windows-x64.zip"
+          Compress-Archive -Path "$source/*" -DestinationPath $asset -Force
+          Get-Item $asset | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.artifact-prefix }}windows-x64
+          path: LaiCuiBa-${{ inputs.version }}-windows-x64.zip
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      # Maven Central rate-limits GitHub Actions' shared egress IP and returns
+      # 429 for Kotlin artifacts. A warm Gradle cache avoids most of those
+      # fetches; the build step also retries with real backoff.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/**/*.gradle.kts', 'pubspec.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+
+      # A compileSdk newer than what the hosted runner preinstalls: AGP does not
+      # auto-install it in CI, so install it explicitly and accept the licences.
+      # Guarded by a directory check to stay idempotent, and skipped entirely
+      # when the caller does not ask for one.
+      - name: Install extra Android SDK platform
+        if: inputs.android-sdk-platform != ''
+        env:
+          PLATFORM: ${{ inputs.android-sdk-platform }}
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "Android SDK root: $SDK_ROOT"
+          if [ ! -d "$SDK_ROOT/platforms/android-$PLATFORM" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "$SDKMANAGER" ]; then
+              SDKMANAGER=$(find "$SDK_ROOT" -path '*/bin/sdkmanager' -type f 2>/dev/null | head -1)
+            fi
+            if [ -z "$SDKMANAGER" ]; then
+              echo "::error::sdkmanager not found under $SDK_ROOT"
+              exit 1
+            fi
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-$PLATFORM"
+          fi
+          test -d "$SDK_ROOT/platforms/android-$PLATFORM"
+
+      # Chaquopy compiles the bundled .py sources (and its pip dependencies)
+      # with a matching CPython at build time. build.gradle.kts pins 3.11 and
+      # reads LAI_CUI_BA_BUILD_PYTHON; the bare fallback path is Windows-only,
+      # so the Linux runner must provide the interpreter explicitly. Use the
+      # minor version rather than an exact patch: setup-python ships only a
+      # limited set of patches per Ubuntu image, and pinning 3.11.9 breaks on
+      # ubuntu-latest 26.04. Chaquopy targets 3.11 and the build step asserts
+      # major.minor == (3, 11), so any 3.11.x patch works.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+
+      - name: Check pinned toolchain
+        run: dart run tool/verify_toolchain.dart
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Enable Android
+        run: flutter config --enable-android
+
+      # The 429 in CI comes from the Flutter SDK included build ':gradle',
+      # which has its own repositories and never sees the main build's
+      # pluginManagement block. An init script is the only way to prepend a
+      # mirror to both builds; init.d is picked up by every Gradle invocation,
+      # including the one flutter build starts internally, so no build command
+      # has to change. The file is not named *.gradle.kts, so the cache key
+      # below stays valid. The script must also declare the upstream repos
+      # explicitly: configuring pluginManagement.repositories replaces the
+      # implicit gradlePluginPortal(), and the kotlin-dsl plugin marker lives
+      # only there (Aliyun's public mirror returns 404 for it).
+      - name: Configure Gradle dependency mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cp android/ci-mirror.init.gradle "$HOME/.gradle/init.d/ci-mirror.gradle"
+
+      # APKs must share one signing identity with local builds: Android blocks
+      # upgrades when the certificate changes. The keystore is never committed;
+      # CI restores it from Secrets and fails loudly if they are absent rather
+      # than silently falling back to a per-runner debug key.
+      - name: Restore release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing Android signing secret: $name"
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/laicuiba-player.keystore
+          cat > android/key.properties <<EOF
+          storeFile=app/laicuiba-player.keystore
+          storePassword=$STORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          test -s android/app/laicuiba-player.keystore
+          test -s android/key.properties
+
+      - name: Build release APKs
+        run: |
+          # setup-python puts 3.11 at the front of PATH; Chaquopy's buildPython
+          # must be that exact interpreter (major.minor must match its target).
+          export LAI_CUI_BA_BUILD_PYTHON="$(command -v python)"
+          "$LAI_CUI_BA_BUILD_PYTHON" -c 'import sys; assert sys.version_info[:2] == (3, 11); print("Chaquopy build Python:", sys.version)'
+          chmod +x android/gradlew
+          # One APK per ABI, matching the original's x64 / x32 releases.
+          # Chaquopy needs an explicit abiFilters and AGP forbids that with
+          # splits.abi, so build twice with --target-platform instead. Flutter
+          # passes -Pdisable-abi-filtering so our per-ABI filter survives.
+          #
+          # Flutter's own retry waits 100ms, which is useless against Maven
+          # Central's 429. Retry with increasing backoff per ABI instead, so
+          # one throttled dependency fetch does not fail the whole release.
+          build_apk() {
+            local platform="$1" abi="$2" attempt=1 delay
+            while :; do
+              echo "::group::Build $abi (attempt $attempt)"
+              if flutter build apk --release \
+                  --target-platform="$platform" \
+                  -Pdisable-abi-filtering=true; then
+                echo "::endgroup::"
+                cp "build/app/outputs/flutter-apk/app-release.apk" \
+                  "LaiCuiBa-${VERSION}-android-$abi.apk"
+                return 0
+              fi
+              echo "::endgroup::"
+              if [ "$attempt" -ge 4 ]; then
+                echo "::error::$abi build failed after $attempt attempts"
+                return 1
+              fi
+              delay=$((attempt * 30))
+              echo "::warning::$abi build failed; retrying in ${delay}s"
+              sleep "$delay"
+              attempt=$((attempt + 1))
+            done
+          }
+
+          while IFS=: read -r platform abi; do
+            build_apk "$platform" "$abi"
+          done <<'EOF'
+          android-arm64:arm64-v8a
+          android-arm:armeabi-v7a
+          EOF
+
+      - name: Package
+        run: |
+          for abi in arm64-v8a armeabi-v7a; do
+            asset="LaiCuiBa-${VERSION}-android-$abi.apk"
+            test -f "$asset"
+            ls -l "$asset"
+          done
+
+      # One artifact per ABI, not one holding both. The run page is how a dev
+      # build gets picked up, and an artifact is atomic: packing the two APKs
+      # together forces a download of both even when only one is wanted.
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.artifact-prefix }}android-arm64-v8a
+          path: LaiCuiBa-${{ inputs.version }}-android-arm64-v8a.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.artifact-prefix }}android-armeabi-v7a
+          path: LaiCuiBa-${{ inputs.version }}-android-armeabi-v7a.apk
+          if-no-files-found: error
