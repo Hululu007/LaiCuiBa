@@ -97,6 +97,7 @@ Future<void> main() async {
     isAndroid: Platform.isAndroid,
     dataRoot: dataRoot,
     currentDirectory: Directory.current.path,
+    systemTemp: Directory.systemTemp.path,
   );
   if (placementProblem != null) {
     debugPrint('LcbDataRoot: $placementProblem');

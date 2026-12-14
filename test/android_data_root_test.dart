@@ -54,6 +54,42 @@ void main() {
       );
     });
 
+    test('Android falls back to systemTemp when cwd is the filesystem root', () {
+      // MuMu 等模拟器上进程 cwd 是 `/`：直接拼会得到 `//.config/lai_cui_ba`，
+      // 根分区只读，所有落盘当场失败。系统注入的 systemTemp 才是可信来源。
+      expect(
+        resolveDataDirectory(
+          isAndroid: true,
+          isWindows: false,
+          currentDirectory: '/',
+          appData: null,
+          xdgConfigHome: null,
+          home: null,
+          systemTemp: '/data/user/0/app.laicuiba/cache',
+          separator: '/',
+        ),
+        '/data/user/0/app.laicuiba/files/.config/lai_cui_ba',
+      );
+    });
+
+    test('Android keeps the cwd when systemTemp is not an app dir', () {
+      // adb 把 TMPDIR 指到宿主目录时，推导出来的不是应用目录：宁可回落到
+      // cwd，也不要把数据写到 `/data/local` 下。
+      expect(
+        resolveDataDirectory(
+          isAndroid: true,
+          isWindows: false,
+          currentDirectory: '/data/user/0/app.laicuiba/files',
+          appData: null,
+          xdgConfigHome: null,
+          home: null,
+          systemTemp: '/data/local/tmp',
+          separator: '/',
+        ),
+        '/data/user/0/app.laicuiba/files/.config/lai_cui_ba',
+      );
+    });
+
     test('Windows keeps %APPDATA% and falls back to cwd without it', () {
       expect(
         resolveDataDirectory(
@@ -146,6 +182,33 @@ void main() {
           currentDirectory: '',
         ),
         contains('Directory.current is empty'),
+      );
+    });
+
+    test('reports the filesystem root instead of trusting the doubled slash', () {
+      // 拼错的 `//.config/lai_cui_ba` 以 `//` 开头，旧实现用 base=`/` 比较时
+      // 变成 `startsWith('//')`，会把坏路径误判成「在私有目录内」——模拟器上
+      // 错误刷屏却没有任何告警，就是这里漏掉的。
+      expect(
+        dataRootPlacementProblem(
+          isAndroid: true,
+          dataRoot: '//.config/lai_cui_ba',
+          currentDirectory: '/',
+        ),
+        contains('filesystem root'),
+      );
+    });
+
+    test('resolves the base through systemTemp, so a valid root passes', () {
+      // cwd 是 `/` 但 systemTemp 可用：数据根其实是对的，自检不能误报。
+      expect(
+        dataRootPlacementProblem(
+          isAndroid: true,
+          dataRoot: '/data/user/0/app.laicuiba/files/.config/lai_cui_ba',
+          currentDirectory: '/',
+          systemTemp: '/data/user/0/app.laicuiba/cache',
+        ),
+        isNull,
       );
     });
 
