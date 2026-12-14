@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:lai_cui_ba/services/config_fetcher.dart';
+import 'package:lai_cui_ba/services/network_settings.dart';
 
 /// A throwaway HTTP server on loopback, so the fetcher is exercised against the
 /// real socket path (status codes, timeouts, size limits) without the internet.
@@ -205,6 +206,24 @@ void main() {
     expect((await fetchConfig('ftp://example.com/x')).error, contains('http'));
   });
 
+  test('a Chinese-domain address does not fail with a link-local FormatException', () async {
+    // Dart percent-encodes the host of 饭太硬.cc to %E9...; the socket layer
+    // used to reject that with "not a valid link-local address but contains %".
+    // After IDNA normalisation the request reaches the network, so the outcome
+    // is a DNS/timeout/HTTP error (or even success) but never that exception.
+    final result = await fetchConfig(
+      'http://www.饭太硬.cc/tv',
+      timeout: const Duration(seconds: 5),
+    );
+    // Success means the host was converted and the config really downloaded;
+    // any network error is fine too. Only the old percent-host exception is not.
+    if (!result.ok) {
+      expect(result.error, isNotNull);
+      expect(result.error, isNot(contains('link-local')));
+      expect(result.error, isNot(contains('FormatException')));
+    }
+  });
+
   test('a connection to a closed port reports instead of throwing', () async {
     // Bind then close, so the port is almost certainly free.
     final probe = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -244,5 +263,74 @@ void main() {
 
     expect(result.text, isNull);
     expect(result.error, contains('404'));
+  });
+
+  test('config requests identify as okhttp so UA-split sources reply with a config', () async {
+    String? seen;
+    await serve((request) {
+      seen = request.headers.value(HttpHeaders.userAgentHeader);
+      respond(
+        request,
+        jsonEncode({
+          'sites': [
+            {'key': 'a', 'name': 'A'},
+          ],
+        }),
+      );
+    });
+
+    final result = await fetchConfig('$base/config.json');
+
+    expect(result.ok, isTrue, reason: result.error);
+    expect(seen, 'okhttp/3.14.9');
+  });
+
+  test('a user-supplied UA still overrides the okhttp default', () async {
+    String? seen;
+    final previous = NetworkSettings.browserUA;
+    NetworkSettings.browserUA = 'LaiCuiBaTest/9.9';
+    addTearDown(() => NetworkSettings.browserUA = previous);
+    await serve((request) {
+      seen = request.headers.value(HttpHeaders.userAgentHeader);
+      respond(
+        request,
+        jsonEncode({
+          'sites': [
+            {'key': 'a', 'name': 'A'},
+          ],
+        }),
+      );
+    });
+
+    final result = await fetchConfig('$base/config.json');
+
+    expect(result.ok, isTrue, reason: result.error);
+    expect(seen, 'LaiCuiBaTest/9.9');
+  });
+
+  test('a bmp-wrapped base64 JSONC config becomes all real sites', () async {
+    // 饭太硬 /tv returns a JPEG header with an XXXXXXXX** marker and a base64
+    // JSONC payload behind it when the client looks like OkHttp. The old
+    // browser UA got a navigation page and a phantom "let id =" site instead.
+    final fixture = File('test/fixtures/fty_config.jsonc').readAsStringSync();
+    final encoded = base64.encode(utf8.encode(fixture));
+    await serve((request) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = ContentType.parse('image/x-ms-bmp')
+        ..write('ffd8ffe000104a46494600ZtHuXsxs**$encoded');
+      request.response.close();
+    });
+
+    final result = await fetchConfig('$base/tv');
+
+    expect(result.ok, isTrue, reason: result.error);
+    expect(result.sites.length, greaterThanOrEqualTo(48));
+    expect(
+      result.sites.firstWhere((site) => site.key == '玩偶').api,
+      'csp_WoGGGuard',
+    );
+    // The raw document handed back is the decoded JSONC, not binary junk.
+    expect(result.raw, contains('csp_DouDouGuard'));
   });
 }

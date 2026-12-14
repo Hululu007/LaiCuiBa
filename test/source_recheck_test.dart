@@ -75,6 +75,71 @@ void main() {
     );
   });
 
+  Future<(AppStore, String, HttpServer)> storeWithFreshConfig(
+    String configBody, {
+    String oldSpider = '',
+  }) async {
+    final store = await AppStore.load();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final port = server.port;
+    server.listen((request) async {
+      if (request.uri.path == '/config.json') {
+        request.response.headers.contentType = ContentType.json;
+        request.response.add(utf8.encode(configBody));
+      } else {
+        request.response.statusCode = HttpStatus.notFound;
+      }
+      await request.response.close();
+    });
+    final id = await store.addSource(
+      SourceInfo(
+        id: 'fresh-tvbox',
+        type: 'tvbox',
+        name: '新加的源',
+        url: 'http://127.0.0.1:$port/config.json',
+        spider: oldSpider,
+      ),
+    );
+    return (store, id, server);
+  }
+
+  test('新加的 URL 源首次检测把配置里的 jar 地址一起存下来', () async {
+    const jar = 'https://example.com/spider.jpg;md5;abc123';
+    final (store, id, _) = await storeWithFreshConfig(
+      '{"spider":"$jar","sites":[{"key":"s1","name":"站点","api":"csp_X"}]}',
+    );
+    final source = store.sources.firstWhere((s) => s.id == id);
+
+    final result = await probeSourceQuietly(store, source);
+
+    expect(result.ok, isTrue, reason: result.line);
+    final saved = store.sources.firstWhere((s) => s.id == id);
+    expect(saved.sites, hasLength(1));
+    expect(
+      saved.spider,
+      jar,
+      reason: '检测填好了站点却丢了 spider，详情页会报「缺少 jar 地址」',
+    );
+  });
+
+  test('新配置没有 spider 时保留源上已有的 jar 地址', () async {
+    const oldJar = 'https://example.com/old.jpg;md5;old';
+    final (store, id, _) = await storeWithFreshConfig(
+      '{"sites":[{"key":"s1","name":"站点","api":"csp_X"}]}',
+      oldSpider: oldJar,
+    );
+    final source = store.sources.firstWhere((s) => s.id == id);
+
+    await probeSourceQuietly(store, source);
+
+    expect(
+      store.sources.firstWhere((s) => s.id == id).spider,
+      oldJar,
+      reason: '新文档没声明 spider 不该把已有的 jar 地址清掉',
+    );
+  });
+
   test('线路拉不到时说线路失败，不拿旧脚本站点继续跑', () async {
     final store = await AppStore.load();
     final probe = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

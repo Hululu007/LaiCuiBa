@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
@@ -162,6 +163,22 @@ void main() {
       expect(result.count, 1);
     });
 
+    test('accepts a config written with unquoted keys', () {
+      // Gson's lenient reader takes this; the strict parse fails first and the
+      // JSONC retry is what has to quote the keys.
+      const config = '''
+\uFEFF  // hand-written
+{
+  sites: [
+    {key: "a", name: "甲", type: 3, api: "https://a.example/api"},
+  ],
+}''';
+      final result = parseConfig(config);
+      expect(result.ok, isTrue, reason: result.error);
+      expect(result.sites.single.name, '甲');
+      expect(result.sites.single.api, 'https://a.example/api');
+    });
+
     test('explains the common failure modes', () {
       expect(parseConfig('').error, '配置为空');
       expect(parseConfig('   ').error, '配置为空');
@@ -293,5 +310,56 @@ void main() {
       expect(result.lives.single.ua, 'okHttp/1.2');
       expect(result.lives.single.timeout, 10);
     });
+  });
+
+  test('a real 饭太硬 JSONC config yields every site, not line-parser garbage', () {
+    final raw = File('test/fixtures/fty_config.jsonc').readAsStringSync();
+    final result = parseConfig(raw);
+    expect(result.ok, isTrue, reason: result.error);
+    expect(result.count, greaterThanOrEqualTo(48));
+    expect(result.invalid, 0);
+    expect(result.sites.firstWhere((s) => s.key == '玩偶').api, 'csp_WoGGGuard');
+    // The jar every csp_ site needs is carried from the config's `spider` field.
+    expect(result.spider, contains('.jpg;md5;'));
+    expect(result.spider, contains('260ed9feb9da3e76147be7ee9e017005'));
+  });
+
+  test('a config opened by a disclaimer comment still parses every site', () {
+    // Many encrypted TVBox subscriptions (南风 etc.) decrypt to a // comment
+    // line above the JSON object. The JSONC retry must accept that head,
+    // otherwise the document falls into the $ line parser and yields garbage.
+    const raw = '''
+// 免费分享，请勿用于违法用途
+{
+  "spider": "https://x/jar.jpg;md5;abc",
+  "sites": [
+    {"key":"a","name":"甲","api":"csp_A","type":3},
+    {"key":"b","name":"乙","api":"csp_B","type":3}
+  ]
+}''';
+    final result = parseConfig(raw);
+    expect(result.ok, isTrue, reason: result.error);
+    expect(result.count, 2);
+    expect(result.invalid, 0);
+    expect(result.sites.map((s) => s.key), ['a', 'b']);
+  });
+
+  test('a config with no spider field reports an empty jar address', () {
+    final result = parseConfig('{"sites":[{"key":"a","name":"甲","api":"https://a/x"}]}');
+    expect(result.ok, isTrue);
+    expect(result.spider, '');
+  });
+
+  test('SourceInfo keeps the jar address across a JSON round-trip', () {
+    const source = SourceInfo(
+      id: 's',
+      type: 'tvbox',
+      name: 'x',
+      url: '',
+      spider: 'https://x/spider.jpg;md5;abc',
+    );
+    final restored = SourceInfo.fromJson(source.toJson());
+    expect(restored.spider, 'https://x/spider.jpg;md5;abc');
+    expect(source.copyWith(name: 'y').spider, source.spider);
   });
 }
