@@ -9,7 +9,7 @@ the user, without implementation details (file names, libraries, build flags,
 endpoints). The English category headings are translated to Chinese when the
 release body is published.
 
-## [Unreleased]
+## [0.5.3] - 2026-12-14
 
 ### 新增
 - 一集播完会自动接着放下一集，不用再回选集页点一次；设置 → 播放 里有开关，默认开着。电影和最后一集放完停在最后一帧，不会自己跳走。
