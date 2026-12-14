@@ -33,6 +33,8 @@ void main() {
       pythonPath: '',
       hostScript: '',
       cacheDir: Directory.systemTemp,
+      // js 可跑由 androidJsHost 表达（GDPL 线的 Android 装配），hostFactory
+      // 兜住每一种 kind，_buildHost 不会被调到，也就不会真起 node。
       androidJsHost: true,
       hostFactory: (kind) => _RecordingHost(kind, ports),
     );

@@ -119,5 +119,6 @@ if(EXISTS "${LCB_HOST_APK}")
     COMPONENT Runtime)
 else()
   message(WARNING
-    "缺少 TVBox 宿主 apk: ${LCB_HOST_APK}；兼容环境将回退到老插件内的副本")
+    "缺少 TVBox 宿主 apk: ${LCB_HOST_APK}；这个包装上去跑不了 csp_* 源"
+    "（老插件里那份是原版 com.langhuan.tv，包名与本客户端对不上，起不来）")
 endif()

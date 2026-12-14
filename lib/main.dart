@@ -24,7 +24,8 @@ import 'services/short_drama_startup.dart';
 import 'services/spider_session.dart';
 import 'services/store.dart';
 import 'services/tvbox_controller.dart'
-    show tvboxAutostartKey, tvboxController;import 'services/ui_locale.dart';
+    show tvboxAutostartKey, tvboxController;
+import 'services/ui_locale.dart';
 import 'services/widgets/widget_models.dart';
 import 'services/widgets/widget_runtime.dart';
 import 'ui/shell.dart';
@@ -98,6 +99,7 @@ Future<void> main() async {
     isAndroid: Platform.isAndroid,
     dataRoot: dataRoot,
     currentDirectory: Directory.current.path,
+    systemTemp: Directory.systemTemp.path,
   );
   if (placementProblem != null) {
     debugPrint('LcbDataRoot: $placementProblem');
@@ -134,6 +136,11 @@ Future<void> main() async {
   // the bundled GPLv3 QuickJS runtime (Android) serves `.js` sites. Either can
   // be missing without disabling the other. Sources pulled from a config are
   // fetched once and kept under `pysrc/`.
+  //
+  // A `csp_*` jar site always needs a host from the injected factory: Android
+  // uses the in-process catvod DexClassLoader host, desktop the TVBox compat
+  // guest's RPC. This build has no jar fallback of its own, so both platforms
+  // must answer `jar` here -- `supportsJar` reads that factory.
   final pyPaths = PyRuntimePaths.resolve(executableDir: executableDir);
   final jsAvailable = runtime != null && runtime.jsAvailable;
   // On Android both Python and js run in-process: Chaquopy for `.py`, the
@@ -152,6 +159,10 @@ Future<void> main() async {
           : null,
       jsDataDir:
           jsAvailable && !Platform.isAndroid ? '$dataRoot${sep}jssrc' : null,
+      // Android answers all three kinds in-process, so `jarAvailable` is left
+      // null and `supportsJar` infers "yes" from this factory. The MIT build
+      // has to pass `jarAvailable: false` here instead, because its factory
+      // only answers `py`.
       androidJsHost: Platform.isAndroid,
       hostFactory: Platform.isAndroid
           ? (kind) => kind == 'jar'

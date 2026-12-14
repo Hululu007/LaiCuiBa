@@ -37,3 +37,13 @@ jobs:
       # runs with the runtimes present exercise the skipped cases.
       - name: Test
         run: flutter test
+
+      # `flutter test` never touches the Windows packaging rules, and CMake only
+      # WARNs when the compat host apk is missing -- so a bundle shipped without
+      # a host fails on the user's machine, at the first csp_* source, instead
+      # of here. Build once and assert the apk is inside.
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      - name: Verify the bundle ships the compat host
+        run: dart run tool/verify_windows_bundle.dart

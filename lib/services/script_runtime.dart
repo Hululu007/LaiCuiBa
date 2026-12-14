@@ -124,6 +124,7 @@ class ScriptRuntime implements ScriptSources {
     this.jsDataDir,
     this.hostFactory,
     this.androidJsHost = false,
+    this.jarAvailable,
   });
 
   final String pythonPath;
@@ -142,6 +143,21 @@ class ScriptRuntime implements ScriptSources {
   /// runtime. [kind] is `py`, `js` or `jar`. A null return falls back to
   /// [_buildHost], so a factory only has to answer for the kinds it overrides.
   final SourceHost? Function(String kind)? hostFactory;
+
+  /// Whether a jar runtime can exist on this platform at all. Null means
+  /// "infer from [hostFactory]"; see [supportsJar].
+  ///
+  /// Two assemblies need this, for opposite reasons:
+  /// - Android in the MIT build injects a factory that only answers `py`, so a
+  ///   non-null factory there must not be read as "jar works".
+  /// - Android in the GPL build injects a real in-process jar host, so the
+  ///   inference is already right and this stays null.
+  final bool? jarAvailable;
+
+  /// True when `.js` sites are served by the in-process Android QuickJS host
+  /// rather than a Node child process. Set through the constructor so desktop
+  /// tests keep the old path and its assertions.
+  final bool androidJsHost;
 
   /// A source file larger than this is not a source. Bounded so a URL that
   /// points at a video cannot fill the disk.
@@ -186,16 +202,12 @@ class ScriptRuntime implements ScriptSources {
       ? hostFactory != null
       : nodePath != null && jsHostScript != null && jsDataDir != null;
 
-  /// True when `.js` sites are served by the in-process Android QuickJS host
-  /// rather than a Node child process. Set through the constructor so desktop
-  /// tests keep the old path and its assertions.
-  final bool androidJsHost;
-
-  /// True when a `csp_*` jar site can run. The only source of truth is
-  /// [hostFactory]: on Android it returns the in-process [AndroidJarHost], on
-  /// desktop a [RemoteJarHost] bound to the compat host's RPC. `_buildHost`
-  /// has no jar fallback, so a null factory means no jar runtime anywhere.
-  bool get supportsJar => hostFactory != null;
+  /// True when a `csp_*` jar site can run.
+  ///
+  /// A non-null [hostFactory] is not enough to answer this: an assembly may
+  /// inject a factory that answers only some kinds. Those assemblies pass
+  /// [jarAvailable] to say so; the rest fall back to "the factory is there".
+  bool get supportsJar => jarAvailable ?? hostFactory != null;
 
   @override
   Future<TvBoxSource?> sourceFor({
@@ -209,7 +221,15 @@ class ScriptRuntime implements ScriptSources {
       return null;
     }
     if (jarSite && !supportsJar) {
-      _lastError = '这个源是 jar 站点（${site.api}），当前平台不支持 jar 运行时';
+      // Two causes, deliberately worded apart. An assembly that passes
+      // `jarAvailable: false` made a deliberate build choice -- it ships
+      // without a jar runtime and the user needs to know where that runtime
+      // comes from instead. A null factory means this build has no jar host at
+      // all, which is a platform statement, not a packaging one.
+      _lastError = jarAvailable == false
+          ? '这个源是 jar 站点（${site.api}），本版不含 jar 运行时'
+                '（Windows 端由 TVBox 兼容环境插件提供）'
+          : '这个源是 jar 站点（${site.api}），当前平台不支持 jar 运行时';
       return null;
     }
 
@@ -454,8 +474,9 @@ class ScriptRuntime implements ScriptSources {
   }
 
   SourceHost? _buildHost(String kind) {
-    // A jar host can only come from the injected Android factory; the desktop
-    // build has no DexClassLoader and therefore no local fallback.
+    // A jar host can only come from the injected factory: Android uses the
+    // in-process DexClassLoader host, desktop the compat guest's RPC. Neither
+    // is reachable from here, so this build has no local jar fallback.
     if (kind == 'jar') return null;
     if (kind == 'js') {
       final node = nodePath;

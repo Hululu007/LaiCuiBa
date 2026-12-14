@@ -30,17 +30,61 @@ Directory appDataDirectory() => Directory(
         appData: Platform.environment['APPDATA'],
         xdgConfigHome: Platform.environment['XDG_CONFIG_HOME'],
         home: Platform.environment['HOME'],
+        systemTemp: Directory.systemTemp.path,
         separator: Platform.pathSeparator,
       ),
     );
+
+/// Android 上应用私有 `files` 目录：`appDataDirectory` 与启动自检的**唯一**来源。
+///
+/// 进程的 cwd 在这里不可信：MuMu 等模拟器上 `Directory.current` 是分区根 `/`，
+/// 直接拼数据根会得到 `//.config/lai_cui_ba`——根分区只读，所有落盘当场失败
+/// （现象是每张海报一条 `Creation failed ... Read-only file system`）。
+///
+/// `Directory.systemTemp` 由系统注入，恒为应用私有 `cache` 目录，取它的父目录
+/// 再换 `files` 才是稳定答案：`/data/user/0/<pkg>/cache` →
+/// `/data/user/0/<pkg>/files`。cwd 只在 systemTemp 不可辨认时兜底，避免把
+/// `/data/local/tmp` 这类宿主目录当成应用目录。
+///
+/// 两条路算出来的都是 `files`，所以真机上已有数据（`files/.config/lai_cui_ba`）
+/// 不会被搬到新位置，不需要迁移。
+String androidAppFilesDir({
+  required String currentDirectory,
+  String? systemTemp,
+  String separator = '/',
+}) {
+  final fromTemp = _filesDirFromSystemTemp(systemTemp, separator);
+  if (fromTemp != null) return fromTemp;
+  final cwd = _trimTrailingSlash(currentDirectory.replaceAll(r'\', '/'));
+  if (cwd.isNotEmpty && cwd != '/') return cwd;
+  // 两条路都不可用：原样交回去，让 [dataRootPlacementProblem] 在启动时报出来。
+  return currentDirectory;
+}
+
+/// 从 `systemTemp` 反推应用私有 `files`：父目录必须是包的数据目录。
+///
+/// 只认 `/data/user/<n>/<pkg>` 与 `/data/data/<pkg>` 两种形态。其它取值（例如
+/// 调试时把 TMPDIR 指到 `/data/local/tmp`）推导出来的不是应用目录，宁可不要。
+String? _filesDirFromSystemTemp(String? systemTemp, String separator) {
+  if (systemTemp == null) return null;
+  final temp = _trimTrailingSlash(systemTemp.replaceAll(r'\', '/'));
+  final slash = temp.lastIndexOf('/');
+  if (slash <= 0) return null;
+  final parent = temp.substring(0, slash);
+  final isAppDataDir = RegExp(
+    r'^/data/(user/[0-9]+|data)/[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$',
+  ).hasMatch(parent);
+  return isAppDataDir ? '$parent${separator}files' : null;
+}
 
 /// [appDataDirectory] 的纯函数形态：平台因子与环境变量全部由参数注入。
 ///
 /// Android 走**显式**分支 `files/.config/lai_cui_ba`。拆出来之前这一支是隐含
 /// 成立的——`HOME` 在 Android 上为空，于是回落到 `Directory.current`，而引擎
-/// 恰好把 cwd 设成应用私有的 `files`。隐含依赖的风险是：引擎一旦改了 cwd，
-/// 数据会静默写到不可写或升级即清的目录，现象要等用户丢源才暴露。写成显式
-/// 分支后，这条链再由 [dataRootPlacementProblem] 在启动时自检。
+/// 恰好把 cwd 设成应用私有的 `files`。隐含依赖的风险是：cwd 并不总是 `files`
+/// （模拟器上就是 `/`），数据会静默写到不可写的目录，现象要等用户丢源才暴露。
+/// base 由 [androidAppFilesDir] 解析，这条链再由 [dataRootPlacementProblem]
+/// 在启动时自检。
 ///
 /// 拆成纯函数也让 Android 分支能在桌面单测里被验证：测试进程里
 /// `Platform.isAndroid` 恒为 false，注入之后才覆盖得到。
@@ -51,10 +95,16 @@ String resolveDataDirectory({
   required String? appData,
   required String? xdgConfigHome,
   required String? home,
+  String? systemTemp,
   required String separator,
 }) {
   if (isAndroid) {
-    return '$currentDirectory$separator.config${separator}lai_cui_ba';
+    final base = androidAppFilesDir(
+      currentDirectory: currentDirectory,
+      systemTemp: systemTemp,
+      separator: separator,
+    );
+    return '$base$separator.config${separator}lai_cui_ba';
   }
   if (isWindows) {
     return '${appData ?? currentDirectory}'
@@ -77,12 +127,25 @@ String? dataRootPlacementProblem({
   required bool isAndroid,
   required String dataRoot,
   required String currentDirectory,
+  String? systemTemp,
 }) {
   if (!isAndroid) return null;
   final root = _trimTrailingSlash(dataRoot.replaceAll(r'\', '/'));
-  final base = _trimTrailingSlash(currentDirectory.replaceAll(r'\', '/'));
+  // base 必须和 [appDataDirectory] 走同一条解析：cwd 在模拟器上是 `/`，拿它
+  // 直接比会把正确的数据根判成「在外面」，反而屏蔽掉真正的错误。
+  final base = _trimTrailingSlash(
+    androidAppFilesDir(
+      currentDirectory: currentDirectory,
+      systemTemp: systemTemp,
+    ).replaceAll(r'\', '/'),
+  );
   if (base.isEmpty) {
     return 'data root "$root": Directory.current is empty on Android';
+  }
+  // 分区根不能当私有目录：`'$base/'` 会退化成 `//`，把拼错的 `//.config/...`
+  // 误判成「在里面」——这正是模拟器上错误刷屏却一句告警都没有的原因。
+  if (base == '/') {
+    return 'data root "$root": Directory.current is the filesystem root';
   }
   if (root == base || root.startsWith('$base/')) return null;
   return 'data root "$root" is outside the app-private files dir "$base"';

@@ -266,7 +266,13 @@ class RemoteJarHost extends SourceHost {
         '兼容宿主没有在 ${(timeout ?? callTimeout).inSeconds} 秒内回应',
       );
     } on SocketException catch (e) {
-      throw SourceHostException('连不上兼容宿主：${e.message}');
+      // "Connection refused" is the normal shape of "the compat environment is
+      // installed but not running". Naming the entry that fixes it is the
+      // difference between a dead end and a next step.
+      throw SourceHostException(
+        '连不上兼容宿主（127.0.0.1:${rpcUri.port}）：${e.message}。'
+        '请先到「设置 → TVBox 兼容环境」确认插件已安装并已启动',
+      );
     } finally {
       client.close(force: true);
     }

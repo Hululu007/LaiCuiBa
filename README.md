@@ -7,7 +7,7 @@ A from-scratch Flutter reimplementation of BieCuiLe 1.0.6 (Windows), built to
 keep the look and navigation you know while fixing the playback failures the
 original cannot escape.
 
-[![CI](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml/badge.svg)](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml) ![Flutter](https://img.shields.io/badge/Flutter-3.44.9-02569B?logo=flutter) ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android-lightgrey) ![Tests](https://img.shields.io/badge/tests-1634%20passing-brightgreen) ![Version](https://img.shields.io/badge/version-0.5.1-blue) ![License](https://img.shields.io/badge/license-GPLv3-blue)
+[![CI](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml/badge.svg)](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml) ![Flutter](https://img.shields.io/badge/Flutter-3.44.9-02569B?logo=flutter) ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android-lightgrey) ![Tests](https://img.shields.io/badge/tests-1906%20passing-brightgreen) ![Version](https://img.shields.io/badge/version-0.5.2-blue) ![License](https://img.shields.io/badge/license-GPLv3-blue)
 
 ![LaiCuiBa home — carousel, continue watching, live categories](docs/screenshots/home.jpg)
 
@@ -277,8 +277,16 @@ does not.
 ## License
 
 GPLv3 — see [LICENSE](LICENSE). LaiCuiBa is independent from the original
-BieCuiLe 1.0.6 build and shares no code with it. The Android TVBox js runtime
-in `android/catvod` and `android/quickjs` is derived from FongMi/TV (GPLv3);
-see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for provenance. Other
-bundled components keep their own licenses: `libmpv` via media_kit, the
-OFL-licensed title font, and the assembled Node / Python runtimes.
+BieCuiLe 1.0.6 build and shares no code with it. Distributing this branch means
+distributing a work that contains GPLv3 code: the Android TVBox js runtime in
+`android/catvod` and `android/quickjs` is derived from FongMi/TV (GPLv3); see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for provenance. Other bundled
+components keep their own licenses: `libmpv` via media_kit, the OFL-licensed
+title font, and the assembled Node / Python runtimes.
+
+One bundled binary is not ours and not built from this tree:
+`assets/tvbox-host.apk`, the Android guest that runs `csp_*` jar spiders on the
+desktop build. It is the BieCuiLe 1.0.6 host with the package renamed to
+`app.laicuiba.tv` and self-signed, so it cannot be reproduced from source yet.
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) records where it came from and
+what that means for redistribution.

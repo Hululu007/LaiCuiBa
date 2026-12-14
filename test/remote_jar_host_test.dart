@@ -280,4 +280,35 @@ void main() {
       throwsA(isA<SourceHostException>()),
     );
   });
+
+  test('a refused connection names the port and the entry that fixes it',
+      () async {
+    // "Connection refused" is what a user sees when the plugin is installed but
+    // the compat environment is not running. The message has to carry the next
+    // step, not just the symptom.
+    final dead = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final port = dead.port;
+    await dead.close(force: true);
+
+    final host = RemoteJarHost(
+      rpcUri: Uri.parse('http://127.0.0.1:$port/rpc'),
+      token: 'a' * 64,
+      jarPathFor: (address) async => '/guest/$address.jar',
+    );
+
+    await expectLater(
+      host.start(),
+      throwsA(
+        isA<SourceHostException>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            contains('连不上兼容宿主'),
+            contains('127.0.0.1:$port'),
+            contains('TVBox 兼容环境'),
+          ),
+        ),
+      ),
+    );
+  });
 }
