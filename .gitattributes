@@ -10,6 +10,7 @@
 *.bmp binary
 *.ico binary
 *.jar binary
+*.apk binary
 *.dll binary
 *.so binary
 *.exe binary
