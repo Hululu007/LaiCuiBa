@@ -685,7 +685,7 @@ class _SettingsPageState extends State<SettingsPage> {
               color: LcbColors.sysViolet,
               title: '第三方环境插件配置',
               subtitle: lcbIsMobilePlatform
-                  ? '磁力播放、Node.js 与 PHP 运行环境'
+                  ? 'Node.js 运行环境'
                   : 'TVBox 兼容环境',
               value: '未安装',
               onTap: () => _open(lcbThirdPartyEnvSub),
@@ -831,8 +831,8 @@ class _SettingsPageState extends State<SettingsPage> {
           '扫码输入、扫码控制、同步配置与网页端依赖网关服务；当前没有已连接的设备。',
         );
       case lcbThirdPartyEnvSub:
-        // 桌面端保持原样（TVBox 兼容环境入口卡）；磁力播放 / Node.js / PHP
-        // 三项是安卓端配置，原生支持 TVBox 的手机端不需要那张卡。
+        // 桌面端保持原样（TVBox 兼容环境入口卡）；手机端原生支持 TVBox，
+        // 这里只留唯一能真正安装的 Node.js 环境卡。
         if (lcbIsMobilePlatform) return _envPluginRows();
         return [
           ...thirdPartyEnvRows(
@@ -841,6 +841,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ];
       case 'Node.js 运行环境':
         return [const _NodeRuntimeSection()];
+      // 入口已隐藏，但子页保留：后续补齐磁力 / PHP 运行时后直接放开入口即可。
       case '磁力播放':
         return _infoRows(
           '磁力播放',
@@ -878,22 +879,16 @@ class _SettingsPageState extends State<SettingsPage> {
     ),
   ];
 
-  /// 安卓端「第三方环境插件配置」入口页：三张环境卡各占一行，点进去各自
-  /// 安装。磁力播放与 PHP 先给诚实占位，Node.js 落到独立子页。手机端原生
-  /// 支持 TVBox，这里不放 TVBox 行；桌面端整页保持原来的兼容环境入口卡。
+  /// 安卓端「第三方环境插件配置」入口页：只留有真实安装与探测逻辑的
+  /// Node.js（猫源 / DS 依赖，装好后状态变「已安装」）。磁力播放与 PHP 在
+  /// 两端都没有运行时，入口暂时隐藏、子页分支保留，后续补齐运行时后放开入口
+  /// 即可。手机端原生支持 TVBox，这里不放 TVBox 行；桌面端整页保持原来的
+  /// 兼容环境入口卡。
   List<Widget> _envPluginRows() {
     const notInstalled = '未安装';
     return [
       _Group(
         rows: [
-          _Row(
-            icon: Icons.arrow_outward,
-            color: LcbColors.sysPurple,
-            title: '磁力播放',
-            subtitle: '磁力链接边下边播的插件与 tracker',
-            value: notInstalled,
-            onTap: () => _open('磁力播放'),
-          ),
           _Row(
             icon: Icons.developer_board,
             color: LcbColors.sysGreen,
@@ -908,17 +903,9 @@ class _SettingsPageState extends State<SettingsPage> {
             },
             onTap: () => _open('Node.js 运行环境'),
           ),
-          _Row(
-            icon: Icons.code,
-            color: LcbColors.sysViolet,
-            title: 'PHP 运行环境',
-            subtitle: 'PHP 源、DS 本地包里的 PHP 源要用；需要时自行安装',
-            value: notInstalled,
-            onTap: () => _open('PHP 运行环境'),
-          ),
         ],
       ),
-      const _Note('这些都不随安装包带，用到时在各自的页面里下载安装。'),
+      const _Note('Node.js 不随安装包带，用到时在这个页面里下载安装。'),
     ];
   }
 

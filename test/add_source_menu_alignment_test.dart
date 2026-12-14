@@ -89,10 +89,10 @@ void main() {
       'jar、js、Python、采集站与远程接口，兼容环境自动启动',
       'M3U / TXT 直播列表地址',
       '配置里的一个或几个站点（{"key":"...","api":"..."}，含 .js 源），或整份配置 JSON',
-      'py / php / TVBox 配置 / 直播列表，可多选',
+      'py / js / TVBox 配置 / 直播列表，可多选',
       '本地 M3U / TXT 直播源，可多选',
-      '递归导入文件夹中的 py / php / json / txt / m3u',
-      'TVBox 本地包、drpy-node（DS）本地包、PHP 源包',
+      '递归导入文件夹中的 py / js / json / txt / m3u',
+      'TVBox 本地包、drpy-node（DS）本地包（需 Node.js 插件）',
       'AList、群晖、坚果云等共享目录，按目录当片单',
     ]) {
       expect(find.text(subtitle), findsOneWidget, reason: 'missing $subtitle');

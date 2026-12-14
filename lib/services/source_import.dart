@@ -40,18 +40,28 @@ class ImportOutcome {
 const _jsonExt = {'json'};
 const _liveExt = {'m3u', 'm3u8'};
 const _textExt = {'txt'};
-const _spiderExt = {'py', 'php', 'js'};
+/// Spiders this build can actually run on at least one platform.
+const _spiderExt = {'py', 'js'};
+
+/// Recognised, but with no runtime on either platform: a php file can never
+/// become a working source, so no import path may create a card from one.
+/// Kept separate from [_spiderExt] so the batch paths (folder / ZIP) can drop
+/// these *and say how many they dropped* instead of skipping them in silence.
+const _unrunnableExt = {'php'};
 /// Both our `.lcb` name and the BieCuiLe `.bcl` name for the same envelope.
 const _packageExt = SourcePackage.extensions;
 
 /// Extensions the file picker offers for 导入文件.
+///
+/// PHP is deliberately absent, and [_unrunnableExt] enforces the same rule on
+/// the folder / ZIP paths, so php is unrunnable through every entry point
+/// rather than only through the picker.
 const importableExtensions = [
   'json',
   'txt',
   'm3u',
   'm3u8',
   'py',
-  'php',
   'js',
   'lcb',
   'bcl',
@@ -88,14 +98,23 @@ Future<ImportOutcome> importDirectory(
   }
 
   final files = <String>[];
+  var unrunnable = 0;
   for (final entity in directory.listSync(recursive: true, followLinks: false)) {
     if (entity is! File) continue;
+    if (_unrunnableExt.contains(_extOf(entity.path))) {
+      unrunnable++;
+      continue;
+    }
     if (!_known(entity.path)) continue;
     files.add(entity.path);
     if (files.length >= limit) break;
   }
   files.sort();
-  return importPaths(files, scriptDir: scriptDir);
+  final outcome = await importPaths(files, scriptDir: scriptDir);
+  if (unrunnable > 0) {
+    outcome.skipped.add('$unrunnable 个 php 文件：本版没有 PHP 运行时，未导入');
+  }
+  return outcome;
 }
 
 /// Unpacks [zipPath] into the app's own folder, then imports the result.
@@ -200,6 +219,10 @@ Future<void> _importOne(
     return;
   }
   final ext = _extOf(path);
+  if (_unrunnableExt.contains(ext)) {
+    outcome.skipped.add('$base：本版没有 PHP 运行时，未导入');
+    return;
+  }
   if (!_known(path)) {
     outcome.skipped.add('$base：不支持的文件类型');
     return;
@@ -208,6 +231,12 @@ Future<void> _importOne(
   // .lcb / .bcl is a resource package: several sources in one JSON envelope.
   // Read it with the same decoder we export with, so a package from BieCuiLe
   // imports here and one from here imports there.
+  //
+  // A package may carry php sources: the original has a PHP runtime, so its
+  // exports legitimately hold them, and a restore has to stay whole rather than
+  // drop part of the user's own config. Only loose php *files* are refused
+  // (see [_unrunnableExt]) -- that is where a dead card would otherwise appear
+  // out of a folder or an archive without anyone asking for it.
   if (_packageExt.contains(ext)) {
     try {
       final sources = SourcePackage.decode(await _readText(file));
@@ -292,7 +321,8 @@ Future<void> _importOne(
   // single site, which is exactly what `scriptSitesOf()` would otherwise
   // synthesise at runtime -- writing it back makes the card ("1 个站点"), 检测
   // and search agree instead of showing "待联网拉取" on one hand and a working
-  // home feed on the other. php has no runtime and stays file-backed as before.
+  // home feed on the other. php never reaches this branch: it is filtered by
+  // [_unrunnableExt] before [_known] is consulted.
   if (ext == 'py' || ext == 'js') {
     final staged = await stageLocalScript(path, directory: scriptDir);
     final id = _newId(outcome);
