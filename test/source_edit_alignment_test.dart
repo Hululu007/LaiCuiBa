@@ -66,7 +66,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('走统一外壳：558 宽、16 圆角、24 关闭钮、15px 标题间距',
+  testWidgets('走统一外壳：558 宽、16 圆角、28 关闭钮、15px 标题间距',
       (tester) async {
     await open(tester, await _store());
 
@@ -83,8 +83,8 @@ void main() {
       find.byKey(const ValueKey('edit-source-close')),
     );
     final disc = close.child! as Container;
-    expect(disc.constraints?.maxWidth, 24);
-    expect(disc.constraints?.maxHeight, 24);
+    expect(disc.constraints?.maxWidth, 28);
+    expect(disc.constraints?.maxHeight, 28);
     expect(LcbDialogShell.titleGap, 15);
 
     // 内容区上限是原版 713 卡片的 661 内容高度。默认展开态内容超限，

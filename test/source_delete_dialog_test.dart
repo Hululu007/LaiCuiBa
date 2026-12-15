@@ -89,7 +89,7 @@ void main() {
     expect(dialogButton('删除'), findsOneWidget);
     expect(
       tester.getSize(find.byKey(const ValueKey('delete-confirm-card'))),
-      const Size(558, 168),
+      const Size(558, 172),
     );
     expect(tester.getSize(find.ancestor(
       of: dialogButton('删除'),
@@ -135,7 +135,7 @@ void main() {
     expect(dialogButton('删除'), findsOneWidget);
     expect(
       tester.getSize(find.byKey(const ValueKey('delete-confirm-card'))),
-      const Size(558, 168),
+      const Size(558, 172),
     );
 
     await tester.tap(dialogButton('取消'));

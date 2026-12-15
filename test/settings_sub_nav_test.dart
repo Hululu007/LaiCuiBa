@@ -423,12 +423,12 @@ void main() {
     await tester.tap(find.text('强调色'));
     await tester.pumpAndSettle();
     expect(find.text('强调色'), findsWidgets);
-    // 16 色 + 1 个带勾默认项，色点是 30×30 的圆点。
+    // 16 色 + 1 个带勾默认项；1.1.9 实测色点是 44×44 的圆点，8 列排布。
     expect(
       find.byWidgetPredicate(
         (w) =>
             w is Container &&
-            w.constraints == const BoxConstraints.tightFor(width: 30, height: 30) &&
+            w.constraints == const BoxConstraints.tightFor(width: 44, height: 44) &&
             w.decoration is BoxDecoration &&
             (w.decoration as BoxDecoration).shape == BoxShape.circle,
       ),
@@ -583,14 +583,14 @@ void main() {
     // 标题照原版 Language / 语言；七个选项是界面语言，不是资料语言。
     expect(find.text('Language / 语言'), findsOneWidget);
     // 原版 crop_language_full.png 量的就是标准 558 单选弹框：白卡圆角16、
-    // 右上24灰圆关闭、浅灰选项组、紫色勾选。直接走共享组件，不再自拼变体。
+    // 右上28灰圆关闭、浅灰选项组、紫色勾选。直接走共享组件，不再自拼变体。
     final shell = find.byKey(LcbChoiceDialog.shellKey);
     final dialog = find.byKey(LcbChoiceDialog.optionsKey);
     expect(shell, findsOneWidget);
     expect(tester.getSize(shell).width, 558);
     expect(find.byKey(LcbChoiceDialog.closeKey), findsOneWidget);
     expect(tester.getSize(find.byKey(LcbChoiceDialog.closeKey)),
-        const Size(24, 24));
+        const Size(28, 28));
     expect(dialog, findsOneWidget);
     final optionsBox = tester.widget<Container>(dialog).decoration
         as BoxDecoration;

@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
 import 'remote_focusable.dart';
+import 'shell_bottom_nav.dart';
 
 class LcbDialogShell extends StatelessWidget {
   const LcbDialogShell({
@@ -25,8 +26,9 @@ class LcbDialogShell extends StatelessWidget {
     this.flexibleChild = false,
   });
 
-  /// 标题与关闭圆钮之间那一行的固定高度。
-  static const double titleHeight = 24;
+  /// 标题行的固定高度。1.1.9 实测关闭圆钮是 28×28，标题行跟着做成 28，
+  /// 标题会随行高下移 2px，和原版标题/圆钮的水平中线（距卡顶 30.5）对齐。
+  static const double titleHeight = 28;
 
   /// 带标题工具栏时工具圆钮是 34px（1.1.9 量取），标题行要跟着变高。
   /// 关闭圆钮仍是 24px，在这行里垂直居中，位置与其它弹框完全一致。
@@ -58,93 +60,113 @@ class LcbDialogShell extends StatelessWidget {
   final bool flexibleChild;
 
   @override
-  Widget build(BuildContext context) => Dialog(
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-    child: RepaintBoundary(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: width),
-        child: Container(
-        key: shellKey,
-        width: expand ? double.maxFinite : width,
-        padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPadding),
-        decoration: BoxDecoration(
-          color: LcbColors.dialogSurface,
-          borderRadius: BorderRadius.circular(LcbRadius.sheet),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x33000000),
-              blurRadius: 24,
-              offset: Offset(0, 8),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              height: titleActions.isEmpty ? titleHeight : actionTitleHeight,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 7, right: 2),
-                child: Row(
-                  children: [
-                    Flexible(
-                      // flex 必须为 0：否则与 Spacer 同权，各分一半剩余宽度，
-                      // 标题那半被浪费，关闭圆钮就被推到标题行中间。
-                      flex: 0,
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: LcbType.section,
-                          fontWeight: FontWeight.w600,
-                          color: LcbColors.dialogTitle,
-                        ),
-                      ),
-                    ),
-                    if (titleActions.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      for (final action in titleActions) ...[
-                        action,
-                        const SizedBox(width: 6),
-                      ],
-                    ],
-                    const Spacer(),
-                    ClickGestureDetector(
-                      key: closeKey,
-                      onTap: onClose ?? () => Navigator.of(context).pop(),
-                      behavior: HitTestBehavior.opaque,
-                      child: Container(
-                        width: 24,
-                        height: 24,
-                        decoration: BoxDecoration(
-                          color: LcbColors.dialogField,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.close,
-                          size: 14,
-                          color: LcbColors.dialogQuiet,
-                        ),
-                      ),
-                    ),
-                  ],
+  Widget build(BuildContext context) {
+    final viewWidth = MediaQuery.sizeOf(context).width;
+    // 1.1.9 的弹框居中在侧栏右侧的内容区，不是整窗居中：1344 宽时卡左缘
+    // 505（距侧栏 281），整窗居中会偏左 112。桌面宽屏把左侧 inset 补上
+    // 侧栏宽度；窗口窄到放不下整张卡时退回对称 24，避免挤压内容。
+    final desktopRail =
+        !shellUsesBottomNav(viewWidth) &&
+        viewWidth - LcbMetrics.sidebarWidth >= width + 48;
+    final insetPadding = EdgeInsets.only(
+      left: desktopRail ? LcbMetrics.sidebarWidth : 24,
+      right: desktopRail ? 0 : 24,
+      top: 24,
+      bottom: 24,
+    );
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: insetPadding,
+      child: RepaintBoundary(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: width),
+          child: Container(
+            key: shellKey,
+            width: expand ? double.maxFinite : width,
+            padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPadding),
+            decoration: BoxDecoration(
+              color: LcbColors.dialogSurface,
+              borderRadius: BorderRadius.circular(LcbRadius.sheet),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x33000000),
+                  blurRadius: 24,
+                  offset: Offset(0, 8),
                 ),
-              ),
+              ],
             ),
-            if (flexibleChild)
-              Flexible(child: child)
-            else
-              child,
-          ],
-        ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: titleActions.isEmpty
+                      ? titleHeight
+                      : actionTitleHeight,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 7, right: 2),
+                    child: Row(
+                      children: [
+                        Flexible(
+                          // flex 必须为 0：否则与 Spacer 同权，各分一半剩余宽度，
+                          // 标题那半被浪费，关闭圆钮就被推到标题行中间。
+                          flex: 0,
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: LcbType.section,
+                              fontWeight: FontWeight.w600,
+                              color: LcbColors.dialogTitle,
+                            ),
+                          ),
+                        ),
+                        if (titleActions.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          for (final action in titleActions) ...[
+                            action,
+                            const SizedBox(width: 6),
+                          ],
+                        ],
+                        const Spacer(),
+                        // 1.1.9 实测：圆钮 28×28、距卡右缘 14、距卡顶 17，图标
+                        // 墨迹仍是 8×8（size 14）。行内右边界在 540，向内 4px
+                        // 平移即可落到 516..543，且不影响其它子项的布局。
+                        Transform.translate(
+                          offset: const Offset(4, 1),
+                          child: ClickGestureDetector(
+                            key: closeKey,
+                            onTap: onClose ?? () => Navigator.of(context).pop(),
+                            behavior: HitTestBehavior.opaque,
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: LcbColors.dialogField,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.close,
+                                size: 14,
+                                color: LcbColors.dialogQuiet,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (flexibleChild) Flexible(child: child) else child,
+              ],
+            ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// 1.1.9 弹框底部整条按钮的统一实现。
@@ -253,7 +275,11 @@ class LcbDialogField extends StatelessWidget {
         autofocus: autofocus,
         onChanged: onChanged,
         cursorColor: LcbColors.primary,
-        style: TextStyle(fontSize: LcbType.title, height: 1.3, color: LcbColors.text),
+        style: TextStyle(
+          fontSize: LcbType.title,
+          height: 1.3,
+          color: LcbColors.text,
+        ),
         decoration: InputDecoration(
           isDense: true,
           hintText: hint,
@@ -267,11 +293,14 @@ class LcbDialogField extends StatelessWidget {
                   padding: const EdgeInsets.only(right: 4),
                   child: Icon(icon, size: 16, color: LcbColors.textTertiary),
                 ),
-          prefixIconConstraints:
-              const BoxConstraints(minWidth: 28, minHeight: 0),
+          prefixIconConstraints: const BoxConstraints(
+            minWidth: 28,
+            minHeight: 0,
+          ),
           suffixIcon: suffix,
-          suffixIconConstraints:
-              suffix == null ? null : const BoxConstraints(minWidth: 40, minHeight: 0),
+          suffixIconConstraints: suffix == null
+              ? null
+              : const BoxConstraints(minWidth: 40, minHeight: 0),
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,
@@ -288,11 +317,7 @@ class LcbDialogField extends StatelessWidget {
 class LcbDialogNote extends StatelessWidget {
   /// [color] 是可空以避开 const 默认值限制；null 时在 build 里取当前主题的
   /// settingsQuiet，深色模式下自动跟随。
-  const LcbDialogNote({
-    super.key,
-    required this.text,
-    this.color,
-  });
+  const LcbDialogNote({super.key, required this.text, this.color});
 
   final String text;
   final Color? color;
@@ -304,6 +329,10 @@ class LcbDialogNote extends StatelessWidget {
   Widget build(BuildContext context) => Text(
     text,
     textAlign: TextAlign.center,
-    style: TextStyle(fontSize: LcbType.label, height: 1.5, color: effectiveColor),
+    style: TextStyle(
+      fontSize: LcbType.label,
+      height: 1.5,
+      color: effectiveColor,
+    ),
   );
 }

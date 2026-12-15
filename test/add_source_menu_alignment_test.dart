@@ -54,8 +54,8 @@ void main() {
       find.byKey(const ValueKey('add-source-close')),
     );
     final closeDisc = close.child! as Container;
-    expect(closeDisc.constraints?.maxWidth, 24);
-    expect(closeDisc.constraints?.maxHeight, 24);
+    expect(closeDisc.constraints?.maxWidth, 28);
+    expect(closeDisc.constraints?.maxHeight, 28);
 
     // 标题与内容之间沿用外壳约定的 15px，由 child 首部自己补。
     expect(find.byKey(const ValueKey('add-source-shell')), findsOneWidget);

@@ -72,8 +72,8 @@ void main() {
     );
     final shell = find.byKey(LcbChoiceDialog.shellKey);
     expect(tester.getSize(shell).width, 558);
-    // 8 行 × 48.5 + 7 分隔线 + 16+24+15+38 外壳留白 = 488。
-    expect(tester.getSize(shell).height, closeTo(488, 1));
+    // 8 行 × 48.5 + 7 分隔线 + 16+28+15+38 外壳留白 = 492。
+    expect(tester.getSize(shell).height, closeTo(492, 1));
     expect(find.byKey(LcbChoiceDialog.dividerKey(6)), findsOneWidget);
     expect(find.byKey(LcbChoiceDialog.dividerKey(7)), findsNothing);
   });

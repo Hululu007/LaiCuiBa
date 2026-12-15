@@ -619,6 +619,13 @@ abstract final class LcbMetrics {
   static const settingsPaddingLeft = 40.0;
   static const settingsPaddingRight = 40.0;
 
+  /// 设置子页的左右留白：1.1.9 实测卡片距侧栏 16、距右缘 16（右缘另有 8px
+  /// 滚动条）；根列表仍是 40。原版根页和子页就是两种宽度，子页几乎铺满。
+  static const settingsSubGutter = 16.0;
+
+  /// 设置子页内容顶部留白：1.1.9 实测首张卡片顶距 60px 页头分隔线 9px。
+  static const settingsSubTopGap = 8.0;
+
   /// A 411dp phone had only 331dp of content with the desktop 40px gutter,
   /// which turned poster rails into ~45px slivers and crushed the detail hero.
   /// The bottom-nav breakpoint is the single source of truth for "phone".

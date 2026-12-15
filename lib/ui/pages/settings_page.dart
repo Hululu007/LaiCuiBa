@@ -556,12 +556,17 @@ class _SettingsPageState extends State<SettingsPage> {
       child: ListenableBuilder(
         listenable: store,
         builder: (context, _) {
+          final sub = _sub != null;
+          // 1.1.9：根页左右各 40，子页收窄到 16 让卡片铺满（见 LcbMetrics）。
+          final gutter = sub
+              ? LcbMetrics.settingsSubGutter
+              : LcbMetrics.settingsPaddingFor(width);
           if (_sub == _searchSub) {
             return Padding(
               padding: EdgeInsets.fromLTRB(
-                LcbMetrics.settingsPaddingFor(width),
-                17,
-                LcbMetrics.settingsPaddingRightFor(width),
+                gutter,
+                LcbMetrics.settingsSubTopGap,
+                gutter,
                 0,
               ),
               child: SettingsSearchView(
@@ -575,13 +580,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 .copyWith(scrollbars: true),
             child: ListView(
               padding: EdgeInsets.fromLTRB(
-                LcbMetrics.settingsPaddingFor(width),
-                // Sub-pages use the same 17px top inset as the home page and the
-                // 「查看全部」grid, so the first card sits the same distance below
-                // the header on every page. The root keeps its smaller inset
-                // because its first child is the 通用 group label.
-                _sub != null ? 17 : 8,
-                LcbMetrics.settingsPaddingRightFor(width),
+                gutter,
+                // 子页顶距 8 与 1.1.9 实测一致；根页首项是分组标签，保留 8。
+                sub ? LcbMetrics.settingsSubTopGap : 8,
+                gutter,
                 40,
               ),
               children: _sub != null ? _subRows(_sub!, store) : _rootRows(store),
@@ -3585,26 +3587,35 @@ padding: const EdgeInsets.only(top: 168),
       barrierColor: const Color(0x78000000),
       builder: (ctx) => LcbDialogShell(
         title: '强调色',
-        width: 320,
+        // 1.1.9 实测：白卡与其它弹框同宽 558，8 列 44px 色点、间距 16，
+        // 居中排布（左右各余 47）；底距 28 让第三行单个色点不贴底。
+        // 内容锁 464 = 8×44 + 7×16，否则 526 的内宽刚好塞得下 9 个。
+        width: 558,
+        bottomPadding: 28,
         child: Padding(
-          padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
-          child: Wrap(
-            spacing: 14,
-            runSpacing: 14,
-            children: [
-              for (final color in _accentPalette)
-                _accentSwatch(
-                  argb: color.toARGB32(),
-                  selected: current == color.toARGB32(),
-                  onTap: () => Navigator.of(ctx).pop(color.toARGB32()),
-                ),
-              _accentSwatch(
-                argb: 0,
-                selected: current == 0,
-                onTap: () => Navigator.of(ctx).pop(0),
-                builtin: true,
+          padding: const EdgeInsets.only(top: 20),
+          child: Center(
+            child: SizedBox(
+              width: 464,
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 16,
+                children: [
+                  for (final color in _accentPalette)
+                    _accentSwatch(
+                      argb: color.toARGB32(),
+                      selected: current == color.toARGB32(),
+                      onTap: () => Navigator.of(ctx).pop(color.toARGB32()),
+                    ),
+                  _accentSwatch(
+                    argb: 0,
+                    selected: current == 0,
+                    onTap: () => Navigator.of(ctx).pop(0),
+                    builtin: true,
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -3625,24 +3636,25 @@ padding: const EdgeInsets.only(top: 168),
     required VoidCallback onTap,
     bool builtin = false,
   }) {
-    final color = builtin ? LcbColors.primaryBuiltin : Color(argb);
+    // 默认项是品牌淡紫 #9186C2（primaryDim），不是按钮用的 #7B68EE。
+    final color = builtin ? LcbColors.primaryDimBuiltin : Color(argb);
     return Semantics(
       label: builtin ? '默认强调色' : '强调色选项',
       child: ClickGestureDetector(
         onTap: onTap,
         child: Container(
           key: accentSwatchKey(argb),
-          width: 30,
-          height: 30,
+          width: 44,
+          height: 44,
           decoration: BoxDecoration(
             color: color,
             shape: BoxShape.circle,
             border: selected
-                ? Border.all(color: Colors.black, width: 2)
+                ? Border.all(color: LcbColors.dialogTitle, width: 3)
                 : null,
           ),
           child: selected
-              ? const Icon(Icons.check, size: 18, color: Colors.white)
+              ? const Icon(Icons.check, size: 20, color: Colors.white)
               : null,
         ),
       ),

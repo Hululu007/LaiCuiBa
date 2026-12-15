@@ -1819,8 +1819,16 @@ class _HeaderContent extends StatelessWidget {
       return _SearchHeader(onClose: onCloseSearch);
     }
 
+    // 设置子页（← 外观）在原版里比其它带返回的页面更靠左：返回箭头距侧栏 36
+    // （40 留白时为 50），标题与箭头间距也更宽。按 1.1.9 实测对齐到 26/16。
+    final settingsSub = page == LcbPage.settings && onBack != null;
     return Padding(
-      padding: EdgeInsets.fromLTRB(compact ? 16 : 40, 0, 8, 0),
+      padding: EdgeInsets.fromLTRB(
+        compact ? 16 : (settingsSub ? 26 : 40),
+        0,
+        8,
+        0,
+      ),
       // The whole strip sits 2px below the optical centre of the 60px header in
       // the original; YaHei UI centres it higher, so nudge the row down.
       child: Transform.translate(
@@ -1829,7 +1837,7 @@ class _HeaderContent extends StatelessWidget {
           children: [
             if (onBack != null) ...[
               _BackButton(onTap: onBack),
-              const SizedBox(width: 6),
+              SizedBox(width: settingsSub && !compact ? 16 : 6),
             ],
             // Each page owns its own left-side header content.
             _buildHeaderLeft(context, page, header, compact: compact),
@@ -2141,7 +2149,9 @@ class _HeaderContent extends StatelessWidget {
               ],
             ] else ...[
               const SizedBox(width: 16),
-              _HeaderGlyph(
+              // 1.1.9 设置根页的搜索入口是一枚无底的品牌紫图标（rgb 145,134,194
+              // = primaryDim），不是灰底方形按钮；位置与 32px 热区保持原中心。
+              _HeaderPlainGlyph(
                 key: const ValueKey('settings-search-trigger'),
                 icon: CupertinoIcons.search,
                 semanticLabel: header.onTitleAction != null ? '搜索设置项' : null,
@@ -2418,7 +2428,6 @@ class _IconGhostState extends State<_IconGhost> {
 /// the history page's clear-records action.
 class _HeaderGlyph extends StatefulWidget {
   const _HeaderGlyph({
-    super.key,
     required this.icon,
     required this.onTap,
     this.semanticLabel,
@@ -2455,6 +2464,46 @@ class _HeaderGlyphState extends State<_HeaderGlyph> {
             size: 15,
             color: LcbColors.text,
             semanticLabel: widget.semanticLabel,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 页头上的纯图标按钮：无底色、品牌紫（1.1.9 设置根页搜索入口用）。
+/// 尺寸与 [_HeaderGlyph] 一致，热区居中不变，仅去掉灰底并改色。
+class _HeaderPlainGlyph extends StatelessWidget {
+  const _HeaderPlainGlyph({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    this.semanticLabel,
+  });
+
+  final IconData icon;
+  final VoidCallback onTap;
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: RemoteGestureDetector(
+        onTap: onTap,
+        child: SizedBox(
+          width: 32,
+          height: 32,
+          child: Transform.translate(
+            // 1.1.9 量取：图标墨迹 14×14、中心在 (333.5, 32.5)；size 17
+            // 给 14px 墨迹，平移 (2,1) 对齐原中心。
+            offset: const Offset(2, 1),
+            child: Icon(
+              icon,
+              size: 17,
+              color: LcbColors.primaryDim,
+              semanticLabel: semanticLabel,
+            ),
           ),
         ),
       ),
