@@ -1,9 +1,11 @@
 import 'dart:ui' show Size;
 
-import 'package:flutter/material.dart' show Text;
+import 'package:flutter/material.dart'
+    show BoxDecoration, Color, Container, Text;
 import 'package:flutter/widgets.dart'
     show Scrollable, ScrollableState, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lai_cui_ba/core/theme.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/settings_search_view.dart';
@@ -175,8 +177,38 @@ void main() {
     await tester.tap(
       find.byKey(const ValueKey('settings-search-result-预载时长上限')),
     );
-    await tester.pumpAndSettle();
+    // Let the jump build and the scroll finish; keep pumping until the row's
+    // accent flash shows up, then confirm it fades back out.
+    final targetRow = find.text('预载时长上限');
+    final expectedFill = Color.alphaBlend(
+      LcbColors.primaryDim.withValues(alpha: 0.24),
+      LcbColors.card,
+    );
+    bool hasFlash() => tester
+        .widgetList<Container>(
+          find.ancestor(of: targetRow, matching: find.byType(Container)),
+        )
+        .any((c) {
+          final d = c.decoration;
+          return d is BoxDecoration && d.color == expectedFill;
+        });
+    var flashed = false;
+    for (var i = 0; i < 60 && !flashed; i++) {
+      await tester.pump(const Duration(milliseconds: 30));
+      flashed = hasFlash();
+    }
+    expect(
+      flashed,
+      isTrue,
+      reason: 'the jumped-to row must flash with the accent highlight',
+    );
 
+    await tester.pumpAndSettle();
+    expect(
+      hasFlash(),
+      isFalse,
+      reason: 'the flash must fade back to the normal row fill',
+    );
     expect(find.text('搜索设置'), findsNothing);
     // The owning 播放 sub-page scrolled so the matched row is on screen.
     final row = find.text('预载时长上限');

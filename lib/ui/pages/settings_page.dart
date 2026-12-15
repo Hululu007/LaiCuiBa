@@ -258,18 +258,24 @@ class _SettingsPageState extends State<SettingsPage> {
     if (!entry.fromRoot || entry.subPage.isEmpty) _revealSearchTarget(entry);
   }
 
-  /// 1.1.9：点搜索结果不是只打开所在子页，还要滚到并停在那一行。
+  /// 1.1.9：点搜索结果不是只打开所在子页，还要滚到并停在那一行，停稳后
+  /// 让那一行高亮闪一下，提示用户匹配的是哪一项。
   void _revealSearchTarget(SettingsSearchEntry entry) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final target = _findSettingRowContext(entry);
       if (target == null) return;
+      final row = target is StatefulElement && target.state is _RowState
+          ? target.state as _RowState
+          : null;
       Scrollable.ensureVisible(
         target,
         alignment: 0.3,
         duration: const Duration(milliseconds: 280),
         curve: Curves.easeOutCubic,
-      );
+      ).then((_) {
+        if (row != null && row.mounted) row.flashReveal();
+      });
     });
   }
 
@@ -4311,9 +4317,51 @@ class _Row extends StatefulWidget {
   State<_Row> createState() => _RowState();
 }
 
-class _RowState extends State<_Row> {
+class _RowState extends State<_Row> with SingleTickerProviderStateMixin {
   bool _hover = false;
   bool get _isOn => widget.toggleValue ?? false;
+
+  /// 搜索跳转定位后的高亮闪烁：淡入 → 停留 → 淡出，颜色取主题强调色。
+  late final AnimationController _revealController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  );
+  late final Animation<double> _reveal = TweenSequence<double>([
+    TweenSequenceItem(
+      tween: Tween(
+        begin: 0.0,
+        end: 1.0,
+      ).chain(CurveTween(curve: Curves.easeOut)),
+      weight: 15,
+    ),
+    TweenSequenceItem(tween: ConstantTween(1.0), weight: 45),
+    TweenSequenceItem(
+      tween: Tween(
+        begin: 1.0,
+        end: 0.0,
+      ).chain(CurveTween(curve: Curves.easeInOut)),
+      weight: 40,
+    ),
+  ]).animate(_revealController);
+
+  void flashReveal() => _revealController.forward(from: 0);
+
+  Color? _rowFill() {
+    final reveal = _reveal.value;
+    if (reveal > 0) {
+      return Color.alphaBlend(
+        LcbColors.primaryDim.withValues(alpha: 0.24 * reveal),
+        LcbColors.card,
+      );
+    }
+    return _hover ? Colors.black.withValues(alpha: 0.025) : null;
+  }
+
+  @override
+  void dispose() {
+    _revealController.dispose();
+    super.dispose();
+  }
 
   void _handleTap() {
     if (widget.toggle != null) {
@@ -4335,23 +4383,27 @@ class _RowState extends State<_Row> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.readOnly ? null : _handleTap,
         onLongPress: widget.readOnly ? null : widget.onLongPress,
-        child: Container(
-          // Wrapped subtitles need room to grow; fixed-height rows keep the
-          // original spec so this never nudges the rest of Settings.
-          height: widget.subtitleMaxLines == 1
-              ? (widget.subtitle != null
-                  ? LcbMetrics.settingsRowHeight
-                  : LcbMetrics.settingsRowCompactHeight)
-              : null,
-          constraints: widget.subtitleMaxLines == 1
-              ? null
-              : const BoxConstraints(
-                  minHeight: LcbMetrics.settingsRowHeight,
-                ),
-          padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 16),
-          decoration: BoxDecoration(
-            color: _hover ? Colors.black.withValues(alpha: 0.025) : null,
-            borderRadius: BorderRadius.circular(LcbRadius.panel),
+        child: AnimatedBuilder(
+          animation: _reveal,
+          builder: (context, child) => Container(
+            // Wrapped subtitles need room to grow; fixed-height rows keep the
+            // original spec so this never nudges the rest of Settings.
+            height: widget.subtitleMaxLines == 1
+                ? (widget.subtitle != null
+                    ? LcbMetrics.settingsRowHeight
+                    : LcbMetrics.settingsRowCompactHeight)
+                : null,
+            constraints: widget.subtitleMaxLines == 1
+                ? null
+                : const BoxConstraints(
+                    minHeight: LcbMetrics.settingsRowHeight,
+                  ),
+            padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 16),
+            decoration: BoxDecoration(
+              color: _rowFill(),
+              borderRadius: BorderRadius.circular(LcbRadius.panel),
+            ),
+            child: child,
           ),
           child: Row(
             children: [
