@@ -68,7 +68,7 @@ void main() {
     });
 
     test('只有「未安装」才给安装引导，架构不支持只如实说明', () {
-      expect(nodeUnsupportedNotice, '这台设备的架构没有对应的 Node.js 运行环境！');
+      expect(nodeUnsupportedNotice, '这台设备的架构暂不支持 Node.js 运行环境！');
       expect(canInstallNode(nodeMissingNotice), isTrue);
       expect(canInstallNode(nodeUnsupportedNotice), isFalse);
       expect(canInstallNode('PlatformException(NODE, ...)'), isFalse);

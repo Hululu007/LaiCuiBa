@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/models/models.dart';
+import 'package:lai_cui_ba/services/node_channel.dart';
 import 'package:lai_cui_ba/services/source_catalogue.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/home_page.dart';
@@ -79,7 +80,7 @@ void main() {
     expect(find.text('电影'), findsWidgets);
   });
 
-  testWidgets('CMS 接口失败时说加载失败并给原因，不再说成没有内容', (tester) async {
+  testWidgets('CMS 接口失败时按原版保持空白，不画错误块', (tester) async {
     final store = await cmsStore();
     store.cmsCatalogueStub = (site) async =>
         CatalogueFeed.failure('首页加载失败：甲资源 请求超时', siteName: site.name);
@@ -90,11 +91,61 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('还没有资源'), findsNothing);
-    expect(find.text('加载失败'), findsOneWidget);
-    expect(find.text('甲资源 请求超时'), findsOneWidget);
-    expect(find.text('这里空空如也'), findsNothing);
-    expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsNothing);
-    expect(find.textContaining('可以重试一次'), findsNothing);
+    expect(find.byType(HomeNotice), findsNothing);
+    expect(find.text('加载失败'), findsNothing);
+    expect(find.text('甲资源 请求超时'), findsNothing);
+    expect(find.text('重试'), findsNothing);
+    expect(find.text('换个平台'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('加载失败但有继续观看时按原版只展示继续观看，不显示错误块', (tester) async {
+    AppStore.seedSampleUserData = true;
+    addTearDown(() => AppStore.seedSampleUserData = false);
+    final store = await cmsStore();
+    // 历史里有货，正常首页会画出「继续观看」。
+    expect(store.continueWatching, isNotEmpty);
+    store.cmsCatalogueStub = (site) async =>
+        CatalogueFeed.failure('首页加载失败：甲资源 请求超时', siteName: site.name);
+
+    await tester.pumpWidget(
+      MaterialApp(home: StoreScope(store: store, child: const HomePage())),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('加载失败'), findsNothing);
+    expect(find.text('重试'), findsNothing);
+    expect(find.byType(HomeNotice), findsNothing);
+    expect(find.text('继续观看'), findsOneWidget);
+    expect(find.text('尚公主'), findsWidgets);
+  });
+
+  testWidgets('运行环境缺失时即使有继续观看也显示靠上的错误卡片和安装入口', (tester) async {
+    AppStore.seedSampleUserData = true;
+    addTearDown(() => AppStore.seedSampleUserData = false);
+    final store = await cmsStore();
+    expect(store.continueWatching, isNotEmpty);
+    store.cmsCatalogueStub = (site) async =>
+        CatalogueFeed.failure(nodeMissingNotice, siteName: site.name);
+
+    await tester.pumpWidget(
+      MaterialApp(home: StoreScope(store: store, child: const HomePage())),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('继续观看'), findsNothing);
+    expect(find.text('尚公主'), findsNothing);
+    expect(find.text('加载失败'), findsNothing);
+    expect(find.text('猫源还不能工作'), findsOneWidget);
+    expect(find.text(nodeMissingNotice), findsOneWidget);
+    expect(find.text('去安装 Node.js'), findsOneWidget);
+    expect(find.text('重试'), findsNothing);
+    expect(find.text('换个平台'), findsNothing);
+    final center = tester.getCenter(find.byType(HomeNotice));
+    expect(center.dx, moreOrLessEquals(400));
+    // 比死居中（300）靠上，但也不能顶到页头。
+    expect(center.dy, lessThan(300));
+    expect(center.dy, greaterThan(120));
   });
 
   testWidgets('CMS 站点答了但没片单时静默跳过，不画空态块', (tester) async {

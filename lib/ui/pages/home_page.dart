@@ -367,6 +367,42 @@ class _HomePageState extends State<HomePage> {
         ],
       );
     }
+    // 只有运行环境缺失这类软件自身的问题才显示错误卡片；源加载失败按原版
+    // 保持空白（有「继续观看」时就只展示继续观看），不把站点故障当成整页
+    // 错误打断浏览。错误卡片略微靠上而不是死居中。
+    final nodeIssue = isNodeSetupError(_feedError);
+    final showFailure =
+        _failed && widget.inlineContent == null && nodeIssue;
+    if (showFailure) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.browseBar != null) widget.browseBar!,
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // 不完全居中：略微靠上，标题和操作离底边更远，也更方便够到
+                // 「重试」；窗口很矮时允许滚动，避免把按钮挤出屏幕。
+                final top = (constraints.maxHeight * 0.08).clamp(32.0, 140.0);
+                return SingleChildScrollView(
+                  padding: EdgeInsets.only(top: top, bottom: 24),
+                  child: homeFailureNotice(
+                    error: _feedError,
+                    mounted: _mount,
+                    onInstall: () => _openNodeInstall(context),
+                    onRetry: () => _retry(store),
+                    onPickSite: () => showSourceSwitchDialog(
+                      context,
+                      initialTab: SourceSwitchTab.platform,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      );
+    }
     // The end-of-feed note replaces the page's old bottom breathing room
     // instead of stacking underneath it. Otherwise the 44px that used to sit
     // before the screen edge lands between the last poster row and the note.
@@ -410,17 +446,6 @@ class _HomePageState extends State<HomePage> {
                 subtitle: '先到“资源”里添加一个 Emby 服务器或 TVBox 影视源。',
                 onPrimaryAction: () =>
                     LcbNavScope.openOf(context, LcbPage.resources),
-              )
-            else if (_failed)
-              homeFailureNotice(
-                error: _feedError,
-                mounted: _mount,
-                onInstall: () => _openNodeInstall(context),
-                onRetry: () => _retry(store),
-                onPickSite: () => showSourceSwitchDialog(
-                  context,
-                  initialTab: SourceSwitchTab.platform,
-                ),
               )
             // 1.1.9 对「源答了但分类下没片单」不做任何说明，直接接着画下面的
             // 继续观看/历史。只在挂载源（用户自己加的影片库）里保留一句诚实
@@ -707,102 +732,179 @@ class HomeNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Same typography as the resources page's empty hint (LcbEmptyHint):
-    // both are app-level empty states and must read as one design.
     final gutter = LcbMetrics.pagePaddingFor(MediaQuery.sizeOf(context).width);
+    // 手机端页边距本身就是 16，不再额外加到 32；卡片内边距同步收窄，
+    // 避免窄屏双重留白把原因文案挤成孤字换行。
+    final phone = gutter < 32;
+    final actions = <Widget>[];
+    if (onPrimaryAction != null) {
+      actions.add(
+        _NoticeAction(
+          label: primaryActionLabel,
+          onTap: onPrimaryAction!,
+          primary: true,
+        ),
+      );
+    } else if (onInstallNode != null) {
+      actions.add(
+        _NoticeAction(
+          label: '去安装 Node.js',
+          onTap: onInstallNode!,
+          primary: true,
+        ),
+      );
+    } else if (onRetry != null) {
+      actions.add(
+        _NoticeAction(label: '重试', onTap: onRetry!, primary: true),
+      );
+    }
+    // 「重试」已有更重要的主动作（如安装运行环境）时退成次级按钮，
+    // 避免同一排出现两个同样的主按钮。
+    if (onRetry != null && (onPrimaryAction != null || onInstallNode != null)) {
+      actions.add(
+        _NoticeAction(label: '重试', onTap: onRetry!, primary: false),
+      );
+    }
+    if (onPickSite != null) {
+      actions.add(
+        _NoticeAction(label: '换个平台', onTap: onPickSite!, primary: false),
+      );
+    }
+
     return Center(
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: gutter < 32 ? 32.0 : gutter),
-        child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 54, color: LcbColors.sidebarLabel),
-              const SizedBox(height: 16),
-              LText(
-                title,
-                style: TextStyle(
-                  fontFamily: LcbText.body,
-                  fontSize: LcbType.heading,
-                  fontWeight: FontWeight.w600,
-                  color: LcbColors.text,
+        padding: EdgeInsets.symmetric(horizontal: gutter),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Container(
+            key: const ValueKey('home-notice-card'),
+            width: double.infinity,
+            padding: EdgeInsets.fromLTRB(
+              phone ? 20 : 28,
+              32,
+              phone ? 20 : 28,
+              28,
+            ),
+            decoration: BoxDecoration(
+              color: LcbColors.card,
+              borderRadius: BorderRadius.circular(LcbRadius.sheet),
+              border: Border.all(color: LcbColors.divider),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    color: LcbColors.accentTint,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, size: 28, color: LcbColors.primary),
                 ),
-              ),
-              const SizedBox(height: 6),
-              LText(
-                subtitle,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: LcbType.title,
-                  height: 1.6,
-                  color: LcbColors.settingsQuiet,
-                ),
-              ),
-              if (hint != null) ...[
-                const SizedBox(height: 4),
+                const SizedBox(height: 20),
                 LText(
-                  hint!,
+                  title,
+                  style: TextStyle(
+                    fontFamily: LcbText.body,
+                    fontSize: LcbType.heading,
+                    fontWeight: FontWeight.w600,
+                    color: LcbColors.text,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                LText(
+                  subtitle,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: LcbType.bodyLarge,
-                    color: LcbColors.textSecondary.withValues(alpha: 0.6),
+                    fontSize: LcbType.title,
+                    height: 1.6,
+                    color: LcbColors.settingsQuiet,
                   ),
                 ),
-              ],
-              if (onPrimaryAction != null) ...[
-                const SizedBox(height: 28),
-                SizedBox(
-                  width: 212,
-                  height: 50,
-                  child: FilledButton(
-                    onPressed: onPrimaryAction,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: LcbColors.primary,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: LcbRadius.pill(50),
+                if (hint != null) ...[
+                  const SizedBox(height: 16),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(
+                          CupertinoIcons.info_circle,
+                          size: 15,
+                          color: LcbColors.primaryDim,
+                        ),
                       ),
-                    ),
-                    child: LText(
-                      primaryActionLabel,
-                      style: const TextStyle(
-                        fontSize: LcbType.section,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-              if (onRetry != null ||
-                  onPickSite != null ||
-                  onInstallNode != null) ...[
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (onInstallNode != null)
-                      TextButton(
-                        onPressed: onInstallNode,
-                        child: const LText('去安装 Node.js'),
-                      ),
-                    if (onRetry != null)
-                      TextButton(
-                        onPressed: onRetry,
-                        child: const Text('重试'),
-                      ),
-                    if (onRetry != null && onPickSite != null)
                       const SizedBox(width: 8),
-                    if (onPickSite != null)
-                      TextButton(
-                        onPressed: onPickSite,
-                        child: const Text('换个平台'),
+                      Expanded(
+                        child: LText(
+                          hint!,
+                          style: TextStyle(
+                            fontSize: LcbType.bodyLarge,
+                            height: 1.5,
+                            color: LcbColors.textSecondary,
+                          ),
+                        ),
                       ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
+                if (actions.isNotEmpty) ...[
+                  const SizedBox(height: 24),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: actions,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 空态/错误卡片里的胶囊按钮：主动作实心紫底，其余用淡紫底承接，
+/// 和首页其它主按钮保持同一套圆角与字重。
+class _NoticeAction extends StatelessWidget {
+  const _NoticeAction({
+    required this.label,
+    required this.onTap,
+    required this.primary,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) {
+    final background = primary ? LcbColors.primary : LcbColors.primaryContainer;
+    final foreground = primary ? Colors.white : LcbColors.primary;
+    return SizedBox(
+      height: 44,
+      child: FilledButton(
+        onPressed: onTap,
+        style: FilledButton.styleFrom(
+          backgroundColor: background,
+          foregroundColor: foreground,
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          minimumSize: const Size(88, 44),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: RoundedRectangleBorder(borderRadius: LcbRadius.pill(44)),
+        ),
+        child: LText(
+          label,
+          style: TextStyle(
+            fontSize: LcbType.title,
+            fontWeight: FontWeight.w600,
+            color: foreground,
+          ),
+        ),
+      ),
     );
   }
 }

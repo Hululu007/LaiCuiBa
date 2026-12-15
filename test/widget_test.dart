@@ -37,6 +37,7 @@ import 'package:lai_cui_ba/services/track_choice.dart';
 import 'package:lai_cui_ba/core/nav.dart';
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/ui/pages/grid_page.dart';
+import 'package:lai_cui_ba/ui/pages/home_page.dart';
 import 'package:lai_cui_ba/ui/shell.dart';
 import 'package:lai_cui_ba/ui/widgets/add_source_menu.dart';
 import 'package:lai_cui_ba/ui/widgets/hero_banner.dart';
@@ -1625,7 +1626,7 @@ void main() {
     expect(find.text('乙站'), findsOneWidget);
   });
 
-  testWidgets('一个站没有片单时给出换平台入口，且能进合并弹框', (
+  testWidgets('一个站没有片单时首页保持空白，仍可从顶栏切换平台', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1920, 1040);
@@ -1635,6 +1636,8 @@ void main() {
 
     SharedPreferences.setMockInitialValues({});
     final store = await AppStore.load();
+    // 清空历史，验证源加载失败且没有「继续观看」时整页空白。
+    await store.clearHistory();
     store.scripts = FakeScriptSources(_PerSiteHost(emptySite: 'a.py'));
     await store.addSource(
       const SourceInfo(
@@ -1655,14 +1658,15 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
     await tester.pump(const Duration(milliseconds: 400));
 
-    // 不能说「源坏了」，也不能端出乙站的片单顶在甲站名下。
-    expect(find.textContaining('甲站'), findsWidgets);
+    // 不能说「源坏了」，也不能端出乙站的片单顶在甲站名下；按原版保持空白。
     expect(find.text('乙站片'), findsNothing);
-    // 换平台入口仍在，文案统一成平台。
-    expect(find.text('换个平台'), findsOneWidget);
+    expect(find.byType(HomeNotice), findsNothing);
+    expect(find.text('加载失败'), findsNothing);
+    expect(find.text('重试'), findsNothing);
+    expect(find.text('换个平台'), findsNothing);
 
-    // 1.1.9 没有独立的「选择站点」弹框：换站入口直接进合并弹框的平台页。
-    await tester.tap(find.text('换个平台'));
+    // 顶栏的平台入口仍在，能打开合并弹框切换平台。
+    await tester.tap(find.byKey(const ValueKey('home-platform-button')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('source-switch-shell')), findsOneWidget);
     expect(find.text('切换平台'), findsOneWidget);
@@ -1671,7 +1675,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('a 猫源 that cannot answer says so on 首页', (
+  testWidgets('a 猫源 that cannot answer stays blank on 首页', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1920, 1040);
@@ -1681,6 +1685,8 @@ void main() {
 
     SharedPreferences.setMockInitialValues({});
     final store = await AppStore.load();
+    // 清空历史，验证源加载失败且没有「继续观看」时整页空白。
+    await store.clearHistory();
     // 中性测试源是 bundle 订阅，首页会向它取片单。测试环境下没有会话，
     // 所以它答不上来。
     expect(store.hasSpiderHome, isTrue);
@@ -1688,15 +1694,15 @@ void main() {
     await tester.pumpWidget(LcbApp(store: store));
     await tester.pump(const Duration(milliseconds: 900));
 
-    // No fixture stands in for the missing answer: the page says the load
-    // failed and offers a retry, instead of claiming the site has no content.
+    // No fixture stands in for the missing answer: the source failure stays
+    // blank like the original instead of surfacing an error block.
     expect(find.text(demo.homeSections.first.title), findsNothing);
-    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.byType(HomeNotice), findsNothing);
+    expect(find.text('加载失败'), findsNothing);
+    expect(find.text('重试'), findsNothing);
+    expect(find.text('换个平台'), findsNothing);
     expect(find.text('这里空空如也'), findsNothing);
-    expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsNothing);
-    expect(find.text('可以重试一次，或者换一个平台看看它有没有片单。'), findsNothing);
-    expect(find.text('重试'), findsOneWidget);
-    expect(find.textContaining('的首页没有取到片单'), findsNothing);
+    expect(find.text('还没有资源'), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
