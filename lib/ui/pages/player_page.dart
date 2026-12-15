@@ -40,6 +40,7 @@ import '../widgets/skip_panel.dart';
 import '../widgets/cast_sheet.dart';
 import '../widgets/danmaku_panel.dart';
 import '../widgets/info_panel.dart';
+import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
 import '../widgets/comments_dialog.dart';
 import '../widgets/kernel_dialog.dart';
 import '../widgets/subtitle_search_dialog.dart';
@@ -1398,39 +1399,15 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   /// 压缩包里有不止一条字幕时让用户挑；取消返回 null。
+  /// 走统一单选弹框（白卡，随主题），不再用深色写死的 AlertDialog。
   Future<SubtitleFile?> _chooseFromArchive(List<SubtitleFile> files) {
-    return showRemoteDialog<SubtitleFile>(
+    return showLcbChoiceDialog<SubtitleFile>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF1C1C1E),
-        title: Text(
-          '这个字幕包里有 ${files.length} 个字幕',
-          style: const TextStyle(fontSize: LcbType.subtitle, color: Colors.white),
-        ),
-        content: SizedBox(
-          width: 360,
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              for (final f in files)
-                ListTile(
-                  dense: true,
-                  title: Text(
-                    f.label,
-                    style: const TextStyle(fontSize: LcbType.bodyLarge, color: Colors.white),
-                  ),
-                  onTap: () => Navigator.of(context).pop(f),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-        ],
-      ),
+      title: '这个字幕包里有 ${files.length} 个字幕',
+      options: [
+        for (final f in files) (value: f, label: f.label, hint: null),
+      ],
+      isCurrent: (_) => false,
     );
   }
 
