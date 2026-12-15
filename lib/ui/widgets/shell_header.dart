@@ -99,7 +99,7 @@ class _ShellHeaderState extends State<ShellHeader> with WindowListener {
                   LcbAppInfo.name,
                   style: TextStyle(
                     fontFamily: LcbText.body,
-                    fontSize: 15,
+                    fontSize: LcbType.subtitle,
                     fontWeight: FontWeight.w700,
                     color: LcbColors.text,
                   ),

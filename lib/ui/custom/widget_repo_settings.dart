@@ -181,7 +181,7 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
             child: Text(
               _notice!,
               key: const ValueKey('widget-repo-message'),
-              style: TextStyle(fontSize: 12.5, color: LcbColors.sysBlue),
+              style: TextStyle(fontSize: LcbType.body, color: LcbColors.sysBlue),
             ),
           ),
         const SizedBox(height: 16),
@@ -190,7 +190,7 @@ class _WidgetRepoSettingsState extends State<WidgetRepoSettings> {
 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
             child: Text(
               '还没有导入组件仓库',
-              style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
+              style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.textSecondary),
             ),
           ),
         for (final repo in _repos) ...[
@@ -250,7 +250,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
   Widget _card(List<Widget> rows) => DecoratedBox(
     decoration: BoxDecoration(
       color: LcbColors.card,
-      borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+      borderRadius: BorderRadius.circular(LcbRadius.panel),
     ),
     child: Column(children: rows),
   );
@@ -273,7 +273,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
           children: [
             iconUrl != null && iconUrl.isNotEmpty
                 ? ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(LcbRadius.chip),
                     child: Image.network(
                       iconUrl,
                       width: 24,
@@ -296,7 +296,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                   Text(
                     title,
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: LcbType.subtitle,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
                     ),
@@ -306,7 +306,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                   Text(
                     subtitle,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: LcbType.caption,
                       color: LcbColors.textSecondary,
                     ),
                     maxLines: 1,
@@ -318,7 +318,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
             if (value != null)
               Text(
                 value,
-                style: TextStyle(fontSize: 12, color: LcbColors.sysBlue),
+                style: TextStyle(fontSize: LcbType.caption, color: LcbColors.sysBlue),
               ),
           ],
         ),
@@ -351,19 +351,19 @@ class _LogsDialog extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
             color: LcbColors.dialogGroup,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(LcbRadius.panel),
           ),
           child: lines.isEmpty
               ? Center(
                   child: Text(
                     '本次启动后组件还没有输出日志',
-                    style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
+                    style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.textSecondary),
                   ),
                 )
               : SingleChildScrollView(
                   child: Text(
                     lines.join('\n'),
-                    style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+                    style: const TextStyle(fontSize: LcbType.caption, fontFamily: 'monospace'),
                   ),
                 ),
         ),
@@ -382,7 +382,7 @@ class _Heading extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
     child: Text(
       text,
-      style: TextStyle(fontSize: 13, color: LcbColors.settingsQuiet),
+      style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.settingsQuiet),
     ),
   );
 }
@@ -427,7 +427,7 @@ class _AddressDialogState extends State<_AddressDialog> {
             '填写组件脚本（.js / .rex）的地址，也可以是列出多个组件地址的 JSON 仓库索引。'
             'REXENC 模块会提交到 Rex 解密服务自动处理。只安装来源可信的组件：组件可以访问网络。',
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: LcbType.body,
               height: 1.45,
               color: LcbColors.textSecondary,
             ),
@@ -440,7 +440,7 @@ class _AddressDialogState extends State<_AddressDialog> {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
               color: LcbColors.dialogField,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(LcbRadius.card),
             ),
             child: TextField(
               controller: _controller,
@@ -448,13 +448,13 @@ class _AddressDialogState extends State<_AddressDialog> {
               maxLines: 1,
               decoration: InputDecoration(
                 hintText: 'https://example.com/widgets/demo.js',
-                hintStyle: TextStyle(fontSize: 14, color: LcbColors.fieldHint),
+                hintStyle: TextStyle(fontSize: LcbType.title, color: LcbColors.fieldHint),
                 icon: Icon(Icons.link, size: 17, color: LcbColors.quietLabel),
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
               ),
-              style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+              style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
             ),
           ),
           const SizedBox(height: 22),
@@ -513,7 +513,7 @@ class _GroupDialogState extends State<_GroupDialog> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
               color: LcbColors.dialogField,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(LcbRadius.card),
             ),
             child: TextField(
               controller: _controller,
@@ -521,12 +521,12 @@ class _GroupDialogState extends State<_GroupDialog> {
               maxLines: 1,
               decoration: InputDecoration(
                 hintText: '分组名称',
-                hintStyle: TextStyle(fontSize: 14, color: LcbColors.fieldHint),
+                hintStyle: TextStyle(fontSize: LcbType.title, color: LcbColors.fieldHint),
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
               ),
-              style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+              style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
             ),
           ),
           const SizedBox(height: 22),
@@ -584,7 +584,7 @@ class _ProxyDialogState extends State<_ProxyDialog> {
     padding: const EdgeInsets.symmetric(horizontal: 16),
     decoration: BoxDecoration(
       color: LcbColors.dialogField,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(LcbRadius.card),
     ),
     child: TextField(
       controller: controller,
@@ -592,12 +592,12 @@ class _ProxyDialogState extends State<_ProxyDialog> {
       maxLines: 1,
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: TextStyle(fontSize: 14, color: LcbColors.fieldHint),
+        hintStyle: TextStyle(fontSize: LcbType.title, color: LcbColors.fieldHint),
         border: InputBorder.none,
         isDense: true,
         contentPadding: EdgeInsets.zero,
       ),
-      style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+      style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
     ),
   );
 
@@ -635,7 +635,7 @@ class _ProxyDialogState extends State<_ProxyDialog> {
           Text(
             '只代理这个组件脚本发出的请求；支持 HTTP、HTTPS、SOCKS5 和账号密码。配置只保存在本机，不随备份或同步传输。\n电脑版的组件代理暂不支持 SOCKS5，请改用 HTTP 代理。',
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: LcbType.label,
               height: 1.4,
               color: LcbColors.textSecondary,
             ),

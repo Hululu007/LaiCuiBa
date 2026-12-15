@@ -49,7 +49,7 @@ class DanmakuPanel extends StatelessWidget {
                 ? '弹幕源已配置，打开后自动匹配这一集'
                 : '未配置弹幕源，可在 设置 > 弹幕源 中添加',
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: LcbType.label,
               color: LcbColors.quietLabel,
               height: 1.4,
             ),
@@ -107,7 +107,7 @@ class _SwitchRow extends StatelessWidget {
         Expanded(
           child: Text(
             label,
-            style: const TextStyle(fontSize: 13, color: Colors.white),
+            style: const TextStyle(fontSize: LcbType.bodyLarge, color: Colors.white),
           ),
         ),
         Switch(
@@ -146,7 +146,7 @@ class _SliderRow extends StatelessWidget {
           width: 66,
           child: Text(
             label,
-            style: const TextStyle(fontSize: 12.5, color: Colors.white),
+            style: const TextStyle(fontSize: LcbType.body, color: Colors.white),
           ),
         ),
         Expanded(
@@ -171,7 +171,7 @@ class _SliderRow extends StatelessWidget {
           child: Text(
             format(value),
             textAlign: TextAlign.right,
-            style: TextStyle(fontSize: 11, color: LcbColors.quietLabel),
+            style: TextStyle(fontSize: LcbType.labelSmall, color: LcbColors.quietLabel),
           ),
         ),
       ],

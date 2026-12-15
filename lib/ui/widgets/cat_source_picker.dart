@@ -55,7 +55,7 @@ Future<CatSourcePick> showCatSourcePicker(
             padding: EdgeInsets.symmetric(horizontal: 7),
             child: Text(
               '选择猫源，在浏览器中登录网盘或调整站点配置。登录由源自行保存。',
-              style: TextStyle(fontSize: 13, color: LcbColors.quietLabel),
+              style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.quietLabel),
             ),
           ),
           // ignore: prefer_const_constructors
@@ -66,7 +66,7 @@ Future<CatSourcePick> showCatSourcePicker(
               padding: EdgeInsets.symmetric(horizontal: 7, vertical: 20),
               child: Text(
                 '当前没有可配置的猫源；请先添加一个猫源订阅，再打开它的配置网页。',
-                style: TextStyle(fontSize: 13, color: LcbColors.quietLabel),
+                style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.quietLabel),
               ),
             )
           else
@@ -117,7 +117,7 @@ Future<CatSourcePick> showCatSourcePicker(
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 14,
+                                      fontSize: LcbType.title,
                                       fontWeight: FontWeight.w600,
                                       color: LcbColors.dialogTitle,
                                     ),
@@ -131,7 +131,7 @@ Future<CatSourcePick> showCatSourcePicker(
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 12,
+                                          fontSize: LcbType.caption,
                                           color: LcbColors.quietLabel,
                                         ),
                                       ),
@@ -177,7 +177,7 @@ Future<CatSourcePick> showCatSourcePicker(
                         child: Text(
                           'Node 运行时状态',
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: LcbType.title,
                             fontWeight: FontWeight.w600,
                             color: LcbColors.dialogTitle,
                           ),

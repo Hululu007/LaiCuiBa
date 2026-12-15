@@ -9,6 +9,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../core/platform_info.dart';
+import '../../core/theme.dart';
 import '../../core/store_scope.dart';
 import '../../models/models.dart';
 import '../../services/ai/ai_repair.dart';
@@ -39,6 +40,7 @@ import '../widgets/skip_panel.dart';
 import '../widgets/cast_sheet.dart';
 import '../widgets/danmaku_panel.dart';
 import '../widgets/info_panel.dart';
+import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
 import '../widgets/comments_dialog.dart';
 import '../widgets/kernel_dialog.dart';
 import '../widgets/subtitle_search_dialog.dart';
@@ -190,6 +192,8 @@ class PlayerPage extends StatefulWidget {
     this.initialRate = 1.0,
     this.longPressRate = 2.0,
     this.gesturePosition = 'volumeLeft',
+    this.verticalEpisodeSwitch = false,
+    this.twoFingerEpisodeSwitch = false,
     this.aspectFit = 'fit',
     this.pictureAdjust = PictureAdjust.none,
     this.onAspectFit,
@@ -327,6 +331,12 @@ class PlayerPage extends StatefulWidget {
   /// 1.1.9「播放手势位置」：`volumeLeft` 左音量右亮度，`brightnessLeft` 相反。
   /// 拖动画面左右半边时由 [gestureTargetFor] 决定调音量还是画面亮度。
   final String gesturePosition;
+
+  /// 「上下滑动换集」：中央区单指纵滑换集。双指开关优先于它。
+  final bool verticalEpisodeSwitch;
+
+  /// 「双指滑动换集」：两指纵滑换集，开启后单指只保留音量/亮度手势。
+  final bool twoFingerEpisodeSwitch;
 
   /// 画面比例短码（`AspectMode.slug`）。映射成 `BoxFit` 交给 `Video`。
   final String aspectFit;
@@ -1397,39 +1407,15 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   /// 压缩包里有不止一条字幕时让用户挑；取消返回 null。
+  /// 走统一单选弹框（白卡，随主题），不再用深色写死的 AlertDialog。
   Future<SubtitleFile?> _chooseFromArchive(List<SubtitleFile> files) {
-    return showRemoteDialog<SubtitleFile>(
+    return showLcbChoiceDialog<SubtitleFile>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF1C1C1E),
-        title: Text(
-          '这个字幕包里有 ${files.length} 个字幕',
-          style: const TextStyle(fontSize: 15, color: Colors.white),
-        ),
-        content: SizedBox(
-          width: 360,
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              for (final f in files)
-                ListTile(
-                  dense: true,
-                  title: Text(
-                    f.label,
-                    style: const TextStyle(fontSize: 13, color: Colors.white),
-                  ),
-                  onTap: () => Navigator.of(context).pop(f),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-        ],
-      ),
+      title: '这个字幕包里有 ${files.length} 个字幕',
+      options: [
+        for (final f in files) (value: f, label: f.label, hint: null),
+      ],
+      isCurrent: (_) => false,
     );
   }
 
@@ -1771,8 +1757,51 @@ class _PlayerPageState extends State<PlayerPage> {
     _showNotice('亮度 ${next > 0 ? '+' : ''}$next');
   }
 
+  /// 一次换集手势的累计位移与「本次已换集」闩锁：一次滑动只换一集，
+  /// 抬手后由 [onEpisodeDragEnd] 清零，下一次滑动才能再换。
+  double _episodeDrag = 0;
+  bool _episodeSwitched = false;
+
+  EpisodeSwitchMode get _episodeSwitchMode => episodeSwitchModeFor(
+        verticalEpisodeSwitch: widget.verticalEpisodeSwitch,
+        twoFingerEpisodeSwitch: widget.twoFingerEpisodeSwitch,
+      );
+
+  /// 累计换集位移，越阈值就走一集（上滑+1 下一集，下滑-1 上一集）。
+  void _accumulateEpisodeDrag(double dy) {
+    if (_episodeSwitched) return;
+    _episodeDrag += dy;
+    final step = episodeStepFor(_episodeDrag);
+    if (step == 0) return;
+    // 本次滑动已越过阈值：无论目标是否合法（首/尾集、单集、没有换集
+    // 回调）都消费掉这次手势，避免累计位移残留到反向或下一次滑动。
+    _episodeSwitched = true;
+    final current = widget.episodeIndex;
+    final count = widget.episodes.length;
+    if (current == null || count < 2 || widget.onEpisode == null) return;
+    final target = current + step;
+    if (target < 0 || target >= count) return;
+    widget.onEpisode!(target);
+  }
+
+  void _onEpisodeDragEnd() {
+    _episodeDrag = 0;
+    _episodeSwitched = false;
+  }
+
+  /// 双指竖向拖动：仅「双指滑动换集」开启时挂接，两指纵滑换集。
+  void _onTwoFingerVerticalDrag(double dy) {
+    if (_episodeSwitchMode != EpisodeSwitchMode.twoFinger) return;
+    _accumulateEpisodeDrag(dy);
+  }
+
   /// 画面竖向拖动：左右半边各管什么由设置里的「播放手势位置」决定。
+  /// 「上下滑动换集」且非双指模式时，中央区改走换集，两侧仍调音量/亮度。
   void _onVerticalDrag(PictureVerticalDrag drag) {
+    if (_episodeSwitchMode == EpisodeSwitchMode.singleCenter && drag.center) {
+      _accumulateEpisodeDrag(drag.dy);
+      return;
+    }
     switch (gestureTargetFor(widget.gesturePosition, left: drag.left)) {
       case PlayerGestureTarget.volume:
         final next = dragVolume(_volume, drag.dy);
@@ -2189,6 +2218,13 @@ class _PlayerPageState extends State<PlayerPage> {
                   : null,
               onVerticalDrag:
                   platform.touchGestures ? _onVerticalDrag : null,
+              // 双指换集只在触屏且开关打开时挂接；桌面端纵滑都让给拖窗口。
+              onTwoFingerVerticalDrag:
+                  platform.touchGestures &&
+                          _episodeSwitchMode == EpisodeSwitchMode.twoFinger
+                      ? _onTwoFingerVerticalDrag
+                      : null,
+              onEpisodeDragEnd: platform.touchGestures ? _onEpisodeDragEnd : null,
               // 双击全平台对称：小窗态还原，普通态切全屏。桌面切窗口边框，
               // 移动端切系统栏并锁横屏；小窗只有桌面才有。
               onDoubleTap:
@@ -2254,11 +2290,11 @@ class _PlayerPageState extends State<PlayerPage> {
                     ),
                     decoration: BoxDecoration(
                       color: const Color(0xB3000000),
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(LcbRadius.sheet),
                     ),
                     child: Text(
                       _notice!,
-                      style: const TextStyle(fontSize: 13, color: Colors.white),
+                      style: const TextStyle(fontSize: LcbType.bodyLarge, color: Colors.white),
                     ),
                   ),
                 ),
@@ -2631,7 +2667,7 @@ class _TopBar extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 16,
+                            fontSize: LcbType.section,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
                             shadows: [
@@ -2645,7 +2681,7 @@ class _TopBar extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 12,
+                              fontSize: LcbType.caption,
                               color: Color(0xFFE0E0E4),
                               shadows: [
                                 Shadow(color: Color(0x99000000), blurRadius: 4),
@@ -2672,7 +2708,7 @@ class _TopBar extends StatelessWidget {
                         child: const Text(
                           'MPV',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: LcbType.caption,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
                             shadows: [
@@ -2794,7 +2830,7 @@ class _TopIconState extends State<_TopIcon> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: _hover ? const Color(0x33FFFFFF) : Colors.transparent,
-              borderRadius: BorderRadius.circular(5),
+              borderRadius: BorderRadius.circular(LcbRadius.chip),
             ),
             child: Icon(
               widget.icon,

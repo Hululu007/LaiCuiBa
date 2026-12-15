@@ -336,7 +336,7 @@ padding: const EdgeInsets.symmetric(vertical: 48),
                   '还没有可用的数据源，先在当前资源里加一个站点或导入组件仓库。',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: LcbType.bodyLarge,
                     color: LcbColors.textSecondary,
                   ),
                 ),
@@ -349,7 +349,7 @@ padding: const EdgeInsets.symmetric(vertical: 48),
                 child: Text(
                   group.label,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: LcbType.body,
                     color: LcbColors.textSecondary,
                   ),
                 ),
@@ -466,7 +466,7 @@ class _ViewConfigState extends State<_ViewConfig> {
 padding: const EdgeInsets.fromLTRB(2, 8, 2, 20),
           child: Text(
             '没有内容',
-            style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
+            style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.textSecondary),
           ),
         ),
         const _ConfigLabel('组件标题'),
@@ -480,7 +480,7 @@ padding: const EdgeInsets.fromLTRB(2, 8, 2, 20),
             isDense: true,
             border: const OutlineInputBorder(
               borderSide: BorderSide.none,
-              borderRadius: BorderRadius.all(Radius.circular(10)),
+              borderRadius: BorderRadius.all(Radius.circular(LcbRadius.control)),
             ),
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
@@ -558,7 +558,7 @@ class _ViewAdjustCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
       color: LcbColors.dialogGroup,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(LcbRadius.card),
     ),
     child: Column(
       children: [
@@ -568,12 +568,12 @@ class _ViewAdjustCard extends StatelessWidget {
             onTap: onViewTap,
             child: Row(
               children: [
-                const Text('视图', style: TextStyle(fontSize: 14)),
+                const Text('视图', style: TextStyle(fontSize: LcbType.title)),
                 const Spacer(),
                 Text(
                   view.label,
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: LcbType.title,
                     color: LcbColors.textSecondary,
                   ),
                 ),
@@ -590,7 +590,7 @@ class _ViewAdjustCard extends StatelessWidget {
         _adjustRow(
           child: Row(
             children: [
-              const Text('显示排序', style: TextStyle(fontSize: 14)),
+              const Text('显示排序', style: TextStyle(fontSize: LcbType.title)),
               const Spacer(),
               Switch(value: showSort, onChanged: onSort),
             ],
@@ -599,7 +599,7 @@ class _ViewAdjustCard extends StatelessWidget {
         _adjustRow(
           child: Row(
             children: [
-              const Text('显示标题', style: TextStyle(fontSize: 14)),
+              const Text('显示标题', style: TextStyle(fontSize: LcbType.title)),
               const Spacer(),
               Switch(value: showTitle, onChanged: onTitle),
             ],
@@ -608,7 +608,7 @@ class _ViewAdjustCard extends StatelessWidget {
         _adjustRow(
           child: Row(
             children: [
-              const Text('显示年份', style: TextStyle(fontSize: 14)),
+              const Text('显示年份', style: TextStyle(fontSize: LcbType.title)),
               const Spacer(),
               Switch(value: showYear, onChanged: onYear),
             ],
@@ -618,7 +618,7 @@ class _ViewAdjustCard extends StatelessWidget {
           last: true,
           child: Row(
             children: [
-              const Text('卡片大小', style: TextStyle(fontSize: 14)),
+              const Text('卡片大小', style: TextStyle(fontSize: LcbType.title)),
               const Spacer(),
               _CardSizeChoice(value: cardSize, onChanged: onCardSize),
             ],
@@ -651,7 +651,7 @@ class _CardSizeChoice extends StatelessWidget {
     padding: const EdgeInsets.all(3),
     decoration: BoxDecoration(
       color: LcbColors.dialogSurface,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(LcbRadius.panel),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
@@ -666,12 +666,12 @@ class _CardSizeChoice extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: value == size ? LcbColors.primary : Colors.transparent,
-                borderRadius: BorderRadius.circular(11),
+                borderRadius: BorderRadius.circular(LcbRadius.control),
               ),
               child: Text(
                 size.label,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: LcbType.caption,
                   color: value == size ? Colors.white : LcbColors.textSecondary,
                 ),
               ),
@@ -715,7 +715,7 @@ class _BottomSheet extends StatelessWidget {
         decoration: BoxDecoration(
           color: LcbColors.dialogSurface,
           // ignore: prefer_const_constructors
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(LcbRadius.sheet)),
         ),
         child: Column(
           children: [
@@ -727,7 +727,7 @@ class _BottomSheet extends StatelessWidget {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: Color(0xFFD8D8DD),
-                    borderRadius: BorderRadius.all(Radius.circular(2)),
+                    borderRadius: BorderRadius.all(Radius.circular(LcbRadius.hairline)),
                   ),
                 ),
               ),
@@ -756,7 +756,7 @@ class _BottomSheet extends StatelessWidget {
                         title,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 16,
+                          fontSize: LcbType.section,
                           fontWeight: FontWeight.w700,
                           color: LcbColors.text,
                         ),
@@ -815,7 +815,7 @@ class _SheetAction extends StatelessWidget {
         softWrap: false,
         overflow: TextOverflow.visible,
         style: TextStyle(
-          fontSize: 14,
+          fontSize: LcbType.title,
           color: enabled ? enabledColor : const Color(0xFFB9B9BE),
         ),
       ),
@@ -844,7 +844,7 @@ class _ViewChoice extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       decoration: BoxDecoration(
         color: selected ? LcbColors.primaryContainer : Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(LcbRadius.panel),
         border: Border.all(
           color: selected ? LcbColors.primary : const Color(0xFFECECF0),
           width: selected ? 2 : 1,
@@ -856,7 +856,7 @@ class _ViewChoice extends StatelessWidget {
           Text(
             view.label,
             style: TextStyle(
-              fontSize: 15,
+              fontSize: LcbType.subtitle,
               fontWeight: FontWeight.w700,
               color: LcbColors.text,
             ),
@@ -865,7 +865,7 @@ class _ViewChoice extends StatelessWidget {
           Text(
             hint,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: LcbType.caption,
               color: LcbColors.textSecondary,
             ),
           ),
@@ -962,7 +962,7 @@ class _ConfigLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
+    style: TextStyle(fontSize: LcbType.body, color: LcbColors.textSecondary),
   );
 }
 
@@ -980,13 +980,13 @@ class _ConfigRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
         color: LcbColors.dialogGroup,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(LcbRadius.card),
       ),
       child: Row(
         children: [
           Text(
             label,
-            style: TextStyle(fontSize: 14, color: LcbColors.text),
+            style: TextStyle(fontSize: LcbType.title, color: LcbColors.text),
           ),
           const Spacer(),
           Icon(
@@ -1021,7 +1021,7 @@ class _SourceCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
       color: chosen ? LcbColors.primaryContainer : LcbColors.dialogGroup,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(LcbRadius.panel),
     ),
     child: Column(
       children: [
@@ -1041,7 +1041,7 @@ class _SourceCard extends StatelessWidget {
                     height: 34,
                     decoration: BoxDecoration(
                       color: entry.color.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(LcbRadius.control),
                     ),
                     child: Icon(entry.icon, size: 18, color: entry.color),
                   ),
@@ -1054,7 +1054,7 @@ class _SourceCard extends StatelessWidget {
                         Text(
                           entry.title,
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: LcbType.title,
                             fontWeight: FontWeight.w600,
                             color: LcbColors.text,
                           ),
@@ -1065,7 +1065,7 @@ class _SourceCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: LcbType.label,
                               color: LcbColors.textSecondary,
                             ),
                           ),
@@ -1102,7 +1102,7 @@ class _SourceCard extends StatelessWidget {
                         child: Text(
                           child.title,
                           style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: LcbType.bodyLarge,
                             color: LcbColors.text,
                           ),
                         ),

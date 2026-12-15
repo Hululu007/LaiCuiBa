@@ -418,7 +418,7 @@ class _AiModelSettingsContentState extends State<AiModelSettingsContent> {
                   overflow: TextOverflow.ellipsis,
                   text: TextSpan(
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: LcbType.body,
                       color: LcbColors.settingsQuiet,
                     ),
                     children: [
@@ -558,7 +558,7 @@ class _GroupLabel extends StatelessWidget {
         child: LText(
           text,
           style: TextStyle(
-            fontSize: 13,
+            fontSize: LcbType.bodyLarge,
             fontWeight: FontWeight.w400,
             color: LcbColors.settingsQuiet,
           ),
@@ -575,7 +575,7 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) => DecoratedBox(
         decoration: BoxDecoration(
           color: LcbColors.card,
-          borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
         ),
         child: child,
       );
@@ -609,7 +609,7 @@ class _Note extends StatelessWidget {
         child: LText(
           text,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: LcbType.body,
             height: 1.55,
             color: LcbColors.settingsQuiet,
           ),
@@ -644,7 +644,7 @@ class _Switch extends StatelessWidget {
         height: 30,
         decoration: BoxDecoration(
           color: value ? LcbColors.primaryDim : LcbColors.switchOff,
-          borderRadius: BorderRadius.circular(15),
+          borderRadius: LcbRadius.pill(30),
         ),
         child: AnimatedAlign(
           duration: const Duration(milliseconds: 160),
@@ -714,7 +714,7 @@ class _IconRow extends StatelessWidget {
                   LText(
                     title,
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: LcbType.section,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
                     ),
@@ -726,7 +726,7 @@ class _IconRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: LcbType.body,
                         color: LcbColors.settingsQuiet,
                       ),
                     ),
@@ -739,7 +739,7 @@ class _IconRow extends StatelessWidget {
               LText(
                 value!,
                 style: TextStyle(
-                  fontSize: 14.5,
+                  fontSize: LcbType.title,
                   color: LcbColors.settingsQuiet,
                 ),
               ),
@@ -817,7 +817,7 @@ class _BareRow extends StatelessWidget {
                   LText(
                     title,
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: LcbType.section,
                       fontWeight: FontWeight.w600,
                       color: danger ? LcbColors.sysRed : LcbColors.text,
                     ),
@@ -832,7 +832,7 @@ class _BareRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: LcbType.body,
                         color: LcbColors.settingsQuiet,
                       ),
                     ),
@@ -845,7 +845,7 @@ class _BareRow extends StatelessWidget {
               LText(
                 value!,
                 style: TextStyle(
-                  fontSize: 14.5,
+                  fontSize: LcbType.title,
                   color: LcbColors.settingsQuiet,
                 ),
               ),
@@ -900,7 +900,7 @@ class _Field extends StatelessWidget {
           filled: true,
           fillColor: LcbColors.dialogField,
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(LcbRadius.control),
             borderSide: BorderSide.none,
           ),
           contentPadding:
@@ -923,13 +923,13 @@ class _PillButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
             color: LcbColors.primaryContainer,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(LcbRadius.control),
           ),
           child: Center(
             child: LText(
               label,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: LcbType.title,
                 fontWeight: FontWeight.w600,
                 color: LcbColors.primaryDim,
               ),
@@ -959,13 +959,13 @@ class _ActionButton extends StatelessWidget {
             color: filled
                 ? LcbColors.primaryDim
                 : LcbColors.primaryContainer,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(LcbRadius.control),
           ),
           child: Center(
             child: LText(
               label,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: LcbType.title,
                 fontWeight: FontWeight.w600,
                 color: filled ? Colors.white : LcbColors.primaryDim,
               ),

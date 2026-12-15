@@ -119,7 +119,7 @@ class NodeChannelException implements Exception {
 /// unsupported. Kept distinct from raw platform errors: users need to know
 /// what to do, not read `PlatformException(NODE, ...)`.
 const String nodeMissingNotice = '这台设备还没安装猫源运行环境（Node.js）';
-const String nodeUnsupportedNotice = '这台设备的架构没有对应的 Node.js 运行环境！';
+const String nodeUnsupportedNotice = '这台设备的架构暂不支持 Node.js 运行环境！';
 
 /// Converts a raw runtime failure into a user-facing reason. Returns null for
 /// anything that is not a Node.js setup problem, so callers keep their own

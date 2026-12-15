@@ -34,7 +34,7 @@ Future<bool?> showLcbConfirmDialog({
             Text(
               message,
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: LcbType.bodyLarge,
                 height: 1.5,
                 color: LcbColors.dialogQuiet,
               ),
@@ -92,12 +92,12 @@ class _ConfirmButton extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(LcbRadius.control),
           ),
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 15,
+              fontSize: LcbType.subtitle,
               fontWeight: FontWeight.w600,
               color: textColor,
             ),

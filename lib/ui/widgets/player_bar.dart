@@ -171,7 +171,7 @@ class PlayerBar extends StatelessWidget {
           child: LcbGlassSurface(
             enabled: glass,
             color: Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(LcbRadius.panel),
             child: Container(
               margin: EdgeInsets.fromLTRB(
                 phone ? 12 : 20,
@@ -192,7 +192,7 @@ class PlayerBar extends StatelessWidget {
                 color: glass
                     ? const Color(0x991A1A20)
                     : const Color(0xCC1A1A20),
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(LcbRadius.panel),
               ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -208,7 +208,7 @@ class PlayerBar extends StatelessWidget {
                             height: 3,
                             decoration: BoxDecoration(
                               color: const Color(0x66FFFFFF),
-                              borderRadius: BorderRadius.circular(2),
+                              borderRadius: BorderRadius.circular(LcbRadius.hairline),
                             ),
                           ),
                         )
@@ -578,14 +578,14 @@ class _BarButtonState extends State<_BarButton> {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: _hover ? const Color(0x1AFFFFFF) : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(LcbRadius.sm),
           ),
           child: widget.iconMode
               ? Icon(widget.icon, size: 18, color: color)
               : Text(
                   widget.label,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: LcbType.body,
                     fontWeight: widget.active ? FontWeight.w600 : FontWeight.w400,
                     color: color,
                   ),

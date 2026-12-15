@@ -68,7 +68,7 @@ class _EpisodePanelState extends State<EpisodePanel> {
       constraints: BoxConstraints(maxHeight: maxHeight),
       decoration: BoxDecoration(
         color: const Color(0xF21C1C1E),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(LcbRadius.card),
         border: Border.all(color: const Color(0x1FFFFFFF)),
         boxShadow: const [
           BoxShadow(
@@ -90,7 +90,7 @@ class _EpisodePanelState extends State<EpisodePanel> {
                 Text(
                   widget.title,
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: LcbType.bodyLarge,
                     fontWeight: FontWeight.w600,
                     color: Colors.white,
                   ),
@@ -99,7 +99,7 @@ class _EpisodePanelState extends State<EpisodePanel> {
                 Text(
                   '共 ${widget.episodes.length} 集',
                   style: const TextStyle(
-                    fontSize: 11.5,
+                    fontSize: LcbType.label,
                     color: Color(0x8CFFFFFF),
                   ),
                 ),
@@ -147,7 +147,7 @@ padding: const EdgeInsets.symmetric(vertical: 24),
                       child: Text(
                         '没有匹配的剧集',
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: LcbType.body,
                           color: LcbColors.textSecondary,
                         ),
                       ),
@@ -214,7 +214,7 @@ class _EpisodeRowState extends State<_EpisodeRow> {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(LcbRadius.sm),
             border: widget.current
                 ? Border.all(color: const Color(0xFFC8B6FF))
                 : null,
@@ -227,7 +227,7 @@ class _EpisodeRowState extends State<_EpisodeRow> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: LcbType.body,
                     fontWeight: widget.current ? FontWeight.w600 : FontWeight.w400,
                     color: Colors.white,
                   ),

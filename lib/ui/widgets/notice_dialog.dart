@@ -40,7 +40,7 @@ class LcbNoticeDialog extends StatelessWidget {
             message,
             key: messageKey,
             style: TextStyle(
-              fontSize: 13.5,
+              fontSize: LcbType.bodyLarge,
               height: 1.5,
               color: LcbColors.dialogQuiet,
             ),
@@ -55,14 +55,14 @@ class LcbNoticeDialog extends StatelessWidget {
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(LcbRadius.card),
                 ),
                 // Material 按钮的 Material.textStyle 会整体替换 DefaultTextStyle，
                 // 这里显式继承主题字体，用户换字体时按钮不能退回默认字形。
                 textStyle: TextStyle(
                   fontFamily: buttonText?.fontFamily,
                   fontFamilyFallback: buttonText?.fontFamilyFallback,
-                  fontSize: 16,
+                  fontSize: LcbType.section,
                   fontWeight: FontWeight.w700,
                 ),
               ),

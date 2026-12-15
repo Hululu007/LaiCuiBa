@@ -95,7 +95,7 @@ class _SubtitlePanelState extends State<SubtitlePanel> {
             padding: EdgeInsets.fromLTRB(14, 10, 14, 4),
             child: Text(
               '这个视频没有内嵌字幕。可以选一个本地字幕文件。',
-              style: TextStyle(fontSize: 12.5, color: Color(0xFFB8B8BE)),
+              style: TextStyle(fontSize: LcbType.body, color: Color(0xFFB8B8BE)),
             ),
           )
         else ...[
@@ -162,12 +162,12 @@ class _TabChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: selected ? LcbColors.primary : const Color(0x22FFFFFF),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(LcbRadius.card),
       ),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 11.5,
+          fontSize: LcbType.label,
           color: selected ? Colors.black : LcbColors.textSecondary,
         ),
       ),

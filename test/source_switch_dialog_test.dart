@@ -97,11 +97,11 @@ void main() {
     // 工具圆钮紧跟标题（左侧），关闭钮独立在最右，与所有弹框一致。
     expect(flip.left, greaterThan(title.right));
     expect(search.left, greaterThan(flip.right));
-    // 1.1.9 量取：工具圆钮 34px、淡紫图标；关闭钮保持 24px 灰。
+    // 1.1.9 量取：工具圆钮 34px、淡紫图标；关闭钮 28px 灰。
     expect(flip.width, 34);
     expect(flip.height, 34);
-    expect(close.width, 24);
-    expect(close.height, 24);
+    expect(close.width, 28);
+    expect(close.height, 28);
     expect(tester.widget<Icon>(find.descendant(
       of: find.byKey(const ValueKey('source-switch-flip')),
       matching: find.byType(Icon),

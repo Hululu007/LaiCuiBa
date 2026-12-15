@@ -6,6 +6,7 @@
 /// 两者共用本组件，通过 [stretchSlider] / [confirmLabel] / [footer] 切换。
 library;
 
+import 'package:flutter/cupertino.dart' show CupertinoSlider;
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
@@ -61,31 +62,49 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
 
   void _finish() => Navigator.of(context).pop(_value);
 
-  Widget _slider() => Slider(
-    key: LcbSliderDialog.sliderKey,
-    value: _value,
-    min: widget.min,
-    max: widget.max,
-    divisions: widget.divisions,
-    activeColor: LcbColors.primaryDim,
-    inactiveColor: const Color(0xFFE4E4E6),
-    onChanged: (v) {
-      setState(() => _value = v);
-      // 无确认按钮的原版弹框（长按倍速）边拖边生效，关掉即保留最后值。
-      if (!_hasConfirm) widget.onChanged?.call(v);
-    },
+  void _onSliderChanged(double v) {
+    setState(() => _value = v);
+    // 无确认按钮的原版弹框（长按倍速）边拖边生效，关掉即保留最后值。
+    if (!_hasConfirm) widget.onChanged?.call(v);
+  }
+
+  Widget _cupertinoSlider({double? width}) => SizedBox(
+    width: width,
+    child: CupertinoSlider(
+      key: LcbSliderDialog.sliderKey,
+      value: _value,
+      min: widget.min,
+      max: widget.max,
+      divisions: widget.divisions,
+      activeColor: LcbColors.primaryDim,
+      onChanged: _onSliderChanged,
+    ),
   );
+
+  /// 1.1.9 的整条滑块也是 iOS 风格：白圆钮 28 + 阴影、2px 轨道、无
+  /// Material 光晕。外框 502 给 486 轨道（左右各留 8），卡宽 558 时
+  /// 轨道正好落在 541..1026；容器最大 502，手机窄屏自动收窄不溢出。
+  Widget _slider() => LayoutBuilder(
+    builder: (_, constraints) => _cupertinoSlider(
+      width: constraints.maxWidth < 502 ? constraints.maxWidth : 502,
+    ),
+  );
+
+  /// 1.1.9「预载时长上限」的短滑块同样走 CupertinoSlider，外框 176
+  /// （轨道 160，左右各留 8），1.1.9 实测轨道正好 199..358。
+  Widget _shortSlider() => _cupertinoSlider(width: 176);
 
   @override
   Widget build(BuildContext context) {
     final buttonText = Theme.of(context).textTheme.labelLarge;
-    final slider = widget.stretchSlider
-        ? _slider()
-        : SizedBox(width: 160, child: _slider());
+    final slider = widget.stretchSlider ? _slider() : _shortSlider();
+    // 居中大字形态（预载时长上限）：1.1.9 量取 28 号、底距 22；
+    // 长按倍速形态（左对齐、无确认钮、底注）保持原有 20。
+    final centered = widget.centeredValue;
 
     return LcbDialogShell(
       title: widget.title,
-      bottomPadding: 20,
+      bottomPadding: centered ? 22 : 20,
       onClose: _hasConfirm ? null : _finish,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -93,7 +112,7 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
             ? CrossAxisAlignment.center
             : CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 12),
+          SizedBox(height: centered ? 16 : 12),
           Container(
             key: LcbSliderDialog.valueKey,
             alignment: widget.centeredValue
@@ -105,13 +124,13 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
             child: Text(
               widget.valueLabel(_value),
               style: TextStyle(
-                fontSize: widget.centeredValue ? 26 : 30,
+                fontSize: centered ? LcbType.hero : 30,
                 fontWeight: FontWeight.w700,
                 color: LcbColors.dialogTitle,
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: centered ? 7 : 8),
           Align(alignment: Alignment.center, child: slider),
           if (widget.ticks.isNotEmpty)
             Padding(
@@ -123,8 +142,12 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
                     Text(
                       t.label,
                       style: TextStyle(
-                        fontSize: 11,
-                        color: LcbColors.sysGray,
+                        fontSize: centered
+                            ? LcbType.caption
+                            : LcbType.labelSmall,
+                        color: centered
+                            ? LcbColors.dialogQuiet
+                            : LcbColors.sysGray,
                       ),
                     ),
                 ],
@@ -132,36 +155,43 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
             ),
           if (widget.footer != null && widget.footer!.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.only(top: 12),
               child: Text(
                 widget.footer!,
-                style: TextStyle(fontSize: 12, color: LcbColors.dialogQuiet),
+                style: TextStyle(
+                  fontSize: LcbType.bodyLarge,
+                  color: LcbColors.dialogQuiet,
+                ),
               ),
             ),
           if (_hasConfirm) ...[
-            const SizedBox(height: 22),
-            SizedBox(
-              key: LcbSliderDialog.confirmKey,
-              height: 50,
-              width: double.infinity,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: LcbColors.primaryDim,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+            SizedBox(height: centered ? 18 : 22),
+            Padding(
+              // 1.1.9 按钮左右各内缩 22（外壳 16 + 6），宽 514。
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: SizedBox(
+                key: LcbSliderDialog.confirmKey,
+                height: 50,
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: LcbColors.primaryDim,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(LcbRadius.card),
+                    ),
+                    // 同输入弹框：Material 按钮要显式继承主题字体。
+                    textStyle: TextStyle(
+                      fontFamily: buttonText?.fontFamily,
+                      fontFamilyFallback: buttonText?.fontFamilyFallback,
+                      fontSize: LcbType.section,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                  // 同输入弹框：Material 按钮要显式继承主题字体。
-                  textStyle: TextStyle(
-                    fontFamily: buttonText?.fontFamily,
-                    fontFamilyFallback: buttonText?.fontFamilyFallback,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  onPressed: _finish,
+                  child: Text(widget.confirmLabel!),
                 ),
-                onPressed: _finish,
-                child: Text(widget.confirmLabel!),
               ),
             ),
           ],

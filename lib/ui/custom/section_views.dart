@@ -98,7 +98,7 @@ padding: const EdgeInsets.symmetric(
             child: Text(
               '这个区域还没有内容',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: LcbType.bodyLarge,
                 color: LcbColors.textSecondary,
               ),
             ),
@@ -193,7 +193,7 @@ padding: const EdgeInsets.symmetric(
                 child: Row(
                   children: [
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(LcbRadius.sm),
                       child: SizedBox(
                         width: 56,
                         height: 78,
@@ -220,7 +220,7 @@ padding: const EdgeInsets.symmetric(
                           Text.rich(
                             TextSpan(
                               style: TextStyle(
-                                fontSize: 15,
+                                fontSize: LcbType.subtitle,
                                 fontWeight: FontWeight.w600,
                                 color: LcbColors.text,
                               ),
@@ -230,7 +230,7 @@ padding: const EdgeInsets.symmetric(
                                   TextSpan(
                                     text: ' · ${item.year}',
                                     style: TextStyle(
-                                      fontSize: 12,
+                                      fontSize: LcbType.caption,
                                       fontWeight: FontWeight.w400,
                                       color: LcbColors.textSecondary,
                                     ),
@@ -244,7 +244,7 @@ padding: const EdgeInsets.symmetric(
                             Text(
                               item.subtitle!,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: LcbType.caption,
                                 color: LcbColors.textSecondary,
                               ),
                             ),

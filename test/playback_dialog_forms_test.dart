@@ -72,8 +72,8 @@ void main() {
     );
     final shell = find.byKey(LcbChoiceDialog.shellKey);
     expect(tester.getSize(shell).width, 558);
-    // 8 行 × 48.5 + 7 分隔线 + 16+24+15+38 外壳留白 = 488。
-    expect(tester.getSize(shell).height, closeTo(488, 1));
+    // 8 行 × 48.5 + 7 分隔线 + 16+28+15+38 外壳留白 = 492。
+    expect(tester.getSize(shell).height, closeTo(492, 1));
     expect(find.byKey(LcbChoiceDialog.dividerKey(6)), findsOneWidget);
     expect(find.byKey(LcbChoiceDialog.dividerKey(7)), findsNothing);
   });
@@ -155,9 +155,8 @@ void main() {
 
     final slider = find.byKey(LcbSliderDialog.sliderKey);
     final rect = tester.getRect(slider);
-    await tester.tapAt(
-      Offset(rect.left + rect.width * 0.2, rect.top + rect.height / 2),
-    );
+    // CupertinoSlider 走横向拖动（原版交互），不是点击轨道直接跳值。
+    await tester.drag(slider, Offset(-rect.width * 0.3, 0));
     await tester.pumpAndSettle();
     expect(live, isNotNull);
     expect(find.byKey(LcbSliderDialog.sliderKey), findsOneWidget);

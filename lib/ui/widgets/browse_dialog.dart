@@ -179,7 +179,7 @@ class _HomeBrowseBarState extends State<HomeBrowseBar> {
           padding: const EdgeInsets.fromLTRB(12, 9, 6, 9),
           decoration: BoxDecoration(
             color: LcbColors.card,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(LcbRadius.control),
           ),
           child: Row(
             children: [
@@ -195,7 +195,7 @@ class _HomeBrowseBarState extends State<HomeBrowseBar> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: LcbType.body,
                     color: LcbColors.textSecondary,
                   ),
                 ),
@@ -211,7 +211,7 @@ class _HomeBrowseBarState extends State<HomeBrowseBar> {
                   ),
                   child: const Text(
                     '重试',
-                    style: TextStyle(fontSize: 12.5),
+                    style: TextStyle(fontSize: LcbType.body),
                   ),
                 ),
             ],
@@ -244,7 +244,7 @@ class _HomeBrowseBarState extends State<HomeBrowseBar> {
                 '分类:',
 key: const ValueKey('home-browse-label'),
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: LcbType.body,
                   color: LcbColors.settingsQuiet,
                 ),
               ),
@@ -302,7 +302,7 @@ class _TextChoice extends StatelessWidget {
           label,
           key: ValueKey('home-browse-choice-$label'),
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: LcbType.body,
             color: selected ? LcbColors.primaryDim : LcbColors.settingsQuiet,
             fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
           ),

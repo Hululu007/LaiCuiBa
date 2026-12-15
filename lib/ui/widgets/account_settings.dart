@@ -190,7 +190,7 @@ Future<void> showMdblistDialog(BuildContext context) async {
             '评分那一排免设置就有 TMDB、Trakt、豆瓣。在 mdbList.com 登录后到 '
             'Preferences 里免费申请 API Key 填在这里，就会再显示 IMDb、烂番茄、'
             '爆米花和 Metacritic，只保存在本机。',
-            style: TextStyle(fontSize: 13.5, height: 1.5, color: LcbColors.dialogQuiet),
+            style: TextStyle(fontSize: LcbType.bodyLarge, height: 1.5, color: LcbColors.dialogQuiet),
           ),
           const SizedBox(height: 16),
           _Field(controller: controller, hint: 'API Key（留空保存即清除）'),
@@ -240,7 +240,7 @@ Future<void> showTraktAccountDialog(BuildContext context) async {
           LText(
             '会打开浏览器的 Trakt 授权页，登录或注册后点授权即可。已授权的应用可在 '
             'Trakt 网站“设置 → 已连接应用”里查看和撤销。',
-            style: TextStyle(fontSize: 13, height: 1.5, color: LcbColors.dialogQuiet),
+            style: TextStyle(fontSize: LcbType.bodyLarge, height: 1.5, color: LcbColors.dialogQuiet),
           ),
         ],
       ),
@@ -295,7 +295,7 @@ Future<void> showBangumiAccountDialog(BuildContext context) async {
             '1. 点“获取令牌”，在 Bangumi 网页登录后创建一个个人令牌（Access Token）。\n'
             '2. 复制令牌粘贴到下面。令牌只保存在本机。\n'
             '读取评论不需要登录。',
-            style: TextStyle(fontSize: 13.5, height: 1.5, color: LcbColors.dialogQuiet),
+            style: TextStyle(fontSize: LcbType.bodyLarge, height: 1.5, color: LcbColors.dialogQuiet),
           ),
           const SizedBox(height: 16),
           _Field(
@@ -930,7 +930,7 @@ class _AccountSubtitleSitesContentState extends State<AccountSubtitleSitesConten
                   LText(
                     '在 assrt.net 注册登录后，到“我的信息”页面复制 API Token。',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: LcbColors.settingsQuiet),
+                    style: TextStyle(fontSize: LcbType.caption, color: LcbColors.settingsQuiet),
                   ),
                   const SizedBox(height: 12),
                   const _Divider(indent: 50),
@@ -983,7 +983,7 @@ class _AccountSubtitleSitesContentState extends State<AccountSubtitleSitesConten
                     '复制 API Key。填了账号密码时用账号的每日下载额度，'
                     '不填每天只能下很少几个。',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: LcbColors.settingsQuiet),
+                    style: TextStyle(fontSize: LcbType.caption, color: LcbColors.settingsQuiet),
                   ),
                   const SizedBox(height: 12),
                   const _Divider(indent: 50),
@@ -1119,7 +1119,7 @@ class _GroupLabel extends StatelessWidget {
         child: LText(
           text,
           style: TextStyle(
-            fontSize: 13,
+            fontSize: LcbType.bodyLarge,
             color: LcbColors.settingsQuiet,
           ),
         ),
@@ -1137,7 +1137,7 @@ class _Note extends StatelessWidget {
         child: LText(
           text,
           style: TextStyle(
-            fontSize: 12,
+            fontSize: LcbType.caption,
             height: 1.5,
             color: LcbColors.settingsQuiet,
           ),
@@ -1172,7 +1172,7 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) => DecoratedBox(
         decoration: BoxDecoration(
           color: _fill,
-          borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
         ),
         child: child ?? Column(children: children ?? const []),
       );
@@ -1224,7 +1224,7 @@ class _Row extends StatelessWidget {
                       LText(
                         title,
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: LcbType.subtitle,
                           fontWeight: FontWeight.w600,
                           color: LcbColors.text,
                         ),
@@ -1236,7 +1236,7 @@ class _Row extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: LcbType.caption,
                             color: LcbColors.settingsQuiet,
                           ),
                         ),
@@ -1249,7 +1249,7 @@ class _Row extends StatelessWidget {
                   LText(
                     value!,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: LcbType.bodyLarge,
                       color: valueColor ?? LcbColors.settingsQuiet,
                     ),
                   ),
@@ -1288,7 +1288,7 @@ class _PlainRow extends StatelessWidget {
                   LText(
                     title,
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: LcbType.subtitle,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
                     ),
@@ -1298,7 +1298,7 @@ class _PlainRow extends StatelessWidget {
                     LText(
                       subtitle!,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: LcbType.caption,
                         color: LcbColors.settingsQuiet,
                       ),
                     ),
@@ -1310,7 +1310,7 @@ class _PlainRow extends StatelessWidget {
               LText(
                 value!,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: LcbType.bodyLarge,
                   color: LcbColors.settingsQuiet,
                 ),
               ),
@@ -1372,7 +1372,7 @@ class _SwitchRow extends StatelessWidget {
                     LText(
                       title,
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: LcbType.subtitle,
                         fontWeight: FontWeight.w600,
                         color: LcbColors.text,
                       ),
@@ -1382,7 +1382,7 @@ class _SwitchRow extends StatelessWidget {
                       LText(
                         _secondLine,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: LcbType.caption,
                           color: LcbColors.settingsQuiet,
                         ),
                       ),
@@ -1410,7 +1410,7 @@ class _Switch extends StatelessWidget {
         padding: const EdgeInsets.all(2),
         decoration: BoxDecoration(
           color: value ? LcbColors.primaryDim : LcbColors.switchOff,
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(LcbRadius.field),
         ),
         child: Align(
           alignment: Alignment(value ? 1 : -1, 0),
@@ -1452,7 +1452,7 @@ class _Field extends StatelessWidget {
             LText(
               label!,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: LcbType.body,
                 color: LcbColors.settingsQuiet,
               ),
             ),
@@ -1465,7 +1465,7 @@ class _Field extends StatelessWidget {
             onChanged: onChanged,
             decoration: InputDecoration(
               hintText: hint,
-              hintStyle: TextStyle(fontSize: 13.5, color: _placeholder),
+              hintStyle: TextStyle(fontSize: LcbType.bodyLarge, color: _placeholder),
               filled: true,
               fillColor: _fieldFill,
               contentPadding:
@@ -1474,19 +1474,19 @@ class _Field extends StatelessWidget {
                   ? null
                   : Icon(leadingIcon, size: 17, color: _placeholder),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(LcbRadius.control),
                 borderSide: BorderSide.none,
               ),
               enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(LcbRadius.control),
                 borderSide: BorderSide.none,
               ),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(LcbRadius.control),
                 borderSide: BorderSide.none,
               ),
             ),
-            style: TextStyle(fontSize: 13.5, color: LcbColors.text),
+            style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.text),
           ),
         ],
       );
@@ -1509,7 +1509,7 @@ class _Segmented extends StatelessWidget {
         padding: const EdgeInsets.all(2),
         decoration: BoxDecoration(
           color: _fill,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(LcbRadius.sm),
         ),
         child: Row(
           children: [
@@ -1521,7 +1521,7 @@ class _Segmented extends StatelessWidget {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: option == selected ? Colors.white : Colors.transparent,
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(LcbRadius.chip),
                       border: option == selected
                           ? Border.all(color: LcbColors.divider)
                           : null,
@@ -1529,7 +1529,7 @@ class _Segmented extends StatelessWidget {
                     child: LText(
                       option,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: LcbType.bodyLarge,
                         fontWeight: option == selected
                             ? FontWeight.w600
                             : FontWeight.normal,
@@ -1570,12 +1570,12 @@ class _ActionButton extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(LcbRadius.control),
           ),
           child: LText(
             label,
             style: TextStyle(
-              fontSize: 15,
+              fontSize: LcbType.subtitle,
               fontWeight: FontWeight.w600,
               color: textColor,
             ),

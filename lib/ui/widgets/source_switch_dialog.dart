@@ -187,7 +187,7 @@ class _SourceSwitchDialogState extends State<SourceSwitchDialog> {
               Text(
                 '只记住当前资源的首页选择，重启后保留。TMDB 和自定义组件里的条目会在当前资源中搜索；原平台与分类仍可随时切回。',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: LcbType.labelSmall,
                   height: 1.5,
                   color: LcbColors.textTertiary,
                 ),
@@ -261,7 +261,7 @@ class _SearchField extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: LcbColors.searchFill,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(LcbRadius.control),
       ),
       child: Row(
         children: [
@@ -275,14 +275,14 @@ class _SearchField extends StatelessWidget {
             child: TextField(
               controller: controller,
               onChanged: onChanged,
-              style: TextStyle(fontSize: 13, color: LcbColors.text),
+              style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.text),
               cursorHeight: 15,
               decoration: InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
                 hintText: hint,
                 hintStyle: TextStyle(
-                  fontSize: 13,
+                  fontSize: LcbType.bodyLarge,
                   color: LcbColors.textTertiary,
                 ),
               ),
@@ -311,7 +311,7 @@ class _SourceList extends StatelessWidget {
       return Center(
         child: Text(
           '没有匹配的资源',
-          style: TextStyle(fontSize: 13, color: LcbColors.textTertiary),
+          style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.textTertiary),
         ),
       );
     }
@@ -336,7 +336,7 @@ class _SourceList extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               color: LcbColors.card,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(LcbRadius.card),
             ),
             child: Row(
               children: [
@@ -345,7 +345,7 @@ class _SourceList extends StatelessWidget {
                   height: 34,
                   decoration: BoxDecoration(
                     color: LcbColors.dialogSurface,
-                    borderRadius: BorderRadius.circular(9),
+                    borderRadius: BorderRadius.circular(LcbRadius.control),
                   ),
                   child: Icon(
                     switch (source.type) {
@@ -368,7 +368,7 @@ class _SourceList extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: LcbType.subtitle,
                           fontWeight: FontWeight.w600,
                           height: 1.0,
                           color: LcbColors.text,
@@ -378,7 +378,7 @@ class _SourceList extends StatelessWidget {
                       Text(
                         sites == 0 ? kind : '$kind · $sites 个站点',
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: LcbType.body,
                           height: 1.0,
                           color: LcbColors.settingsQuiet,
                         ),
@@ -479,7 +479,7 @@ padding: const EdgeInsets.only(left: 2),
           child: Text(
             'TMDB',
             style: TextStyle(
-              fontSize: 15,
+              fontSize: LcbType.subtitle,
               fontWeight: FontWeight.w700,
               color: LcbColors.text,
             ),
@@ -490,7 +490,7 @@ padding: const EdgeInsets.only(left: 2),
 padding: const EdgeInsets.only(left: 2),
           child: Text(
             '趋势、电影与剧集推荐',
-            style: TextStyle(fontSize: 12, color: LcbColors.textSecondary),
+            style: TextStyle(fontSize: LcbType.caption, color: LcbColors.textSecondary),
           ),
         ),
         const SizedBox(height: 10),
@@ -500,7 +500,7 @@ padding: const EdgeInsets.symmetric(vertical: 20),
             child: Center(
               child: Text(
                 '这个资源没有可切换的站点',
-                style: TextStyle(fontSize: 13, color: LcbColors.textTertiary),
+                style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.textTertiary),
               ),
             ),
           )
@@ -552,7 +552,7 @@ class _GroupCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           color: LcbColors.card,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
         ),
         child: Row(
           children: [
@@ -561,7 +561,7 @@ class _GroupCard extends StatelessWidget {
               height: 34,
               decoration: BoxDecoration(
                 color: LcbColors.primaryContainer,
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BorderRadius.circular(LcbRadius.control),
               ),
               child: Icon(icon, size: 17, color: LcbColors.primary),
             ),
@@ -573,7 +573,7 @@ class _GroupCard extends StatelessWidget {
                   Text(
                     title,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: LcbType.title,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
                     ),
@@ -584,7 +584,7 @@ class _GroupCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: LcbType.labelSmall,
                       color: LcbColors.textTertiary,
                     ),
                   ),
@@ -628,7 +628,7 @@ class _ChoiceRow extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 13.5,
+                  fontSize: LcbType.bodyLarge,
                   color: selected ? LcbColors.primaryDim : LcbColors.text,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                 ),
@@ -685,7 +685,7 @@ class _SiteRows extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: LcbType.title,
                           color: site.key == currentKey
                               ? LcbColors.primaryDim
                               : LcbColors.text,
@@ -769,7 +769,7 @@ class _SiteGrid extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: LcbColors.card,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(LcbRadius.control),
           ),
           child: Row(
             children: [
@@ -779,7 +779,7 @@ class _SiteGrid extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: LcbType.bodyLarge,
                     color: selected ? LcbColors.primaryDim : LcbColors.text,
                   ),
                 ),

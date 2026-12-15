@@ -67,7 +67,7 @@ class _LcbInputDialogState extends State<LcbInputDialog> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
               color: LcbColors.dialogField,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(LcbRadius.card),
             ),
             child: TextField(
               key: const Key('lcb_input_dialog_text_field'),
@@ -77,14 +77,14 @@ class _LcbInputDialogState extends State<LcbInputDialog> {
               decoration: InputDecoration(
                 hintText: widget.hint,
                 hintStyle: TextStyle(
-                  fontSize: 14,
+                  fontSize: LcbType.title,
                   color: LcbColors.sidebarLabel,
                 ),
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
               ),
-              style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+              style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
             ),
           ),
           const SizedBox(height: 17),
@@ -102,7 +102,7 @@ class _LcbInputDialogState extends State<LcbInputDialog> {
                   child: SizedBox(
                     height: 31,
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(LcbRadius.sheet),
                       onTap: () => setState(
                         () => _controller.text = widget.presets[i].value,
                       ),
@@ -110,13 +110,13 @@ class _LcbInputDialogState extends State<LcbInputDialog> {
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         decoration: BoxDecoration(
                           color: LcbColors.dialogField,
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(LcbRadius.sheet),
                         ),
                         alignment: Alignment.center,
                         child: Text(
                           widget.presets[i].label,
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: LcbType.bodyLarge,
                             color: LcbColors.dialogFieldText,
                           ),
                         ),
@@ -136,14 +136,14 @@ class _LcbInputDialogState extends State<LcbInputDialog> {
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(LcbRadius.card),
                 ),
                 // Material 按钮的 Material.textStyle 会整体替换 DefaultTextStyle，
                 // 这里显式继承主题字体，用户换字体时按钮不能退回默认字形。
                 textStyle: TextStyle(
                   fontFamily: buttonText?.fontFamily,
                   fontFamilyFallback: buttonText?.fontFamilyFallback,
-                  fontSize: 16,
+                  fontSize: LcbType.section,
                   fontWeight: FontWeight.w700,
                 ),
               ),

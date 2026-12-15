@@ -110,13 +110,14 @@ void main() {
     expect(find.byKey(const ValueKey('home-category-button')), findsOneWidget);
   });
 
-  testWidgets('手机宽度的首页仍保留源/站点/分类入口图标', (tester) async {
+  testWidgets('手机宽度的首页显示源与站点当前值，分类入口隐藏', (tester) async {
     await _pumpApp(tester, size: const Size(411, 915));
-    // 之前 compact 分支把三个入口全砍掉，手机上无法换源/换站点。
+    // 手机顶栏保留页面标题，源/站点入口显示当前值（带截断 chip）；
+    // 分类入口隐藏，仍可从资源页进入。
     expect(find.byKey(const ValueKey('home-source-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('home-platform-button')), findsOneWidget);
-    expect(find.byKey(const ValueKey('home-category-button')), findsOneWidget);
-    expect(tester.takeException(), isNull, reason: '顶栏图标不能把手机宽度撑爆');
+    expect(find.byKey(const ValueKey('home-category-button')), findsNothing);
+    expect(tester.takeException(), isNull, reason: '顶栏入口不能把手机宽度撑爆');
   });
 
   testWidgets('操作按钮入口切文字/图标，默认显示弹幕开关写入 store', (

@@ -15,6 +15,7 @@ import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
 
 import '../../services/player/focus_navigation.dart';
+import '../../core/theme.dart';
 import 'focus_ring.dart' show showFocusRing;
 
 class RemoteNavFocus {
@@ -112,7 +113,7 @@ class RemoteNavFocus {
                       color: focusColor ?? const Color(0xFF5B4BDB),
                       width: 2,
                     ),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(LcbRadius.sm),
                   )
                 : null,
             child: child,

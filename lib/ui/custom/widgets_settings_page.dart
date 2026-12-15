@@ -78,7 +78,7 @@ class _CustomPagesSettingsState extends State<CustomPagesSettings> {
 padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
           child: Text(
             '点下方 + 新增组件区域：先选展示方式，再选数据来自哪个组件仓库、TMDB 或资源的分类。',
-            style: TextStyle(fontSize: 12.5, color: LcbColors.textSecondary),
+            style: TextStyle(fontSize: LcbType.body, color: LcbColors.textSecondary),
           ),
         ),
         const SizedBox(height: 10),
@@ -87,7 +87,7 @@ padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
             child: Text(
               '还没有页面',
-              style: TextStyle(fontSize: 14, color: LcbColors.textSecondary),
+              style: TextStyle(fontSize: LcbType.title, color: LcbColors.textSecondary),
             ),
           ),
         for (final page in _pages) ...[
@@ -123,7 +123,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
   Widget _card(List<Widget> rows) => DecoratedBox(
     decoration: BoxDecoration(
       color: LcbColors.card,
-      borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+      borderRadius: BorderRadius.circular(LcbRadius.panel),
     ),
     child: Column(children: rows),
   );
@@ -154,7 +154,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
                     Text(
                       title,
                       style: TextStyle(
-                        fontSize: 16,
+                        fontSize: LcbType.section,
                         fontWeight: FontWeight.w600,
                         color: LcbColors.text,
                       ),
@@ -163,7 +163,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
                       Text(
                         subtitle,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: LcbType.body,
                           color: LcbColors.textSecondary,
                         ),
                       ),
@@ -173,7 +173,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
               if (value != null)
                 Text(
                   value,
-                  style: TextStyle(fontSize: 12, color: LcbColors.sysBlue),
+                  style: TextStyle(fontSize: LcbType.caption, color: LcbColors.sysBlue),
                 ),
               Icon(
                 CupertinoIcons.chevron_right,

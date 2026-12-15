@@ -74,7 +74,7 @@ class _IconSourceDialog extends StatelessWidget {
             Container(
               decoration: BoxDecoration(
                 color: LcbColors.dialogGroup,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(LcbRadius.panel),
               ),
               clipBehavior: Clip.antiAlias,
               child: Column(
@@ -124,7 +124,7 @@ class _SourceChoice extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: Text(
             label,
-            style: TextStyle(fontSize: 14.5, color: LcbColors.text),
+            style: TextStyle(fontSize: LcbType.title, color: LcbColors.text),
           ),
         ),
       ),
@@ -178,11 +178,11 @@ class _IconPackDialogState extends State<_IconPackDialog> {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 border: Border.all(color: const Color(0xFFE2E2E6)),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(LcbRadius.control),
               ),
               child: Text(
                 '派大星图标包',
-                style: TextStyle(fontSize: 14.5, color: LcbColors.text),
+                style: TextStyle(fontSize: LcbType.title, color: LcbColors.text),
               ),
             ),
             const SizedBox(height: 12),
@@ -201,7 +201,7 @@ class _IconPackDialogState extends State<_IconPackDialog> {
                 border: OutlineInputBorder(
                   borderSide: BorderSide.none,
                   // ignore: prefer_const_constructors
-                  borderRadius: BorderRadius.all(Radius.circular(10)),
+                  borderRadius: BorderRadius.all(Radius.circular(LcbRadius.control)),
                 ),
               ),
             ),
@@ -212,7 +212,7 @@ class _IconPackDialogState extends State<_IconPackDialog> {
                       child: Text(
                         '没有找到图标',
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: LcbType.bodyLarge,
                           color: LcbColors.textSecondary,
                         ),
                       ),
@@ -260,7 +260,7 @@ class _PackIconTile extends StatelessWidget {
     child: Container(
       decoration: BoxDecoration(
         color: selected ? LcbColors.primaryContainer : LcbColors.dialogGroup,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(LcbRadius.card),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -274,7 +274,7 @@ class _PackIconTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 10.5,
+                fontSize: LcbType.micro,
                 color: LcbColors.textSecondary,
               ),
             ),

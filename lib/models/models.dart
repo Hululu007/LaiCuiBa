@@ -1139,6 +1139,9 @@ class AppSettings {
     this.longPressRate = 2.0,
     this.subtitlePriority = 'follow',
     this.gesturePosition = 'volumeLeft',
+    this.verticalEpisodeSwitch = false,
+    this.twoFingerEpisodeSwitch = false,
+    this.twoFingerEpisodeSwitchPreferred = true,
     this.bossKey = 'Ctrl + Alt + H|104',
     this.miniWindowKey = 'P|112',
     this.preloadMaxMinutes = 5,
@@ -1236,6 +1239,18 @@ class AppSettings {
   /// 1.1.9「播放手势位置」：`volumeLeft` = 左侧音量·右侧亮度，
   /// `brightnessLeft` = 左侧亮度·右侧音量。默认与截图一致。
   final String gesturePosition;
+
+  /// 「上下滑动换集」：画面中央单指纵滑换集。
+  final bool verticalEpisodeSwitch;
+
+  /// 「双指滑动换集」：双指纵滑换集（防误触）。是生效值：只有
+  /// [verticalEpisodeSwitch] 开启时才可能为 true，关闭上下滑动换集时联动
+  /// 置回 false 并在界面上禁用。
+  final bool twoFingerEpisodeSwitch;
+
+  /// 用户对「双指滑动换集」的上次偏好：重新打开上下滑动换集时按它联动
+  /// 打开/保持关闭；关闭上下滑动换集只清生效值，不改这份偏好。
+  final bool twoFingerEpisodeSwitchPreferred;
 
   /// 1.1.9「老板键 / 摸鱼小窗快捷键」：`label|keyId` 的 [ShortcutBinding]
   /// 存储形式。默认 Ctrl + Alt + H / P，和键盘映射里的旧常量一致。
@@ -1455,6 +1470,9 @@ class AppSettings {
     double? longPressRate,
     String? subtitlePriority,
     String? gesturePosition,
+    bool? verticalEpisodeSwitch,
+    bool? twoFingerEpisodeSwitch,
+    bool? twoFingerEpisodeSwitchPreferred,
     String? bossKey,
     String? miniWindowKey,
     int? preloadMaxMinutes,
@@ -1554,6 +1572,13 @@ class AppSettings {
       longPressRate: longPressRate ?? this.longPressRate,
       subtitlePriority: subtitlePriority ?? this.subtitlePriority,
       gesturePosition: gesturePosition ?? this.gesturePosition,
+      verticalEpisodeSwitch:
+          verticalEpisodeSwitch ?? this.verticalEpisodeSwitch,
+      twoFingerEpisodeSwitch:
+          twoFingerEpisodeSwitch ?? this.twoFingerEpisodeSwitch,
+      twoFingerEpisodeSwitchPreferred:
+          twoFingerEpisodeSwitchPreferred ??
+          this.twoFingerEpisodeSwitchPreferred,
       bossKey: bossKey ?? this.bossKey,
       miniWindowKey: miniWindowKey ?? this.miniWindowKey,
       preloadMaxMinutes: preloadMaxMinutes ?? this.preloadMaxMinutes,
@@ -1656,6 +1681,9 @@ class AppSettings {
     'longPressRate': longPressRate,
     'subtitlePriority': subtitlePriority,
     'gesturePosition': gesturePosition,
+    'verticalEpisodeSwitch': verticalEpisodeSwitch,
+    'twoFingerEpisodeSwitch': twoFingerEpisodeSwitch,
+    'twoFingerEpisodeSwitchPreferred': twoFingerEpisodeSwitchPreferred,
     'bossKey': bossKey,
     'miniWindowKey': miniWindowKey,
     'preloadMaxMinutes': preloadMaxMinutes,
@@ -1754,6 +1782,15 @@ class AppSettings {
       return fallback;
     }
 
+    // 换集两开关有依赖：双指只在上下滑动换集开启时生效。旧数据没有偏好
+    // 字段，上下已开时以当时双指的实际值当偏好，避免下次误联动打开。
+    final verticalEpisode = pop('verticalEpisodeSwitch', false);
+    final twoFingerEpisode = pop('twoFingerEpisodeSwitch', false);
+    final twoFingerEpisodePreferred = pop(
+      'twoFingerEpisodeSwitchPreferred',
+      verticalEpisode ? twoFingerEpisode : true,
+    );
+
     return AppSettings(
       themeMode: pop('themeMode', 'system'),
       // 非法值（类型错 / 不在三态内）回退 auto，避免脏数据让焦点框策略失效。
@@ -1790,6 +1827,9 @@ class AppSettings {
       longPressRate: pop('longPressRate', 2.0),
       subtitlePriority: pop('subtitlePriority', 'follow'),
       gesturePosition: pop('gesturePosition', 'volumeLeft'),
+      verticalEpisodeSwitch: verticalEpisode,
+      twoFingerEpisodeSwitch: twoFingerEpisode,
+      twoFingerEpisodeSwitchPreferred: twoFingerEpisodePreferred,
       bossKey: pop('bossKey', 'Ctrl + Alt + H|104'),
       miniWindowKey: pop('miniWindowKey', 'P|112'),
       preloadMaxMinutes: pop('preloadMaxMinutes', 5),

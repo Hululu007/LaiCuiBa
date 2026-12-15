@@ -103,7 +103,7 @@ void main() {
     expect(find.byType(DetailPage), findsNothing);
   });
 
-  testWidgets('直播源拉不到列表时说明原因，不回落空态', (tester) async {
+  testWidgets('直播源拉不到列表时按原版保持空白，不回落空态', (tester) async {
     final store = await AppStore.load();
     store.liveTextStub = (url) async => (
       text: null,
@@ -128,10 +128,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('还没有资源'), findsNothing);
-    // 拉不到列表是失败，不是「这个站点没有推荐内容」：标题说加载失败，
-    // 正文给原因，用户才知道该重试而不是换站点。
-    expect(find.text('加载失败'), findsOneWidget);
-    expect(find.text('网络超时'), findsOneWidget);
+    // 拉不到列表属于源的问题：按原版不画错误块，也不回落「没有内容」空态。
+    expect(find.byType(HomeNotice), findsNothing);
+    expect(find.text('加载失败'), findsNothing);
+    expect(find.text('网络超时'), findsNothing);
     expect(find.text('这里空空如也'), findsNothing);
     expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsNothing);
   });

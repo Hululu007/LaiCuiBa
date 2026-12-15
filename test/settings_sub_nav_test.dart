@@ -423,12 +423,12 @@ void main() {
     await tester.tap(find.text('强调色'));
     await tester.pumpAndSettle();
     expect(find.text('强调色'), findsWidgets);
-    // 16 色 + 1 个带勾默认项，色点是 30×30 的圆点。
+    // 16 色 + 1 个带勾默认项；1.1.9 实测色点是 44×44 的圆点，8 列排布。
     expect(
       find.byWidgetPredicate(
         (w) =>
             w is Container &&
-            w.constraints == const BoxConstraints.tightFor(width: 30, height: 30) &&
+            w.constraints == const BoxConstraints.tightFor(width: 44, height: 44) &&
             w.decoration is BoxDecoration &&
             (w.decoration as BoxDecoration).shape == BoxShape.circle,
       ),
@@ -583,14 +583,14 @@ void main() {
     // 标题照原版 Language / 语言；七个选项是界面语言，不是资料语言。
     expect(find.text('Language / 语言'), findsOneWidget);
     // 原版 crop_language_full.png 量的就是标准 558 单选弹框：白卡圆角16、
-    // 右上24灰圆关闭、浅灰选项组、紫色勾选。直接走共享组件，不再自拼变体。
+    // 右上28灰圆关闭、浅灰选项组、紫色勾选。直接走共享组件，不再自拼变体。
     final shell = find.byKey(LcbChoiceDialog.shellKey);
     final dialog = find.byKey(LcbChoiceDialog.optionsKey);
     expect(shell, findsOneWidget);
     expect(tester.getSize(shell).width, 558);
     expect(find.byKey(LcbChoiceDialog.closeKey), findsOneWidget);
     expect(tester.getSize(find.byKey(LcbChoiceDialog.closeKey)),
-        const Size(24, 24));
+        const Size(28, 28));
     expect(dialog, findsOneWidget);
     final optionsBox = tester.widget<Container>(dialog).decoration
         as BoxDecoration;
@@ -1089,7 +1089,7 @@ void main() {
     // 电脑快捷键两行。
     expect(find.text('老板键'), findsOneWidget);
     expect(find.text('摸鱼小窗快捷键'), findsOneWidget);
-    // 「上下滑动换集」「双指滑动换集」原版是开关；未接入，保持关闭态占位。
+    // 「上下滑动换集」「双指滑动换集」是真实开关（后者依赖前者开启才可操作）。
     for (final key in [
       'lcb_row_vertical_episode_switch',
       'lcb_row_two_finger_episode_switch',
@@ -1378,7 +1378,14 @@ void main() {
     );
     final slider = find.byKey(const Key('lcb_slider_dialog_slider'));
     final box = tester.getRect(slider);
-    await tester.tapAt(Offset(box.left + box.width * 0.8, box.center.dy));
+    // CupertinoSlider 走横向拖动（原版交互），且只从圆钮命中；从 400 MB
+    // 对应的圆钮位置向右拖，把缓冲大小拉高。
+    const fraction = (400 - 50) / (1000 - 50);
+    final thumb = Offset(
+      box.left + 22 + fraction * (box.width - 44),
+      box.center.dy,
+    );
+    await tester.dragFrom(thumb, Offset(box.width * 0.3, 0));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('lcb_slider_dialog_confirm')));
     await tester.pumpAndSettle();

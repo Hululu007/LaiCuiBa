@@ -29,3 +29,29 @@ int dragBrightness(int current, double dy) {
   if (dy == 0) return current;
   return (current - dy * 0.3).round().clamp(-100, 100);
 }
+
+/// 换集手势的生效方式。双指开关优先：它打开时单指只保留播放手势（防误触）。
+enum EpisodeSwitchMode { none, singleCenter, twoFinger }
+
+EpisodeSwitchMode episodeSwitchModeFor({
+  required bool verticalEpisodeSwitch,
+  required bool twoFingerEpisodeSwitch,
+}) {
+  if (!verticalEpisodeSwitch) return EpisodeSwitchMode.none;
+  if (twoFingerEpisodeSwitch) return EpisodeSwitchMode.twoFinger;
+  return EpisodeSwitchMode.singleCenter;
+}
+
+/// 画面中央 40% 为换集区，两侧各 30% 留给音量/亮度。
+const double episodeCenterZoneRatio = 0.3;
+
+bool inEpisodeCenterZone(double localX, double width) =>
+    localX >= width * episodeCenterZoneRatio &&
+    localX <= width * (1 - episodeCenterZoneRatio);
+
+/// 一次换集滑动的触发距离。dy 为负（上滑）= 下一集，正 = 上一集。
+const double episodeSwipeThreshold = 70.0;
+
+int episodeStepFor(double accumulatedDy,
+        {double threshold = episodeSwipeThreshold}) =>
+    accumulatedDy <= -threshold ? 1 : (accumulatedDy >= threshold ? -1 : 0);

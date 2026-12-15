@@ -382,7 +382,7 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) => DecoratedBox(
         decoration: BoxDecoration(
           color: LcbColors.card,
-          borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
         ),
         child: child,
       );
@@ -412,7 +412,7 @@ class _Note extends StatelessWidget {
         child: LText(
           text,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: LcbType.body,
             height: 1.55,
             color: LcbColors.settingsQuiet,
           ),
@@ -456,7 +456,7 @@ class _BareRow extends StatelessWidget {
                   LText(
                     title,
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: LcbType.section,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
                     ),
@@ -468,7 +468,7 @@ class _BareRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: LcbType.body,
                         color: LcbColors.settingsQuiet,
                       ),
                     ),
@@ -481,7 +481,7 @@ class _BareRow extends StatelessWidget {
               LText(
                 value!,
                 style: TextStyle(
-                  fontSize: 14.5,
+                  fontSize: LcbType.title,
                   color: LcbColors.settingsQuiet,
                 ),
               ),
@@ -529,7 +529,7 @@ class _EnvSwitch extends StatelessWidget {
         height: 30,
         decoration: BoxDecoration(
           color: value ? LcbColors.primaryDim : LcbColors.switchOff,
-          borderRadius: BorderRadius.circular(15),
+          borderRadius: LcbRadius.pill(30),
         ),
         child: AnimatedAlign(
           duration: const Duration(milliseconds: 160),

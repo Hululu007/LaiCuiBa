@@ -70,7 +70,7 @@ class _LcbBadgePackImportDialogState extends State<LcbBadgePackImportDialog> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
               color: LcbColors.dialogField,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(LcbRadius.card),
             ),
             child: TextField(
               autofocus: true,
@@ -79,14 +79,14 @@ class _LcbBadgePackImportDialogState extends State<LcbBadgePackImportDialog> {
               decoration: InputDecoration(
                 hintText: '徽章包链接（.json）',
                 hintStyle: TextStyle(
-                  fontSize: 14,
+                  fontSize: LcbType.title,
                   color: LcbColors.fieldHint,
                 ),
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
               ),
-              style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+              style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
             ),
           ),
           if (_error != null)
@@ -96,7 +96,7 @@ class _LcbBadgePackImportDialogState extends State<LcbBadgePackImportDialog> {
               child: Text(
                 _error!,
                 style: const TextStyle(
-                  fontSize: 12,
+                  fontSize: LcbType.caption,
                   color: Color(0xFFD7000F),
                   height: 1.3,
                 ),
@@ -112,12 +112,12 @@ class _LcbBadgePackImportDialogState extends State<LcbBadgePackImportDialog> {
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(LcbRadius.card),
                 ),
                 textStyle: TextStyle(
                   fontFamily: buttonText?.fontFamily,
                   fontFamilyFallback: buttonText?.fontFamilyFallback,
-                  fontSize: 16,
+                  fontSize: LcbType.section,
                   fontWeight: FontWeight.w700,
                 ),
               ),

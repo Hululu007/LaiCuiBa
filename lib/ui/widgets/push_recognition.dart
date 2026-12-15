@@ -148,7 +148,7 @@ class _PushRecognitionPageState extends State<PushRecognitionPage> {
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
           decoration: BoxDecoration(
             color: LcbColors.dialogField,
-            borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+            borderRadius: BorderRadius.circular(LcbRadius.panel),
           ),
           child: TextField(
             controller: _controller,
@@ -157,7 +157,7 @@ class _PushRecognitionPageState extends State<PushRecognitionPage> {
             textAlignVertical: TextAlignVertical.top,
             decoration: InputDecoration(
               hintText: _hint,
-              hintStyle: TextStyle(fontSize: 13, color: LcbColors.inputPlaceholder),
+              hintStyle: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.inputPlaceholder),
               icon: Icon(
                 CupertinoIcons.link,
                 size: 18,
@@ -168,7 +168,7 @@ class _PushRecognitionPageState extends State<PushRecognitionPage> {
               focusedBorder: InputBorder.none,
               contentPadding: EdgeInsets.zero,
             ),
-            style: TextStyle(fontSize: 13, color: LcbColors.text),
+            style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.text),
           ),
         ),
         const _Note(_inputNote, topGap: 8),
@@ -215,7 +215,7 @@ class _PushRecognitionPageState extends State<PushRecognitionPage> {
         _Card(
           child: _Row(
             icon: Icons.notification_important,
-            color: const Color(0xFFFF9500),
+            color: LcbColors.sysOrange,
             title: _autoClipboardTitle,
             subtitle: _autoClipboardSubtitle,
             toggle: autoClipboard,
@@ -242,15 +242,15 @@ class _ActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
         color: filled ? LcbColors.primaryDim : const Color(0xFFF1EFF7),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(LcbRadius.control),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(LcbRadius.control),
           child: Center(
             child: LText(
               label,
               style: TextStyle(
-                fontSize: 15,
+                fontSize: LcbType.subtitle,
                 fontWeight: FontWeight.w600,
                 color: filled ? Colors.white : LcbColors.primary,
               ),
@@ -271,7 +271,7 @@ class _GroupLabel extends StatelessWidget {
         child: LText(
           text,
           style: TextStyle(
-            fontSize: 13,
+            fontSize: LcbType.bodyLarge,
             color: LcbColors.settingsQuiet,
           ),
         ),
@@ -288,7 +288,7 @@ class _Card extends StatelessWidget {
         margin: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
           color: LcbColors.card,
-          borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
         ),
         child: child,
       );
@@ -306,7 +306,7 @@ class _Note extends StatelessWidget {
         child: LText(
           text,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: LcbType.body,
             height: 1.55,
             color: LcbColors.settingsQuiet,
           ),
@@ -363,7 +363,7 @@ class _Row extends StatelessWidget {
                     LText(
                       title,
                       style: TextStyle(
-                        fontSize: 16,
+                        fontSize: LcbType.section,
                         fontWeight: FontWeight.w600,
                         color: LcbColors.text,
                       ),
@@ -375,7 +375,7 @@ class _Row extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: LcbType.body,
                           color: LcbColors.settingsQuiet,
                         ),
                       ),
@@ -388,7 +388,7 @@ class _Row extends StatelessWidget {
                 LText(
                   value!,
                   style: TextStyle(
-                    fontSize: 14.5,
+                    fontSize: LcbType.title,
                     color: LcbColors.settingsQuiet,
                   ),
                 ),
@@ -434,7 +434,7 @@ class _Switch extends StatelessWidget {
         height: 30,
         decoration: BoxDecoration(
           color: value ? LcbColors.primaryDim : LcbColors.switchOff,
-          borderRadius: BorderRadius.circular(15),
+          borderRadius: LcbRadius.pill(30),
         ),
         child: AnimatedAlign(
           duration: const Duration(milliseconds: 160),

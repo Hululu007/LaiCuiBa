@@ -29,7 +29,7 @@ class RatePanel extends StatelessWidget {
                   ? '${value.toInt()}x'
                   : '${value.toStringAsFixed(2)}x',
               style: const TextStyle(
-                fontSize: 24,
+                fontSize: LcbType.hero,
                 fontWeight: FontWeight.w700,
                 color: Colors.white,
               ),
@@ -69,4 +69,4 @@ class RatePanel extends StatelessWidget {
   }
 }
 
-TextStyle get _tick => TextStyle(fontSize: 10.5, color: LcbColors.quietLabel);
+TextStyle get _tick => TextStyle(fontSize: LcbType.micro, color: LcbColors.quietLabel);

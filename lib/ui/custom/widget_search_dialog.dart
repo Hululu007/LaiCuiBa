@@ -64,7 +64,7 @@ class _WidgetSearchDialogState extends State<WidgetSearchDialog> {
     final label = '${param['label'] ?? param['title'] ?? name}';
     final input = InputDecoration(
       hintText: label,
-      hintStyle: TextStyle(fontSize: 13, color: LcbColors.fieldHint),
+      hintStyle: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.fieldHint),
       border: InputBorder.none,
       isDense: true,
       contentPadding: EdgeInsets.zero,
@@ -74,7 +74,7 @@ class _WidgetSearchDialogState extends State<WidgetSearchDialog> {
         height: 44,
         child: Row(
           children: [
-            Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
+            Expanded(child: Text(label, style: const TextStyle(fontSize: LcbType.bodyLarge))),
             Switch(
               value: _values[name] == true,
               onChanged: (value) => setState(() => _values[name] = value),
@@ -91,7 +91,7 @@ class _WidgetSearchDialogState extends State<WidgetSearchDialog> {
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
           color: LcbColors.dialogField,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(LcbRadius.card),
         ),
         child: DropdownButton<String>(
           value: '${_values[name] ?? ''}',
@@ -104,7 +104,7 @@ class _WidgetSearchDialogState extends State<WidgetSearchDialog> {
                 value: '${option is Map ? option['value'] : option}',
                 child: Text(
                   '${option is Map ? option['title'] ?? option['value'] : option}',
-                  style: const TextStyle(fontSize: 13),
+                  style: const TextStyle(fontSize: LcbType.bodyLarge),
                 ),
               ),
           ],
@@ -118,14 +118,14 @@ class _WidgetSearchDialogState extends State<WidgetSearchDialog> {
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
         color: LcbColors.dialogField,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(LcbRadius.card),
       ),
       child: TextField(
         controller: _controllers[name],
         keyboardType:
             type == 'number' ? TextInputType.number : TextInputType.text,
         decoration: input,
-        style: TextStyle(fontSize: 13, color: LcbColors.dialogTitle),
+        style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.dialogTitle),
         onChanged: (value) => setState(() => _values[name] = value),
       ),
     );
@@ -172,7 +172,7 @@ class _WidgetSearchDialogState extends State<WidgetSearchDialog> {
 padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
                 '这个数据源没有可填写的搜索参数',
-                style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
+                style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.textSecondary),
               ),
             ),
           for (final param in visible) ...[
@@ -189,12 +189,12 @@ padding: const EdgeInsets.symmetric(vertical: 8),
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(LcbRadius.card),
                 ),
                 textStyle: TextStyle(
                   fontFamily: buttonText?.fontFamily,
                   fontFamilyFallback: buttonText?.fontFamilyFallback,
-                  fontSize: 16,
+                  fontSize: LcbType.section,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -209,12 +209,12 @@ padding: const EdgeInsets.symmetric(vertical: 8),
             if (_answer!.failed)
               Text(
                 _answer!.error ?? '',
-                style: TextStyle(fontSize: 13, color: LcbColors.sysRed),
+                style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.sysRed),
               )
             else if (_answer!.items.isEmpty)
               Text(
                 '没有找到相关内容',
-                style: TextStyle(fontSize: 13, color: LcbColors.textSecondary),
+                style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.textSecondary),
               )
             else
               // 外壳是透明 Dialog + 白 Container，ListTile 需要自己的
@@ -232,7 +232,7 @@ padding: const EdgeInsets.symmetric(vertical: 8),
                         dense: true,
                         title: Text(
                           item.title,
-                          style: const TextStyle(fontSize: 13.5),
+                          style: const TextStyle(fontSize: LcbType.bodyLarge),
                         ),
                         subtitle: item.subtitle == null
                             ? null
@@ -240,7 +240,7 @@ padding: const EdgeInsets.symmetric(vertical: 8),
                                 item.subtitle!,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 11.5),
+                                style: const TextStyle(fontSize: LcbType.label),
                               ),
                         onTap: () {
                           Navigator.of(context).pop();

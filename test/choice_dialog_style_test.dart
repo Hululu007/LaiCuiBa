@@ -41,9 +41,9 @@ void main() {
     final divider = find.byKey(LcbChoiceDialog.dividerKey(0));
 
     expect(shell, findsOneWidget);
-    expect(tester.getSize(shell), const Size(558, 191));
+    expect(tester.getSize(shell), const Size(558, 195));
     expect(tester.getSize(options), const Size(526, 98));
-    expect(tester.getSize(close), const Size(24, 24));
+    expect(tester.getSize(close), const Size(28, 28));
     expect(tester.getSize(divider), const Size(526, 1));
 
     final optionsBox = tester.widget<Container>(options).decoration

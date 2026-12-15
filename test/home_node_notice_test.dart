@@ -50,6 +50,31 @@ void main() {
     expect(installed, 1);
   });
 
+  testWidgets('手机宽度下错误卡片使用页面边距且内边距收窄', (tester) async {
+    tester.view.physicalSize = const Size(411, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: HomeNotice(
+            icon: CupertinoIcons.exclamationmark_triangle,
+            title: '猫源还不能工作',
+            subtitle: nodeUnsupportedNotice,
+          ),
+        ),
+      ),
+    );
+
+    final card = tester.getRect(find.byKey(const ValueKey('home-notice-card')));
+    expect(card.left, 16);
+    expect(card.right, 411 - 16);
+    final title = tester.getRect(find.text('猫源还不能工作'));
+    expect(title.left, greaterThan(card.left + 20));
+  });
+
   testWidgets('架构不支持：只如实说明，不给安装路径和按钮', (tester) async {
     var installed = 0;
     await tester.pumpWidget(
@@ -68,7 +93,7 @@ void main() {
 
     expect(find.text('猫源还不能工作'), findsOneWidget);
     expect(
-      find.text('这台设备的架构没有对应的 Node.js 运行环境！'),
+      find.text('这台设备的架构暂不支持 Node.js 运行环境！'),
       findsOneWidget,
     );
     expect(find.text('去安装 Node.js'), findsNothing);

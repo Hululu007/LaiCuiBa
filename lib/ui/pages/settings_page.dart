@@ -245,20 +245,80 @@ class _SettingsPageState extends State<SettingsPage> {
   void _onSearchPick(SettingsSearchEntry entry) {
     if (entry.subPage.isEmpty) {
       _back();
-      return;
+    } else {
+      // Results carry the exact owning sub id. Pop the search sub-page first
+      // so the back stack stays coherent, then open the target.
+      if (_parents.isNotEmpty && _parents.last == _searchSub) {
+        _parents.removeLast();
+      }
+      _open(entry.subPage);
     }
-    // Results carry the exact owning sub id. Pop the search sub-page first so
-    // the back stack stays coherent, then open the target.
-    if (_parents.isNotEmpty && _parents.last == _searchSub) {
-      _parents.removeLast();
+    // Root entries open their sub-page at the top; sub-page entries scroll the
+    // owning row into view after the list has been rebuilt.
+    if (!entry.fromRoot || entry.subPage.isEmpty) _revealSearchTarget(entry);
+  }
+
+  /// 1.1.9：点搜索结果不是只打开所在子页，还要滚到并停在那一行，停稳后
+  /// 让那一行高亮闪一下，提示用户匹配的是哪一项。
+  void _revealSearchTarget(SettingsSearchEntry entry) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final target = _findSettingRowContext(entry);
+      if (target == null) return;
+      final row = target is StatefulElement && target.state is _RowState
+          ? target.state as _RowState
+          : null;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0.3,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      ).then((_) {
+        if (row != null && row.mounted) row.flashReveal();
+      });
+    });
+  }
+
+  BuildContext? _findSettingRowContext(SettingsSearchEntry entry) {
+    BuildContext? found;
+    void visit(Element element) {
+      if (found != null) return;
+      final widget = element.widget;
+      if (widget is _Row &&
+          widget.title == entry.title &&
+          (entry.subtitle == null || widget.subtitle == entry.subtitle)) {
+        found = element;
+        return;
+      }
+      element.visitChildElements(visit);
     }
-    _open(entry.subPage);
+
+    (context as Element).visitChildElements(visit);
+    return found;
   }
 
   /// Build the searchable index from the very same row builders the settings
   /// page renders, so a row can never appear in settings but be missing from
   /// search (or the other way round). Each `_GroupLabel` sets the breadcrumb's
   /// last segment; each `_Row` becomes one entry pointing at its owning sub.
+  /// Root rows whose title opens a real sub-page. The search index stores the
+  /// owning sub-page so a tap jumps there instead of merely closing search.
+  static const _rootSearchTargets = {
+    '外观': '外观',
+    '首页与导航': '首页与导航',
+    '组件': '组件',
+    '搜索与输入': '搜索与输入',
+    '播放': '播放',
+    '媒体徽章': '媒体徽章',
+    '账号管理': '账号管理',
+    'AI 大模型': 'AI 大模型',
+    'TV友好功能': 'TV友好功能',
+    '推送识别': '推送识别',
+    '第三方环境插件配置': lcbThirdPartyEnvSub,
+    '数据与存储': '数据与存储',
+    '用户协议': '用户协议',
+  };
+
   List<SettingsSearchEntry> _buildSearchIndex(AppStore store) {
     final result = <SettingsSearchEntry>[];
 
@@ -272,8 +332,11 @@ class _SettingsPageState extends State<SettingsPage> {
               SettingsSearchEntry(
                 title: child.title,
                 subtitle: child.subtitle,
-                path: sub.isEmpty ? '设置·$group' : '设置·$sub·$group',
-                subPage: sub,
+                path: sub.isEmpty ? '设置 › $group' : '设置 › $sub › $group',
+                subPage: sub.isEmpty
+                    ? (_rootSearchTargets[child.title] ?? '')
+                    : sub,
+                fromRoot: sub.isEmpty,
               ),
             );
           }
@@ -556,14 +619,14 @@ class _SettingsPageState extends State<SettingsPage> {
       child: ListenableBuilder(
         listenable: store,
         builder: (context, _) {
+          final sub = _sub != null;
+          // 1.1.9：根页左右各 40，子页收窄到 16 让卡片铺满（见 LcbMetrics）。
+          final gutter = sub
+              ? LcbMetrics.settingsSubGutter
+              : LcbMetrics.settingsPaddingFor(width);
           if (_sub == _searchSub) {
             return Padding(
-              padding: EdgeInsets.fromLTRB(
-                LcbMetrics.settingsPaddingFor(width),
-                17,
-                LcbMetrics.settingsPaddingRightFor(width),
-                0,
-              ),
+              padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 0),
               child: SettingsSearchView(
                 entries: _buildSearchIndex(store),
                 onPick: _onSearchPick,
@@ -575,13 +638,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 .copyWith(scrollbars: true),
             child: ListView(
               padding: EdgeInsets.fromLTRB(
-                LcbMetrics.settingsPaddingFor(width),
-                // Sub-pages use the same 17px top inset as the home page and the
-                // 「查看全部」grid, so the first card sits the same distance below
-                // the header on every page. The root keeps its smaller inset
-                // because its first child is the 通用 group label.
-                _sub != null ? 17 : 8,
-                LcbMetrics.settingsPaddingRightFor(width),
+                gutter,
+                // 子页顶距 8 与 1.1.9 实测一致；根页首项是分组标签，保留 8。
+                sub ? LcbMetrics.settingsSubTopGap : 8,
+                gutter,
                 40,
               ),
               children: _sub != null ? _subRows(_sub!, store) : _rootRows(store),
@@ -1011,7 +1071,7 @@ class _SettingsPageState extends State<SettingsPage> {
       DecoratedBox(
         decoration: BoxDecoration(
           color: LcbColors.card,
-          borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
         ),
         child: ReorderableListView.builder(
           shrinkWrap: true,
@@ -1561,7 +1621,7 @@ padding: const EdgeInsets.only(top: 168),
                 LText(
                   '还没有下载',
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: LcbType.section,
                     fontWeight: FontWeight.w600,
                     color: LcbColors.text,
                   ),
@@ -1570,7 +1630,7 @@ padding: const EdgeInsets.only(top: 168),
                 LText(
                   '在影视详情页点「下载」，逐集复制播放地址，交给自己的下载工具',
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: LcbType.body,
                     color: LcbColors.settingsQuiet,
                   ),
                 ),
@@ -2190,7 +2250,7 @@ padding: const EdgeInsets.only(top: 168),
           children: [
             const SizedBox(height: LcbDialogShell.titleGap),
             ClipRRect(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(LcbRadius.sheet),
               child: Container(
                 key: const ValueKey('home-layout-dialog-group'),
                 color: LcbColors.dialogGroup,
@@ -2217,7 +2277,7 @@ padding: const EdgeInsets.only(top: 168),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 14,
+                                          fontSize: LcbType.title,
                                           fontWeight: FontWeight.w600,
                                           color: LcbColors.dialogTitle,
                                         ),
@@ -2229,7 +2289,7 @@ padding: const EdgeInsets.only(top: 168),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 12,
+                                          fontSize: LcbType.caption,
                                           height: 1.3,
                                           color: LcbColors.quietLabel,
                                         ),
@@ -2335,7 +2395,7 @@ padding: const EdgeInsets.only(top: 168),
               decoration: BoxDecoration(
                 color: LcbColors.card,
                 borderRadius:
-                    BorderRadius.circular(LcbMetrics.settingsCardRadius),
+                    BorderRadius.circular(LcbRadius.panel),
               ),
               child: _Row(
                 icon: entryIcons[id] ?? CupertinoIcons.square_grid_2x2,
@@ -2861,6 +2921,30 @@ padding: const EdgeInsets.only(top: 168),
     await store.updateSettings(store.settings.copyWith(gesturePosition: picked));
   }
 
+  /// 「上下滑动换集」：打开时按用户上次对双指的上次偏好联动（默认打开）；
+  /// 关闭时联动关闭双指，双指行随之禁用，但保留用户偏好，下次打开时沿用。
+  void _toggleVerticalEpisodeSwitch(AppStore store, bool value) {
+    final s = store.settings;
+    store.updateSettings(
+      s.copyWith(
+        verticalEpisodeSwitch: value,
+        twoFingerEpisodeSwitch: value ? s.twoFingerEpisodeSwitchPreferred : false,
+      ),
+    );
+  }
+
+  /// 「双指滑动换集」：只能在上下滑动换集开启时操作；手动切换同时记下
+  /// 偏好，决定下次打开上下滑动换集时是否联动打开它。
+  void _toggleTwoFingerEpisodeSwitch(AppStore store, bool value) {
+    if (!store.settings.verticalEpisodeSwitch) return;
+    store.updateSettings(
+      store.settings.copyWith(
+        twoFingerEpisodeSwitch: value,
+        twoFingerEpisodeSwitchPreferred: value,
+      ),
+    );
+  }
+
   /// 1.1.9「播放」主界面（三张原版截图逐行对齐）：播放内核 / 播放设置 /
   /// 电脑快捷键。凡本版有真实设置或能力的行接真值；尚未接入的按原版摆出
   /// 设置项并给诚实说明；我们自己的真功能行收进末尾「更多」，不丢入口。
@@ -2987,7 +3071,6 @@ padding: const EdgeInsets.only(top: 168),
                   : '左侧音量 · 右侧亮度',
               onTap: () => _pickGesturePosition(store),
             ),
-            // 原版这两项是开关；换集手势尚未接入，保持关闭态占位、点击只提示。
             _Row(
               key: const Key('lcb_row_vertical_episode_switch'),
               icon: CupertinoIcons.arrow_up_arrow_down,
@@ -2995,8 +3078,8 @@ padding: const EdgeInsets.only(top: 168),
               title: '上下滑动换集',
               subtitle: '画面中央上滑下一集、下滑上一集',
               toggle: true,
-              toggleValue: false,
-              onToggle: (_) => _toast('上下滑动换集尚未接入'),
+              toggleValue: store.settings.verticalEpisodeSwitch,
+              onToggle: (v) => _toggleVerticalEpisodeSwitch(store, v),
             ),
             _Row(
               key: const Key('lcb_row_two_finger_episode_switch'),
@@ -3005,8 +3088,10 @@ padding: const EdgeInsets.only(top: 168),
               title: '双指滑动换集',
               subtitle: '防止误触，开启后单指只保留播放手势',
               toggle: true,
-              toggleValue: false,
-              onToggle: (_) => _toast('双指滑动换集尚未接入'),
+              enabled: store.settings.verticalEpisodeSwitch,
+              toggleValue: store.settings.verticalEpisodeSwitch &&
+                  store.settings.twoFingerEpisodeSwitch,
+              onToggle: (v) => _toggleTwoFingerEpisodeSwitch(store, v),
             ),
             _Row(
               icon: CupertinoIcons.chat_bubble_2,
@@ -3585,26 +3670,35 @@ padding: const EdgeInsets.only(top: 168),
       barrierColor: const Color(0x78000000),
       builder: (ctx) => LcbDialogShell(
         title: '强调色',
-        width: 320,
+        // 1.1.9 实测：白卡与其它弹框同宽 558，8 列 44px 色点、间距 16，
+        // 居中排布（左右各余 47）；底距 28 让第三行单个色点不贴底。
+        // 内容锁 464 = 8×44 + 7×16，否则 526 的内宽刚好塞得下 9 个。
+        width: 558,
+        bottomPadding: 28,
         child: Padding(
-          padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
-          child: Wrap(
-            spacing: 14,
-            runSpacing: 14,
-            children: [
-              for (final color in _accentPalette)
-                _accentSwatch(
-                  argb: color.toARGB32(),
-                  selected: current == color.toARGB32(),
-                  onTap: () => Navigator.of(ctx).pop(color.toARGB32()),
-                ),
-              _accentSwatch(
-                argb: 0,
-                selected: current == 0,
-                onTap: () => Navigator.of(ctx).pop(0),
-                builtin: true,
+          padding: const EdgeInsets.only(top: 20),
+          child: Center(
+            child: SizedBox(
+              width: 464,
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 16,
+                children: [
+                  for (final color in _accentPalette)
+                    _accentSwatch(
+                      argb: color.toARGB32(),
+                      selected: current == color.toARGB32(),
+                      onTap: () => Navigator.of(ctx).pop(color.toARGB32()),
+                    ),
+                  _accentSwatch(
+                    argb: 0,
+                    selected: current == 0,
+                    onTap: () => Navigator.of(ctx).pop(0),
+                    builtin: true,
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -3625,24 +3719,25 @@ padding: const EdgeInsets.only(top: 168),
     required VoidCallback onTap,
     bool builtin = false,
   }) {
-    final color = builtin ? LcbColors.primaryBuiltin : Color(argb);
+    // 默认项是品牌淡紫 #9186C2（primaryDim），不是按钮用的 #7B68EE。
+    final color = builtin ? LcbColors.primaryDimBuiltin : Color(argb);
     return Semantics(
       label: builtin ? '默认强调色' : '强调色选项',
       child: ClickGestureDetector(
         onTap: onTap,
         child: Container(
           key: accentSwatchKey(argb),
-          width: 30,
-          height: 30,
+          width: 44,
+          height: 44,
           decoration: BoxDecoration(
             color: color,
             shape: BoxShape.circle,
             border: selected
-                ? Border.all(color: Colors.black, width: 2)
+                ? Border.all(color: LcbColors.dialogTitle, width: 3)
                 : null,
           ),
           child: selected
-              ? const Icon(Icons.check, size: 18, color: Colors.white)
+              ? const Icon(Icons.check, size: 20, color: Colors.white)
               : null,
         ),
       ),
@@ -3858,7 +3953,7 @@ class _BadgePreviewCard extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
         decoration: BoxDecoration(
           color: LcbColors.dialogGroup,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -3866,7 +3961,7 @@ class _BadgePreviewCard extends StatelessWidget {
             Text(
               title,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: LcbType.section,
                 fontWeight: FontWeight.w600,
                 color: LcbColors.dialogTitle,
               ),
@@ -3876,7 +3971,7 @@ class _BadgePreviewCard extends StatelessWidget {
             Text(
               subtitle,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: LcbType.caption,
                 color: LcbColors.subtleLabel,
               ),
             ),
@@ -3924,7 +4019,7 @@ class _Note extends StatelessWidget {
         child: LText(
           text,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: LcbType.body,
             height: 1.55,
             color: LcbColors.settingsQuiet,
           ),
@@ -4000,7 +4095,7 @@ class _BgSliderState extends State<_BgSlider> {
                 ? '模糊 ${_value.round()}'
                 : '遮挡 ${(_value * 100).round()}%',
             style: TextStyle(
-              fontSize: 13,
+              fontSize: LcbType.bodyLarge,
               fontWeight: FontWeight.w600,
               color: LcbColors.text,
             ),
@@ -4047,7 +4142,7 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
           Center(
             child: Text(
               '永和九年，岁在癸丑。The quick brown fox 0123456789',
-              style: TextStyle(fontSize: 15 * _scale, color: LcbColors.text),
+              style: TextStyle(fontSize: LcbType.subtitle * _scale, color: LcbColors.text),
             ),
           ),
           const SizedBox(height: 10),
@@ -4055,7 +4150,7 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
             children: [
               Text(
                 'A',
-                style: TextStyle(fontSize: 11, color: LcbColors.settingsQuiet),
+                style: TextStyle(fontSize: LcbType.labelSmall, color: LcbColors.settingsQuiet),
               ),
               Expanded(
                 child: Slider(
@@ -4068,7 +4163,7 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
               ),
               Text(
                 'A',
-                style: TextStyle(fontSize: 19, color: LcbColors.settingsQuiet),
+                style: TextStyle(fontSize: LcbType.heading, color: LcbColors.settingsQuiet),
               ),
             ],
           ),
@@ -4076,7 +4171,7 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
           Text(
             '当前 ${(_scale * 100).round()}%',
             style: TextStyle(
-              fontSize: 14,
+              fontSize: LcbType.title,
               fontWeight: FontWeight.w600,
               color: LcbColors.text,
             ),
@@ -4102,7 +4197,7 @@ class _GroupLabel extends StatelessWidget {
       child: LText(
         text,
         style: TextStyle(
-          fontSize: 13,
+          fontSize: LcbType.bodyLarge,
           fontWeight: FontWeight.w600,
           color: LcbColors.settingsQuiet,
         ),
@@ -4123,7 +4218,7 @@ class _Card extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: LcbColors.card,
-        borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+        borderRadius: BorderRadius.circular(LcbRadius.panel),
       ),
       child: child,
     );
@@ -4141,7 +4236,7 @@ class _Group extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: LcbColors.card,
-        borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+        borderRadius: BorderRadius.circular(LcbRadius.panel),
       ),
       child: Column(
         children: [
@@ -4183,6 +4278,7 @@ class _Row extends StatefulWidget {
     this.toggle,
     this.toggleValue,
     this.onToggle,
+    this.enabled = true,
     this.onTap,
     this.onLongPress,
     this.plainIcon = false,
@@ -4229,6 +4325,10 @@ class _Row extends StatefulWidget {
   /// Callback for a controlled switch, receives the new (flipped) value.
   final ValueChanged<bool>? onToggle;
 
+  /// 依赖项未满足时禁用交互（不响应点击/长按），禁用样式只画在开关上，
+  /// 行内文字和图标保持正常；开关值由调用方固定为关。
+  final bool enabled;
+
   final VoidCallback? onTap;
 
   /// 少数行（自定义字体）沿用原版的长按删除语义。
@@ -4247,9 +4347,51 @@ class _Row extends StatefulWidget {
   State<_Row> createState() => _RowState();
 }
 
-class _RowState extends State<_Row> {
+class _RowState extends State<_Row> with SingleTickerProviderStateMixin {
   bool _hover = false;
   bool get _isOn => widget.toggleValue ?? false;
+
+  /// 搜索跳转定位后的高亮闪烁：淡入 → 停留 → 淡出，颜色取主题强调色。
+  late final AnimationController _revealController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  );
+  late final Animation<double> _reveal = TweenSequence<double>([
+    TweenSequenceItem(
+      tween: Tween(
+        begin: 0.0,
+        end: 1.0,
+      ).chain(CurveTween(curve: Curves.easeOut)),
+      weight: 15,
+    ),
+    TweenSequenceItem(tween: ConstantTween(1.0), weight: 45),
+    TweenSequenceItem(
+      tween: Tween(
+        begin: 1.0,
+        end: 0.0,
+      ).chain(CurveTween(curve: Curves.easeInOut)),
+      weight: 40,
+    ),
+  ]).animate(_revealController);
+
+  void flashReveal() => _revealController.forward(from: 0);
+
+  Color? _rowFill() {
+    final reveal = _reveal.value;
+    if (reveal > 0) {
+      return Color.alphaBlend(
+        LcbColors.primaryDim.withValues(alpha: 0.24 * reveal),
+        LcbColors.card,
+      );
+    }
+    return _hover ? Colors.black.withValues(alpha: 0.025) : null;
+  }
+
+  @override
+  void dispose() {
+    _revealController.dispose();
+    super.dispose();
+  }
 
   void _handleTap() {
     if (widget.toggle != null) {
@@ -4262,32 +4404,37 @@ class _RowState extends State<_Row> {
   @override
   Widget build(BuildContext context) {
     final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
+    final interactive = widget.enabled && !widget.readOnly;
     return MouseRegion(
       cursor:
-          widget.readOnly ? SystemMouseCursors.basic : SystemMouseCursors.click,
-      onEnter: widget.readOnly ? null : (_) => setState(() => _hover = true),
-      onExit: widget.readOnly ? null : (_) => setState(() => _hover = false),
+          interactive ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: interactive ? (_) => setState(() => _hover = true) : null,
+      onExit: interactive ? (_) => setState(() => _hover = false) : null,
       child: ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: widget.readOnly ? null : _handleTap,
-        onLongPress: widget.readOnly ? null : widget.onLongPress,
-        child: Container(
-          // Wrapped subtitles need room to grow; fixed-height rows keep the
-          // original spec so this never nudges the rest of Settings.
-          height: widget.subtitleMaxLines == 1
-              ? (widget.subtitle != null
-                  ? LcbMetrics.settingsRowHeight
-                  : LcbMetrics.settingsRowCompactHeight)
-              : null,
-          constraints: widget.subtitleMaxLines == 1
-              ? null
-              : const BoxConstraints(
-                  minHeight: LcbMetrics.settingsRowHeight,
-                ),
-          padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 16),
-          decoration: BoxDecoration(
-            color: _hover ? Colors.black.withValues(alpha: 0.025) : null,
-            borderRadius: BorderRadius.circular(LcbMetrics.settingsCardRadius),
+        onTap: interactive ? _handleTap : null,
+        onLongPress: interactive ? widget.onLongPress : null,
+        child: AnimatedBuilder(
+          animation: _reveal,
+          builder: (context, child) => Container(
+            // Wrapped subtitles need room to grow; fixed-height rows keep the
+            // original spec so this never nudges the rest of Settings.
+            height: widget.subtitleMaxLines == 1
+                ? (widget.subtitle != null
+                    ? LcbMetrics.settingsRowHeight
+                    : LcbMetrics.settingsRowCompactHeight)
+                : null,
+            constraints: widget.subtitleMaxLines == 1
+                ? null
+                : const BoxConstraints(
+                    minHeight: LcbMetrics.settingsRowHeight,
+                  ),
+            padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 16),
+            decoration: BoxDecoration(
+              color: _rowFill(),
+              borderRadius: BorderRadius.circular(LcbRadius.panel),
+            ),
+            child: child,
           ),
           child: Row(
             children: [
@@ -4313,7 +4460,7 @@ class _RowState extends State<_Row> {
                       child: LText(
                         widget.title,
                         style: TextStyle(
-                          fontSize: 16,
+                          fontSize: LcbType.section,
                           fontWeight: FontWeight.w600,
                           color: LcbColors.text,
                         ),
@@ -4328,7 +4475,7 @@ class _RowState extends State<_Row> {
                             ? null
                             : TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: LcbType.body,
                           color: LcbColors.settingsQuiet,
                         ),
                       ),
@@ -4376,7 +4523,7 @@ class _RowState extends State<_Row> {
               if (widget.toggle != null)
                 Padding(
                   padding: const EdgeInsets.only(left: 12),
-                  child: _Switch(value: _isOn),
+                  child: _Switch(value: _isOn, enabled: widget.enabled),
                 ),
               // 「我的界面」三行的尾部是真正可拖的手柄（ReorderableDragStartListener）。
               if (widget.trailingWidget != null) widget.trailingWidget!
@@ -4458,7 +4605,7 @@ class _VersionFooter extends StatelessWidget {
               child: Text(
                 '${LcbAppInfo.name} ${LcbAppInfo.version}（${LcbAppInfo.build}）',
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: LcbType.caption,
                   color: LcbColors.primary,
                 ),
               ),
@@ -4473,20 +4620,23 @@ class _VersionFooter extends StatelessWidget {
 /// iOS-style switch: 50x30 track, 26px thumb, #E2E2E2 when off and the theme's
 /// muted violet when on (both sampled from the original).
 class _Switch extends StatelessWidget {
-  const _Switch({required this.value});
+  const _Switch({required this.value, this.enabled = true});
 
   final bool value;
 
+  /// 禁用时只把开关变淡，行本身不整体变淡。
+  final bool enabled;
+
   @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
+    final track = AnimatedContainer(
       duration: const Duration(milliseconds: 160),
       curve: Curves.easeOut,
       width: 50,
       height: 30,
       decoration: BoxDecoration(
         color: value ? LcbColors.primaryDim : LcbColors.switchOff,
-        borderRadius: BorderRadius.circular(15),
+        borderRadius: LcbRadius.pill(30),
       ),
       child: AnimatedAlign(
         duration: const Duration(milliseconds: 160),
@@ -4512,6 +4662,7 @@ class _Switch extends StatelessWidget {
         ),
       ),
     );
+    return enabled ? track : Opacity(opacity: 0.45, child: track);
   }
 }
 
@@ -4559,7 +4710,7 @@ class _DanmakuSourceEmptyState extends StatelessWidget {
             LText(
               '还没有弹幕源',
               style: TextStyle(
-                fontSize: 16,
+                fontSize: LcbType.section,
                 fontWeight: FontWeight.w600,
                 color: LcbColors.text,
               ),
@@ -4574,7 +4725,7 @@ class _DanmakuSourceEmptyState extends StatelessWidget {
                   '可以填自己部署的 LogVar 弹幕 API 地址、弹弹play 开放平台的应用凭证，或者下载一个弹幕插件直接在本机运行。播放时会按片名和集数自动匹配弹幕。',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: LcbType.body,
                     height: 1.5,
                     color: LcbColors.settingsQuiet,
                   ),
@@ -4593,12 +4744,12 @@ class _DanmakuSourceEmptyState extends StatelessWidget {
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(horizontal: 32),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(LcbRadius.card),
                   ),
                 ),
                 child: const LText(
                   '添加弹幕源',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: LcbType.title, fontWeight: FontWeight.w600),
                 ),
               ),
             ),
@@ -4801,12 +4952,12 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: _busy ? LcbColors.primaryContainer : LcbColors.primary,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(LcbRadius.control),
               ),
               child: LText(
                 _busy ? '导出中…' : '导出备份',
                 style: const TextStyle(
-                  fontSize: 15,
+                  fontSize: LcbType.subtitle,
                   fontWeight: FontWeight.w600,
                   color: Colors.white,
                 ),
@@ -4820,7 +4971,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: LText(
               _error!,
-              style: TextStyle(fontSize: 12.5, color: LcbColors.sysRed),
+              style: TextStyle(fontSize: LcbType.body, color: LcbColors.sysRed),
             ),
           ),
         ],
@@ -4939,7 +5090,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
                 Expanded(
                   child: LText(
                     allIncluded ? '去掉全部' : '全部保留',
-                    style: TextStyle(fontSize: 14, color: LcbColors.text),
+                    style: TextStyle(fontSize: LcbType.title, color: LcbColors.text),
                   ),
                 ),
                 Icon(
@@ -5003,7 +5154,7 @@ class _BackupCategoryRow extends StatelessWidget {
                       LText(
                         title,
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: LcbType.subtitle,
                           fontWeight: FontWeight.w600,
                           color: LcbColors.text,
                         ),
@@ -5012,7 +5163,7 @@ class _BackupCategoryRow extends StatelessWidget {
                       LText(
                         subtitle,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: LcbType.label,
                           color: LcbColors.settingsQuiet,
                         ),
                       ),
@@ -5091,7 +5242,7 @@ class _BackupItemRow extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: LcbType.title,
                           fontWeight: FontWeight.w500,
                           color: LcbColors.text,
                         ),
@@ -5102,7 +5253,7 @@ class _BackupItemRow extends StatelessWidget {
                             ? item.sizeLabel
                             : '${item.sizeLabel} · ${item.detail}',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: LcbType.label,
                           color: LcbColors.settingsQuiet,
                         ),
                       ),
@@ -5272,7 +5423,7 @@ class _IconPacksSectionState extends State<_IconPacksSection> {
 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 18),
             child: LText(
               '还没有图标包',
-              style: TextStyle(fontSize: 14, color: LcbColors.settingsQuiet),
+              style: TextStyle(fontSize: LcbType.title, color: LcbColors.settingsQuiet),
             ),
           ),
         for (final pack in _packs) ...[
@@ -5300,7 +5451,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 18),
             child: LText(
               _message!,
               key: const ValueKey('icon-pack-message'),
-              style: TextStyle(fontSize: 13, color: LcbColors.sysBlue),
+              style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.sysBlue),
             ),
           ),
       ],
@@ -5339,7 +5490,7 @@ class _IconPackUrlDialogState extends State<_IconPackUrlDialog> {
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
                 color: LcbColors.dialogField,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(LcbRadius.card),
               ),
               child: TextField(
                 controller: _controller,
@@ -5347,7 +5498,7 @@ class _IconPackUrlDialogState extends State<_IconPackUrlDialog> {
                 maxLines: 1,
                 decoration: InputDecoration(
                   hintText: 'https://.../icons.json',
-                  hintStyle: TextStyle(fontSize: 14, color: LcbColors.fieldHint),
+                  hintStyle: TextStyle(fontSize: LcbType.title, color: LcbColors.fieldHint),
                   prefixIcon: Icon(
                     Icons.link,
                     size: 17,
@@ -5357,7 +5508,7 @@ class _IconPackUrlDialogState extends State<_IconPackUrlDialog> {
                   isDense: true,
                   contentPadding: EdgeInsets.zero,
                 ),
-                style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+                style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
               ),
             ),
             const SizedBox(height: 16),
@@ -5427,7 +5578,7 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
               color: LcbColors.dialogField,
-              borderRadius: BorderRadius.circular(13),
+              borderRadius: BorderRadius.circular(LcbRadius.field),
             ),
             child: TextField(
               controller: _controller,
@@ -5438,7 +5589,7 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
               decoration: InputDecoration(
                 labelText: '图标包名称',
                 labelStyle: TextStyle(
-                  fontSize: 14,
+                  fontSize: LcbType.title,
                   color: LcbColors.dialogQuiet,
                 ),
                 border: InputBorder.none,
@@ -5451,7 +5602,7 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
                         onPressed: () => setState(() => _controller.clear()),
                       ),
               ),
-              style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+              style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
             ),
           ),
           const SizedBox(height: 22),
@@ -5507,7 +5658,7 @@ class _PlatformLimitDialogState extends State<_PlatformLimitDialog> {
                 filled: true,
                 fillColor: LcbColors.altFieldFill,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(LcbRadius.control),
                   borderSide: BorderSide.none,
                 ),
                 suffixIcon: IconButton(
@@ -5568,7 +5719,7 @@ class _WidgetAddressDialogState extends State<_WidgetAddressDialog> {
             '填写组件脚本（.js / .rex）的地址，也可以是列出多个组件地址的 JSON 仓库索引。'
             'REXENC 模块会提交到 Rex 解密服务自动处理。只安装来源可信的组件：组件可以访问网络。',
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: LcbType.body,
               height: 1.45,
               color: LcbColors.textSecondary,
             ),
@@ -5581,7 +5732,7 @@ class _WidgetAddressDialogState extends State<_WidgetAddressDialog> {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
               color: LcbColors.dialogField,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(LcbRadius.card),
             ),
             child: TextField(
               controller: _controller,
@@ -5589,13 +5740,13 @@ class _WidgetAddressDialogState extends State<_WidgetAddressDialog> {
               maxLines: 1,
               decoration: InputDecoration(
                 hintText: 'https://example.com/widgets/demo.js',
-                hintStyle: TextStyle(fontSize: 14, color: LcbColors.fieldHint),
+                hintStyle: TextStyle(fontSize: LcbType.title, color: LcbColors.fieldHint),
                 icon: Icon(Icons.link, size: 17, color: LcbColors.quietLabel),
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
               ),
-              style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+              style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
             ),
           ),
           const SizedBox(height: 22),
@@ -5658,7 +5809,7 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
           color: LcbColors.dialogField,
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(LcbRadius.field),
         ),
         child: TextField(
           controller: controller,
@@ -5668,14 +5819,14 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
             labelText: label,
             hintText: hint,
             labelStyle: TextStyle(
-              fontSize: 14,
+              fontSize: LcbType.title,
               color: LcbColors.dialogQuiet,
             ),
             border: InputBorder.none,
             isDense: true,
             contentPadding: EdgeInsets.zero,
           ),
-          style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+          style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
         ),
       );
 
@@ -5722,7 +5873,7 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
           Text(
             'Key 只保存在本机，不进备份。内核自己画字幕时拿不到文字，AI 翻译要换成 MPV 或 Exo；本客户端用的就是 MPV。'
             '图形字幕（PGS、VobSub）是图片，没有文字可翻。内封字幕要等句子出现才翻，会晚一两秒；字幕文字会发给你配置的大模型服务。',
-            style: TextStyle(fontSize: 11.5, color: LcbColors.textSecondary),
+            style: TextStyle(fontSize: LcbType.label, color: LcbColors.textSecondary),
           ),
           const SizedBox(height: 22),
           LcbDialogButton(
@@ -5990,7 +6141,7 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
                     child: SizedBox(
                       height: 3,
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(2),
+                        borderRadius: BorderRadius.circular(LcbRadius.hairline),
                         child: LinearProgressIndicator(
                           value: _progress,
                           backgroundColor: LcbColors.cardDivider,
@@ -6099,7 +6250,7 @@ class _NodeUrlBox extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
           color: LcbColors.altFieldFill,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(LcbRadius.control),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -6110,7 +6261,7 @@ class _NodeUrlBox extends StatelessWidget {
               child: Text(
                 url,
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: LcbType.title,
                   height: 1.45,
                   color: LcbColors.text,
                 ),

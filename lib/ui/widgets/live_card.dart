@@ -61,7 +61,7 @@ class _LiveCardState extends State<LiveCard> {
                     transform: Matrix4.translationValues(0, _hover ? -3 : 0, 0),
                     decoration: BoxDecoration(
                       color: PosterPalette.of(widget.item.posterSeed).top,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(LcbRadius.card),
                       boxShadow: _hover
                           ? const [
                               BoxShadow(
@@ -88,7 +88,7 @@ class _LiveCardState extends State<LiveCard> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: LcbType.title,
                       height: 1.43,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
@@ -102,7 +102,7 @@ class _LiveCardState extends State<LiveCard> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: LcbType.caption,
                       color: LcbColors.textSecondary,
                     ),
                   ),
@@ -151,7 +151,7 @@ class _LiveArt extends StatelessWidget {
           textAlign: TextAlign.center,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
-            fontSize: 18,
+            fontSize: LcbType.heading,
             height: 1.2,
             fontWeight: FontWeight.w600,
             color: Colors.white,

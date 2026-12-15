@@ -20,7 +20,7 @@ class PlayerInfoOverlay extends StatelessWidget {
   /// 直播时给「播放进度 直播中」那一项加同底栏一致的绿点。其它项不受影响。
   final bool live;
 
-  static const _style = TextStyle(fontSize: 12, color: Color(0xFFE6E6EA));
+  static const _style = TextStyle(fontSize: LcbType.caption, color: Color(0xFFE6E6EA));
   static const _dotColor = Color(0xFF4CAF50);
 
   static bool _isLiveProgress(PlayerInfoFact fact) =>
@@ -34,7 +34,7 @@ class PlayerInfoOverlay extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: const Color(0x66000000),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(LcbRadius.card),
       ),
       // 没有直播项时保留原来的整行 Text，渲染路径和测试都不变。
       child: withDot

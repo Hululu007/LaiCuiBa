@@ -57,7 +57,7 @@ class SkipPanel extends StatelessWidget {
       width: 332,
       decoration: BoxDecoration(
         color: const Color(0xF21C1C1E),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(LcbRadius.card),
         border: Border.all(color: const Color(0x1FFFFFFF)),
         boxShadow: const [
           BoxShadow(
@@ -77,7 +77,7 @@ class SkipPanel extends StatelessWidget {
             child: Text(
               '本剧片头片尾',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: LcbType.bodyLarge,
                 fontWeight: FontWeight.w600,
                 color: Colors.white,
               ),
@@ -88,7 +88,7 @@ class SkipPanel extends StatelessWidget {
             child: Text(
               _statusLine(),
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: LcbType.label,
                 height: 1.35,
                 color: enabled
                     ? const Color(0xFF9A9AA2)
@@ -128,7 +128,7 @@ class SkipPanel extends StatelessWidget {
                     Text(
                       '清除本剧设置',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: LcbType.caption,
                         color: enabled
                             ? const Color(0xFF9A9AA2)
                             : const Color(0xFF6A6A70),
@@ -179,7 +179,7 @@ class _ChipRow extends StatelessWidget {
             child: Text(
               label,
               style: const TextStyle(
-                fontSize: 12,
+                fontSize: LcbType.caption,
                 color: Color(0xFFB8B8BE),
               ),
             ),
@@ -223,7 +223,7 @@ class _Chip extends StatelessWidget {
             color: selected
                 ? LcbColors.primary.withValues(alpha: 0.2)
                 : const Color(0x14FFFFFF),
-            borderRadius: BorderRadius.circular(13),
+            borderRadius: BorderRadius.circular(LcbRadius.field),
             border: Border.all(
               color: selected ? LcbColors.primary : Colors.transparent,
             ),
@@ -231,7 +231,7 @@ class _Chip extends StatelessWidget {
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: LcbType.label,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
               color: selected
                   ? LcbColors.primary

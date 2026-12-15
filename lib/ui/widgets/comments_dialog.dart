@@ -75,7 +75,7 @@ class _CommentsDialogState extends State<_CommentsDialog> {
             height: 300,
             decoration: BoxDecoration(
               color: LcbColors.dialogGroup,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(LcbRadius.panel),
             ),
             child: Center(
               child: Column(
@@ -91,7 +91,7 @@ class _CommentsDialogState extends State<_CommentsDialog> {
                   Text(
                     '还没有人评论',
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: LcbType.title,
                       color: LcbColors.dialogQuiet,
                     ),
                   ),
@@ -105,7 +105,7 @@ class _CommentsDialogState extends State<_CommentsDialog> {
             '读取评论不需要登录。登录后可用于以后的收藏、进度同步等功能。',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: LcbType.caption,
               color: LcbColors.dialogQuiet,
             ),
           ),
@@ -135,12 +135,12 @@ class _Chip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       decoration: BoxDecoration(
         color: selected ? LcbColors.primaryDim : LcbColors.dialogField,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(LcbRadius.panel),
       ),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 12,
+          fontSize: LcbType.caption,
           color: selected ? Colors.white : LcbColors.dialogQuiet,
         ),
       ),
@@ -166,7 +166,7 @@ class _SortChip extends StatelessWidget {
     child: Text(
       label,
       style: TextStyle(
-        fontSize: 12,
+        fontSize: LcbType.caption,
         color: selected
             ? LcbColors.primaryDim
             : LcbColors.sysGray,

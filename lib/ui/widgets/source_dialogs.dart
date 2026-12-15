@@ -481,7 +481,7 @@ Widget _sheet({
 }
 
 TextStyle _hintStyle() => TextStyle(
-  fontSize: 11.5,
+  fontSize: LcbType.label,
   height: 1.5,
   color: LcbColors.textTertiary,
 );
@@ -622,7 +622,7 @@ class _ParsePreview extends StatelessWidget {
               '识别出 uzVideo 清单：将添加 ${split.cmsCountText}、${split.liveCountText}，'
               '跳过 ${split.skipped} 个不兼容插件',
               style: TextStyle(
-                fontSize: 12,
+                fontSize: LcbType.caption,
                 color: LcbColors.settingsQuiet,
               ),
             ),
@@ -645,7 +645,7 @@ class _ParsePreview extends StatelessWidget {
           Expanded(
             child: Text(
               result.error!,
-              style: TextStyle(fontSize: 12, color: LcbColors.sysRed),
+              style: TextStyle(fontSize: LcbType.caption, color: LcbColors.sysRed),
             ),
           ),
         ],
@@ -669,7 +669,7 @@ class _ParsePreview extends StatelessWidget {
           child: Text(
             '解析到 ${result.count} 个站点：$names$more$silenced',
             style: TextStyle(
-              fontSize: 12,
+              fontSize: LcbType.caption,
               color: LcbColors.settingsQuiet,
             ),
           ),
@@ -708,7 +708,7 @@ class _EditField extends StatelessWidget {
       height: 49,
       decoration: BoxDecoration(
         color: LcbColors.searchFill,
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(LcbRadius.field),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -722,14 +722,14 @@ class _EditField extends StatelessWidget {
             child: TextField(
               controller: controller,
               cursorColor: LcbColors.primary,
-              style: TextStyle(fontSize: 14, color: LcbColors.text),
+              style: TextStyle(fontSize: LcbType.title, color: LcbColors.text),
               decoration: InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
                 hintText: hint,
                 // 1.1.9 量取分组占位 #98989D。
                 hintStyle:
-                    TextStyle(fontSize: 14, color: LcbColors.fieldHint),
+                    TextStyle(fontSize: LcbType.title, color: LcbColors.fieldHint),
                 contentPadding: EdgeInsets.zero,
               ),
             ),
@@ -931,7 +931,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
               : Text(
                   label,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: color),
+                  style: TextStyle(fontSize: LcbType.bodyLarge, color: color),
                 ),
         ),
       ),
@@ -1035,7 +1035,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                     height: 36,
                                     decoration: BoxDecoration(
                                       color: LcbColors.searchFill,
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(LcbRadius.control),
                                     ),
                                     child: Icon(
                                       CupertinoIcons.photo,
@@ -1053,7 +1053,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                         Text(
                                           '源图标',
                                           style: TextStyle(
-                                            fontSize: 14,
+                                            fontSize: LcbType.title,
                                             fontWeight: FontWeight.w600,
                                             color: LcbColors.text,
                                           ),
@@ -1063,7 +1063,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                         Text(
                                           '使用源自带图标；没有时显示默认图标',
                                           style: TextStyle(
-                                            fontSize: 11.5,
+                                            fontSize: LcbType.label,
                                             // 1.1.9 量取 #6E6E73。
                                             color: LcbColors.dialogQuiet,
                                           ),
@@ -1114,7 +1114,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                   summary,
                   key: const ValueKey('edit-source-site-summary'),
                   style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: LcbType.bodyLarge,
                     fontWeight: FontWeight.w600,
                     color: LcbColors.text,
                   ),
@@ -1137,7 +1137,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                             ? '检测中 $_probedCount/$_probeTotal'
                             : '一键检测',
                         style: TextStyle(
-                          fontSize: 13.5,
+                          fontSize: LcbType.bodyLarge,
                           color: LcbColors.primary,
                         ),
                       ),
@@ -1163,7 +1163,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
                 color: LcbColors.searchFill,
-                borderRadius: BorderRadius.circular(13),
+                borderRadius: BorderRadius.circular(LcbRadius.field),
               ),
               child: Row(
                 children: [
@@ -1177,14 +1177,14 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                     child: TextField(
                       controller: _siteFilter,
                       onChanged: (value) => setState(() => _siteQuery = value),
-                      style: const TextStyle(fontSize: 13),
+                      style: const TextStyle(fontSize: LcbType.bodyLarge),
                       cursorHeight: 16,
                       decoration: InputDecoration(
                         isDense: true,
                         border: InputBorder.none,
                         hintText: '搜索平台',
                         hintStyle: TextStyle(
-                          fontSize: 13,
+                          fontSize: LcbType.bodyLarge,
                           color: LcbColors.textTertiary,
                         ),
                       ),
@@ -1193,7 +1193,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                   Text(
                     '${listed.length}/${sites.length}',
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: LcbType.label,
                       color: LcbColors.textTertiary,
                     ),
                   ),
@@ -1205,14 +1205,14 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
               height: 232,
               decoration: BoxDecoration(
                 color: LcbColors.card,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(LcbRadius.control),
               ),
               child: listed.isEmpty
                   ? Center(
                       child: Text(
                         '没有匹配的平台',
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: LcbType.body,
                           color: LcbColors.textTertiary,
                         ),
                       ),
@@ -1240,7 +1240,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            fontSize: 13,
+                                            fontSize: LcbType.bodyLarge,
                                             color: site.enabled
                                                 ? LcbColors.text
                                                 : LcbColors.textTertiary,
@@ -1324,7 +1324,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                         Text(
                                           '导出 / 分享这个源',
                                           style: TextStyle(
-                                            fontSize: 14,
+                                            fontSize: LcbType.title,
                                             fontWeight: FontWeight.w600,
                                             color: LcbColors.text,
                                           ),
@@ -1333,7 +1333,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                         Text(
                                           '打包成资源包发给别人或留作备份；从文件导入的源也能导出源文件',
                                           style: TextStyle(
-                                            fontSize: 11.5,
+                                            fontSize: LcbType.label,
                                             color: LcbColors.textTertiary,
                                           ),
                                         ),
@@ -1359,12 +1359,12 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
                                   color: LcbColors.primary,
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(LcbRadius.control),
                                 ),
                                 child: const Text(
                                   '保存',
                                   style: TextStyle(
-                                    fontSize: 14,
+                                    fontSize: LcbType.title,
                                     fontWeight: FontWeight.w600,
                                     color: Colors.white,
                                   ),
@@ -1398,7 +1398,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                   ),
                   decoration: BoxDecoration(
                     color: LcbColors.surface,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(LcbRadius.card),
                     boxShadow: const [
                       BoxShadow(
                         color: Color(0x22000000),
@@ -1425,7 +1425,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                       Text(
                         '正在检测 $_probedCount / $_probeTotal 个平台',
                         style: TextStyle(
-                          fontSize: 13.5,
+                          fontSize: LcbType.bodyLarge,
                           fontWeight: FontWeight.w600,
                           color: LcbColors.text,
                         ),
@@ -1434,7 +1434,7 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                       Text(
                         '检测完成后会自动关闭失效平台',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: LcbType.label,
                           color: LcbColors.textTertiary,
                         ),
                       ),
@@ -1552,7 +1552,7 @@ class _SourceMenuDialog extends StatelessWidget {
             decoration: BoxDecoration(
               color: LcbColors.card,
               borderRadius:
-                  BorderRadius.circular(LcbMetrics.settingsCardRadius),
+                  BorderRadius.circular(LcbRadius.panel),
             ),
             clipBehavior: Clip.antiAlias,
             child: Column(
@@ -1643,7 +1643,7 @@ class _MenuRowState extends State<_MenuRow> {
                   child: Text(
                     widget.label,
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: LcbType.subtitle,
                       // 1.1.9 卡片 ⋯ 操作菜单的操作项用半粗体，与收藏卡片 ⋯
                       // 弹框、导出源弹框保持一致。禁用态也保持同一字重。
                       fontWeight: FontWeight.w600,
@@ -1701,7 +1701,7 @@ class _DeleteConfirmDialog extends StatelessWidget {
             Text(
               message,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: LcbType.bodyLarge,
                 height: 1.5,
                 color: LcbColors.settingsQuiet,
               ),
@@ -1758,12 +1758,12 @@ class _DeleteButton extends StatelessWidget {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: fill,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(LcbRadius.control),
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 14,
+            fontSize: LcbType.title,
             fontWeight: FontWeight.w600,
             color: textColor,
           ),

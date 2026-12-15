@@ -140,17 +140,17 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
               Text(
                 '$day',
                 style: TextStyle(
-                  fontSize: 17,
+                  fontSize: LcbType.section,
                   fontWeight: FontWeight.w600,
                   color: LcbColors.dialogTitle,
                 ),
               ),
               if (marked.contains(day))
-                const Positioned(
+                Positioned(
                   bottom: 3,
                   child: CircleAvatar(
                     radius: 2.5,
-                    backgroundColor: Color(0xFFFF3B30),
+                    backgroundColor: LcbColors.sysRed,
                   ),
                 ),
             ],
@@ -168,7 +168,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
         decoration: BoxDecoration(
           color: LcbColors.sheetSurface,
-          borderRadius: BorderRadius.circular(28),
+          borderRadius: BorderRadius.circular(LcbRadius.sheetLarge),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -177,7 +177,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(LcbRadius.card),
                   child: SizedBox(
                     width: 82,
                     height: 104,
@@ -201,7 +201,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 18,
+                                fontSize: LcbType.heading,
                                 fontWeight: FontWeight.w700,
                                 color: LcbColors.dialogTitle,
                               ),
@@ -215,7 +215,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                             ),
                             decoration: BoxDecoration(
                               color: const Color(0xFFD9D9DE),
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(LcbRadius.panel),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -229,8 +229,8 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                                   child: Container(
                                     width: 20,
                                     height: 20,
-                                    decoration: const BoxDecoration(
-                                      color: Color(0xFFFF9500),
+                                    decoration: BoxDecoration(
+                                      color: LcbColors.sysOrange,
                                       shape: BoxShape.circle,
                                     ),
                                     child: const Icon(
@@ -262,7 +262,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                           Text(
                             '播放资源',
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: LcbType.bodyLarge,
                               color: LcbColors.quietLabel,
                             ),
                           ),
@@ -273,7 +273,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                       Text(
                         '从原资源跟踪季数与集数；开通云预约后也会查询短剧之家目录。',
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: LcbType.body,
                           height: 1.35,
                           color: LcbColors.dialogQuiet,
                         ),
@@ -297,7 +297,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                     '${_month.year}年${_month.month}月',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 17,
+                      fontSize: LcbType.section,
                       fontWeight: FontWeight.w700,
                       color: LcbColors.dialogTitle,
                     ),
@@ -319,7 +319,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                       label,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: LcbType.labelSmall,
                         color: LcbColors.quietLabel,
                       ),
                     ),
@@ -350,7 +350,7 @@ class _ShortDramaFollowSheetState extends State<_ShortDramaFollowSheet> {
                         foregroundColor: LcbColors.dialogTitle,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(24),
+                          borderRadius: LcbRadius.pill(48),
                         ),
                       ),
                     ),

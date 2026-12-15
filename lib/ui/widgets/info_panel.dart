@@ -79,7 +79,7 @@ class _Row extends StatelessWidget {
           width: 78,
           child: Text(
             label,
-            style: const TextStyle(fontSize: 12.5, color: Colors.white),
+            style: const TextStyle(fontSize: LcbType.body, color: Colors.white),
           ),
         ),
         Expanded(
@@ -115,7 +115,7 @@ class _MiniRow extends StatelessWidget {
           width: 78,
           child: Text(
             '迷你进度条',
-            style: TextStyle(fontSize: 12.5, color: Colors.white),
+            style: TextStyle(fontSize: LcbType.body, color: Colors.white),
           ),
         ),
         Expanded(
@@ -150,12 +150,12 @@ class _Chip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: selected ? Colors.white : const Color(0x22FFFFFF),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(LcbRadius.chip),
       ),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: LcbType.labelSmall,
           color: selected ? Colors.black : LcbColors.textSecondary,
         ),
       ),

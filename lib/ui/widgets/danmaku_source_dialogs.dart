@@ -67,7 +67,7 @@ class _SourceField extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
           color: LcbColors.dialogField,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(LcbRadius.card),
         ),
         child: Row(
           children: [
@@ -81,14 +81,14 @@ class _SourceField extends StatelessWidget {
                 decoration: InputDecoration(
                   hintText: hint,
                   hintStyle: TextStyle(
-                    fontSize: 14,
+                    fontSize: LcbType.title,
                     color: LcbColors.fieldHint,
                   ),
                   border: InputBorder.none,
                   isDense: true,
                   contentPadding: EdgeInsets.zero,
                 ),
-                style: TextStyle(fontSize: 14, color: LcbColors.dialogTitle),
+                style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
               ),
             ),
           ],
@@ -102,7 +102,7 @@ Widget _note(String text) => Padding(
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 12.5,
+          fontSize: LcbType.body,
           height: 1.5,
           color: LcbColors.subtleLabel,
         ),
@@ -113,7 +113,7 @@ Widget _errorText(String text) => Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 12, color: Color(0xFFD70015)),
+        style: const TextStyle(fontSize: LcbType.caption, color: Color(0xFFD70015)),
       ),
     );
 
@@ -132,10 +132,10 @@ Widget _saveButton({
           foregroundColor: Colors.white,
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(LcbRadius.card),
           ),
         ),
-        child: Text(label, style: const TextStyle(fontSize: 16)),
+        child: Text(label, style: const TextStyle(fontSize: LcbType.section)),
       ),
     );
 
@@ -328,7 +328,7 @@ class _DanmakuPluginDialogState extends State<_DanmakuPluginDialog> {
       backgroundColor: LcbColors.primaryDim,
       foregroundColor: Colors.white,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(LcbRadius.card)),
     );
     return LcbDialogShell(
       title: '本机弹幕插件',
@@ -355,7 +355,7 @@ class _DanmakuPluginDialogState extends State<_DanmakuPluginDialog> {
               style: buttonStyle,
               onPressed: () =>
                   Navigator.of(context).pop(DanmakuPluginAction.download),
-              child: const Text('下载并启用', style: TextStyle(fontSize: 16)),
+              child: const Text('下载并启用', style: TextStyle(fontSize: LcbType.section)),
             ),
           ),
           const SizedBox(height: 10),
@@ -368,12 +368,12 @@ class _DanmakuPluginDialogState extends State<_DanmakuPluginDialog> {
                 foregroundColor: const Color(0xFF7C6FAE),
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(LcbRadius.card),
                 ),
               ),
               onPressed: () =>
                   Navigator.of(context).pop(DanmakuPluginAction.importFromFile),
-              child: const Text('从文件导入', style: TextStyle(fontSize: 16)),
+              child: const Text('从文件导入', style: TextStyle(fontSize: LcbType.section)),
             ),
           ),
         ],

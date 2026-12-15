@@ -221,7 +221,7 @@ padding: const EdgeInsets.symmetric(horizontal: 12),
                           _message!,
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: LcbType.bodyLarge,
                             color: LcbColors.textSecondary,
                           ),
                         ),
@@ -242,7 +242,7 @@ padding: const EdgeInsets.symmetric(horizontal: 12),
                                 ? null
                                 : Text(
                                     '${match.year}',
-                                    style: const TextStyle(fontSize: 12),
+                                    style: const TextStyle(fontSize: LcbType.caption),
                                   ),
                             onTap: _saving ? null : () => _pick(match),
                           );
@@ -258,13 +258,13 @@ padding: const EdgeInsets.symmetric(horizontal: 12),
                 onPressed: _saving ? null : _noTmdb,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFFFFE6E4),
-                  foregroundColor: const Color(0xFFFF3B30),
+                  foregroundColor: LcbColors.sysRed,
                   elevation: 0,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(LcbRadius.card),
                   ),
                   textStyle: const TextStyle(
-                    fontSize: 16,
+                    fontSize: LcbType.section,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -298,7 +298,7 @@ class _Chip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
         color: selected ? LcbColors.primaryDim : LcbColors.dialogField,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(LcbRadius.sheet),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -307,7 +307,7 @@ class _Chip extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: LcbType.bodyLarge,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
               color: selected ? Colors.white : LcbColors.text,
             ),

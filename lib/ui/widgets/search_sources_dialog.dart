@@ -53,7 +53,7 @@ class _SearchSourcesDialog extends StatelessWidget {
               top: 24,
               bottom: 24,
             ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(LcbRadius.sheet)),
       child: SizedBox(
         key: const ValueKey('search-sources-sheet'),
         width: compact ? double.maxFinite : 558,
@@ -101,7 +101,7 @@ class _SearchSourcesDialog extends StatelessWidget {
                         Text(
                           '点资源加入或取消，可同时选多个，也可以整组全选；网络挂载只能单独搜索。',
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: LcbType.body,
                             height: 1.4,
                             color: LcbColors.settingsQuiet,
                           ),
@@ -134,7 +134,7 @@ class _NoSearchableSources extends StatelessWidget {
         Text(
           '还没有可搜索的影视资源',
           style: TextStyle(
-            fontSize: 15,
+            fontSize: LcbType.subtitle,
             fontWeight: FontWeight.w600,
             color: LcbColors.text,
           ),
@@ -142,7 +142,7 @@ class _NoSearchableSources extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           '直播频道不支持按片名搜索，请先添加影视资源。',
-          style: TextStyle(fontSize: 12.5, color: LcbColors.settingsQuiet),
+          style: TextStyle(fontSize: LcbType.body, color: LcbColors.settingsQuiet),
         ),
       ],
     );
@@ -161,7 +161,7 @@ class _TitleBar extends StatelessWidget {
         Text(
           '搜索哪些资源',
           style: TextStyle(
-            fontSize: 17,
+            fontSize: LcbType.section,
             fontWeight: FontWeight.w600,
             height: 1.0,
             color: LcbColors.text,
@@ -224,7 +224,7 @@ class _ClearAllPill extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
             color: LcbColors.card,
-            borderRadius: BorderRadius.circular(15),
+            borderRadius: LcbRadius.pill(30),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -240,7 +240,7 @@ class _ClearAllPill extends StatelessWidget {
               Text(
                 allSelected ? '取消全部' : '选择全部',
                 style: TextStyle(
-                  fontSize: 13.5,
+                  fontSize: LcbType.bodyLarge,
                   fontWeight: FontWeight.w600,
                   height: 1.0,
                   color: LcbColors.text,
@@ -284,7 +284,7 @@ class _SourceRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: LcbColors.card,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(LcbRadius.panel),
           ),
           child: Row(
             children: [
@@ -294,7 +294,7 @@ class _SourceRow extends StatelessWidget {
                 height: 36,
                 decoration: BoxDecoration(
                   color: LcbColors.dialogField,
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: BorderRadius.circular(LcbRadius.control),
                 ),
                 child: Icon(
                   switch (source.type) {
@@ -317,7 +317,7 @@ class _SourceRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: LcbType.subtitle,
                         fontWeight: FontWeight.w600,
                         height: 1.0,
                         color: LcbColors.text,
@@ -329,7 +329,7 @@ class _SourceRow extends StatelessWidget {
                       // source actually widens the search to.
                       _subtitleFor(source),
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: LcbType.body,
                         height: 1.0,
                         color: LcbColors.settingsQuiet,
                       ),

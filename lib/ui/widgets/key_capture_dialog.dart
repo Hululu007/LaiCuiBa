@@ -1,11 +1,13 @@
 /// 1.1.9「按键捕获」弹框：键盘图标 + 请按下新的快捷键 + 一行说明。
 ///
 /// 原版 1344×851 截图「设置老板键 / 设置摸鱼小窗快捷键」：外壳 558×183，
-/// 紫 `#9186C2` 键盘图标居中，主提示 16，次提示 12 灰。按下任意键（带修饰键）
+/// 紫 `#9186C2` 的 CupertinoIcons.keyboard（40px 墨迹 40×23）居中，主提示 16，
+/// 次提示 13 号 `#6E6E73`。按下任意键（带修饰键）
 /// 立即回传 [ShortcutBinding]，Esc 取消。捕获走 Focus.onKeyEvent，按物理键位
 /// 识别，不受中文输入法影响。
 library;
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import 'package:flutter/services.dart'
@@ -119,9 +121,10 @@ class _LcbKeyCaptureDialogState extends State<LcbKeyCaptureDialog> {
   @override
   Widget build(BuildContext context) => LcbDialogShell(
     title: widget.title,
-    // 原版外壳 558×183，次提示底边到外壳底留白约 24px。之前 bottomPadding 14
-    // 只有 17px 留白，底部挤；这里连同下面两处间距一起补齐到原版节奏。
-    bottomPadding: 22,
+    // 原版外壳 558×183：提示行末到外壳底 18。1.1.9 的键盘图标是
+    // CupertinoIcons.keyboard（size 40，墨迹 40×23），顶部留白 20、与提示行
+    // 间距 12，保持主提示墨迹仍落在距卡顶 120。
+    bottomPadding: 18,
     child: Focus(
       key: const Key('lcb_key_capture_dialog_focus'),
       focusNode: _node,
@@ -131,35 +134,38 @@ class _LcbKeyCaptureDialogState extends State<LcbKeyCaptureDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          const SizedBox(height: 34),
+          const SizedBox(height: 20),
           Container(
             key: LcbKeyCaptureDialog.iconKey,
             width: 40,
-            height: 24,
+            height: 40,
             alignment: Alignment.center,
             child: Icon(
-              Icons.keyboard,
-              size: 28,
+              CupertinoIcons.keyboard,
+              size: 40,
               color: LcbColors.primaryDim,
             ),
           ),
           // ignore: prefer_const_constructors
-          SizedBox(height: 14),
+          SizedBox(height: 12),
           Text(
             '请按下新的快捷键',
             key: LcbKeyCaptureDialog.promptKey,
             style: TextStyle(
-              fontSize: 16,
+              fontSize: LcbType.section,
               fontWeight: FontWeight.w600,
               color: LcbColors.dialogTitle,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 7),
           Text(
             widget.hint,
             key: LcbKeyCaptureDialog.hintKey,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: LcbColors.quietLabel),
+            style: TextStyle(
+              fontSize: LcbType.bodyLarge,
+              color: LcbColors.dialogQuiet,
+            ),
           ),
         ],
       ),

@@ -70,7 +70,7 @@ class LcbChoiceDialog<T> extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: LcbColors.dialogGroup,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(LcbRadius.sheet),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -97,7 +97,7 @@ class LcbChoiceDialog<T> extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 14,
+                                    fontSize: LcbType.title,
                                     // 1.1.9 白色选择/操作弹框的选项一律半粗体：
                                     // 收藏卡片 ⋯ 的「移动到/取消收藏」、导出源的
                                     // 「保存/复制」，以及外观模式等所有带勾选的
@@ -117,7 +117,7 @@ class LcbChoiceDialog<T> extends StatelessWidget {
                                       options[i].hint!,
                                       maxLines: 2,
                                       style: TextStyle(
-                                        fontSize: 12,
+                                        fontSize: LcbType.caption,
                                         height: 1.3,
                                         color: LcbColors.sysGray,
                                       ),
@@ -156,7 +156,7 @@ class LcbChoiceDialog<T> extends StatelessWidget {
             child: Text(
               footer!,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: LcbType.caption,
                 color: LcbColors.sysGray,
                 height: 1.5,
               ),

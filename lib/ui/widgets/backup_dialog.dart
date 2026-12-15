@@ -123,7 +123,7 @@ class _BackupDialogState extends State<_BackupDialog> {
                 '备份包含源与站点开关、收藏、观看历史和设置。'
                 '文件保存在 ${LcbBackup.directory().path}',
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: LcbType.body,
                   height: 1.45,
                   color: LcbColors.textSecondary,
                 ),
@@ -143,7 +143,7 @@ class _BackupDialogState extends State<_BackupDialog> {
                     '${widget.store.favorites.length} 条收藏 · '
                     '${widget.store.history.length} 条历史',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: LcbType.caption,
                       color: LcbColors.textTertiary,
                     ),
                   ),
@@ -154,7 +154,7 @@ class _BackupDialogState extends State<_BackupDialog> {
                 Text(
                   _error!,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: LcbType.body,
                     color: LcbColors.sysRed,
                   ),
                 ),
@@ -167,7 +167,7 @@ class _BackupDialogState extends State<_BackupDialog> {
                 ),
                 decoration: BoxDecoration(
                   color: LcbColors.card,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(LcbRadius.control),
                 ),
                 child: files == null
                     ? Center(
@@ -185,7 +185,7 @@ class _BackupDialogState extends State<_BackupDialog> {
                         child: Text(
                           '还没有备份',
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: LcbType.body,
                             color: LcbColors.textTertiary,
                           ),
                         ),
@@ -261,7 +261,7 @@ class _FileRowState extends State<_FileRow> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: LcbType.bodyLarge,
                       fontWeight: FontWeight.w600,
                       color: LcbColors.text,
                     ),
@@ -270,7 +270,7 @@ class _FileRowState extends State<_FileRow> {
                   Text(
                     '${_formatTime(file.modified)} · ${file.sizeLabel}',
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: LcbType.label,
                       color: LcbColors.textTertiary,
                     ),
                   ),
@@ -284,7 +284,7 @@ class _FileRowState extends State<_FileRow> {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              child: const Text('恢复', style: TextStyle(fontSize: 12.5)),
+              child: const Text('恢复', style: TextStyle(fontSize: LcbType.body)),
             ),
             IconButton(
               onPressed: widget.enabled ? widget.onDelete : null,
@@ -333,12 +333,12 @@ class _PrimaryButton extends StatelessWidget {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: onTap == null ? LcbColors.primaryContainer : LcbColors.primary,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(LcbRadius.sm),
         ),
         child: Text(
           busy ? '处理中…' : label,
           style: TextStyle(
-            fontSize: 13,
+            fontSize: LcbType.bodyLarge,
             fontWeight: FontWeight.w600,
             color: onTap == null ? LcbColors.primaryDim : Colors.white,
           ),
