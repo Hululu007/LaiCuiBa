@@ -155,9 +155,8 @@ void main() {
 
     final slider = find.byKey(LcbSliderDialog.sliderKey);
     final rect = tester.getRect(slider);
-    await tester.tapAt(
-      Offset(rect.left + rect.width * 0.2, rect.top + rect.height / 2),
-    );
+    // CupertinoSlider 走横向拖动（原版交互），不是点击轨道直接跳值。
+    await tester.drag(slider, Offset(-rect.width * 0.3, 0));
     await tester.pumpAndSettle();
     expect(live, isNotNull);
     expect(find.byKey(LcbSliderDialog.sliderKey), findsOneWidget);

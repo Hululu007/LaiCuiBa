@@ -1378,7 +1378,14 @@ void main() {
     );
     final slider = find.byKey(const Key('lcb_slider_dialog_slider'));
     final box = tester.getRect(slider);
-    await tester.tapAt(Offset(box.left + box.width * 0.8, box.center.dy));
+    // CupertinoSlider 走横向拖动（原版交互），且只从圆钮命中；从 400 MB
+    // 对应的圆钮位置向右拖，把缓冲大小拉高。
+    const fraction = (400 - 50) / (1000 - 50);
+    final thumb = Offset(
+      box.left + 22 + fraction * (box.width - 44),
+      box.center.dy,
+    );
+    await tester.dragFrom(thumb, Offset(box.width * 0.3, 0));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('lcb_slider_dialog_confirm')));
     await tester.pumpAndSettle();

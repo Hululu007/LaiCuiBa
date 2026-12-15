@@ -68,23 +68,8 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
     if (!_hasConfirm) widget.onChanged?.call(v);
   }
 
-  Widget _slider() => Slider(
-    key: LcbSliderDialog.sliderKey,
-    value: _value,
-    min: widget.min,
-    max: widget.max,
-    divisions: widget.divisions,
-    activeColor: LcbColors.primaryDim,
-    inactiveColor: const Color(0xFFE4E4E6),
-    onChanged: _onSliderChanged,
-  );
-
-  /// 1.1.9「预载时长上限」的短滑块是 iOS 风格：白圆钮直径 28 + 阴影、
-  /// 2px 轨道（默认 systemFill 叠白后即 #E4E4E6）、无 Material 光晕。
-  /// CupertinoSlider 外框 176（轨道 160，左右各留 8），1.1.9 实测
-  /// 轨道正好 199..358，滑动中心范围 213..345 也对上 5 分钟的位置。
-  Widget _shortSlider() => SizedBox(
-    width: 176,
+  Widget _cupertinoSlider({double? width}) => SizedBox(
+    width: width,
     child: CupertinoSlider(
       key: LcbSliderDialog.sliderKey,
       value: _value,
@@ -95,6 +80,19 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
       onChanged: _onSliderChanged,
     ),
   );
+
+  /// 1.1.9 的整条滑块也是 iOS 风格：白圆钮 28 + 阴影、2px 轨道、无
+  /// Material 光晕。外框 502 给 486 轨道（左右各留 8），卡宽 558 时
+  /// 轨道正好落在 541..1026；容器最大 502，手机窄屏自动收窄不溢出。
+  Widget _slider() => LayoutBuilder(
+    builder: (_, constraints) => _cupertinoSlider(
+      width: constraints.maxWidth < 502 ? constraints.maxWidth : 502,
+    ),
+  );
+
+  /// 1.1.9「预载时长上限」的短滑块同样走 CupertinoSlider，外框 176
+  /// （轨道 160，左右各留 8），1.1.9 实测轨道正好 199..358。
+  Widget _shortSlider() => _cupertinoSlider(width: 176);
 
   @override
   Widget build(BuildContext context) {
@@ -157,11 +155,11 @@ class _LcbSliderDialogState extends State<LcbSliderDialog> {
             ),
           if (widget.footer != null && widget.footer!.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.only(top: 12),
               child: Text(
                 widget.footer!,
                 style: TextStyle(
-                  fontSize: LcbType.caption,
+                  fontSize: LcbType.bodyLarge,
                   color: LcbColors.dialogQuiet,
                 ),
               ),
