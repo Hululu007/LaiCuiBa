@@ -1904,27 +1904,53 @@ class _HeaderContent extends StatelessWidget {
               firstChip = false;
               return widget;
             }
+            // 手机端 chip 共享标题与搜索钮之外的空间：扣除页面标题的实测宽度
+            // 后按可见入口数均分并留余量，避免 320dp 窄屏把搜索钮挤出顶栏。
+            final compactChipCount =
+                (settings.homeSourceButton ? 1 : 0) +
+                (settings.homePlatformButton ? 1 : 0);
+            final titleStyle = TextStyle(
+              fontSize: LcbType.heading,
+              fontWeight: FontWeight.w600,
+              color: LcbColors.text,
+            );
+            final titlePainter = TextPainter(
+              text: TextSpan(text: header.title, style: titleStyle),
+              textDirection: TextDirection.ltr,
+              textScaler: MediaQuery.textScalerOf(context),
+              maxLines: 1,
+            )..layout();
+            final compactChipMax = compactChipCount == 0
+                ? 0.0
+                : ((MediaQuery.sizeOf(context).width -
+                              // 左右边距 24 + 搜索钮 36 + 8px 呼吸余量 + 标题后 16px。
+                              (32 +
+                                  36 +
+                                  titlePainter.width +
+                                  16 +
+                                  (compactChipCount > 1 ? 8 : 0))) /
+                          compactChipCount)
+                      .clamp(72.0, 200.0);
 
             return Row(
               children: [
                 LText(
                   header.title,
-                  style: TextStyle(
-                    fontSize: LcbType.heading,
-                    fontWeight: FontWeight.w600,
-                    color: LcbColors.text,
-                  ),
+                  style: titleStyle,
                 ),
-                // A phone cannot fit the two labelled chips, but hiding the
-                // entries altogether made source/site switching unreachable
-                // from the home page. Keep the same actions as compact icons.
+                // 手机端空间有限：源与平台都保留当前值（带截断的紧凑
+                // chip），分类入口隐藏、仍可从资源页进入。
                 if (compact) ...[
                   if (settings.homeSourceButton) ...[
                     gap(),
                     KeyedSubtree(
                       key: const ValueKey('home-source-button'),
-                      child: _IconGhost(
-                        icon: CupertinoIcons.folder,
+                      child: _SourceChip(
+                        label: store.currentSource?.name ?? '未选择源',
+                        glyph: const _SourceGlyph(),
+                        dense: true,
+                        labelGap: 4,
+                        maxWidth: compactChipMax,
                         onTap: () => showSourceSwitchDialog(
                           context,
                           initialTab: SourceSwitchTab.source,
@@ -1936,23 +1962,20 @@ class _HeaderContent extends StatelessWidget {
                     gap(),
                     KeyedSubtree(
                       key: const ValueKey('home-platform-button'),
-                      child: _IconGhost(
+                      child: _SourceChip(
                         icon: CupertinoIcons.layers,
+                        iconSize: 15,
+                        dense: true,
+                        label: clipPlatformName(
+                          store.homeSite?.name ?? '全部站点',
+                          settings.platformNameLimit,
+                        ),
+                        labelGap: 4,
+                        maxWidth: compactChipMax,
                         onTap: () => showSourceSwitchDialog(
                           context,
                           initialTab: SourceSwitchTab.platform,
                         ),
-                      ),
-                    ),
-                  ],
-                  if (settings.homeCategoryButton && canBrowse) ...[
-                    gap(),
-                    KeyedSubtree(
-                      key: const ValueKey('home-category-button'),
-                      child: _IconGhost(
-                        icon: CupertinoIcons.square_grid_2x2,
-                        onTap: onOpenBrowse,
-                        active: browseOpen,
                       ),
                     ),
                   ],
@@ -2298,6 +2321,8 @@ class _SourceChip extends StatefulWidget {
     this.iconSize = 16,
     this.glyph,
     this.labelGap = 8,
+    this.maxWidth,
+    this.dense = false,
     this.onTap,
   });
 
@@ -2313,6 +2338,13 @@ class _SourceChip extends StatefulWidget {
 
   /// Air between the label and the chevron.
   final double labelGap;
+
+  /// Optional width cap for compact headers: the label ellipsizes instead of
+  /// pushing the remaining header actions off a narrow phone screen.
+  final double? maxWidth;
+
+  /// Tighter horizontal chrome for phone headers so two chips fit side by side.
+  final bool dense;
 
   @override
   State<_SourceChip> createState() => _SourceChipState();
@@ -2332,17 +2364,23 @@ class _SourceChipState extends State<_SourceChip> {
         behavior: HitTestBehavior.opaque,
         child: Container(
           height: 32,
-          padding: const EdgeInsets.only(left: 10, right: 9),
+          padding: widget.dense
+              ? const EdgeInsets.only(left: 8, right: 8)
+              : const EdgeInsets.only(left: 10, right: 9),
+          constraints: widget.maxWidth == null
+              ? null
+              : BoxConstraints(maxWidth: widget.maxWidth!),
           decoration: BoxDecoration(
             color: _hover ? LcbColors.hoverFill : LcbColors.searchFill,
             borderRadius: BorderRadius.circular(LcbRadius.sm),
           ),
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               // Both chips reserve a 20 wide slot for their glyph so the labels
               // line up even though one mark is drawn much smaller than the other.
               SizedBox(
-                width: 20,
+                width: widget.dense ? 18 : 20,
                 child: Center(
                   child:
                       widget.glyph ??
@@ -2353,16 +2391,32 @@ class _SourceChipState extends State<_SourceChip> {
                       ),
                 ),
               ),
-              const SizedBox(width: 6),
-              Text(
-                widget.label,
-                style: TextStyle(
-                  fontSize: LcbType.body,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.5,
-                  color: LcbColors.text,
+              SizedBox(width: widget.dense ? 5 : 6),
+              if (widget.maxWidth == null)
+                Text(
+                  widget.label,
+                  style: TextStyle(
+                    fontSize: LcbType.body,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.5,
+                    color: LcbColors.text,
+                  ),
+                )
+              else
+                Flexible(
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: LcbType.body,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.5,
+                      color: LcbColors.text,
+                    ),
+                  ),
                 ),
-              ),
               SizedBox(width: widget.labelGap),
               Icon(
                 CupertinoIcons.chevron_compact_down,
