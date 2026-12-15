@@ -2921,6 +2921,30 @@ padding: const EdgeInsets.only(top: 168),
     await store.updateSettings(store.settings.copyWith(gesturePosition: picked));
   }
 
+  /// 「上下滑动换集」：打开时按用户上次对双指的上次偏好联动（默认打开）；
+  /// 关闭时联动关闭双指，双指行随之禁用，但保留用户偏好，下次打开时沿用。
+  void _toggleVerticalEpisodeSwitch(AppStore store, bool value) {
+    final s = store.settings;
+    store.updateSettings(
+      s.copyWith(
+        verticalEpisodeSwitch: value,
+        twoFingerEpisodeSwitch: value ? s.twoFingerEpisodeSwitchPreferred : false,
+      ),
+    );
+  }
+
+  /// 「双指滑动换集」：只能在上下滑动换集开启时操作；手动切换同时记下
+  /// 偏好，决定下次打开上下滑动换集时是否联动打开它。
+  void _toggleTwoFingerEpisodeSwitch(AppStore store, bool value) {
+    if (!store.settings.verticalEpisodeSwitch) return;
+    store.updateSettings(
+      store.settings.copyWith(
+        twoFingerEpisodeSwitch: value,
+        twoFingerEpisodeSwitchPreferred: value,
+      ),
+    );
+  }
+
   /// 1.1.9「播放」主界面（三张原版截图逐行对齐）：播放内核 / 播放设置 /
   /// 电脑快捷键。凡本版有真实设置或能力的行接真值；尚未接入的按原版摆出
   /// 设置项并给诚实说明；我们自己的真功能行收进末尾「更多」，不丢入口。
@@ -3047,7 +3071,6 @@ padding: const EdgeInsets.only(top: 168),
                   : '左侧音量 · 右侧亮度',
               onTap: () => _pickGesturePosition(store),
             ),
-            // 原版这两项是开关；换集手势尚未接入，保持关闭态占位、点击只提示。
             _Row(
               key: const Key('lcb_row_vertical_episode_switch'),
               icon: CupertinoIcons.arrow_up_arrow_down,
@@ -3055,8 +3078,8 @@ padding: const EdgeInsets.only(top: 168),
               title: '上下滑动换集',
               subtitle: '画面中央上滑下一集、下滑上一集',
               toggle: true,
-              toggleValue: false,
-              onToggle: (_) => _toast('上下滑动换集尚未接入'),
+              toggleValue: store.settings.verticalEpisodeSwitch,
+              onToggle: (v) => _toggleVerticalEpisodeSwitch(store, v),
             ),
             _Row(
               key: const Key('lcb_row_two_finger_episode_switch'),
@@ -3065,8 +3088,10 @@ padding: const EdgeInsets.only(top: 168),
               title: '双指滑动换集',
               subtitle: '防止误触，开启后单指只保留播放手势',
               toggle: true,
-              toggleValue: false,
-              onToggle: (_) => _toast('双指滑动换集尚未接入'),
+              enabled: store.settings.verticalEpisodeSwitch,
+              toggleValue: store.settings.verticalEpisodeSwitch &&
+                  store.settings.twoFingerEpisodeSwitch,
+              onToggle: (v) => _toggleTwoFingerEpisodeSwitch(store, v),
             ),
             _Row(
               icon: CupertinoIcons.chat_bubble_2,
@@ -4253,6 +4278,7 @@ class _Row extends StatefulWidget {
     this.toggle,
     this.toggleValue,
     this.onToggle,
+    this.enabled = true,
     this.onTap,
     this.onLongPress,
     this.plainIcon = false,
@@ -4298,6 +4324,10 @@ class _Row extends StatefulWidget {
 
   /// Callback for a controlled switch, receives the new (flipped) value.
   final ValueChanged<bool>? onToggle;
+
+  /// 依赖项未满足时禁用交互（不响应点击/长按），禁用样式只画在开关上，
+  /// 行内文字和图标保持正常；开关值由调用方固定为关。
+  final bool enabled;
 
   final VoidCallback? onTap;
 
@@ -4374,15 +4404,16 @@ class _RowState extends State<_Row> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
+    final interactive = widget.enabled && !widget.readOnly;
     return MouseRegion(
       cursor:
-          widget.readOnly ? SystemMouseCursors.basic : SystemMouseCursors.click,
-      onEnter: widget.readOnly ? null : (_) => setState(() => _hover = true),
-      onExit: widget.readOnly ? null : (_) => setState(() => _hover = false),
+          interactive ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: interactive ? (_) => setState(() => _hover = true) : null,
+      onExit: interactive ? (_) => setState(() => _hover = false) : null,
       child: ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: widget.readOnly ? null : _handleTap,
-        onLongPress: widget.readOnly ? null : widget.onLongPress,
+        onTap: interactive ? _handleTap : null,
+        onLongPress: interactive ? widget.onLongPress : null,
         child: AnimatedBuilder(
           animation: _reveal,
           builder: (context, child) => Container(
@@ -4492,7 +4523,7 @@ class _RowState extends State<_Row> with SingleTickerProviderStateMixin {
               if (widget.toggle != null)
                 Padding(
                   padding: const EdgeInsets.only(left: 12),
-                  child: _Switch(value: _isOn),
+                  child: _Switch(value: _isOn, enabled: widget.enabled),
                 ),
               // 「我的界面」三行的尾部是真正可拖的手柄（ReorderableDragStartListener）。
               if (widget.trailingWidget != null) widget.trailingWidget!
@@ -4589,13 +4620,16 @@ class _VersionFooter extends StatelessWidget {
 /// iOS-style switch: 50x30 track, 26px thumb, #E2E2E2 when off and the theme's
 /// muted violet when on (both sampled from the original).
 class _Switch extends StatelessWidget {
-  const _Switch({required this.value});
+  const _Switch({required this.value, this.enabled = true});
 
   final bool value;
 
+  /// 禁用时只把开关变淡，行本身不整体变淡。
+  final bool enabled;
+
   @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
+    final track = AnimatedContainer(
       duration: const Duration(milliseconds: 160),
       curve: Curves.easeOut,
       width: 50,
@@ -4628,6 +4662,7 @@ class _Switch extends StatelessWidget {
         ),
       ),
     );
+    return enabled ? track : Opacity(opacity: 0.45, child: track);
   }
 }
 

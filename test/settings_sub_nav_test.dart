@@ -1089,7 +1089,7 @@ void main() {
     // 电脑快捷键两行。
     expect(find.text('老板键'), findsOneWidget);
     expect(find.text('摸鱼小窗快捷键'), findsOneWidget);
-    // 「上下滑动换集」「双指滑动换集」原版是开关；未接入，保持关闭态占位。
+    // 「上下滑动换集」「双指滑动换集」是真实开关（后者依赖前者开启才可操作）。
     for (final key in [
       'lcb_row_vertical_episode_switch',
       'lcb_row_two_finger_episode_switch',

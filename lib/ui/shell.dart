@@ -1259,6 +1259,8 @@ class _ShellState extends State<Shell> {
             initialRate: _store.settings.playerRate,
             longPressRate: _store.settings.longPressRate,
             gesturePosition: _store.settings.gesturePosition,
+            verticalEpisodeSwitch: _store.settings.verticalEpisodeSwitch,
+            twoFingerEpisodeSwitch: _store.settings.twoFingerEpisodeSwitch,
             aspectFit: _store.aspectFit,
             pictureAdjust: _store.pictureAdjust,
             onAspectFit: _store.saveAspectFit,
