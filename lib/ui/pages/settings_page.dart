@@ -245,20 +245,74 @@ class _SettingsPageState extends State<SettingsPage> {
   void _onSearchPick(SettingsSearchEntry entry) {
     if (entry.subPage.isEmpty) {
       _back();
-      return;
+    } else {
+      // Results carry the exact owning sub id. Pop the search sub-page first
+      // so the back stack stays coherent, then open the target.
+      if (_parents.isNotEmpty && _parents.last == _searchSub) {
+        _parents.removeLast();
+      }
+      _open(entry.subPage);
     }
-    // Results carry the exact owning sub id. Pop the search sub-page first so
-    // the back stack stays coherent, then open the target.
-    if (_parents.isNotEmpty && _parents.last == _searchSub) {
-      _parents.removeLast();
+    // Root entries open their sub-page at the top; sub-page entries scroll the
+    // owning row into view after the list has been rebuilt.
+    if (!entry.fromRoot || entry.subPage.isEmpty) _revealSearchTarget(entry);
+  }
+
+  /// 1.1.9：点搜索结果不是只打开所在子页，还要滚到并停在那一行。
+  void _revealSearchTarget(SettingsSearchEntry entry) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final target = _findSettingRowContext(entry);
+      if (target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0.3,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  BuildContext? _findSettingRowContext(SettingsSearchEntry entry) {
+    BuildContext? found;
+    void visit(Element element) {
+      if (found != null) return;
+      final widget = element.widget;
+      if (widget is _Row &&
+          widget.title == entry.title &&
+          (entry.subtitle == null || widget.subtitle == entry.subtitle)) {
+        found = element;
+        return;
+      }
+      element.visitChildElements(visit);
     }
-    _open(entry.subPage);
+
+    (context as Element).visitChildElements(visit);
+    return found;
   }
 
   /// Build the searchable index from the very same row builders the settings
   /// page renders, so a row can never appear in settings but be missing from
   /// search (or the other way round). Each `_GroupLabel` sets the breadcrumb's
   /// last segment; each `_Row` becomes one entry pointing at its owning sub.
+  /// Root rows whose title opens a real sub-page. The search index stores the
+  /// owning sub-page so a tap jumps there instead of merely closing search.
+  static const _rootSearchTargets = {
+    '外观': '外观',
+    '首页与导航': '首页与导航',
+    '组件': '组件',
+    '搜索与输入': '搜索与输入',
+    '播放': '播放',
+    '媒体徽章': '媒体徽章',
+    '账号管理': '账号管理',
+    'AI 大模型': 'AI 大模型',
+    'TV友好功能': 'TV友好功能',
+    '推送识别': '推送识别',
+    '第三方环境插件配置': lcbThirdPartyEnvSub,
+    '数据与存储': '数据与存储',
+    '用户协议': '用户协议',
+  };
+
   List<SettingsSearchEntry> _buildSearchIndex(AppStore store) {
     final result = <SettingsSearchEntry>[];
 
@@ -272,8 +326,11 @@ class _SettingsPageState extends State<SettingsPage> {
               SettingsSearchEntry(
                 title: child.title,
                 subtitle: child.subtitle,
-                path: sub.isEmpty ? '设置·$group' : '设置·$sub·$group',
-                subPage: sub,
+                path: sub.isEmpty ? '设置 › $group' : '设置 › $sub › $group',
+                subPage: sub.isEmpty
+                    ? (_rootSearchTargets[child.title] ?? '')
+                    : sub,
+                fromRoot: sub.isEmpty,
               ),
             );
           }
@@ -563,12 +620,7 @@ class _SettingsPageState extends State<SettingsPage> {
               : LcbMetrics.settingsPaddingFor(width);
           if (_sub == _searchSub) {
             return Padding(
-              padding: EdgeInsets.fromLTRB(
-                gutter,
-                LcbMetrics.settingsSubTopGap,
-                gutter,
-                0,
-              ),
+              padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 0),
               child: SettingsSearchView(
                 entries: _buildSearchIndex(store),
                 onPick: _onSearchPick,

@@ -1,7 +1,8 @@
 import 'dart:ui' show Size;
 
 import 'package:flutter/material.dart' show Text;
-import 'package:flutter/widgets.dart' show ValueKey;
+import 'package:flutter/widgets.dart'
+    show Scrollable, ScrollableState, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
@@ -13,7 +14,7 @@ void main() {
     const entry = SettingsSearchEntry(
       title: '源图标包',
       subtitle: '导入并管理图标',
-      path: '设置·数据与存储·数据',
+      path: '设置 › 数据与存储 › 数据',
       subPage: '数据与存储',
     );
     expect(entry.matches(''), isTrue);
@@ -49,6 +50,10 @@ void main() {
 
     expect(find.text('搜索设置'), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-search-field')), findsOneWidget);
+    // 1.1.9: empty query shows only the centered hint, not the whole index.
+    expect(find.byKey(const ValueKey('settings-search-hint')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-search-count')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-search-result-外观')), findsNothing);
 
     // Typing a query narrows the live result count and rows.
     await tester.enterText(
@@ -109,12 +114,12 @@ void main() {
     // must span multiple sub-pages and show breadcrumb text.
     expect(count, greaterThan(3), reason: '源 should span several settings');
 
-    // At least one result exposes a 设置· breadcrumb (the original shows the
+    // At least one result exposes a 设置 › breadcrumb (the original shows the
     // owning path on every result row).
-    expect(find.textContaining('设置·'), findsWidgets);
+    expect(find.textContaining('设置 › '), findsWidgets);
   });
 
-  testWidgets('the clear button resets the query and restores all results', (
+  testWidgets('the clear button resets the query back to the hint', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1000, 800);
@@ -140,10 +145,50 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings-search-clear')));
     await tester.pumpAndSettle();
     expect(find.text('0 个结果'), findsNothing);
-    expect(find.text('1 个结果'), findsNothing); // more than one real row
-    final countText = tester
-        .widget<Text>(find.byKey(const ValueKey('settings-search-count')))
-        .data!;
-    expect(int.parse(countText.split(' ').first), greaterThan(1));
+    expect(find.byKey(const ValueKey('settings-search-count')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-search-hint')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-search-result-外观')), findsNothing);
+  });
+
+  testWidgets('picking a sub-page result opens it and scrolls the row into view', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-search-trigger')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('settings-search-field')),
+      '预载时长上限',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('settings-search-result-预载时长上限')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('搜索设置'), findsNothing);
+    // The owning 播放 sub-page scrolled so the matched row is on screen.
+    final row = find.text('预载时长上限');
+    expect(row, findsOneWidget);
+    final rect = tester.getRect(row);
+    expect(rect.top, greaterThanOrEqualTo(60));
+    expect(rect.bottom, lessThanOrEqualTo(800));
+    final lists = tester.stateList<ScrollableState>(find.byType(Scrollable));
+    expect(
+      lists.any((state) => state.position.pixels > 0),
+      isTrue,
+      reason: 'the target row lives below the fold and must be scrolled to',
+    );
   });
 }

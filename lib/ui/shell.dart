@@ -2149,9 +2149,8 @@ class _HeaderContent extends StatelessWidget {
               ],
             ] else ...[
               const SizedBox(width: 16),
-              // 1.1.9 设置根页的搜索入口是一枚无底的品牌紫图标（rgb 145,134,194
-              // = primaryDim），不是灰底方形按钮；位置与 32px 热区保持原中心。
-              _HeaderPlainGlyph(
+              // 与其他页面的顶部操作图标一致：32px 灰底圆角方形 + 15px 深色图标。
+              _HeaderGlyph(
                 key: const ValueKey('settings-search-trigger'),
                 icon: CupertinoIcons.search,
                 semanticLabel: header.onTitleAction != null ? '搜索设置项' : null,
@@ -2428,6 +2427,7 @@ class _IconGhostState extends State<_IconGhost> {
 /// the history page's clear-records action.
 class _HeaderGlyph extends StatefulWidget {
   const _HeaderGlyph({
+    super.key,
     required this.icon,
     required this.onTap,
     this.semanticLabel,
@@ -2464,46 +2464,6 @@ class _HeaderGlyphState extends State<_HeaderGlyph> {
             size: 15,
             color: LcbColors.text,
             semanticLabel: widget.semanticLabel,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 页头上的纯图标按钮：无底色、品牌紫（1.1.9 设置根页搜索入口用）。
-/// 尺寸与 [_HeaderGlyph] 一致，热区居中不变，仅去掉灰底并改色。
-class _HeaderPlainGlyph extends StatelessWidget {
-  const _HeaderPlainGlyph({
-    super.key,
-    required this.icon,
-    required this.onTap,
-    this.semanticLabel,
-  });
-
-  final IconData icon;
-  final VoidCallback onTap;
-  final String? semanticLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: RemoteGestureDetector(
-        onTap: onTap,
-        child: SizedBox(
-          width: 32,
-          height: 32,
-          child: Transform.translate(
-            // 1.1.9 量取：图标墨迹 14×14、中心在 (333.5, 32.5)；size 17
-            // 给 14px 墨迹，平移 (2,1) 对齐原中心。
-            offset: const Offset(2, 1),
-            child: Icon(
-              icon,
-              size: 17,
-              color: LcbColors.primaryDim,
-              semanticLabel: semanticLabel,
-            ),
           ),
         ),
       ),

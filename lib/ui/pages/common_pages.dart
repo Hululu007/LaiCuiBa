@@ -18,6 +18,7 @@ import '../widgets/l10n_text.dart';
 import '../widgets/media_card.dart';
 import '../widgets/poster_art.dart';
 import '../widgets/remote_focusable.dart';
+import '../widgets/search_field.dart';
 import '../widgets/source_dialogs.dart';
 
 /// 资源页：源订阅与网络挂载的列表。
@@ -254,40 +255,13 @@ class _ResourceSearchBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Container(
-        height: 38,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: LcbColors.searchFill,
-          borderRadius: BorderRadius.circular(LcbRadius.control),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              CupertinoIcons.search,
-              size: 15,
-              color: LcbColors.textTertiary,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextField(
-                autofocus: true,
-                cursorColor: LcbColors.primary,
-                onChanged: state.setQuery,
-                style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.text),
-                decoration: InputDecoration(
-                  isDense: true,
-                  border: InputBorder.none,
-                  hintText: '在 $total 个资源里查找',
-                  hintStyle: TextStyle(
-                    fontSize: LcbType.bodyLarge,
-                    color: LcbColors.textTertiary,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+      child: LcbSearchField(
+        fieldKey: const ValueKey('resource-search-field'),
+        clearKey: const ValueKey('resource-search-clear'),
+        query: state.query,
+        onChanged: state.setQuery,
+        hintText: '在 $total 个资源里查找',
+        autofocus: true,
       ),
     );
   }
@@ -886,7 +860,7 @@ class _FavoritesBody extends StatelessWidget {
             key: const ValueKey('favorites-search-pad'),
             // 搜索框与胶囊统一 12px 顶部留白，胶囊不再紧贴搜索框。
             padding: EdgeInsets.fromLTRB(pad, 12, pad, 0),
-            child: _FavoritesSearchBar(onQuery: onQuery),
+            child: _FavoritesSearchBar(query: query, onQuery: onQuery),
           ),
         Padding(
           key: const ValueKey('favorites-chips-pad'),
@@ -923,46 +897,20 @@ class _FavoritesBody extends StatelessWidget {
 /// resource page's search-chrome (filled rounded tile, tinted magnifier,
 /// borderless dense field) so the two pages read as one control family.
 class _FavoritesSearchBar extends StatelessWidget {
-  const _FavoritesSearchBar({required this.onQuery});
+  const _FavoritesSearchBar({required this.query, required this.onQuery});
 
+  final String query;
   final ValueChanged<String> onQuery;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: LcbColors.searchFill,
-        borderRadius: BorderRadius.circular(LcbRadius.control),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            CupertinoIcons.search,
-            size: 15,
-            color: LcbColors.textTertiary,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              autofocus: true,
-              cursorColor: LcbColors.primary,
-              onChanged: onQuery,
-              style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.text),
-              decoration: InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                hintText: '在收藏中查找',
-                hintStyle: TextStyle(
-                  fontSize: LcbType.bodyLarge,
-                  color: LcbColors.textTertiary,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+    return LcbSearchField(
+      fieldKey: const ValueKey('favorites-search-field'),
+      clearKey: const ValueKey('favorites-search-clear'),
+      query: query,
+      onChanged: onQuery,
+      hintText: '在收藏中查找',
+      autofocus: true,
     );
   }
 }
