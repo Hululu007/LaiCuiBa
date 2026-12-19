@@ -88,6 +88,55 @@ void main() {
         JarAddress.parse('FILE:///data/user/0/x/spider.jar').localPath,
         '/data/user/0/x/spider.jar',
       );
+      expect(
+        JarAddress.parse('file:///C:/库/spider.jar').localPath,
+        'C:/库/spider.jar',
+      );
+      expect(
+        JarAddress.parse(r'file:///C:\库\spider.jar').localPath,
+        r'C:\库\spider.jar',
+      );
+    });
+  });
+
+  group('JarAddress.parseMd5Document', () {
+    test('accepts a bare digest, md5sum lines and a BOM', () {
+      expect(JarAddress.parseMd5Document(digest), digest);
+      expect(
+        JarAddress.parseMd5Document('0123456789ABCDEF0123456789ABCDEF  spider.jar\n'),
+        digest,
+      );
+      expect(
+        JarAddress.parseMd5Document('\uFEFF$digest\tspider.jar\r\n'),
+        digest,
+      );
+    });
+
+    test('rejects empty, oversized and non-hex documents', () {
+      expect(
+        () => JarAddress.parseMd5Document('  \n'),
+        throwsA(isA<FormatException>()),
+      );
+      expect(
+        () => JarAddress.parseMd5Document('${'a' * 4097}$digest'),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('过长'),
+          ),
+        ),
+      );
+      expect(
+        () => JarAddress.parseMd5Document('abc  spider.jar'),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('32 位十六进制'),
+          ),
+        ),
+      );
     });
   });
 

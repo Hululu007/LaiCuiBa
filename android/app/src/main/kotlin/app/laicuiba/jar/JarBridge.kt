@@ -267,11 +267,8 @@ object JarBridge {
             val parsed = JarAddress.parse(jar)
             val address = parsed.location
             var expected = parsed.md5 ?: ""
-            if (expected.isEmpty() && parsed.md5Url != null) {
-                expected = OkHttp.string(parsed.md5Url).trim().lowercase()
-                require(JarAddress.isMd5(expected)) {
-                    "jar 的 md5 文件内容不是 32 位十六进制：${parsed.md5Url}"
-                }
+            if (parsed.md5Url != null) {
+                expected = JarAddress.parseMd5Document(OkHttp.string(parsed.md5Url))
             }
 
             val file = when {

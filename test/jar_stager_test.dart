@@ -438,6 +438,12 @@ void main() {
             ..statusCode = 200
             ..headers.contentLength = body.length
             ..add(body);
+        } else if (request.uri.path == '/spider.md5sum') {
+          final body = utf8.encode('${md5.convert(payload)}  spider.jar\n');
+          request.response
+            ..statusCode = 200
+            ..headers.contentLength = body.length
+            ..add(body);
         } else {
           request.response
             ..statusCode = 200
@@ -630,6 +636,107 @@ void main() {
         ),
       );
       expect(hits, 0);
+      expect(adb.pushes, isEmpty);
+    });
+
+    test('md5sum-style checksum documents are accepted', () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      final base = 'http://127.0.0.1:${server.port}/spider.jar';
+      final hash = md5.convert(payload).toString();
+
+      final guest = await stagerFor(adb, cache: cache).stage(
+        '$base;md5;http://127.0.0.1:${server.port}/spider.md5sum',
+      );
+
+      expect(adb.fs[guest]!.size, payload.length);
+      final cached = cache
+          .listSync()
+          .whereType<File>()
+          .singleWhere((f) => f.path.endsWith('.jar'));
+      expect(p.basename(cached.path), contains(hash));
+    });
+
+    test('a future-dated cached copy is re-downloaded instead of trusted',
+        () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      final url = 'http://127.0.0.1:${server.port}/spider.jar';
+      await stagerFor(adb, cache: cache).stage(url);
+      final cached = cache
+          .listSync()
+          .whereType<File>()
+          .singleWhere((f) => f.path.endsWith('.jar'));
+      await cached.setLastModified(
+        DateTime.now().add(const Duration(days: 1)),
+      );
+
+      await stagerFor(adb, cache: cache).stage(url);
+
+      expect(hits, 2, reason: '未来 mtime 与 Android 一样按过期处理');
+    });
+
+    test('a fresh download removes old cache files and abandoned .part files',
+        () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      await cache.create(recursive: true);
+      final url = 'http://127.0.0.1:${server.port}/spider.jar';
+      final urlHash = md5.convert(utf8.encode(url)).toString();
+      final legacy = File(p.join(cache.path, 'remote_$urlHash.jar'));
+      final abandonedPart = File(
+        p.join(
+          cache.path,
+          'remote_${urlHash}_00000000000000000000000000000000.jar.part',
+        ),
+      );
+      await legacy.writeAsBytes(const [1, 2, 3]);
+      await abandonedPart.writeAsBytes(const [4, 5, 6]);
+
+      final hash = md5.convert(payload).toString();
+      await stagerFor(adb, cache: cache).stage('$url;md5;$hash');
+
+      expect(legacy.existsSync(), isFalse);
+      expect(abandonedPart.existsSync(), isFalse);
+      final jars = cache
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.jar'))
+          .toList();
+      expect(jars, hasLength(1));
+    });
+
+    test('a stalled download times out and cleans up its .part file',
+        () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      final stalled = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      stalled.listen((request) {
+        // Accept the request and never answer.
+      });
+      addTearDown(() => stalled.close(force: true));
+
+      final stager = JarStager(
+        adb: adb.run,
+        cacheDir: cache,
+        downloadTimeout: const Duration(milliseconds: 150),
+      );
+      await expectLater(
+        stager.stage('http://127.0.0.1:${stalled.port}/spider.jar'),
+        throwsA(
+          isA<JarStagerException>().having(
+            (e) => e.message,
+            'message',
+            contains('超时'),
+          ),
+        ),
+      );
+      expect(
+        cache.existsSync()
+            ? cache.listSync().where((e) => e.path.endsWith('.part'))
+            : const [],
+        isEmpty,
+      );
       expect(adb.pushes, isEmpty);
     });
   });

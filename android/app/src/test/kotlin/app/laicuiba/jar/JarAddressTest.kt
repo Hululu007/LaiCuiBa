@@ -89,4 +89,55 @@ class JarAddressTest {
         assertFalse(JarAddress.parse("C:/x/spider.jar").isRemote)
         assertTrue(JarAddress.parse("HTTPS://x.example/spider.jar").isRemote)
     }
+
+    @Test
+    fun `local paths normalise file urls and windows drive slashes`() {
+        assertEquals(
+            "/data/user/0/x/spider.jar",
+            JarAddress.parse("FILE:///data/user/0/x/spider.jar").localPath,
+        )
+        assertEquals(
+            "C:/x/spider.jar",
+            JarAddress.parse("file:///C:/x/spider.jar").localPath,
+        )
+        assertEquals(
+            "C:\\库\\spider.jar",
+            JarAddress.parse("file:///C:\\库\\spider.jar").localPath,
+        )
+        assertEquals(
+            "C:\\库\\spider.jar",
+            JarAddress.parse("file:/C:\\库\\spider.jar").localPath,
+        )
+    }
+
+    @Test
+    fun `md5 documents accept bare digests and md5sum lines`() {
+        assertEquals(digest, JarAddress.parseMd5Document(digest))
+        assertEquals(
+            digest,
+            JarAddress.parseMd5Document("0123456789ABCDEF0123456789ABCDEF  spider.jar\n"),
+        )
+        assertEquals(
+            digest,
+            JarAddress.parseMd5Document("\uFEFF$digest\tspider.jar\r\n"),
+        )
+    }
+
+    @Test
+    fun `malformed md5 documents are rejected`() {
+        val empty = runCatching { JarAddress.parseMd5Document("  \n") }.exceptionOrNull()
+        assertTrue(empty is IllegalArgumentException)
+
+        val tooLong = runCatching {
+            JarAddress.parseMd5Document("a".repeat(4097) + digest)
+        }.exceptionOrNull()
+        assertTrue(tooLong is IllegalArgumentException)
+        assertTrue(tooLong!!.message!!.contains("过长"))
+
+        val bad = runCatching {
+            JarAddress.parseMd5Document("abc  spider.jar")
+        }.exceptionOrNull()
+        assertTrue(bad is IllegalArgumentException)
+        assertTrue(bad!!.message!!.contains("32 位十六进制"))
+    }
 }

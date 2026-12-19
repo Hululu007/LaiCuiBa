@@ -63,6 +63,7 @@ class JarStager {
     HttpClient Function()? clientFactory,
     DateTime Function()? clock,
     this.maxBytes = 128 << 20,
+    this.downloadTimeout = const Duration(seconds: 30),
   })  : _adb = adb,
         _cacheDir = cacheDir,
         _clientFactory = clientFactory ?? HttpClient.new,
@@ -76,6 +77,10 @@ class JarStager {
   /// Refuse anything bigger. A spider jar is a few MB; 128 MB is the same
   /// ceiling [JarBridge] uses for its read-only copy.
   final int maxBytes;
+
+  /// No single connect/headers/body wait may exceed this, so a stalled server
+  /// cannot hold a source open forever. Applies to checksum documents too.
+  final Duration downloadTimeout;
 
   final AdbRunner _adb;
   final Directory? _cacheDir;
@@ -97,6 +102,10 @@ class JarStager {
   /// of one source can start through [RemoteJarHost] at once; without this
   /// both would open the same `.part` file and fight over it.
   final Map<String, Future<File>> _resolvingLocal = <String, Future<File>>{};
+
+  /// `.part` files currently being written, so stale-cache pruning never
+  /// deletes a concurrent download's temporary file.
+  final Set<String> _writingParts = <String>{};
 
   int? _uid;
 
@@ -311,16 +320,20 @@ class JarStager {
         if (await _md5Of(file) == wantMd5) return file;
       } else {
         final age = _clock().difference(await file.lastModified());
-        if (age < const Duration(hours: 24)) return file;
+        // Clock skew can put mtime in the future; Android's JarCachePolicy
+        // treats that as stale (`age in 0 until 24h`), so match it here.
+        if (!age.isNegative && age < const Duration(hours: 24)) return file;
       }
     }
 
     final client = _clientFactory();
+    client.connectionTimeout ??= downloadTimeout;
     final temp = File('${file.path}.part');
+    _writingParts.add(temp.path);
     try {
-      final request = await client.getUrl(Uri.parse(url));
+      final request = await client.getUrl(Uri.parse(url)).timeout(downloadTimeout);
       request.followRedirects = true;
-      final response = await request.close();
+      final response = await request.close().timeout(downloadTimeout);
       if (response.statusCode != HttpStatus.ok) {
         throw JarStagerException('下载 jar 失败（HTTP ${response.statusCode}）：$url');
       }
@@ -333,7 +346,7 @@ class JarStager {
       final sink = temp.openWrite();
       var total = 0;
       try {
-        await for (final chunk in response) {
+        await for (final chunk in response.timeout(downloadTimeout)) {
           total += chunk.length;
           if (total > maxBytes) {
             throw JarStagerException(
@@ -358,9 +371,14 @@ class JarStager {
       return file;
     } on JarStagerException {
       rethrow;
+    } on TimeoutException {
+      throw JarStagerException(
+        '下载 jar 超时（${downloadTimeout.inMilliseconds}ms 没有进展）：$url',
+      );
     } on Object catch (e) {
       throw JarStagerException('下载 jar 失败：$url（$e）');
     } finally {
+      _writingParts.remove(temp.path);
       client.close(force: true);
       if (await temp.exists()) {
         try {
@@ -381,28 +399,30 @@ class JarStager {
   /// mismatch against the jar download.
   Future<String> _fetchDeclaredMd5(String url) async {
     final client = _clientFactory();
+    client.connectionTimeout ??= downloadTimeout;
     try {
-      final request = await client.getUrl(Uri.parse(url));
+      final request = await client.getUrl(Uri.parse(url)).timeout(downloadTimeout);
       request.followRedirects = true;
-      final response = await request.close();
+      final response = await request.close().timeout(downloadTimeout);
       if (response.statusCode != HttpStatus.ok) {
         throw JarStagerException(
           '读取 jar 的 md5 失败（HTTP ${response.statusCode}）：$url',
         );
       }
       final bytes = <int>[];
-      await for (final chunk in response) {
+      await for (final chunk in response.timeout(downloadTimeout)) {
         bytes.addAll(chunk);
-        if (bytes.length > 4096) {
+        if (bytes.length > JarAddress.md5DocumentMaxBytes) {
           throw JarStagerException('jar 的 md5 文件内容过长：$url');
         }
       }
-      final text = utf8.decode(bytes, allowMalformed: true).trim();
-      final token = text.split(RegExp(r'\s+')).first;
-      if (!JarAddress.isMd5(token)) {
-        throw JarStagerException('jar 的 md5 文件内容不是 32 位十六进制：$url');
+      try {
+        return JarAddress.parseMd5Document(
+          utf8.decode(bytes, allowMalformed: true),
+        );
+      } on FormatException catch (e) {
+        throw JarStagerException('${e.message}：$url');
       }
-      return token.toLowerCase();
     } on JarStagerException {
       rethrow;
     } on Object catch (e) {
@@ -426,8 +446,9 @@ class JarStager {
   Future<String> _md5Of(File file) async =>
       (await md5.bind(file.openRead()).first).toString();
 
-  /// Best-effort removal of older cached versions of the same URL after a
-  /// fresh download. Failures are ignored: an old cache file only costs disk.
+  /// Best-effort removal of older cached versions (and abandoned `.part`
+  /// files) of the same URL after a fresh download. Failures are ignored: an
+  /// old cache file only costs disk.
   Future<void> _pruneOldCaches(
     Directory dir,
     String urlHash,
@@ -438,10 +459,14 @@ class JarStager {
       await for (final entity in dir.list()) {
         if (entity is! File) continue;
         final name = p.basename(entity.path);
-        if (name == keepName || !name.endsWith('.jar')) continue;
+        if (name == keepName) continue;
+        final isJar = name.endsWith('.jar');
+        final isPart = name.endsWith('.jar.part');
+        if (!isJar && !isPart) continue;
         if (!name.startsWith(prefix) || name.length <= prefix.length) continue;
         final next = name[prefix.length];
         if (next != '_' && next != '.') continue;
+        if (_writingParts.contains(entity.path)) continue;
         try {
           await entity.delete();
         } on Object {

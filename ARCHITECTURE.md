@@ -436,15 +436,22 @@ js 宿主有两处绕不过去的工程问题，都不是「加个分支」能�
 `android/app/src/test/kotlin/app/laicuiba/jar/JarAddressTest.kt`：
 
 - **地址形态**：`http(s)`、`url;md5;<32位十六进制>`、`url;md5;<md5 文件 URL>`、
-  `file://` / `file:/` / 裸绝对路径。空声明 md5 视为未声明；非法 md5 在下载前拒绝并
-  给出明确报错，不再等下载完后报校验不符。
+  `file://` / `file:/` / 裸绝对路径（`file:///C:/…` 与 `file:/C:/…` 都归一化为 `C:/…`）。
+  空声明 md5 视为未声明；非法 md5 在下载前拒绝并给出明确报错，不再等下载完后报校验不符。
+  md5 文件两端同一规则：4KB 上限、忽略 BOM、取第一个空白分隔的 32 位十六进制并转小写
+  （兼容 `md5sum` 的 `hash  filename` 格式）。
 - **新鲜度**：
   - 有声明 md5 → 以内容摘要为版本。缓存命中要求文件存在且内容摘要一致，**不按时间过期**；
     下载后必须校验摘要；损坏或被改动的缓存文件会重新下载。
   - 无声明 md5 → 无法校验内容，退化为 **24 小时 TTL**：24 小时内复用，过期重下。
+  - mtime 落在未来（时钟回拨）按已过期处理，两端一致。
+  - 桌面端单次连接/响应/读取等待上限 30 秒（`downloadTimeout`）；新下载成功后清理同 URL
+    旧缓存与残留 `.part`，仍在写入中的 `.part` 不清。
 - **差异仅在平台传输与加载**：桌面下载到 `tvbox/jars/`（文件名 `remote_<md5(URL)>[_<md5>].jar`）
   后经 `adb push` 进 guest，Android 直接下载到 `Path.jar(地址)` 并进程内 `DexClassLoader`；
   宿主内爬虫实例刷新仍由各自协议负责（桌面派生新 guest key，Android 走 `release` RPC）。
+  同 jar 地址下 `api`（spider 类名）变化同样会刷新实例：`sourceFor` 比较 `path + api`，
+  桌面 guest key 与 Android spider 缓存都校验 `api`。
 - **spider 地址刷新**：`ScriptRuntime` 在 `sourceFor` 时经订阅解析最新 `spider`
   （5 分钟缓存、并发去重、6 秒超时、失败回退快照并短暂缓存 30 秒），相对路径按订阅地址
   补全后交给同一套解析器。

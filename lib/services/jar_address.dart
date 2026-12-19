@@ -52,15 +52,32 @@ class JarAddress {
   /// decodes either, and a Chinese directory would break if we did).
   String get localPath {
     final lower = location.toLowerCase();
-    if (lower.startsWith('file://')) return location.substring(7);
+    if (lower.startsWith('file://')) {
+      return _withoutWindowsDriveSlash(location.substring(7));
+    }
     if (lower.startsWith('file:/')) {
-      final rest = location.substring(5);
-      // `file:/C:\…` is a Windows drive with one slash; keep a Unix absolute
-      // path's leading slash (`file:/data/…`) intact.
-      if (rest.length >= 3 && rest[2] == ':') return rest.substring(1);
-      return rest;
+      return _withoutWindowsDriveSlash(location.substring(5));
     }
     return location;
+  }
+
+  /// `file:///C:/x` and `file:/C:/x` both denote the Windows drive path
+  /// `C:/x`; strip the separator before `X:` but keep Unix absolute paths
+  /// (`/data/...`) intact.
+  static String _withoutWindowsDriveSlash(String path) {
+    if (path.length >= 3 &&
+        path[0] == '/' &&
+        _isAsciiLetter(path[1]) &&
+        path[2] == ':' &&
+        (path.length == 3 || path[3] == '/' || path[3] == r'\')) {
+      return path.substring(1);
+    }
+    return path;
+  }
+
+  static bool _isAsciiLetter(String ch) {
+    final code = ch.codeUnitAt(0);
+    return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
   }
 
   /// The address with any declared digest re-attached in canonical form.
@@ -124,4 +141,28 @@ class JarAddress {
   /// True when [value] is exactly a 32-digit hexadecimal md5 (case-insensitive).
   static bool isMd5(String value) =>
       RegExp(r'^[0-9a-f]{32}$').hasMatch(value.trim().toLowerCase());
+
+  /// Maximum size accepted for a checksum document (`…;md5;https://…/x.md5`).
+  static const int md5DocumentMaxBytes = 4096;
+
+  /// Extracts the digest from a checksum document.
+  ///
+  /// Mirrors Android's `JarAddress.parseMd5Document`: both `hash` alone and
+  /// `md5sum`-style `hash  filename` (and any whitespace/newlines around it)
+  /// are accepted; a UTF-8 BOM is ignored, the first whitespace-delimited
+  /// token must be 32 hex digits and is normalised to lower case.
+  static String parseMd5Document(String text) {
+    if (text.length > md5DocumentMaxBytes) {
+      throw const FormatException('jar 的 md5 文件内容过长');
+    }
+    final cleaned = text.replaceFirst(RegExp('^\uFEFF'), '').trim();
+    if (cleaned.isEmpty) {
+      throw const FormatException('jar 的 md5 文件内容为空');
+    }
+    final token = cleaned.split(RegExp(r'\s+')).first.toLowerCase();
+    if (!isMd5(token)) {
+      throw FormatException('jar 的 md5 文件内容不是 32 位十六进制：$token');
+    }
+    return token;
+  }
 }
