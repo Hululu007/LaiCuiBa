@@ -296,6 +296,22 @@ void main() {
     expect(adb.pushes, hasLength(1));
   });
 
+  test('a failed local resolution is forgotten so the next call retries',
+      () async {
+    final adb = _FakeAdb();
+    final stager = stagerFor(adb);
+    final missing = p.join(temp.path, 'later.jar');
+
+    await expectLater(
+      stager.stage(missing),
+      throwsA(isA<JarStagerException>()),
+    );
+    final jar = await writeJar('later.jar');
+    final guest = await stager.stage(jar.path);
+
+    expect(adb.fs[guest]!.size, 4096);
+  });
+
   group('stale jar cleanup', () {
     test('a re-import does not leave the guest with one copy per import',
         () async {
@@ -390,6 +406,23 @@ void main() {
       expect(adb.pushes, [guest]);
       expect(adb.fs[guest]!.size, payload.length);
       expect(hits, 1);
+    });
+
+    test('concurrent stages of one address share a single download',
+        () async {
+      final adb = _FakeAdb();
+      final stager = stagerFor(adb);
+      final url = 'http://127.0.0.1:${server.port}/spider.jar';
+
+      final results = await Future.wait(<Future<String>>[
+        stager.stage(url),
+        stager.stage(url),
+        stager.stage(' $url '),
+      ]);
+
+      expect(hits, 1, reason: '同一地址只能发一次下载');
+      expect(results.toSet(), hasLength(1));
+      expect(adb.pushes, hasLength(1));
     });
 
     test('is not re-downloaded within a day', () async {

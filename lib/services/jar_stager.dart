@@ -93,6 +93,11 @@ class JarStager {
   final Set<String> _staged = <String>{};
   final Map<String, Future<String>> _inflight = <String, Future<String>>{};
 
+  /// Local resolutions in flight, keyed by the parsed address shape. Two sites
+  /// of one source can start through [RemoteJarHost] at once; without this
+  /// both would open the same `.part` file and fight over it.
+  final Map<String, Future<File>> _resolvingLocal = <String, Future<File>>{};
+
   int? _uid;
 
   /// Resolves [address] to a path inside the guest, pushing the jar if the
@@ -226,13 +231,41 @@ class JarStager {
   /// Turns a config address into a local file that exists. Address shapes
   /// (remote URL, `url;md5;…`, local path / `file://`) are parsed by
   /// [JarAddress], shared with Android's `JarAddress` / `JarBridge`.
-  Future<File> _localJarFor(String address) async {
+  ///
+  /// Concurrent calls for one address share one in-flight resolution. The
+  /// actual download writes a fixed `.part` beside the cache file, so two
+  /// simultaneous downloads would truncate or delete each other's temp file.
+  Future<File> _localJarFor(String address) {
     final JarAddress parsed;
     try {
       parsed = JarAddress.parse(address);
     } on FormatException catch (e) {
       throw JarStagerException(e.message);
     }
+    final key = _localKey(parsed);
+    final pending = _resolvingLocal[key];
+    if (pending != null) return pending;
+
+    late final Future<File> future;
+    future = _resolveLocal(parsed).whenComplete(() {
+      if (identical(_resolvingLocal[key], future)) {
+        _resolvingLocal.remove(key);
+      }
+    });
+    _resolvingLocal[key] = future;
+    return future;
+  }
+
+  /// The identity of one local resolution: the parsed shape, not the raw
+  /// string, so surrounding whitespace that produces the same plan shares a
+  /// download.
+  static String _localKey(JarAddress parsed) {
+    if (!parsed.isRemote) return 'local|${parsed.localPath}';
+    final digest = parsed.md5 ?? parsed.md5Url ?? '';
+    return 'remote|${parsed.location}|$digest';
+  }
+
+  Future<File> _resolveLocal(JarAddress parsed) async {
     if (parsed.isRemote) return _download(parsed);
     final path = parsed.localPath;
     final file = File(path);

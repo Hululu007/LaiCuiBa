@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -259,6 +260,56 @@ void main() {
     await host.call(key: 'src|site', path: '', method: 'category');
 
     expect(resolves, 1);
+  });
+
+  test('concurrent calls for one address share a single resolution', () async {
+    fake.replies.addAll([_invalid, (200, '{"result":"1"}'), (200, '{"result":"2"}')]);
+    final gate = Completer<String>();
+    var resolves = 0;
+    final host = RemoteJarHost(
+      rpcUri: fake.uri,
+      token: 'd' * 64,
+      jarPathFor: (address) {
+        resolves++;
+        return gate.future;
+      },
+    );
+    await host.start();
+    host.bind('src|site', jar: 'https://x/spider.jar', api: 'csp_Demo');
+
+    final first = host.call(key: 'src|site', path: '', method: 'home');
+    final second = host.call(key: 'src|site', path: '', method: 'category');
+    await Future<void>.delayed(Duration.zero);
+    expect(resolves, 1, reason: '同一地址只应触发一次 stage/push');
+
+    gate.complete('/guest/spider.jar');
+    await Future.wait([first, second]);
+    expect(resolves, 1);
+  });
+
+  test('a failed resolution is retried by the next call', () async {
+    fake.replies.addAll([_invalid, (200, '{"result":"ok"}')]);
+    var resolves = 0;
+    final host = RemoteJarHost(
+      rpcUri: fake.uri,
+      token: 'd' * 64,
+      jarPathFor: (address) async {
+        resolves++;
+        if (resolves == 1) throw const SourceHostException('push failed');
+        return '/guest/spider.jar';
+      },
+    );
+    await host.start();
+    host.bind('src|site', jar: 'https://x/spider.jar', api: 'csp_Demo');
+
+    await expectLater(
+      host.call(key: 'src|site', path: '', method: 'home'),
+      throwsA(isA<SourceHostException>()),
+    );
+    final result = await host.call(key: 'src|site', path: '', method: 'home');
+
+    expect(result, 'ok');
+    expect(resolves, 2);
   });
 
   test('an error field becomes a SourceHostException', () async {

@@ -86,6 +86,10 @@ class RemoteJarHost extends SourceHost {
 
   final Map<String, String> _guestPaths = {};
 
+  /// Guest-path resolutions currently running. Concurrent calls for one
+  /// address join the same push instead of each staging it again.
+  final Map<String, Future<String>> _guestPathInflight = {};
+
   bool _started = false;
   String? _lastError;
 
@@ -160,7 +164,7 @@ class RemoteJarHost extends SourceHost {
     if (address.trim().isEmpty) {
       throw const SourceHostException('这个站点缺少 jar 地址，无法交给兼容宿主');
     }
-    final guestPath = _guestPaths[address] ??= await jarPathFor(address);
+    final guestPath = await _guestPathOf(address);
     final guestKey = _issued[key]?.guestKey ?? key;
 
     final reply = await _post({
@@ -176,6 +180,28 @@ class RemoteJarHost extends SourceHost {
     }, timeout: timeout);
     final result = reply?['result'];
     return result is String ? result : (result == null ? '' : '$result');
+  }
+
+  /// Resolves (and pushes, via [jarPathFor]) one address at most once per
+  /// process. The cache is filled only after a successful push; a failed
+  /// resolution is forgotten so the next call retries.
+  Future<String> _guestPathOf(String address) {
+    final cached = _guestPaths[address];
+    if (cached != null) return Future<String>.value(cached);
+    final pending = _guestPathInflight[address];
+    if (pending != null) return pending;
+
+    late final Future<String> future;
+    future = jarPathFor(address).then((path) {
+      _guestPaths[address] = path;
+      return path;
+    }).whenComplete(() {
+      if (identical(_guestPathInflight[address], future)) {
+        _guestPathInflight.remove(address);
+      }
+    });
+    _guestPathInflight[address] = future;
+    return future;
   }
 
   @override
