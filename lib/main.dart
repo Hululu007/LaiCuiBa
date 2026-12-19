@@ -12,8 +12,10 @@ import 'core/theme.dart';
 import 'services/android_jar_host.dart';
 import 'services/android_quickjs_host.dart';
 import 'services/chaquopy_py_host.dart';
+import 'services/config_fetcher.dart';
 import 'services/custom_fonts.dart';
 import 'services/data_locale.dart';
+import 'services/jar_address.dart';
 import 'services/local_script_store.dart'
     show appDataRoot, dataRootPlacementProblem;
 import 'services/network_settings.dart';
@@ -171,6 +173,36 @@ Future<void> main() async {
               ? AndroidQuickJsHost()
               : ChaquopyPyHost()
           : (kind) => kind == 'jar' ? tvboxController.host.jarHost() : null,
+      // Resolve the current `spider` from the subscription at use time: the
+      // stored snapshot is taken at import/check and goes stale when the
+      // author moves the jar. Both platforms share this one resolver. The
+      // refresh is best-effort and time-boxed: an unreachable subscription must
+      // not hold a source open for the full config timeout.
+      spiderResolver: (source) async {
+        final url = source.url.trim();
+        final lower = url.toLowerCase();
+        if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+          return null;
+        }
+        try {
+          final fetched = await fetchConfig(
+            url,
+            timeout: const Duration(seconds: 4),
+          ).timeout(const Duration(seconds: 8));
+          var spider = fetched.spider.trim();
+          if (spider.isEmpty) return null;
+          // Relative jar addresses resolve against the subscription, matching
+          // how import freezes them for a config file. Malformed declarations
+          // are left for the runtime's parser to report precisely.
+          final parsed = JarAddress.tryParse(spider);
+          if (parsed != null && parsed.isRelative) {
+            spider = parsed.resolveAgainstUrl(url).toAddress();
+          }
+          return spider;
+        } on Object {
+          return null;
+        }
+      },
     );
     debugPrint(
       'LcbScript: python=$pyReady js=$jsReady',

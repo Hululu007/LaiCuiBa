@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -212,6 +213,231 @@ void main() {
     expect(client, isNotNull, reason: runtime.lastError);
     expect(kinds, contains('jar'));
     await runtime.dispose();
+  });
+
+  group('spider resolver at the shared sourceFor entry', () {
+    const fresh = 'https://x/spider-2026-12-18.jpg;md5;eccfaa9c';
+    const snapshot = 'https://x/spider-old.jpg;md5;7fc76759';
+
+    ScriptRuntime runtimeWith(Future<String?> Function(SourceInfo) resolver) =>
+        ScriptRuntime(
+          pythonPath: '',
+          hostScript: '',
+          cacheDir: Directory.systemTemp,
+          hostFactory: (kind) => AndroidJarHost(
+            exec: (request) async => jsonEncode({
+              'id': jsonDecode(request)['id'],
+              'ok': true,
+              'result': 'jar-1.1.9',
+            }),
+          ),
+          spiderResolver: resolver,
+        );
+
+    SourceInfo sourceWith(String jar) => SourceInfo(
+      id: 's1',
+      type: 'tvbox',
+      name: '王二小源',
+      url: 'https://subscribe.invalid/newwex.json',
+      spider: jar,
+    );
+
+    const site = SiteInfo(key: 'k', name: '名师', api: 'csp_Test');
+
+    test('binds the freshly resolved address, not the stored snapshot', () async {
+      final runtime = runtimeWith((source) async => fresh);
+      addTearDown(runtime.dispose);
+
+      final client = await runtime.sourceFor(
+        source: sourceWith(snapshot),
+        site: site,
+      );
+
+      expect(client, isNotNull, reason: runtime.lastError);
+      // sourceFor feeds `path` into host.bind; both desktop and Android hosts
+      // receive this value, so one assertion covers the shared entry point.
+      expect(client!.path, fresh);
+    });
+
+    test('falls back to the snapshot when the resolver fails', () async {
+      final runtime = runtimeWith((source) async => throw StateError('offline'));
+      addTearDown(runtime.dispose);
+
+      final client = await runtime.sourceFor(
+        source: sourceWith(snapshot),
+        site: site,
+      );
+
+      expect(client, isNotNull, reason: runtime.lastError);
+      expect(client!.path, snapshot);
+    });
+
+    test('falls back to the snapshot on an empty refresh', () async {
+      final runtime = runtimeWith((source) async => null);
+      addTearDown(runtime.dispose);
+
+      final client = await runtime.sourceFor(
+        source: sourceWith(snapshot),
+        site: site,
+      );
+
+      expect(client!.path, snapshot);
+    });
+
+    test('caches a refresh across sites of one source', () async {
+      var pulls = 0;
+      final runtime = runtimeWith((source) async {
+        pulls++;
+        return fresh;
+      });
+      addTearDown(runtime.dispose);
+
+      final source = sourceWith(snapshot);
+      await runtime.sourceFor(
+        source: source,
+        site: const SiteInfo(key: 'a', name: 'A', api: 'csp_A'),
+      );
+      await runtime.sourceFor(
+        source: source,
+        site: const SiteInfo(key: 'b', name: 'B', api: 'csp_B'),
+      );
+
+      expect(pulls, 1);
+    });
+
+    test('a changed snapshot resolves again instead of serving the TTL cache',
+        () async {
+      const newer = 'https://x/spider-2026-12-19.jpg;md5;0123456789abcdef';
+      var pulls = 0;
+      final runtime = runtimeWith((source) async {
+        pulls++;
+        return source.spider == newer ? newer : fresh;
+      });
+      addTearDown(runtime.dispose);
+
+      final first = await runtime.sourceFor(
+        source: sourceWith(snapshot),
+        site: site,
+      );
+      expect(first!.path, fresh);
+      expect(pulls, 1);
+
+      final second = await runtime.sourceFor(
+        source: sourceWith(newer),
+        site: site,
+      );
+      expect(second!.path, newer);
+      expect(pulls, 2);
+    });
+
+    test('a synchronous resolver throw falls back to the snapshot', () async {
+      final runtime = runtimeWith((source) => throw StateError('sync'));
+      addTearDown(runtime.dispose);
+
+      final client = await runtime.sourceFor(
+        source: sourceWith(snapshot),
+        site: site,
+      );
+
+      expect(client, isNotNull, reason: runtime.lastError);
+      expect(client!.path, snapshot);
+    });
+
+    test('a failed refresh is cached briefly instead of retried per call',
+        () async {
+      var pulls = 0;
+      final runtime = runtimeWith((source) async {
+        pulls++;
+        throw StateError('offline');
+      });
+      addTearDown(runtime.dispose);
+
+      final source = sourceWith(snapshot);
+      final first = await runtime.sourceFor(source: source, site: site);
+      final second = await runtime.sourceFor(source: source, site: site);
+
+      expect(first!.path, snapshot);
+      expect(second!.path, snapshot);
+      expect(pulls, 1);
+    });
+
+    test('concurrent calls for one source share a single in-flight pull',
+        () async {
+      final gate = Completer<String?>();
+      var pulls = 0;
+      final runtime = runtimeWith((source) {
+        pulls++;
+        return gate.future;
+      });
+      addTearDown(runtime.dispose);
+
+      final source = sourceWith(snapshot);
+      final a = runtime.sourceFor(
+        source: source,
+        site: const SiteInfo(key: 'a', name: 'A', api: 'csp_A'),
+      );
+      final b = runtime.sourceFor(
+        source: source,
+        site: const SiteInfo(key: 'b', name: 'B', api: 'csp_B'),
+      );
+      expect(pulls, 1);
+
+      gate.complete(fresh);
+      final first = await a;
+      final second = await b;
+      expect(first!.path, fresh);
+      expect(second!.path, fresh);
+      expect(pulls, 1);
+    });
+
+    test('switching to a freshly resolved jar keeps api bound on the client',
+        () async {
+      final calls = <Map<String, dynamic>>[];
+      final runtime = ScriptRuntime(
+        pythonPath: '',
+        hostScript: '',
+        cacheDir: Directory.systemTemp,
+        hostFactory: (kind) => AndroidJarHost(
+          exec: (request) async {
+            final decoded = jsonDecode(request) as Map<String, dynamic>;
+            final op = decoded['op'] as String;
+            if (op == 'call') {
+              calls.add(Map<String, dynamic>.from(decoded));
+            }
+            final canned = switch (op) {
+              'ping' => jsonEncode('jar'),
+              'call' => jsonEncode('{"class":[]}'),
+              _ => 'null',
+            };
+            return jsonEncode({
+              'id': decoded['id'],
+              'ok': true,
+              'result': jsonDecode(canned),
+            });
+          },
+        ),
+        spiderResolver: (source) async =>
+            source.spider == snapshot ? snapshot : fresh,
+      );
+      addTearDown(runtime.dispose);
+
+      final first = await runtime.sourceFor(
+        source: sourceWith(snapshot),
+        site: site,
+      );
+      await first!.home();
+
+      final second = await runtime.sourceFor(
+        source: sourceWith(fresh),
+        site: site,
+      );
+      expect(second!.path, fresh);
+      await second.home();
+
+      expect(calls, hasLength(2));
+      expect(calls.last['jar'], fresh);
+      expect(calls.last['api'], 'csp_Test');
+    });
   });
 }
 

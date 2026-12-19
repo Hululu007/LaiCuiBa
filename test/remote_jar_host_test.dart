@@ -208,6 +208,39 @@ void main() {
     expect(fake.lengths.last, greaterThan(0));
   });
 
+  test('a changed jar under one key uses a fresh guest spider key', () async {
+    fake.replies.addAll([
+      _invalid, // start()
+      (200, '{"result":"1"}'),
+      (200, '{"result":"2"}'),
+      (200, '{"result":"3"}'),
+    ]);
+    final host = RemoteJarHost(
+      rpcUri: fake.uri,
+      token: 'c' * 64,
+      jarPathFor: (address) async => '/guest/$address.jar',
+    );
+    await host.start();
+
+    Future<String> guestKeyFor(String jar) async {
+      host.bind('src|site', jar: jar, api: 'csp_Demo');
+      await host.call(key: 'src|site', path: jar, method: 'home');
+      final args = fake.requests.last['args'] as Map<String, dynamic>;
+      return args['key'] as String;
+    }
+
+    // Same jar keeps the stable key (and its cookies / local store).
+    final first = await guestKeyFor('https://x/a.jar');
+    final same = await guestKeyFor('https://x/a.jar');
+    // A new jar address must not hit the guest's cached old spider.
+    final changed = await guestKeyFor('https://x/b.jar');
+
+    expect(first, 'src|site');
+    expect(same, first);
+    expect(changed, isNot(first));
+    expect(changed, startsWith('src|site@'));
+  });
+
   test('the jar is resolved (and therefore pushed) once per address', () async {
     fake.replies.addAll([_invalid, (200, '{"result":"1"}'), (200, '{"result":"2"}')]);
     var resolves = 0;

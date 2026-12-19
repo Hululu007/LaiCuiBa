@@ -428,6 +428,27 @@ js 宿主有两处绕不过去的工程问题，都不是「加个分支」能�
   写回源并持久化。首页/搜索/详情/播放因此看不出它和普通多站点配置的区别。
   真机自证：夹具聚合源在真实 exe 上画出「甲平台」chip 与 `alpha分区` 片单。
 
+##### jar 站点（`csp_*`）缓存契约（2026-12-19）
+
+`spider` 地址与下载缓存两端遵循同一套规则（桌面 `services/jar_address.dart` +
+`services/jar_stager.dart`，Android `jar/JarAddress.kt` + `jar/JarCachePolicy.kt` +
+`jar/JarBridge.kt`），解析向量见 `test/jar_address_test.dart` 与
+`android/app/src/test/kotlin/app/laicuiba/jar/JarAddressTest.kt`：
+
+- **地址形态**：`http(s)`、`url;md5;<32位十六进制>`、`url;md5;<md5 文件 URL>`、
+  `file://` / `file:/` / 裸绝对路径。空声明 md5 视为未声明；非法 md5 在下载前拒绝并
+  给出明确报错，不再等下载完后报校验不符。
+- **新鲜度**：
+  - 有声明 md5 → 以内容摘要为版本。缓存命中要求文件存在且内容摘要一致，**不按时间过期**；
+    下载后必须校验摘要；损坏或被改动的缓存文件会重新下载。
+  - 无声明 md5 → 无法校验内容，退化为 **24 小时 TTL**：24 小时内复用，过期重下。
+- **差异仅在平台传输与加载**：桌面下载到 `tvbox/jars/`（文件名 `remote_<md5(URL)>[_<md5>].jar`）
+  后经 `adb push` 进 guest，Android 直接下载到 `Path.jar(地址)` 并进程内 `DexClassLoader`；
+  宿主内爬虫实例刷新仍由各自协议负责（桌面派生新 guest key，Android 走 `release` RPC）。
+- **spider 地址刷新**：`ScriptRuntime` 在 `sourceFor` 时经订阅解析最新 `spider`
+  （5 分钟缓存、并发去重、6 秒超时、失败回退快照并短暂缓存 30 秒），相对路径按订阅地址
+  补全后交给同一套解析器。
+
 #### 还没做的
 - js 宿主的覆盖率仍取决于源用了什么：`pdfh/pdfa` 的常见语法都实现了，但 `html2map`、
   `aes` 之类额外全局没有，遇到会报具体错误而不是装作成功

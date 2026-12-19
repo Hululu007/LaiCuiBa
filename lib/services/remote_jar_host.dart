@@ -76,6 +76,14 @@ class RemoteJarHost extends SourceHost {
   final HttpClient Function() _clientFactory;
 
   final Map<String, ({String jar, String api})> _bindings = {};
+
+  /// Guest-side spider key per Dart key. The guest caches a spider instance
+  /// per key and exposes no unload verb, so a new jar under the same key must
+  /// be presented under a fresh guest key or the old spider would keep
+  /// answering for the rest of the guest process's life.
+  final Map<String, ({String jar, String guestKey})> _issued = {};
+  int _keyGeneration = 0;
+
   final Map<String, String> _guestPaths = {};
 
   bool _started = false;
@@ -90,6 +98,16 @@ class RemoteJarHost extends SourceHost {
 
   @override
   void bind(String key, {String jar = '', String api = ''}) {
+    final previous = _issued[key];
+    final String guestKey;
+    if (previous == null) {
+      guestKey = key;
+    } else if (previous.jar == jar) {
+      guestKey = previous.guestKey;
+    } else {
+      guestKey = '$key@${++_keyGeneration}';
+    }
+    _issued[key] = (jar: jar, guestKey: guestKey);
     _bindings[key] = (jar: jar, api: api);
   }
 
@@ -143,12 +161,13 @@ class RemoteJarHost extends SourceHost {
       throw const SourceHostException('这个站点缺少 jar 地址，无法交给兼容宿主');
     }
     final guestPath = _guestPaths[address] ??= await jarPathFor(address);
+    final guestKey = _issued[key]?.guestKey ?? key;
 
     final reply = await _post({
       'method': 'invoke',
       'args': {
         'jar': guestPath,
-        'key': key,
+        'key': guestKey,
         'api': binding?.api ?? '',
         'ext': ext,
         'method': method,
@@ -175,14 +194,16 @@ class RemoteJarHost extends SourceHost {
   @override
   Future<void> release(String key) async {
     _bindings.remove(key);
-    // The host keeps its own spider cache; there is no unload verb in the
-    // protocol, and dropping the jar path would only force another push.
+    // The host keeps its own spider cache; there is no unload verb. _issued
+    // keeps the last jar for this key so a later bind of a different jar gets
+    // a fresh guest key instead of hitting that cache.
   }
 
   @override
   Future<void> stop() async {
     _started = false;
     _bindings.clear();
+    _issued.clear();
     // Intentionally no request: the guest belongs to whoever started it.
   }
 

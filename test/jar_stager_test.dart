@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lai_cui_ba/services/jar_stager.dart';
 import 'package:path/path.dart' as p;
@@ -361,10 +363,18 @@ void main() {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) async {
         hits++;
-        request.response
-          ..statusCode = 200
-          ..headers.contentLength = payload.length
-          ..add(payload);
+        if (request.uri.path == '/spider.md5') {
+          final body = utf8.encode(md5.convert(payload).toString());
+          request.response
+            ..statusCode = 200
+            ..headers.contentLength = body.length
+            ..add(body);
+        } else {
+          request.response
+            ..statusCode = 200
+            ..headers.contentLength = payload.length
+            ..add(payload);
+        }
         await request.response.close();
       });
     });
@@ -414,6 +424,31 @@ void main() {
       expect(hits, 2);
     });
 
+    test('a changed md5 re-downloads within the day window', () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      final url = 'http://127.0.0.1:${server.port}/spider.jar';
+      final oldHash = md5.convert(payload).toString();
+      await stagerFor(adb, cache: cache).stage('$url;md5;$oldHash');
+
+      payload = List<int>.generate(2048, (i) => (i * 7) % 251);
+      final newHash = md5.convert(payload).toString();
+      final guest = await stagerFor(adb, cache: cache).stage(
+        '$url;md5;$newHash',
+      );
+
+      expect(hits, 2);
+      expect(adb.fs[guest]!.size, payload.length);
+      // Only the current version stays in the cache directory.
+      final jars = cache
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.jar'))
+          .toList();
+      expect(jars, hasLength(1));
+      expect(p.basename(jars.single.path), contains(newHash));
+    });
+
     test('a declared md5 that does not match is refused', () async {
       final adb = _FakeAdb();
       final url = 'http://127.0.0.1:${server.port}/spider.jar'
@@ -429,6 +464,86 @@ void main() {
           ),
         ),
       );
+      expect(adb.pushes, isEmpty);
+    });
+
+    test('a declared md5 cache hit does not expire by age', () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      final url = 'http://127.0.0.1:${server.port}/spider.jar';
+      final hash = md5.convert(payload).toString();
+      await stagerFor(adb, cache: cache).stage('$url;md5;$hash');
+      await server.close(force: true);
+
+      final later = JarStager(
+        adb: adb.run,
+        cacheDir: cache,
+        clock: () => DateTime.now().add(const Duration(days: 2)),
+      );
+      final guest = await later.stage('$url;md5;$hash');
+
+      // A server outage proves the hit came from the cache; declared digests
+      // pin a version and must not be re-fetched just because a day passed.
+      expect(guest, endsWith('.jar'));
+      expect(adb.pushes, hasLength(1));
+    });
+
+    test('a tampered cache file is re-downloaded for a declared md5', () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      final url = 'http://127.0.0.1:${server.port}/spider.jar';
+      final hash = md5.convert(payload).toString();
+      await stagerFor(adb, cache: cache).stage('$url;md5;$hash');
+
+      final cached = cache
+          .listSync()
+          .whereType<File>()
+          .singleWhere((f) => f.path.endsWith('.jar'));
+      await cached.writeAsBytes(List<int>.filled(payload.length, 0));
+      expect(md5.convert(await cached.readAsBytes()).toString(), isNot(hash));
+
+      await stagerFor(adb, cache: cache).stage('$url;md5;$hash');
+
+      expect(hits, 2);
+      expect(md5.convert(await cached.readAsBytes()).toString(), hash);
+    });
+
+    test('a checksum URL resolves to the same content-addressed cache',
+        () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      final base = 'http://127.0.0.1:${server.port}/spider.jar';
+      final hash = md5.convert(payload).toString();
+
+      final guest = await stagerFor(adb, cache: cache).stage(
+        '$base;md5;http://127.0.0.1:${server.port}/spider.md5',
+      );
+
+      expect(adb.fs[guest]!.size, payload.length);
+      final jars = cache
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.jar'))
+          .toList();
+      expect(jars, hasLength(1));
+      expect(p.basename(jars.single.path), contains(hash));
+    });
+
+    test('a malformed declared md5 is refused before any download', () async {
+      final adb = _FakeAdb();
+      final url = 'http://127.0.0.1:${server.port}/spider.jar;md5;abc';
+
+      await expectLater(
+        stagerFor(adb).stage(url),
+        throwsA(
+          isA<JarStagerException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('md5'), contains('32')),
+          ),
+        ),
+      );
+      expect(hits, 0);
       expect(adb.pushes, isEmpty);
     });
   });

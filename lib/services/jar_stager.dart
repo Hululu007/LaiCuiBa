@@ -11,6 +11,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:path/path.dart' as p;
 
+import 'jar_address.dart';
 import 'source_import.dart' show appDataDirectory;
 
 /// Runs one `adb` command and returns its stdout.
@@ -222,17 +223,18 @@ class JarStager {
 
   // -- resolving the source -------------------------------------------------
 
-  /// Turns a config address into a local file that exists.
+  /// Turns a config address into a local file that exists. Address shapes
+  /// (remote URL, `url;md5;…`, local path / `file://`) are parsed by
+  /// [JarAddress], shared with Android's `JarAddress` / `JarBridge`.
   Future<File> _localJarFor(String address) async {
-    final raw = address.trim();
-    if (raw.isEmpty) {
-      throw const JarStagerException('这个站点没有 jar 地址');
+    final JarAddress parsed;
+    try {
+      parsed = JarAddress.parse(address);
+    } on FormatException catch (e) {
+      throw JarStagerException(e.message);
     }
-    if (raw.startsWith('http://') || raw.startsWith('https://')) {
-      final parts = raw.split(';md5;');
-      return _download(parts.first, wantMd5: parts.length > 1 ? parts[1].trim() : null);
-    }
-    final path = _localPath(raw);
+    if (parsed.isRemote) return _download(parsed);
+    final path = parsed.localPath;
     final file = File(path);
     if (!await file.exists()) {
       throw JarStagerException('jar 不在本机：$path');
@@ -240,31 +242,41 @@ class JarStager {
     return file;
   }
 
-  /// `file://C:\x.jar` -> `C:\x.jar`, bare paths unchanged.
-  ///
-  /// Deliberately no percent-decoding: FongMi/TVBox never decodes either, and
-  /// an imported pack with a Chinese directory name would break if we did.
-  static String _localPath(String address) {
-    if (address.startsWith('file://')) return address.substring(7);
-    if (address.startsWith('file:/')) return address.substring(5);
-    return address;
-  }
-
   /// Downloads a remote jar into the local cache and returns the file.
   ///
-  /// Kept for a day: re-fetching a multi-megabyte jar on every source load
-  /// would make switching sites feel broken, while never re-fetching would
-  /// pin a spider the author has since updated.
-  Future<File> _download(String url, {String? wantMd5}) async {
+  /// Freshness follows the shared contract:
+  ///
+  /// * A declared md5 pins one immutable version. The cache file name carries
+  ///   the digest, a hit is verified against the file's bytes, and the entry
+  ///   never expires by age; a tampered cache file is fetched again.
+  /// * Without a declared digest there is nothing to verify, so the cache
+  ///   falls back to a 24-hour TTL: re-fetching a multi-megabyte jar on every
+  ///   source load would make switching sites feel broken, while keeping it
+  ///   forever would pin a spider the author has since updated.
+  Future<File> _download(JarAddress jar) async {
+    final url = jar.location;
+    // A declared digest may point at a checksum document instead of spelling
+    // the hash out in the config. Resolve it before naming the cache file so
+    // both declaration forms share one content-addressed name.
+    var wantMd5 = jar.md5;
+    final md5Url = jar.md5Url;
+    if (wantMd5 == null && md5Url != null) {
+      wantMd5 = await _fetchDeclaredMd5(md5Url);
+    }
     final dir = _cacheDir ??
         Directory(p.join(appDataDirectory().path, 'tvbox', 'jars'));
     await dir.create(recursive: true);
-    final name = 'remote_${md5.convert(utf8.encode(url))}.jar';
+    final urlHash = md5.convert(utf8.encode(url)).toString();
+    final name = _cacheName(urlHash, wantMd5);
     final file = File(p.join(dir.path, name));
 
     if (await file.exists()) {
-      final age = _clock().difference(await file.lastModified());
-      if (age < const Duration(hours: 24)) return file;
+      if (wantMd5 != null) {
+        if (await _md5Of(file) == wantMd5) return file;
+      } else {
+        final age = _clock().difference(await file.lastModified());
+        if (age < const Duration(hours: 24)) return file;
+      }
     }
 
     final client = _clientFactory();
@@ -297,15 +309,16 @@ class JarStager {
       } finally {
         await sink.close();
       }
-      if (wantMd5 != null && wantMd5.isNotEmpty) {
-        final got = md5.convert(await temp.readAsBytes()).toString();
-        if (got != wantMd5.toLowerCase()) {
+      if (wantMd5 != null) {
+        final got = await _md5Of(temp);
+        if (got != wantMd5) {
           throw JarStagerException('jar 的 md5 与配置不符（$got ≠ $wantMd5）：$url');
         }
       }
       // Rename, not copy: a half-written `.part` must never be mistaken for a
       // cached jar by the next call.
       await temp.rename(file.path);
+      await _pruneOldCaches(dir, urlHash, name);
       return file;
     } on JarStagerException {
       rethrow;
@@ -324,6 +337,85 @@ class JarStager {
   }
 
   // -- plumbing ------------------------------------------------------------
+
+  /// Reads a declared digest from a checksum document (`…;md5;https://…`).
+  ///
+  /// Bounded to a few kilobytes and validated before use: a wrong document
+  /// must fail with a precise message instead of turning into a checksum
+  /// mismatch against the jar download.
+  Future<String> _fetchDeclaredMd5(String url) async {
+    final client = _clientFactory();
+    try {
+      final request = await client.getUrl(Uri.parse(url));
+      request.followRedirects = true;
+      final response = await request.close();
+      if (response.statusCode != HttpStatus.ok) {
+        throw JarStagerException(
+          '读取 jar 的 md5 失败（HTTP ${response.statusCode}）：$url',
+        );
+      }
+      final bytes = <int>[];
+      await for (final chunk in response) {
+        bytes.addAll(chunk);
+        if (bytes.length > 4096) {
+          throw JarStagerException('jar 的 md5 文件内容过长：$url');
+        }
+      }
+      final text = utf8.decode(bytes, allowMalformed: true).trim();
+      final token = text.split(RegExp(r'\s+')).first;
+      if (!JarAddress.isMd5(token)) {
+        throw JarStagerException('jar 的 md5 文件内容不是 32 位十六进制：$url');
+      }
+      return token.toLowerCase();
+    } on JarStagerException {
+      rethrow;
+    } on Object catch (e) {
+      throw JarStagerException('读取 jar 的 md5 失败：$url（$e）');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Cache file name for a remote jar. A declared md5 (directly or resolved
+  /// from a checksum URL) is part of the name, so a changed digest is a
+  /// different file even when the URL is unchanged; a hit is then verified
+  /// against the bytes by [_download].
+  static String _cacheName(String urlHash, String? wantMd5) {
+    if (wantMd5 == null) return 'remote_$urlHash.jar';
+    return 'remote_${urlHash}_$wantMd5.jar';
+  }
+
+  /// Hex md5 of [file]'s current bytes, streamed so a large jar is not read
+  /// into memory in one piece.
+  Future<String> _md5Of(File file) async =>
+      (await md5.bind(file.openRead()).first).toString();
+
+  /// Best-effort removal of older cached versions of the same URL after a
+  /// fresh download. Failures are ignored: an old cache file only costs disk.
+  Future<void> _pruneOldCaches(
+    Directory dir,
+    String urlHash,
+    String keepName,
+  ) async {
+    final prefix = 'remote_$urlHash';
+    try {
+      await for (final entity in dir.list()) {
+        if (entity is! File) continue;
+        final name = p.basename(entity.path);
+        if (name == keepName || !name.endsWith('.jar')) continue;
+        if (!name.startsWith(prefix) || name.length <= prefix.length) continue;
+        final next = name[prefix.length];
+        if (next != '_' && next != '.') continue;
+        try {
+          await entity.delete();
+        } on Object {
+          // Another process may still have it open; try again next time.
+        }
+      }
+    } on Object {
+      // Listing the cache dir is best-effort.
+    }
+  }
 
   Future<String> _keyFor(File file) async {
     final stat = await file.stat();

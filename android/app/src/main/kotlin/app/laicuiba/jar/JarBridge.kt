@@ -242,14 +242,18 @@ object JarBridge {
     }
 
     /**
-     * Resolve a jar address to a local file and dex it. Formats mirror
-     * FongMi's JarLoader.loadJar: `url;md5;checksum`, a plain http(s) url, a
-     * `file://` path, or a bare absolute path. The bare form matters for local
-     * zip packages: import freezes `./custom_spider_cat.jar` into an absolute
-     * path under the app data dir, and JarBridge receives it verbatim. A cached
-     * file whose md5 matches is reused; otherwise the jar is downloaded to
-     * `Path.jar()` exactly as TV's JarLoader does, and the DexClassLoader's
-     * parent is the catvod spider classloader so
+     * Resolve a jar address to a local file and dex it. The address shapes
+     * (`url;md5;checksum`, a checksum URL, plain http(s), `file://`, bare
+     * absolute path) are parsed by [JarAddress], shared with Dart's
+     * `JarAddress`. The bare form matters for local zip packages: import
+     * freezes `./custom_spider_cat.jar` into an absolute path under the app
+     * data dir, and JarBridge receives it verbatim.
+     *
+     * Remote jars follow [JarCachePolicy], the same contract as Dart's
+     * `JarStager`: a declared digest hits only while the cached bytes match
+     * (no age expiry); without one the cached file is reused for 24 hours.
+     * Downloads go to `Path.jar()` exactly as TV's JarLoader does, and the
+     * DexClassLoader's parent is the catvod spider classloader so
      * `com.github.catvod.crawler.Spider` is the *same* class on both sides.
      */
     private fun loader(jar: String): DexClassLoader {
@@ -258,10 +262,15 @@ object JarBridge {
         synchronized(lockFor(key)) {
             loaders[key]?.let { return it }
             val ctx = context ?: error("Jar host has no Android Context")
-            val parts = jar.split(";md5;")
-            var address = parts[0].trim()
-            var expected = if (parts.size > 1) parts[1].trim() else ""
-            if (expected.startsWith("http")) expected = OkHttp.string(expected).trim()
+            val parsed = JarAddress.parse(jar)
+            val address = parsed.location
+            var expected = parsed.md5 ?: ""
+            if (expected.isEmpty() && parsed.md5Url != null) {
+                expected = OkHttp.string(parsed.md5Url).trim().lowercase()
+                require(JarAddress.isMd5(expected)) {
+                    "jar 的 md5 文件内容不是 32 位十六进制：${parsed.md5Url}"
+                }
+            }
 
             val file = when {
                 // Path.local strips "file:/" but never URL-decodes. Older builds
@@ -269,13 +278,23 @@ object JarBridge {
                 // (%E5%B0%8F...), so decode those stored URIs before resolving;
                 // literal Chinese paths (from the current import) decode to
                 // themselves. Uri.decode leaves '+' and other literals intact.
-                address.startsWith("file") -> Path.local(Uri.decode(address))
+                address.lowercase().startsWith("file") -> Path.local(Uri.decode(address))
                 // A bare absolute path (zip imported by an even older build)
                 // is already literal -- no URI decoding needed.
                 address.startsWith("/") -> Path.local(address)
-                address.startsWith("http://") || address.startsWith("https://") -> {
+                parsed.isRemote -> {
                     val target = Path.jar(address)
-                    if (expected.isNotEmpty() && Path.exists(target) && Crypto.equals(target, expected)) {
+                    val exists = Path.exists(target)
+                    val hasDigest = expected.isNotEmpty()
+                    val matches = hasDigest && exists && Crypto.equals(target, expected)
+                    val age = if (exists) System.currentTimeMillis() - target.lastModified() else Long.MAX_VALUE
+                    val fresh = JarCachePolicy.isFresh(
+                        exists = exists,
+                        hasDeclaredDigest = hasDigest,
+                        contentMatches = matches,
+                        ageMillis = age,
+                    )
+                    if (fresh) {
                         target
                     } else {
                         // Same call as TV's JarLoader.loadJar, plus a cap: a

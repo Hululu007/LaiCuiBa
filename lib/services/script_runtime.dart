@@ -130,6 +130,7 @@ class ScriptRuntime implements ScriptSources {
     this.hostFactory,
     this.androidJsHost = false,
     this.jarAvailable,
+    this.spiderResolver,
   });
 
   final String pythonPath;
@@ -190,6 +191,27 @@ class ScriptRuntime implements ScriptSources {
   /// (and the login token inside it) instead of re-running `init` every call.
   final Map<String, TvBoxSource> _sources = {};
 
+  /// Refreshes a source's `spider` (jar) address from its subscription. Injected
+  /// by the app so this runtime need not depend on the HTTP config layer; a
+  /// null resolver means "no refresh available", and the stored snapshot is
+  /// the only address. Returning null or empty likewise falls back to it.
+  final Future<String?> Function(SourceInfo source)? spiderResolver;
+
+  /// A subscription is re-read at most once per source in this window. Browsing
+  /// opens many sites from one source; without the window every `sourceFor`
+  /// would pull the whole config again. Five minutes is short enough that an
+  /// author's jar update is picked up within a session.
+  static const _spiderTtl = Duration(minutes: 5);
+  /// A failed refresh is retried after a shorter pause, so an offline
+  /// subscription falls back quickly without costing every call a timeout.
+  static const _spiderFailureTtl = Duration(seconds: 30);
+  /// A refresh is best-effort: the stored snapshot is always usable, so a
+  /// hanging resolver must not hold the source open indefinitely.
+  static const _spiderResolveTimeout = Duration(seconds: 6);
+  final Map<String, ({String address, DateTime at, bool resolved})>
+  _resolvedSpider = {};
+  final Map<String, Future<String?>> _resolvingSpider = {};
+
   @override
   String? get lastError => _lastError;
 
@@ -213,6 +235,71 @@ class ScriptRuntime implements ScriptSources {
   /// inject a factory that answers only some kinds. Those assemblies pass
   /// [jarAvailable] to say so; the rest fall back to "the factory is there".
   bool get supportsJar => jarAvailable ?? hostFactory != null;
+
+  /// The current `spider` address for [source].
+  ///
+  /// [SourceInfo.spider] is a snapshot taken at import/check time. A publisher
+  /// can move the jar to a new address while the stored snapshot stays old,
+  /// which pins the client to a stale (sometimes anti-crack) build. When a
+  /// resolver is present, read the subscription at use time instead, cached
+  /// briefly; any failure falls back to the stored address so an unreachable
+  /// subscription never turns a working source into "no jar address".
+  Future<String> _freshSpiderAddress(SourceInfo source) async {
+    final snapshot = source.spider.trim();
+    final resolver = spiderResolver;
+    final url = source.url.trim();
+    if (resolver == null || url.isEmpty) return snapshot;
+
+    // The stored snapshot belongs in the key: when 检测/编辑 writes a new one,
+    // the cached answer for the old snapshot must not outlive the edit.
+    final key = '${source.id}|$url|$snapshot';
+    final cached = _resolvedSpider[key];
+    if (cached != null) {
+      final ttl = cached.resolved ? _spiderTtl : _spiderFailureTtl;
+      if (DateTime.now().difference(cached.at) < ttl) return cached.address;
+    }
+
+    // Several sites of one source bind concurrently. Share one in-flight pull
+    // so a single page does not issue the same config request N times.
+    var inFlight = _resolvingSpider[key];
+    if (inFlight == null) {
+      inFlight = Future<String?>.sync(
+        () => resolver(source),
+      ).timeout(_spiderResolveTimeout);
+      _resolvingSpider[key] = inFlight;
+    }
+    String? fresh;
+    try {
+      fresh = await inFlight;
+    } on Object {
+      fresh = null;
+    } finally {
+      // Only the pull that installed the entry may remove it; a joiner
+      // resuming after a newer request started must not clear that one.
+      if (identical(_resolvingSpider[key], inFlight)) {
+        _resolvingSpider.remove(key);
+      }
+    }
+
+    final address = fresh?.trim() ?? '';
+    // An empty answer from the subscription is not proof the jar moved: keep
+    // the snapshot rather than failing the source. Cache that fallback briefly
+    // so repeated calls do not each wait out the resolver again.
+    if (address.isEmpty) {
+      _resolvedSpider[key] = (
+        address: snapshot,
+        at: DateTime.now(),
+        resolved: false,
+      );
+      return snapshot;
+    }
+    _resolvedSpider[key] = (
+      address: address,
+      at: DateTime.now(),
+      resolved: true,
+    );
+    return address;
+  }
 
   @override
   Future<TvBoxSource?> sourceFor({
@@ -244,11 +331,13 @@ class ScriptRuntime implements ScriptSources {
     // client that dropped `spider`, so say so instead of forging a local path.
     final String path;
     if (jarSite) {
-      final jar = source.spider.trim();
+      final jar = await _freshSpiderAddress(source);
       if (jar.isEmpty) {
         _lastError = '这个源缺少 jar 地址（配置里的 spider 字段），请重新导入配置';
         return null;
       }
+      // Resolved here, before `bind`, not inside one platform's host: both
+      // the desktop stager and Android's JarBridge receive this same address.
       path = jar;
     } else {
       final local = await _localFileFor(site.api);
@@ -259,17 +348,19 @@ class ScriptRuntime implements ScriptSources {
     if (host == null) return null;
 
     final key = '${source.id}|${site.key}';
-    if (jarSite) {
-      host.bind(key, jar: path, api: site.api.trim());
-    }
     final existing = _sources[key];
     if (existing != null && existing.path == path) {
+      if (jarSite) host.bind(key, jar: path, api: site.api.trim());
       _activeHost = host;
       return existing;
     }
-    // The api changed under the same key: the loaded module is the old file, so
-    // drop it before the next call re-runs init.
+    // The jar address or api changed under the same key: the loaded module is
+    // the old one, so release it first. Binding before releasing would lose
+    // the new api: both jar hosts drop their Dart-side binding in [release].
     if (existing != null) await existing.host.release(key);
+    if (jarSite) {
+      host.bind(key, jar: path, api: site.api.trim());
+    }
 
     final created = TvBoxSource(
       host: host,
@@ -584,6 +675,8 @@ class ScriptRuntime implements ScriptSources {
   @override
   Future<void> dispose() async {
     _sources.clear();
+    _resolvedSpider.clear();
+    _resolvingSpider.clear();
     final hosts = _hosts.values.toList();
     final server = _server;
     _hosts.clear();
