@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../models/models.dart';
 import 'cat_bundle.dart' show parseCatSites;
+import 'jar_address.dart';
 import 'live_split.dart';
 import 'local_script_store.dart' show appDataDirectory, stageLocalScript;
 
@@ -386,18 +387,17 @@ String _absolutize(String value, String configDir) {
 /// produced by [_absolutize] gets the scheme. `site.api`/`site.ext` stay bare:
 /// the js/py runtime reads them with `File(path)` directly.
 String _jarAddress(String value) {
-  final address = value.trim();
-  if (address.isEmpty) return address;
-  if (address.startsWith('http://') ||
-      address.startsWith('https://') ||
-      address.contains(';md5;')) {
-    return address;
-  }
-  if (address.startsWith('file:')) return address;
+  final raw = value.trim();
+  if (raw.isEmpty) return raw;
+  if (raw.toLowerCase().startsWith('file:')) return raw;
+  final parsed = JarAddress.tryParse(raw);
+  // Malformed declarations are left verbatim so the runtime reports them.
+  if (parsed == null) return raw;
+  if (parsed.isRemote || parsed.hasDeclaredDigest) return raw;
   // Keep the path literal: FongMi/TVBox's Path.local only strips "file:/" and
   // never URL-decodes, so percent-encoding a Chinese dir (Uri.file) makes the
   // jar unfindable. `file://` + an absolute path is the native TVBox form.
-  return 'file://$address';
+  return 'file://${parsed.location}';
 }
 
 String _configDisplayName(String archivePath) {

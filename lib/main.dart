@@ -10,8 +10,10 @@ import 'core/app_info.dart';
 import 'core/store_scope.dart';
 import 'core/theme.dart';
 import 'services/chaquopy_py_host.dart';
+import 'services/config_fetcher.dart';
 import 'services/custom_fonts.dart';
 import 'services/data_locale.dart';
+import 'services/jar_address.dart';
 import 'services/local_script_store.dart'
     show appDataRoot, dataRootPlacementProblem;
 import 'services/network_settings.dart';
@@ -155,6 +157,37 @@ Future<void> main() async {
       // the non-null factory as "jar works here" and the failure surfaces as
       // a missing runtime after the user has already picked the site.
       jarAvailable: !Platform.isAndroid,
+      // Resolve the current `spider` from the subscription at use time: the
+      // stored snapshot is taken at import/check and goes stale when the
+      // author moves the jar. Both platforms share this one resolver. The
+      // refresh is best-effort and time-boxed: an unreachable subscription must
+      // not hold a source open for the full config timeout.
+      spiderResolver: (source) async {
+        final url = source.url.trim();
+        final lower = url.toLowerCase();
+        if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+          return null;
+        }
+        try {
+          final fetched = await fetchConfig(
+            url,
+            timeout: const Duration(seconds: 4),
+          ).timeout(const Duration(seconds: 8));
+          var spider = fetched.spider.trim();
+          if (spider.isEmpty) return null;
+          // Relative jar addresses resolve against the subscription, matching
+          // how import freezes them for a config file. Malformed declarations
+          // are treated as a failed refresh so the snapshot stays usable.
+          final parsed = JarAddress.tryParse(spider);
+          if (parsed == null) return null;
+          if (parsed.isRelative) {
+            spider = parsed.resolveAgainstUrl(url).toAddress();
+          }
+          return spider;
+        } on Object {
+          return null;
+        }
+      },
     );
     debugPrint(
       'LcbScript: python=$pyReady js=$jsAvailable',

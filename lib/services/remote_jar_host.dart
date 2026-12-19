@@ -76,7 +76,20 @@ class RemoteJarHost extends SourceHost {
   final HttpClient Function() _clientFactory;
 
   final Map<String, ({String jar, String api})> _bindings = {};
+
+  /// Guest-side spider key per Dart key. The guest caches a spider instance
+  /// per key and exposes no unload verb, so a new jar **or a new spider class
+  /// (`api`)** under the same key must be presented under a fresh guest key or
+  /// the old spider would keep answering for the rest of the guest process's
+  /// life.
+  final Map<String, ({String jar, String api, String guestKey})> _issued = {};
+  int _keyGeneration = 0;
+
   final Map<String, String> _guestPaths = {};
+
+  /// Guest-path resolutions currently running. Concurrent calls for one
+  /// address join the same push instead of each staging it again.
+  final Map<String, Future<String>> _guestPathInflight = {};
 
   bool _started = false;
   String? _lastError;
@@ -90,6 +103,16 @@ class RemoteJarHost extends SourceHost {
 
   @override
   void bind(String key, {String jar = '', String api = ''}) {
+    final previous = _issued[key];
+    final String guestKey;
+    if (previous == null) {
+      guestKey = key;
+    } else if (previous.jar == jar && previous.api == api) {
+      guestKey = previous.guestKey;
+    } else {
+      guestKey = '$key@${++_keyGeneration}';
+    }
+    _issued[key] = (jar: jar, api: api, guestKey: guestKey);
     _bindings[key] = (jar: jar, api: api);
   }
 
@@ -142,13 +165,14 @@ class RemoteJarHost extends SourceHost {
     if (address.trim().isEmpty) {
       throw const SourceHostException('这个站点缺少 jar 地址，无法交给兼容宿主');
     }
-    final guestPath = _guestPaths[address] ??= await jarPathFor(address);
+    final guestPath = await _guestPathOf(address);
+    final guestKey = _issued[key]?.guestKey ?? key;
 
     final reply = await _post({
       'method': 'invoke',
       'args': {
         'jar': guestPath,
-        'key': key,
+        'key': guestKey,
         'api': binding?.api ?? '',
         'ext': ext,
         'method': method,
@@ -157,6 +181,28 @@ class RemoteJarHost extends SourceHost {
     }, timeout: timeout);
     final result = reply?['result'];
     return result is String ? result : (result == null ? '' : '$result');
+  }
+
+  /// Resolves (and pushes, via [jarPathFor]) one address at most once per
+  /// process. The cache is filled only after a successful push; a failed
+  /// resolution is forgotten so the next call retries.
+  Future<String> _guestPathOf(String address) {
+    final cached = _guestPaths[address];
+    if (cached != null) return Future<String>.value(cached);
+    final pending = _guestPathInflight[address];
+    if (pending != null) return pending;
+
+    late final Future<String> future;
+    future = jarPathFor(address).then((path) {
+      _guestPaths[address] = path;
+      return path;
+    }).whenComplete(() {
+      if (identical(_guestPathInflight[address], future)) {
+        _guestPathInflight.remove(address);
+      }
+    });
+    _guestPathInflight[address] = future;
+    return future;
   }
 
   @override
@@ -175,14 +221,16 @@ class RemoteJarHost extends SourceHost {
   @override
   Future<void> release(String key) async {
     _bindings.remove(key);
-    // The host keeps its own spider cache; there is no unload verb in the
-    // protocol, and dropping the jar path would only force another push.
+    // The host keeps its own spider cache; there is no unload verb. _issued
+    // keeps the last jar for this key so a later bind of a different jar gets
+    // a fresh guest key instead of hitting that cache.
   }
 
   @override
   Future<void> stop() async {
     _started = false;
     _bindings.clear();
+    _issued.clear();
     // Intentionally no request: the guest belongs to whoever started it.
   }
 

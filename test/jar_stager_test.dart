@@ -1,5 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lai_cui_ba/services/jar_stager.dart';
 import 'package:path/path.dart' as p;
@@ -26,7 +29,13 @@ class _FakeAdb {
   /// how a best-effort cleanup has to behave: the delivery still succeeded.
   bool failListing = false;
 
+  /// Optional observer run before every command; tests use it to pause a
+  /// delivery at a precise point.
+  Future<void> Function(List<String> args)? beforeRun;
+
   Future<String> run(List<String> args) async {
+    final hook = beforeRun;
+    if (hook != null) await hook(args);
     log.add(args.join(' '));
     if (args.first == 'push') {
       final local = File(args[1]);
@@ -294,6 +303,22 @@ void main() {
     expect(adb.pushes, hasLength(1));
   });
 
+  test('a failed local resolution is forgotten so the next call retries',
+      () async {
+    final adb = _FakeAdb();
+    final stager = stagerFor(adb);
+    final missing = p.join(temp.path, 'later.jar');
+
+    await expectLater(
+      stager.stage(missing),
+      throwsA(isA<JarStagerException>()),
+    );
+    final jar = await writeJar('later.jar');
+    final guest = await stager.stage(jar.path);
+
+    expect(adb.fs[guest]!.size, 4096);
+  });
+
   group('stale jar cleanup', () {
     test('a re-import does not leave the guest with one copy per import',
         () async {
@@ -348,6 +373,52 @@ void main() {
 
       expect(adb.fs[guest]!.size, 4096);
     });
+
+    test('a prune keeps a jar another delivery pushed but has not verified',
+        () async {
+      final jarA = await writeJar('a.jar');
+      final jarB = await writeJar('b.jar');
+      final adb = _FakeAdb();
+      final stager = stagerFor(adb);
+
+      final atPrune = Completer<void>();
+      final releasePrune = Completer<void>();
+      final bPushed = Completer<void>();
+      final releaseB = Completer<void>();
+      var pruning = false;
+      adb.beforeRun = (args) async {
+        final cmd = args.length > 1 ? args[1] : '';
+        if (cmd.startsWith('ls ') && !atPrune.isCompleted) {
+          pruning = true;
+          atPrune.complete();
+          await releasePrune.future;
+        } else if (pruning &&
+            !bPushed.isCompleted &&
+            cmd.startsWith('chown ') &&
+            cmd.contains('chmod 400')) {
+          bPushed.complete();
+          await releaseB.future;
+        }
+      };
+
+      final a = stager.stage(jarA.path);
+      await atPrune.future;
+      final b = stager.stage(jarB.path);
+      await bPushed.future;
+      final guestB = adb.pushes.last;
+
+      releasePrune.complete();
+      final guestA = await a;
+      expect(
+        adb.fs.containsKey(guestB),
+        isTrue,
+        reason: '进行中的推送不能被 prune 删掉',
+      );
+
+      releaseB.complete();
+      expect(await b, guestB);
+      expect(adb.fs[guestA]!.size, 4096);
+    });
   });
 
   group('remote jars', () {
@@ -361,10 +432,24 @@ void main() {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) async {
         hits++;
-        request.response
-          ..statusCode = 200
-          ..headers.contentLength = payload.length
-          ..add(payload);
+        if (request.uri.path == '/spider.md5') {
+          final body = utf8.encode(md5.convert(payload).toString());
+          request.response
+            ..statusCode = 200
+            ..headers.contentLength = body.length
+            ..add(body);
+        } else if (request.uri.path == '/spider.md5sum') {
+          final body = utf8.encode('${md5.convert(payload)}  spider.jar\n');
+          request.response
+            ..statusCode = 200
+            ..headers.contentLength = body.length
+            ..add(body);
+        } else {
+          request.response
+            ..statusCode = 200
+            ..headers.contentLength = payload.length
+            ..add(payload);
+        }
         await request.response.close();
       });
     });
@@ -380,6 +465,23 @@ void main() {
       expect(adb.pushes, [guest]);
       expect(adb.fs[guest]!.size, payload.length);
       expect(hits, 1);
+    });
+
+    test('concurrent stages of one address share a single download',
+        () async {
+      final adb = _FakeAdb();
+      final stager = stagerFor(adb);
+      final url = 'http://127.0.0.1:${server.port}/spider.jar';
+
+      final results = await Future.wait(<Future<String>>[
+        stager.stage(url),
+        stager.stage(url),
+        stager.stage(' $url '),
+      ]);
+
+      expect(hits, 1, reason: '同一地址只能发一次下载');
+      expect(results.toSet(), hasLength(1));
+      expect(adb.pushes, hasLength(1));
     });
 
     test('is not re-downloaded within a day', () async {
@@ -414,6 +516,31 @@ void main() {
       expect(hits, 2);
     });
 
+    test('a changed md5 re-downloads within the day window', () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      final url = 'http://127.0.0.1:${server.port}/spider.jar';
+      final oldHash = md5.convert(payload).toString();
+      await stagerFor(adb, cache: cache).stage('$url;md5;$oldHash');
+
+      payload = List<int>.generate(2048, (i) => (i * 7) % 251);
+      final newHash = md5.convert(payload).toString();
+      final guest = await stagerFor(adb, cache: cache).stage(
+        '$url;md5;$newHash',
+      );
+
+      expect(hits, 2);
+      expect(adb.fs[guest]!.size, payload.length);
+      // Only the current version stays in the cache directory.
+      final jars = cache
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.jar'))
+          .toList();
+      expect(jars, hasLength(1));
+      expect(p.basename(jars.single.path), contains(newHash));
+    });
+
     test('a declared md5 that does not match is refused', () async {
       final adb = _FakeAdb();
       final url = 'http://127.0.0.1:${server.port}/spider.jar'
@@ -428,6 +555,187 @@ void main() {
             contains('md5'),
           ),
         ),
+      );
+      expect(adb.pushes, isEmpty);
+    });
+
+    test('a declared md5 cache hit does not expire by age', () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      final url = 'http://127.0.0.1:${server.port}/spider.jar';
+      final hash = md5.convert(payload).toString();
+      await stagerFor(adb, cache: cache).stage('$url;md5;$hash');
+      await server.close(force: true);
+
+      final later = JarStager(
+        adb: adb.run,
+        cacheDir: cache,
+        clock: () => DateTime.now().add(const Duration(days: 2)),
+      );
+      final guest = await later.stage('$url;md5;$hash');
+
+      // A server outage proves the hit came from the cache; declared digests
+      // pin a version and must not be re-fetched just because a day passed.
+      expect(guest, endsWith('.jar'));
+      expect(adb.pushes, hasLength(1));
+    });
+
+    test('a tampered cache file is re-downloaded for a declared md5', () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      final url = 'http://127.0.0.1:${server.port}/spider.jar';
+      final hash = md5.convert(payload).toString();
+      await stagerFor(adb, cache: cache).stage('$url;md5;$hash');
+
+      final cached = cache
+          .listSync()
+          .whereType<File>()
+          .singleWhere((f) => f.path.endsWith('.jar'));
+      await cached.writeAsBytes(List<int>.filled(payload.length, 0));
+      expect(md5.convert(await cached.readAsBytes()).toString(), isNot(hash));
+
+      await stagerFor(adb, cache: cache).stage('$url;md5;$hash');
+
+      expect(hits, 2);
+      expect(md5.convert(await cached.readAsBytes()).toString(), hash);
+    });
+
+    test('a checksum URL resolves to the same content-addressed cache',
+        () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      final base = 'http://127.0.0.1:${server.port}/spider.jar';
+      final hash = md5.convert(payload).toString();
+
+      final guest = await stagerFor(adb, cache: cache).stage(
+        '$base;md5;http://127.0.0.1:${server.port}/spider.md5',
+      );
+
+      expect(adb.fs[guest]!.size, payload.length);
+      final jars = cache
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.jar'))
+          .toList();
+      expect(jars, hasLength(1));
+      expect(p.basename(jars.single.path), contains(hash));
+    });
+
+    test('a malformed declared md5 is refused before any download', () async {
+      final adb = _FakeAdb();
+      final url = 'http://127.0.0.1:${server.port}/spider.jar;md5;abc';
+
+      await expectLater(
+        stagerFor(adb).stage(url),
+        throwsA(
+          isA<JarStagerException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('md5'), contains('32')),
+          ),
+        ),
+      );
+      expect(hits, 0);
+      expect(adb.pushes, isEmpty);
+    });
+
+    test('md5sum-style checksum documents are accepted', () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      final base = 'http://127.0.0.1:${server.port}/spider.jar';
+      final hash = md5.convert(payload).toString();
+
+      final guest = await stagerFor(adb, cache: cache).stage(
+        '$base;md5;http://127.0.0.1:${server.port}/spider.md5sum',
+      );
+
+      expect(adb.fs[guest]!.size, payload.length);
+      final cached = cache
+          .listSync()
+          .whereType<File>()
+          .singleWhere((f) => f.path.endsWith('.jar'));
+      expect(p.basename(cached.path), contains(hash));
+    });
+
+    test('a future-dated cached copy is re-downloaded instead of trusted',
+        () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      final url = 'http://127.0.0.1:${server.port}/spider.jar';
+      await stagerFor(adb, cache: cache).stage(url);
+      final cached = cache
+          .listSync()
+          .whereType<File>()
+          .singleWhere((f) => f.path.endsWith('.jar'));
+      await cached.setLastModified(
+        DateTime.now().add(const Duration(days: 1)),
+      );
+
+      await stagerFor(adb, cache: cache).stage(url);
+
+      expect(hits, 2, reason: '未来 mtime 与 Android 一样按过期处理');
+    });
+
+    test('a fresh download removes old cache files and abandoned .part files',
+        () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      await cache.create(recursive: true);
+      final url = 'http://127.0.0.1:${server.port}/spider.jar';
+      final urlHash = md5.convert(utf8.encode(url)).toString();
+      final legacy = File(p.join(cache.path, 'remote_$urlHash.jar'));
+      final abandonedPart = File(
+        p.join(
+          cache.path,
+          'remote_${urlHash}_00000000000000000000000000000000.jar.part',
+        ),
+      );
+      await legacy.writeAsBytes(const [1, 2, 3]);
+      await abandonedPart.writeAsBytes(const [4, 5, 6]);
+
+      final hash = md5.convert(payload).toString();
+      await stagerFor(adb, cache: cache).stage('$url;md5;$hash');
+
+      expect(legacy.existsSync(), isFalse);
+      expect(abandonedPart.existsSync(), isFalse);
+      final jars = cache
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.jar'))
+          .toList();
+      expect(jars, hasLength(1));
+    });
+
+    test('a stalled download times out and cleans up its .part file',
+        () async {
+      final adb = _FakeAdb();
+      final cache = Directory(p.join(temp.path, 'cache'));
+      final stalled = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      stalled.listen((request) {
+        // Accept the request and never answer.
+      });
+      addTearDown(() => stalled.close(force: true));
+
+      final stager = JarStager(
+        adb: adb.run,
+        cacheDir: cache,
+        downloadTimeout: const Duration(milliseconds: 150),
+      );
+      await expectLater(
+        stager.stage('http://127.0.0.1:${stalled.port}/spider.jar'),
+        throwsA(
+          isA<JarStagerException>().having(
+            (e) => e.message,
+            'message',
+            contains('超时'),
+          ),
+        ),
+      );
+      expect(
+        cache.existsSync()
+            ? cache.listSync().where((e) => e.path.endsWith('.part'))
+            : const [],
+        isEmpty,
       );
       expect(adb.pushes, isEmpty);
     });

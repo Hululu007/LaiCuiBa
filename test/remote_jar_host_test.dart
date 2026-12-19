@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -208,6 +209,71 @@ void main() {
     expect(fake.lengths.last, greaterThan(0));
   });
 
+  test('a changed jar under one key uses a fresh guest spider key', () async {
+    fake.replies.addAll([
+      _invalid, // start()
+      (200, '{"result":"1"}'),
+      (200, '{"result":"2"}'),
+      (200, '{"result":"3"}'),
+    ]);
+    final host = RemoteJarHost(
+      rpcUri: fake.uri,
+      token: 'c' * 64,
+      jarPathFor: (address) async => '/guest/$address.jar',
+    );
+    await host.start();
+
+    Future<String> guestKeyFor(String jar) async {
+      host.bind('src|site', jar: jar, api: 'csp_Demo');
+      await host.call(key: 'src|site', path: jar, method: 'home');
+      final args = fake.requests.last['args'] as Map<String, dynamic>;
+      return args['key'] as String;
+    }
+
+    // Same jar keeps the stable key (and its cookies / local store).
+    final first = await guestKeyFor('https://x/a.jar');
+    final same = await guestKeyFor('https://x/a.jar');
+    // A new jar address must not hit the guest's cached old spider.
+    final changed = await guestKeyFor('https://x/b.jar');
+
+    expect(first, 'src|site');
+    expect(same, first);
+    expect(changed, isNot(first));
+    expect(changed, startsWith('src|site@'));
+  });
+
+  test('a changed api under one jar also uses a fresh guest spider key',
+      () async {
+    fake.replies.addAll([
+      _invalid, // start()
+      (200, '{"result":"1"}'),
+      (200, '{"result":"2"}'),
+      (200, '{"result":"3"}'),
+    ]);
+    final host = RemoteJarHost(
+      rpcUri: fake.uri,
+      token: 'c' * 64,
+      jarPathFor: (address) async => '/guest/$address.jar',
+    );
+    await host.start();
+
+    Future<String> guestKeyFor(String api) async {
+      host.bind('src|site', jar: 'https://x/a.jar', api: api);
+      await host.call(key: 'src|site', path: 'https://x/a.jar', method: 'home');
+      final args = fake.requests.last['args'] as Map<String, dynamic>;
+      return args['key'] as String;
+    }
+
+    final first = await guestKeyFor('csp_A');
+    final same = await guestKeyFor('csp_A');
+    final changed = await guestKeyFor('csp_B');
+
+    expect(first, 'src|site');
+    expect(same, first);
+    expect(changed, isNot(first));
+    expect(changed, startsWith('src|site@'));
+  });
+
   test('the jar is resolved (and therefore pushed) once per address', () async {
     fake.replies.addAll([_invalid, (200, '{"result":"1"}'), (200, '{"result":"2"}')]);
     var resolves = 0;
@@ -226,6 +292,56 @@ void main() {
     await host.call(key: 'src|site', path: '', method: 'category');
 
     expect(resolves, 1);
+  });
+
+  test('concurrent calls for one address share a single resolution', () async {
+    fake.replies.addAll([_invalid, (200, '{"result":"1"}'), (200, '{"result":"2"}')]);
+    final gate = Completer<String>();
+    var resolves = 0;
+    final host = RemoteJarHost(
+      rpcUri: fake.uri,
+      token: 'd' * 64,
+      jarPathFor: (address) {
+        resolves++;
+        return gate.future;
+      },
+    );
+    await host.start();
+    host.bind('src|site', jar: 'https://x/spider.jar', api: 'csp_Demo');
+
+    final first = host.call(key: 'src|site', path: '', method: 'home');
+    final second = host.call(key: 'src|site', path: '', method: 'category');
+    await Future<void>.delayed(Duration.zero);
+    expect(resolves, 1, reason: '同一地址只应触发一次 stage/push');
+
+    gate.complete('/guest/spider.jar');
+    await Future.wait([first, second]);
+    expect(resolves, 1);
+  });
+
+  test('a failed resolution is retried by the next call', () async {
+    fake.replies.addAll([_invalid, (200, '{"result":"ok"}')]);
+    var resolves = 0;
+    final host = RemoteJarHost(
+      rpcUri: fake.uri,
+      token: 'd' * 64,
+      jarPathFor: (address) async {
+        resolves++;
+        if (resolves == 1) throw const SourceHostException('push failed');
+        return '/guest/spider.jar';
+      },
+    );
+    await host.start();
+    host.bind('src|site', jar: 'https://x/spider.jar', api: 'csp_Demo');
+
+    await expectLater(
+      host.call(key: 'src|site', path: '', method: 'home'),
+      throwsA(isA<SourceHostException>()),
+    );
+    final result = await host.call(key: 'src|site', path: '', method: 'home');
+
+    expect(result, 'ok');
+    expect(resolves, 2);
   });
 
   test('an error field becomes a SourceHostException', () async {

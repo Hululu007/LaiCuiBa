@@ -30,6 +30,7 @@ class TvBoxSource {
     required this.host,
     required this.key,
     required this.path,
+    this.api = '',
     this.ext = '',
     this.siteKey,
   });
@@ -40,8 +41,13 @@ class TvBoxSource {
   /// changing it means `init()` runs again.
   final String key;
 
-  /// Absolute path to the source file (`.py` or `.js`).
+  /// Absolute path or jar address the host loads for this source (`.py`/`.js`
+  /// file, or the config's `spider` address for `csp_*`).
   final String path;
+
+  /// The site `api` the current host binding was created for. A changed `api`
+  /// under the same `path` must refresh the cached spider instance.
+  final String api;
 
   /// The `extend` string TVBox passes to `init`.
   final String ext;
