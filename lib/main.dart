@@ -193,9 +193,10 @@ Future<void> main() async {
           if (spider.isEmpty) return null;
           // Relative jar addresses resolve against the subscription, matching
           // how import freezes them for a config file. Malformed declarations
-          // are left for the runtime's parser to report precisely.
+          // are treated as a failed refresh so the snapshot stays usable.
           final parsed = JarAddress.tryParse(spider);
-          if (parsed != null && parsed.isRelative) {
+          if (parsed == null) return null;
+          if (parsed.isRelative) {
             spider = parsed.resolveAgainstUrl(url).toAddress();
           }
           return spider;

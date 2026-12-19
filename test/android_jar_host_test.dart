@@ -216,8 +216,10 @@ void main() {
   });
 
   group('spider resolver at the shared sourceFor entry', () {
-    const fresh = 'https://x/spider-2026-12-18.jpg;md5;eccfaa9c';
-    const snapshot = 'https://x/spider-old.jpg;md5;7fc76759';
+    const fresh =
+        'https://x/spider-2026-12-18.jpg;md5;eccfaa9c0123456789abcdef01234567';
+    const snapshot =
+        'https://x/spider-old.jpg;md5;7fc767590123456789abcdef01234567';
 
     ScriptRuntime runtimeWith(Future<String?> Function(SourceInfo) resolver) =>
         ScriptRuntime(
@@ -284,6 +286,23 @@ void main() {
       expect(client!.path, snapshot);
     });
 
+    test('falls back to the snapshot when the refresh is malformed', () async {
+      var pulls = 0;
+      final runtime = runtimeWith((source) async {
+        pulls++;
+        return 'https://x/spider.jpg;md5;not-hex';
+      });
+      addTearDown(runtime.dispose);
+
+      final source = sourceWith(snapshot);
+      final first = await runtime.sourceFor(source: source, site: site);
+      final second = await runtime.sourceFor(source: source, site: site);
+
+      expect(first!.path, snapshot);
+      expect(second!.path, snapshot);
+      expect(pulls, 1, reason: 'malformed refresh uses the short failure cache');
+    });
+
     test('caches a refresh across sites of one source', () async {
       var pulls = 0;
       final runtime = runtimeWith((source) async {
@@ -307,7 +326,8 @@ void main() {
 
     test('a changed snapshot resolves again instead of serving the TTL cache',
         () async {
-      const newer = 'https://x/spider-2026-12-19.jpg;md5;0123456789abcdef';
+      const newer =
+          'https://x/spider-2026-12-19.jpg;md5;0123456789abcdef0123456789abcdef';
       var pulls = 0;
       final runtime = runtimeWith((source) async {
         pulls++;

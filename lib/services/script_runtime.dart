@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/models.dart';
+import 'jar_address.dart';
 import 'js_host.dart';
 import 'local_proxy.dart';
 import 'network_settings.dart';
@@ -281,7 +282,12 @@ class ScriptRuntime implements ScriptSources {
       }
     }
 
-    final address = fresh?.trim() ?? '';
+    final raw = fresh?.trim() ?? '';
+    // A subscription can advertise a malformed address (for example a manual
+    // edit left `;md5;abc`). Treat that like any other failed refresh so the
+    // working snapshot stays usable and the bad answer gets the short failure
+    // cache instead of pinning the source to an unparseable address.
+    final address = raw.isEmpty || JarAddress.tryParse(raw) == null ? '' : raw;
     // An empty answer from the subscription is not proof the jar moved: keep
     // the snapshot rather than failing the source. Cache that fallback briefly
     // so repeated calls do not each wait out the resolver again.
