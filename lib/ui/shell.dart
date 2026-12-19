@@ -1868,8 +1868,13 @@ class _HeaderContent extends StatelessWidget {
                 },
               ),
             ],
-            // 手机没有可拖拽的无边框窗口，这个占位只会在标题省略后抢走空间。
-            if (!compact) const Expanded(child: HeaderDragGap()),
+            // 手机没有可拖拽的无边框窗口，这个占位只会在标题省略后抢走空间；
+            // 但顶栏仍需满高：否则 ShellHeader 的分割线会缩到 36px 按钮下沿，
+            // 返回图标和标题就紧贴着它。零宽满高占位不影响标题的 Expanded。
+            if (!compact)
+              const Expanded(child: HeaderDragGap())
+            else
+              const SizedBox(width: 0, height: LcbMetrics.headerHeight),
           ],
         ),
       );
