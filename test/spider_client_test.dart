@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/spider_client.dart';
 
 /// Exercises the spider client against a loopback server that mimics the
@@ -147,6 +148,53 @@ void main() {
       'vod_name': '普通电影',
     }, null);
     expect(ordinary.action, isNull);
+  });
+
+  test('vod_tag=folder marks a directory card decided at parse time', () {
+    // 糖豆「名师」下的卡片带 vod_tag=folder：detail 只回空壳，必须点开
+    // 直接列出子视频。这个语义在解析时确定，不依赖点击后的试探。
+    final folder = SpiderClient.vodToItem({
+      'vod_id': '1471603305',
+      'vod_name': '杨丽萍老师',
+      'vod_tag': 'folder',
+    }, 'nodejs_musicaitangdou');
+    expect(folder.isDirectory, isTrue);
+    expect(folder.isFolder, isTrue);
+    expect(folder.siteKey, 'nodejs_musicaitangdou');
+
+    // 子列表里的真实视频没有 vod_tag，仍是普通可播放卡片。
+    final video = SpiderClient.vodToItem({
+      'vod_id': '20000014559699',
+      'vod_name': '杨丽萍《冬天都来了你还不来》热歌时尚流行舞',
+    }, 'nodejs_musicaitangdou');
+    expect(video.isDirectory, isFalse);
+
+    // 大小写/空格容忍，且副本构造保留标记（缓存重载后仍可判定）。
+    final spaced = SpiderClient.vodToItem({
+      'vod_id': 'f2',
+      'vod_name': '合集',
+      'vod_tag': ' Folder ',
+    }, null);
+    expect(spaced.isDirectory, isTrue);
+    expect(spaced.withSiteKey('k').isDirectory, isTrue);
+    expect(
+      MediaItem.fromJson(spaced.toJson()).isDirectory,
+      isTrue,
+    );
+
+    // 个别源把 vod_tag 写成数字或布尔：不能因类型转换抛错，按普通卡片处理。
+    final numericTag = SpiderClient.vodToItem({
+      'vod_id': 'f3',
+      'vod_name': '数字标记',
+      'vod_tag': 1,
+    }, null);
+    expect(numericTag.isDirectory, isFalse);
+    final boolTag = SpiderClient.vodToItem({
+      'vod_id': 'f4',
+      'vod_name': '布尔标记',
+      'vod_tag': true,
+    }, null);
+    expect(boolTag.isDirectory, isFalse);
   });
 
   test('space-separated Chinese actors split; Latin full names stay whole', () {
