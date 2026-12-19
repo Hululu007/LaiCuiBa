@@ -1509,6 +1509,38 @@ class _ShellState extends State<Shell> {
                                                         : _body()),
                                             ),
                                           ),
+                                          // 手机端顶栏隐藏了 ⊞ 分类入口，改由右下角悬浮按钮
+                                          // 承担同一动作。只在首页且没有任何覆盖（详情/网格/
+                                          // 搜索/播放器）时显示，避免压住其它页面；直播源和
+                                          // 关闭该开关时同样不显示，规则与顶栏 ⊞ 一致。
+                                          if (compact &&
+                                              _page == LcbPage.home &&
+                                              _detail == null &&
+                                              _grid == null &&
+                                              !_search.isOpen &&
+                                              _player == null)
+                                            Positioned(
+                                              right: 24,
+                                              bottom: 12,
+                                              child: ListenableBuilder(
+                                                listenable:
+                                                    StoreScope.of(context),
+                                                builder: (context, _) {
+                                                  final store =
+                                                      StoreScope.of(context);
+                                                  if (store.hasLiveHome ||
+                                                      !store.settings
+                                                          .homeCategoryButton) {
+                                                    return const SizedBox
+                                                        .shrink();
+                                                  }
+                                                  return _HomeCategoryFab(
+                                                    onTap: _openBrowse,
+                                                    active: _homeBrowseOpen,
+                                                  );
+                                                },
+                                              ),
+                                            ),
                                         ],
                                       ),
                                     ),
@@ -2536,6 +2568,47 @@ class _IconGhostState extends State<_IconGhost> {
             widget.icon,
             size: 15,
             color: widget.active ? LcbColors.primary : LcbColors.text,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 手机端首页右下角的分类悬浮按钮。窄屏顶栏放不下 ⊞，这里沿用搜索页右下角
+/// 圆形按钮的外观承载同一动作：切换首页顶部的分类/筛选行。active 时图标染
+/// 主题色，和顶栏 ⊞ 的高亮一致。
+class _HomeCategoryFab extends StatelessWidget {
+  const _HomeCategoryFab({required this.onTap, this.active = false});
+
+  final VoidCallback onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: ClickGestureDetector(
+        onTap: onTap,
+        child: Container(
+          key: const ValueKey('home-category-fab'),
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            color: LcbColors.card,
+            shape: BoxShape.circle,
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x1A000000),
+                blurRadius: 16,
+                offset: Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Icon(
+            CupertinoIcons.square_grid_2x2_fill,
+            size: 18,
+            color: active ? LcbColors.primary : LcbColors.text,
           ),
         ),
       ),
