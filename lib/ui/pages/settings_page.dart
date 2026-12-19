@@ -64,6 +64,7 @@ import '../widgets/danmaku_source_dialogs.dart'
         showDanmakuPluginDialog,
         showLogVarSourceDialog;
 import '../widgets/input_dialog.dart' show showLcbInputDialog;
+import '../widgets/input_number_dialog.dart' show showLcbNumberInputDialog;
 import '../widgets/key_capture_dialog.dart' show showLcbKeyCaptureDialog;
 import '../widgets/media_badges.dart'
     show BadgePng, MediaBadgeLocation, MediaBadgeRow;
@@ -2921,6 +2922,50 @@ padding: const EdgeInsets.only(top: 168),
     await store.updateSettings(store.settings.copyWith(gesturePosition: picked));
   }
 
+  /// 跳过片头的总开关说明：时长没设时，开关打开也不会跳。
+  String _skipRuleHint(AppStore store) {
+    if (!store.settings.skipIntroOutro) return '已关闭';
+    final intro = store.settings.introSkipMs;
+    final outro = store.settings.outroSkipMs;
+    if (intro <= 0 && outro <= 0) return '开关已开，但还没设时长，暂时不会跳';
+    return '按下面设置的秒数自动跳过';
+  }
+
+  String _skipLabel(int ms) => ms <= 0 ? '未设置' : '${ms ~/ 1000} 秒';
+
+  /// 设置片头/片尾时长。0 表示清除，和播放页「本剧设置」的语义一致。
+  /// 总开关关闭时时长不可设置，打开对应弹框的入口也一并禁用。
+  Future<void> _editSkip(AppStore store, {required bool intro}) async {
+    if (!store.settings.skipIntroOutro) return;
+    final currentMs = intro
+        ? store.settings.introSkipMs
+        : store.settings.outroSkipMs;
+    // 与原弹框一致：留空/填 0 表示不跳，超过十五分钟按误触钳到 900 秒。
+    final seconds = await showLcbNumberInputDialog(
+      context: context,
+      title: intro ? '片头时长' : '片尾时长',
+      hint: intro ? '每集开头跳过多少秒' : '离结尾多少秒算看完',
+      initialValue: currentMs > 0 ? currentMs ~/ 1000 : null,
+      min: 0,
+      max: 900,
+      maxLength: 3,
+      suffix: '秒',
+      presets: const [30, 60, 90, 120, 180, 240],
+      showClear: true,
+      note: '留空或填 0 表示不跳；最长 900 秒。超过片长四成的设置不会生效，'
+          '以免把正片当成片头跳掉。',
+    );
+    if (seconds == null) return;
+    await store.updateSettings(
+      intro
+          ? store.settings.copyWith(introSkipMs: seconds * 1000)
+          : store.settings.copyWith(outroSkipMs: seconds * 1000),
+    );
+    if (!mounted) return;
+    final what = intro ? '片头' : '片尾';
+    _toast(seconds == 0 ? '已清除$what时长' : '$what已设为 $seconds 秒');
+  }
+
   /// 「上下滑动换集」：打开时按用户上次对双指的上次偏好联动（默认打开）；
   /// 关闭时联动关闭双指，双指行随之禁用，但保留用户偏好，下次打开时沿用。
   void _toggleVerticalEpisodeSwitch(AppStore store, bool value) {
@@ -3233,11 +3278,57 @@ padding: const EdgeInsets.only(top: 168),
           ),
         ],
         const SizedBox(height: 23),
-        // 1.1.9 没有「更多」分组：下面两项都是我们自己的真功能（超越项），
-        // 只做汇总入口，不冒充原版项。
+        // 1.1.9 没有「更多」分组：下面都是我们自己的真功能（超越项），
+        // 只做汇总入口，不冒充原版项。跳过片头片尾曾误删，现恢复到这里。
         const _GroupLabel('更多'),
         _Group(
           rows: [
+            _Row(
+              key: const Key('lcb_row_skip_intro_outro'),
+              icon: CupertinoIcons.arrow_right_arrow_left,
+              color: LcbColors.sysBlue,
+              title: '跳过片头片尾',
+              subtitle: _skipRuleHint(store),
+              toggle: true,
+              toggleValue: store.settings.skipIntroOutro,
+              onToggle: (v) => store.updateSettings(
+                store.settings.copyWith(skipIntroOutro: v),
+              ),
+            ),
+            _Row(
+              key: const Key('lcb_row_skip_intro'),
+              icon: CupertinoIcons.timer,
+              color: LcbColors.sysTeal,
+              title: '片头时长',
+              subtitle: store.settings.skipIntroOutro
+                  ? '每集开头自动跳过这么长'
+                  : '需先开启「跳过片头片尾」',
+              value: store.settings.skipIntroOutro
+                  ? _skipLabel(store.settings.introSkipMs)
+                  : '未启用',
+              enabled: store.settings.skipIntroOutro,
+              onTap: store.settings.skipIntroOutro
+                  ? () => _editSkip(store, intro: true)
+                  : null,
+            ),
+            _Row(
+              key: const Key('lcb_row_skip_outro'),
+              icon: CupertinoIcons.time_solid,
+              color: LcbColors.sysTeal,
+              title: '片尾时长',
+              subtitle: store.settings.skipIntroOutro
+                  ? '离结尾这么近就算看完，接着下一集'
+                  : '需先开启「跳过片头片尾」',
+              value: store.settings.skipIntroOutro
+                  ? _skipLabel(store.settings.outroSkipMs)
+                  : '未启用',
+              enabled: store.settings.skipIntroOutro,
+              onTap: store.settings.skipIntroOutro
+                  ? () => _editSkip(store, intro: false)
+                  : null,
+            ),
+            // 「本剧单独设置」只提供批量清除，不展示具体剧目，已从设置页隐藏；
+            // 播放页的单剧覆盖面板与总开关禁止覆盖的逻辑保持不变。
             _Row(
               icon: CupertinoIcons.textformat,
               color: LcbColors.sysTeal,

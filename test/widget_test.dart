@@ -656,9 +656,9 @@ void main() {
     expect(store.settings.playerRate, 1.5);
     expect(store.settings.playerButtons, 'text');
     expect(store.settings.decoderMode, 'software');
-    expect(store.skipOverrideCount, 1);
-    await store.clearSkipOverrides();
-    expect(store.skipOverrideCount, 0);
+    expect(store.skipOverrideFor('三体').introMs, 30000);
+    await store.setSkipOverride('三体', SkipOverride.none);
+    expect(store.skipOverrideFor('三体').isEmpty, isTrue);
   });
 
 

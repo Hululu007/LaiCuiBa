@@ -20,6 +20,9 @@ import 'package:lai_cui_ba/ui/pages/settings_page.dart'
         widgetAddressDialogShellKey;
 import 'package:lai_cui_ba/ui/widgets/choice_dialog.dart'
     show LcbChoiceDialog;
+import 'package:lai_cui_ba/ui/widgets/input_dialog.dart' show LcbInputDialog;
+import 'package:lai_cui_ba/ui/widgets/input_number_dialog.dart'
+    show LcbNumberInputDialog;
 import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart'
     show LcbDialogShell;
 import 'package:lai_cui_ba/ui/widgets/subtitle_sites_settings.dart'
@@ -550,6 +553,109 @@ void main() {
 
     expect(store.settings.hideStatusBar, isFalse);
     expect(applied, [true, false]);
+  });
+
+  testWidgets('跳过片头片尾从「更多」恢复，开关写回全局设置', (tester) async {
+    await _pumpApp(tester, height: 2600);
+    await _openPlayback(tester);
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+
+    for (final label in ['跳过片头片尾', '片头时长', '片尾时长']) {
+      await tester.ensureVisible(find.text(label));
+      expect(find.text(label), findsOneWidget, reason: '更多分组缺少 $label');
+    }
+    // 这一行只能批量清除、不展示具体剧目，已从设置页隐藏。
+    expect(find.text('本剧单独设置'), findsNothing);
+    expect(store.settings.skipIntroOutro, isTrue);
+
+    await tester.ensureVisible(find.text('跳过片头片尾'));
+    await tester.tap(find.text('跳过片头片尾'));
+    await tester.pumpAndSettle();
+
+    expect(store.settings.skipIntroOutro, isFalse);
+    expect(find.text('已关闭'), findsOneWidget);
+  });
+
+  testWidgets('跳过片头片尾关闭后，片头/片尾时长禁用并在重开后保留已设值', (tester) async {
+    await _pumpApp(tester, height: 2600);
+    await _openPlayback(tester);
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+
+    // 先设好片头 90 秒。
+    await tester.ensureVisible(find.text('片头时长'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('片头时长'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(LcbNumberInputDialog.presetKey(2)));
+    await tester.pump();
+    await tester.tap(find.byKey(LcbNumberInputDialog.confirmKey));
+    await tester.pumpAndSettle();
+    expect(store.settings.introSkipMs, 90000);
+    expect(find.text('90 秒'), findsOneWidget);
+
+    // 关闭总开关：两行变「未启用」且去掉可点箭头，点击不再弹输入框。
+    await tester.ensureVisible(
+      find.byKey(const Key('lcb_row_skip_intro_outro')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('跳过片头片尾'));
+    await tester.pumpAndSettle();
+    expect(store.settings.skipIntroOutro, isFalse);
+    expect(find.text('未启用'), findsNWidgets(2));
+    expect(find.text('需先开启「跳过片头片尾」'), findsNWidgets(2));
+    expect(find.text('90 秒'), findsNothing);
+    for (final key in ['lcb_row_skip_intro', 'lcb_row_skip_outro']) {
+      expect(
+        find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byIcon(CupertinoIcons.chevron_forward),
+        ),
+        findsNothing,
+        reason: '$key 禁用时不应显示可点箭头',
+      );
+    }
+    await tester.ensureVisible(find.text('片头时长'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('片头时长'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(LcbNumberInputDialog.fieldKey), findsNothing);
+    expect(store.settings.introSkipMs, 90000);
+
+    // 重新打开后恢复可设置，之前设的 90 秒仍在。
+    await tester.ensureVisible(
+      find.byKey(const Key('lcb_row_skip_intro_outro')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('跳过片头片尾'));
+    await tester.pumpAndSettle();
+    expect(store.settings.skipIntroOutro, isTrue);
+    expect(find.text('未启用'), findsNothing);
+    expect(find.text('90 秒'), findsOneWidget);
+  });
+
+  testWidgets('片头/片尾时长走通用数值弹框，预设保存回全局设置', (tester) async {
+    await _pumpApp(tester, height: 2600);
+    await _openPlayback(tester);
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+    expect(store.settings.introSkipMs, 0);
+
+    await tester.ensureVisible(find.text('片头时长'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('片头时长'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(LcbNumberInputDialog.fieldKey), findsOneWidget);
+    expect(find.byKey(LcbInputDialog.inputKey), findsNothing);
+    expect(find.text('秒'), findsOneWidget);
+
+    // presetKey(2) = 90 秒。
+    await tester.tap(find.byKey(LcbNumberInputDialog.presetKey(2)));
+    await tester.pump();
+    await tester.tap(find.byKey(LcbNumberInputDialog.confirmKey));
+    await tester.pumpAndSettle();
+
+    expect(store.settings.introSkipMs, 90000);
+    expect(find.text('片头已设为 90 秒'), findsOneWidget);
   });
 
   testWidgets('播放页四项假开关不再显示状态值', (tester) async {

@@ -1160,15 +1160,6 @@ class AppStore extends ChangeNotifier {
     await updateSettings(_settings.copyWith(skipOverrides: next));
   }
 
-  /// 有多少部作品单独设过，设置页拿它显示条数。
-  int get skipOverrideCount => _settings.skipOverrides.length;
-
-  /// 把所有本剧设置清掉，全部回到全局那一组。
-  Future<void> clearSkipOverrides() async {
-    if (_settings.skipOverrides.isEmpty) return;
-    await updateSettings(_settings.copyWith(skipOverrides: const {}));
-  }
-
   bool _sameOverride(Map<String, int> raw, SkipOverride override) {
     final current = SkipOverride.fromJson(raw);
     return current == override;
