@@ -354,8 +354,9 @@ class ScriptRuntime implements ScriptSources {
     if (host == null) return null;
 
     final key = '${source.id}|${site.key}';
+    final api = site.api.trim();
     final existing = _sources[key];
-    if (existing != null && existing.path == path) {
+    if (existing != null && existing.path == path && existing.api == api) {
       if (jarSite) host.bind(key, jar: path, api: site.api.trim());
       _activeHost = host;
       return existing;
@@ -372,6 +373,7 @@ class ScriptRuntime implements ScriptSources {
       host: host,
       key: key,
       path: path,
+      api: api,
       ext: site.ext,
       siteKey: site.key,
     );

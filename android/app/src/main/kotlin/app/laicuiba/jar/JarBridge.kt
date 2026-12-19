@@ -51,6 +51,8 @@ object JarBridge {
     private var context: Context? = null
     private val loaders = ConcurrentHashMap<String, DexClassLoader>()
     private val spiders = ConcurrentHashMap<String, Spider>()
+    /** The `api` each cached spider was constructed for. */
+    private val spiderApis = ConcurrentHashMap<String, String>()
     private val proxyMethods = ConcurrentHashMap<String, Method>()
 
     /**
@@ -341,9 +343,26 @@ object JarBridge {
         }
     }
 
+    /** Closes and forgets one key's spider, init and per-spider home document. */
+    private fun dropSpider(key: String) {
+        spiders.remove(key)?.close()
+        inits.remove(key)
+        spiderApis.remove(key)
+        // The document was fetched with this spider's cookie, so it is no
+        // longer ours to serve once the spider is gone.
+        homeDocs.keys.removeAll { it.startsWith("$key|") }
+    }
+
     private fun spider(key: String, jar: String, api: String, ext: String): Spider {
         recentJar = jar
-        spiders[key]?.let { return it }
+        val cached = spiders[key]
+        if (cached != null) {
+            if (spiderApis[key] == api) return cached
+            // Same site key but a different spider class (`api`): the guest
+            // has no unload verb, so drop and rebuild instead of answering
+            // from the previous class for the rest of the process lifetime.
+            dropSpider(key)
+        }
         // Join the initialization already running for this key instead of
         // queueing a second one on the single init worker. The task is never
         // interrupted on timeout: an interrupted Download leaves a truncated
@@ -389,7 +408,13 @@ object JarBridge {
         // Init.init must not overlap with another thread resolving that jar,
         // while construction of a *different* jar is free to proceed.
         synchronized(lockFor(loaderKey(jar))) {
-            spiders[key]?.let { return it }
+            val existing = spiders[key]
+            if (existing != null) {
+                if (spiderApis[key] == api) return existing
+                existing.close()
+                spiders.remove(key, existing)
+                spiderApis.remove(key)
+            }
             val ctx = context ?: error("Jar host has no Android Context")
             val className = if (api.startsWith("csp_")) api.substring(4) else api
             val dex = loader(jar)
@@ -407,6 +432,7 @@ object JarBridge {
             spider.net = Net(MemoryCookies(), key)
             spider.local = Local(key)
             spider.init(ctx, ext)
+            spiderApis[key] = api
             spiders[key] = spider
             return spider
         }
@@ -777,15 +803,7 @@ object JarBridge {
                 proxy(params, request.optString("jar"))
             }
             "release" -> reply {
-                val key = request.optString("key")
-                spiders.remove(key)?.close()
-                // Drop the init entry too: it may already hold a completed
-                // future, and joining it on the next call would hand back the
-                // spider we just closed.
-                inits.remove(key)
-                // The document was fetched with this spider's cookie, so it is
-                // no longer ours to serve once the spider is gone.
-                homeDocs.keys.removeAll { it.startsWith("$key|") }
+                dropSpider(request.optString("key"))
                 null
             }
             "stop" -> reply {
@@ -796,6 +814,7 @@ object JarBridge {
                 proxyMethods.clear()
                 loaders.clear()
                 inits.clear()
+                spiderApis.clear()
                 homeDocs.clear()
                 recentJar = ""
                 null

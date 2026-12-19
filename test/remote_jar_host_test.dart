@@ -242,6 +242,38 @@ void main() {
     expect(changed, startsWith('src|site@'));
   });
 
+  test('a changed api under one jar also uses a fresh guest spider key',
+      () async {
+    fake.replies.addAll([
+      _invalid, // start()
+      (200, '{"result":"1"}'),
+      (200, '{"result":"2"}'),
+      (200, '{"result":"3"}'),
+    ]);
+    final host = RemoteJarHost(
+      rpcUri: fake.uri,
+      token: 'c' * 64,
+      jarPathFor: (address) async => '/guest/$address.jar',
+    );
+    await host.start();
+
+    Future<String> guestKeyFor(String api) async {
+      host.bind('src|site', jar: 'https://x/a.jar', api: api);
+      await host.call(key: 'src|site', path: 'https://x/a.jar', method: 'home');
+      final args = fake.requests.last['args'] as Map<String, dynamic>;
+      return args['key'] as String;
+    }
+
+    final first = await guestKeyFor('csp_A');
+    final same = await guestKeyFor('csp_A');
+    final changed = await guestKeyFor('csp_B');
+
+    expect(first, 'src|site');
+    expect(same, first);
+    expect(changed, isNot(first));
+    expect(changed, startsWith('src|site@'));
+  });
+
   test('the jar is resolved (and therefore pushed) once per address', () async {
     fake.replies.addAll([_invalid, (200, '{"result":"1"}'), (200, '{"result":"2"}')]);
     var resolves = 0;

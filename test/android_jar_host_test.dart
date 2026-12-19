@@ -458,6 +458,57 @@ void main() {
       expect(calls.last['jar'], fresh);
       expect(calls.last['api'], 'csp_Test');
     });
+
+    test('changing api under the same jar releases and rebinds the spider',
+        () async {
+      final ops = <String>[];
+      final calls = <Map<String, dynamic>>[];
+      final runtime = ScriptRuntime(
+        pythonPath: '',
+        hostScript: '',
+        cacheDir: Directory.systemTemp,
+        hostFactory: (kind) => AndroidJarHost(
+          exec: (request) async {
+            final decoded = jsonDecode(request) as Map<String, dynamic>;
+            final op = decoded['op'] as String;
+            ops.add(op);
+            if (op == 'call') {
+              calls.add(Map<String, dynamic>.from(decoded));
+            }
+            final canned = switch (op) {
+              'ping' => jsonEncode('jar'),
+              'call' => jsonEncode('{"class":[]}'),
+              _ => 'null',
+            };
+            return jsonEncode({
+              'id': decoded['id'],
+              'ok': true,
+              'result': jsonDecode(canned),
+            });
+          },
+        ),
+      );
+      addTearDown(runtime.dispose);
+
+      final source = sourceWith(snapshot);
+      final first = await runtime.sourceFor(
+        source: source,
+        site: site,
+      );
+      await first!.home();
+
+      final second = await runtime.sourceFor(
+        source: source,
+        site: const SiteInfo(key: 'k', name: '名师', api: 'csp_Renamed'),
+      );
+      expect(identical(second, first), isFalse);
+      expect(second!.api, 'csp_Renamed');
+      await second.home();
+
+      expect(ops.where((op) => op == 'release'), hasLength(1));
+      expect(calls.last['jar'], snapshot);
+      expect(calls.last['api'], 'csp_Renamed');
+    });
   });
 }
 
