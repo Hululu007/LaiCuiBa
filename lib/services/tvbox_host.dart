@@ -1078,7 +1078,8 @@ class TvBoxHost {
 
   /// 清理 AVD 目录里上次异常退出残留的锁文件。emulator 见到这些锁会
   /// 认为同一 AVD 已有实例在跑（"Running multiple emulators with the same
-  /// AVD"）而直接退出。启动前清理是安全的：我们自己是唯一实例。
+  /// AVD"）而直接退出。只在确认没有在线实例（[_isEmulatorOnline] 为 false）
+  /// 时调用，因此此时锁必然是上次异常退出留下的，删掉是安全的。
   void _clearStaleAvdLocks() {
     final avd = Directory(p.join(paths.avdDir, '${paths.avdName}.avd'));
     if (!avd.existsSync()) return;
@@ -1365,12 +1366,7 @@ class TvBoxHost {
       message: '正在启动…',
     ));
 
-    // 清理上次异常退出残留的 AVD 锁，否则 emulator 会误判"已有实例在用
-    // 同一 AVD"而拒绝启动（原版就是被这个卡住）。仅在启动前做，安全。
-    _clearStaleAvdLocks();
-
-    // token 不再落盘，旧版本留下的明文文件在这里一次性擦掉。放在启动前，
-    // 与 _clearStaleAvdLocks 同属「每次启动都该做的清理」，失败不阻断。
+    // token 不再落盘，旧版本留下的明文文件在这里一次性擦掉，失败不阻断。
     _purgeLegacyTokenFile();
 
     // SDK root 指向插件里的 sdk/，与用户数据目录无关——这正是插件能
@@ -1389,33 +1385,42 @@ class TvBoxHost {
       }
 
       // 1) emulator（后台、-no-window、软件渲染，避免原版 -gpu host 的死结）。
+      // 客户端热重启后，上一会话拉起的 emulator 可能还活着：它的 qemu 占着
+      // 5568、AVD 锁也还在。此时再起一个只会因 AVD 锁失败或留下两个实例，
+      // 直接复用已在线的那台。只有确认没有在线实例时才清残留锁并新建。
+      final reusingEmulator = await _isEmulatorOnline(env);
       onStage?.call('正在启动 Android 兼容环境…');
-      _emulator = await _startProcess(
-        paths.emulatorExe,
-        <String>[
-          '-avd', paths.avdName,
-          '-port', '5568',
-          '-no-window',
-          '-no-audio',
-          '-no-boot-anim',
-          '-gpu', 'swiftshader_indirect',
-          '-no-snapshot-load',
-          '-no-snapshot-save',
-        ],
-        workingDirectory: paths.emulatorDir,
-        environment: env,
-      );
-      // 立即接管 emulator 输出：持续 drain 管道（避免缓冲区满导致卡死）+ 落盘，
-      // 这样卡在任何阶段都能从 emulator.log 看到报错原文。不 await：
-      // 捕获器内部对流的 listen 是同步注册的，await 它等于等进程退出。
-      // 截断旧日志，只保留本次启动。用 writeAsString 覆盖而非 delete：
-      // 上次启动的 sink 可能仍持有文件句柄，Windows 上 delete 会失败。
-      try {
-        File(paths.emulatorLogFile).writeAsStringSync('');
-      } on Object {
-        // 截不断也不影响启动，顶多日志叠加。
+      if (reusingEmulator) {
+        debugPrint('TvBox: reusing running emulator $_adbSerial');
+      } else {
+        _clearStaleAvdLocks();
+        _emulator = await _startProcess(
+          paths.emulatorExe,
+          <String>[
+            '-avd', paths.avdName,
+            '-port', '5568',
+            '-no-window',
+            '-no-audio',
+            '-no-boot-anim',
+            '-gpu', 'swiftshader_indirect',
+            '-no-snapshot-load',
+            '-no-snapshot-save',
+          ],
+          workingDirectory: paths.emulatorDir,
+          environment: env,
+        );
+        // 立即接管 emulator 输出：持续 drain 管道（避免缓冲区满导致卡死）+ 落盘，
+        // 这样卡在任何阶段都能从 emulator.log 看到报错原文。不 await：
+        // 捕获器内部对流的 listen 是同步注册的，await 它等于等进程退出。
+        // 截断旧日志，只保留本次启动。用 writeAsString 覆盖而非 delete：
+        // 上次启动的 sink 可能仍持有文件句柄，Windows 上 delete 会失败。
+        try {
+          File(paths.emulatorLogFile).writeAsStringSync('');
+        } on Object {
+          // 截不断也不影响启动，顶多日志叠加。
+        }
+        unawaited(_captureOutput(_emulator!, paths.emulatorLogFile, 'emulator'));
       }
-      unawaited(_captureOutput(_emulator!, paths.emulatorLogFile, 'emulator'));
 
       // 2) 等 boot_completed=1。
       onStage?.call('正在等待环境就绪…');
@@ -1433,7 +1438,20 @@ class TvBoxHost {
       await _ensureHostApk(env, onStage: onStage);
 
       // 4) 带 token 起 DesktopHostActivity。
+      //
+      // 先 force-stop 再启动：兼容宿主按 key 缓存已加载的爬虫实例，上一会话
+      // 里坏掉的实例（热重启/换 jar 后 init 到空对象）会一直留在宿主进程内存
+      // 里，复用仍在运行的 guest 时同一个 key 永远只回空。重启宿主进程把这
+      // 些会话级缓存清干净，再带本次 token 打开 Activity。
       onStage?.call('正在打开兼容宿主…');
+      try {
+        await _runAdb(
+          <String>['shell', 'am', 'force-stop', hostPackageName],
+          env: env,
+        );
+      } on Object catch (e) {
+        debugPrint('TvBox: force-stop host before start failed (non-fatal): $e');
+      }
       await _runAdb(<String>[
         'shell', 'am', 'start',
         '-n', '$hostPackageName/.DesktopHostActivity',
@@ -1492,6 +1510,25 @@ class TvBoxHost {
       ));
       throw TvBoxHostException(e.toString());
     }
+  }
+
+  /// `adb devices` 里是否已经有 [TvBoxHost._adbSerial] 这台模拟器。
+  ///
+  /// 只看设备序列号是否出现（`device` / `offline` 都算）：它们都意味着
+  /// emulator 进程仍活着并占着 5568 与 AVD 锁，再起一个必然冲突。`device`
+  /// 但尚未 boot 完成时由后面的 [_waitForBoot] 继续等；`offline` 时后续
+  /// adb 命令会暂时失败，也在等待/重试路径里自愈。
+  Future<bool> _isEmulatorOnline(Map<String, String> env) async {
+    try {
+      final out = await _adbRunner(<String>['devices'], environment: env);
+      for (final line in const LineSplitter().convert(out)) {
+        final fields = line.trim().split(RegExp(r'\s+'));
+        if (fields.isNotEmpty && fields.first == _adbSerial) return true;
+      }
+    } on Object catch (e) {
+      debugPrint('TvBox: probing running emulator failed (non-fatal): $e');
+    }
+    return false;
   }
 
   Future<void> _waitForBoot({required Duration timeout}) async {
@@ -1681,7 +1718,7 @@ class TvBoxHost {
     }
   }
 
-  /// 停止环境：关 scrcpy、撤 forward、杀 emulator。
+  /// 停止环境：关 scrcpy、撤 forward、杀 emulator（含复用/遗留的实例）。
   Future<void> stop() async {
     _emit(TvBoxStatus(
       phase: TvBoxPhase.stopping,
@@ -1704,22 +1741,33 @@ class TvBoxHost {
     } on Object {
       // ignore
     }
-    try {
-      final emulator = _emulator;
-      if (emulator != null) {
+    final env = _engineEnv();
+    final emulator = _emulator;
+    if (emulator != null) {
+      try {
         // 杀整棵进程树，连同 emulator spawn 的 qemu 子进程一起清理，
         // 避免孤儿 qemu 残留死占 5568（关开关/停止后 adb 仍连得到的假象）。
         await _killTree(emulator.pid);
-      }
-    } on Object {
-      // kill 失败时兜底直接杀父进程。
-      try {
-        _emulator?.kill();
       } on Object {
-        // ignore
+        // kill 失败时兜底直接杀父进程。
+        try {
+          emulator.kill();
+        } on Object {
+          // ignore
+        }
       }
     }
     _emulator = null;
+    // 复用上一会话的 emulator 时本实例没有它的进程句柄（_emulator 为 null），
+    // 只能通过模拟器控制台把它连同 qemu 子进程一起结束，避免遗留进程继续
+    // 占着 5568 与 AVD 锁。本实例刚杀过进程树时也顺带收一次尾，失败无妨。
+    try {
+      if (emulator != null || await _isEmulatorOnline(env)) {
+        await _runAdb(<String>['emu', 'kill'], env: env);
+      }
+    } on Object {
+      // 环境已退出 / 没有遗留实例，ignore。
+    }
     _emit(TvBoxStatus(phase: TvBoxPhase.installed, version: _readVersion()));
   }
 }

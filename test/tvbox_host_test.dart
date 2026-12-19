@@ -287,6 +287,7 @@ void main() {
       List<String>? capturedLogs,
       bool hostPackagePresent = true,
       Future<void>? gate,
+      bool emulatorAlreadyOnline = false,
     }) {
       return TvBoxHost(
         paths: paths,
@@ -307,9 +308,15 @@ void main() {
           }
           if (args.contains('getprop')) return Future.value(bootValue);
           // 重建 adb server 之后会轮询设备列表；不回话就会白等到超时。
+          // 默认模拟「本机还没起 emulator」：只有已拉起或显式要求时才报在线，
+          // 否则 start() 开头的复用探测会把所有常规启动都当成熟环境。
           if (args.contains('devices')) {
+            final online =
+                emulatorAlreadyOnline || launched.contains(paths.emulatorExe);
             return Future.value(
-              'List of devices attached\nemulator-5568\tdevice',
+              online
+                  ? 'List of devices attached\nemulator-5568\tdevice'
+                  : 'List of devices attached',
             );
           }
           // pm path：模拟 guest 里宿主包在/不在。
@@ -554,6 +561,38 @@ void main() {
       expect(rootIdx, isNot(-1));
       expect(installIdx, isNot(-1));
       expect(rootIdx, lessThan(installIdx));
+    });
+
+    test('已有在线 emulator 时直接复用：不起第二个，也不清它在用的 AVD 锁', () async {
+      final avd = Directory('${paths.avdDir}/${paths.avdName}.avd')
+        ..createSync(recursive: true);
+      final lock = File('${avd.path}/multiinstance.lock')
+        ..writeAsStringSync('held-by-running-emulator');
+
+      final host = makeHost(emulatorAlreadyOnline: true);
+      await host.start(onStage: stages.add);
+
+      expect(launched, isEmpty, reason: '在线实例必须复用，不能再起一个抢 AVD');
+      expect(lock.existsSync(), isTrue, reason: '在线实例持有的锁不能被当成残留清掉');
+      final joined = adbCalls.map((c) => c.join(' ')).join('\n');
+      expect(joined, contains('DesktopHostActivity'));
+      expect(joined, contains('forward tcp:9978 tcp:9978'));
+      expect(joined, contains('forward tcp:10079 tcp:10079'));
+      expect(host.status.phase, TvBoxPhase.running);
+    });
+
+    test('启动宿主前先 force-stop，清掉上一会话残留的爬虫缓存', () async {
+      final host = makeHost();
+      await host.start();
+
+      final flat = adbCalls.map((c) => c.join(' ')).toList();
+      final stopIdx = flat.indexWhere(
+        (c) => c == 'shell am force-stop ${TvBoxHost.hostPackageName}',
+      );
+      final startIdx = flat.indexWhere((c) => c.contains('DesktopHostActivity'));
+      expect(stopIdx, isNot(-1), reason: '必须先结束旧宿主进程');
+      expect(startIdx, isNot(-1));
+      expect(stopIdx, lessThan(startIdx), reason: 'force-stop 要在带 token 启动之前');
     });
 
     test('源配置窗口标题锁定为 LaiCuiBa TVBox - Source configuration', () async {
@@ -1022,6 +1061,46 @@ void main() {
       await host.stop();
       expect(killed, <int>[emulatorPid],
           reason: '必须杀 emulator 整棵进程树，不能只 kill 父进程留孤儿 qemu');
+      expect(host.status.phase, TvBoxPhase.installed);
+    });
+
+    test('停止复用来的 emulator 时通过模拟器控制台清掉遗留实例', () async {
+      final root = Directory.systemTemp.createTempSync('tvbox_stop_reused_');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      final paths = _testPaths(root);
+      _createFakeInstall(paths);
+      final adbCalls = <List<String>>[];
+      final launched = <String>[];
+      final host = TvBoxHost(
+        paths: paths,
+        processStarter: (exe, args, {workingDirectory, environment}) async {
+          launched.add(exe);
+          return _FakeProcess();
+        },
+        outputCapture: (process, logPath, label) async {},
+        adbRunner: (args, {environment}) async {
+          adbCalls.add(args);
+          if (args.contains('devices')) {
+            return 'List of devices attached\nemulator-5568\tdevice';
+          }
+          if (args.contains('getprop')) return '1';
+          return 'ok';
+        },
+        portProbe: (_) async => true,
+        sleeper: (_) async {},
+        randomSource: () => 'd' * 64,
+      );
+      await host.start();
+      expect(launched, isEmpty, reason: '已有在线 emulator，应复用而不是再起一个');
+
+      adbCalls.clear();
+      await host.stop();
+
+      final flat = adbCalls.map((c) => c.join(' ')).toList();
+      expect(flat, contains('emu kill'),
+          reason: '复用时本实例没有进程句柄，只能通过模拟器控制台结束遗留 qemu');
       expect(host.status.phase, TvBoxPhase.installed);
     });
 
