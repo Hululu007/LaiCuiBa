@@ -183,12 +183,15 @@ class JarStager {
   /// Best effort by design: leftover bytes cost disk space, and a failure here
   /// must not fail a delivery that already succeeded.
   Future<void> _pruneStale() async {
-    // Another jar is mid-push; its file is not in [_staged] yet and would look
-    // stale. Wait for a delivery that has the directory to itself.
-    if (_inflight.length > 1) return;
     try {
-      final keep = {for (final path in _staged) p.basename(path)};
       final listing = await _sh('ls ${_q(guestDir)} 2>/dev/null || true');
+      // Build the keep set after the listing: a delivery that started while
+      // `ls` was in flight may have pushed its jar without recording it in
+      // [_staged] yet, so only [_inflight] knows that jar is still needed.
+      final keep = <String>{
+        for (final path in _staged) p.basename(path),
+        for (final path in _inflight.keys) p.basename(path),
+      };
       final stale = <String>[
         for (final line in listing.split('\n'))
           if (line.trim().endsWith('.jar') && !keep.contains(line.trim()))

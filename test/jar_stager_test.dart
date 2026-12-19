@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -28,7 +29,13 @@ class _FakeAdb {
   /// how a best-effort cleanup has to behave: the delivery still succeeded.
   bool failListing = false;
 
+  /// Optional observer run before every command; tests use it to pause a
+  /// delivery at a precise point.
+  Future<void> Function(List<String> args)? beforeRun;
+
   Future<String> run(List<String> args) async {
+    final hook = beforeRun;
+    if (hook != null) await hook(args);
     log.add(args.join(' '));
     if (args.first == 'push') {
       final local = File(args[1]);
@@ -365,6 +372,52 @@ void main() {
       final guest = await stagerFor(adb).stage(jar.path);
 
       expect(adb.fs[guest]!.size, 4096);
+    });
+
+    test('a prune keeps a jar another delivery pushed but has not verified',
+        () async {
+      final jarA = await writeJar('a.jar');
+      final jarB = await writeJar('b.jar');
+      final adb = _FakeAdb();
+      final stager = stagerFor(adb);
+
+      final atPrune = Completer<void>();
+      final releasePrune = Completer<void>();
+      final bPushed = Completer<void>();
+      final releaseB = Completer<void>();
+      var pruning = false;
+      adb.beforeRun = (args) async {
+        final cmd = args.length > 1 ? args[1] : '';
+        if (cmd.startsWith('ls ') && !atPrune.isCompleted) {
+          pruning = true;
+          atPrune.complete();
+          await releasePrune.future;
+        } else if (pruning &&
+            !bPushed.isCompleted &&
+            cmd.startsWith('chown ') &&
+            cmd.contains('chmod 400')) {
+          bPushed.complete();
+          await releaseB.future;
+        }
+      };
+
+      final a = stager.stage(jarA.path);
+      await atPrune.future;
+      final b = stager.stage(jarB.path);
+      await bPushed.future;
+      final guestB = adb.pushes.last;
+
+      releasePrune.complete();
+      final guestA = await a;
+      expect(
+        adb.fs.containsKey(guestB),
+        isTrue,
+        reason: '进行中的推送不能被 prune 删掉',
+      );
+
+      releaseB.complete();
+      expect(await b, guestB);
+      expect(adb.fs[guestA]!.size, 4096);
     });
   });
 
