@@ -25,6 +25,7 @@ class GridPage extends StatefulWidget {
     this.filters = const {},
     this.items,
     this.inline = false,
+    this.siteKey,
   });
 
   /// The rail's title, which is also the category's display name.
@@ -46,6 +47,9 @@ class GridPage extends StatefulWidget {
   /// scroll view owns scrolling; here the grid must not build its own
   /// CustomScrollView (nested vertical scroll views fight over gestures).
   final bool inline;
+
+  /// 卡片所属站点，用于 folder 二级列表按同一站点取数据；null 时用首页站点。
+  final String? siteKey;
 
   @override
   State<GridPage> createState() => _GridPageState();
@@ -120,6 +124,7 @@ class _GridPageState extends State<GridPage> {
       widget.typeId,
       page: next,
       filters: widget.filters,
+      siteKey: widget.siteKey,
     );
     if (!mounted) return;
 

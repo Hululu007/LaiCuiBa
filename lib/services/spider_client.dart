@@ -452,8 +452,16 @@ class SpiderClient {
       // `说明-<url>` / 纯文字开关。不同版本 catvod 的键名在 action 与
       // vod_action 之间变过，两个都认；普通影视源没有这个字段。
       action: _vodAction(vod),
+      // catvod 的合辑/二级目录卡片带 vod_tag=folder：点开要列出子视频，
+      // detail 对这类 id 只回空壳。加载时就判定，点击时直接分流到二级网格。
+      isFolder: _isFolderTag(vod['vod_tag']),
     );
   }
+
+  /// `vod_tag` is normally a string, but some sources emit numbers or booleans;
+  /// anything that is not the folder marker string is an ordinary card.
+  static bool _isFolderTag(Object? tag) =>
+      tag is String && tag.trim().toLowerCase() == 'folder';
 
   /// Parses the catvod `vod_play_from` / `vod_play_url` pair into [PlayLine]s.
   ///

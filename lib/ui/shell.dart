@@ -146,8 +146,12 @@ class _ShellState extends State<Shell> {
   /// [items] is set for a local rail with no site category behind it (an IPTV
   /// group): its channels came with the home feed, so the grid reads them
   /// instead of asking the source for pages.
-  ({String title, String typeId, Map<String, String> filters, List<MediaItem>? items})?
+  ({String title, String typeId, Map<String, String> filters, List<MediaItem>? items, String? siteKey})?
   _grid;
+
+  /// 递增的网格打开序号：`GridPage` 只在首次挂载时取数，同一标题/分类 id
+  /// 或等长的本地列表连续打开时必须换 Key，否则会复用旧 State 显示旧内容。
+  int _gridSerial = 0;
 
   /// 1.1.9 moved the browse panel inline: the header's ⊞ toggles a category
   /// filter row above the home content, and a pick shows that grid right there
@@ -448,6 +452,13 @@ class _ShellState extends State<Shell> {
       _openSearchFor(item.title);
       return;
     }
+    // 目录/合集卡片（vod_tag=folder，如「名师」→「杨丽萍老师」）：加载时
+    // 就已判定，点开直接列出子视频。detail 对这类 id 只回空壳，走详情必然
+    // 没有选集。用卡片所属站点取二级目录，与 AinaPlayer 的逐级浏览一致。
+    if (item.isDirectory) {
+      _openGrid(item.title, item.id, const {}, siteKey: item.siteKey);
+      return;
+    }
     final raw = _store.detailOf(item);
     final resolved = _withManualTmdb(raw);
     setState(() {
@@ -474,11 +485,40 @@ class _ShellState extends State<Shell> {
     // Lightweight cards (收藏/历史) carry only id/title/poster, so they still
     // need one detail call to fill in the lines and synopsis.
     if (!AppStore.needsDetailLookup(resolved)) return;
-    _store.detailReal(item).then((full) {
+    _store.detailReal(item).then((full) async {
       if (!mounted) return;
       if (_detail?.id != resolved.id) return; // user navigated away already
+      // 兜底：带 vod_tag=folder 的卡片已在上方按目录直接分流，不会走到这里。
+      // 这里只服务「源答了详情、但没有剧集」的空壳卡片——有些源同样把合集
+      // 做成空壳却不写 vod_tag，试探同一 id 的 category 还能救回二级列表。
+      // full == null 是请求失败，不再拿这个 id 去试探分类：那会多一次请求，
+      // 还可能因 id 冲突误开无关分类，失败就交给下面如实报错。
+      final emptyShell =
+          full != null && full.playLines.isEmpty && full.episodes.isEmpty;
+      if (emptyShell) {
+        List<MediaItem> children = const [];
+        try {
+          // 复用网格的分类链路（含脚本宿主分支），并按卡片所属站点定位。
+          // 本地导入的脚本源没有 http 地址，categoryReal 的 spider 分支拿不到
+          // 它——只有 categoryPageReal 的 hasScriptHome 分支能取到 folder 的
+          // 二级列表；homeSite 口径也可能与卡片不同，故显式传 siteKey。
+          final page = await _store.categoryPageReal(
+            resolved.id,
+            siteKey: resolved.siteKey,
+          );
+          children = page.items;
+        } on Object {
+          children = const [];
+        }
+        if (children.isNotEmpty && mounted && _detail?.id == resolved.id) {
+          _openLocalGrid(resolved.title, children);
+          return;
+        }
+      }
+      if (!mounted || _detail?.id != resolved.id) return;
       if (full == null) {
         // 同一部片仍在页面上才算这次补拉失败；切走后不写旧片的状态。
+        // 没有可用剧集时如实报「暂时不可用」，不替用户改成按片名搜索。
         setState(() {
           _detailLoading = false;
           _detailError = '这个平台没有返回剧集列表，可能是暂时不可用。';
@@ -509,6 +549,7 @@ class _ShellState extends State<Shell> {
       if (!mounted) return;
       if (_detail?.id != raw.id) return;
       if (full == null) {
+        // 与首次进入保持一致：补拉失败如实显示原因，不改跳搜索。
         setState(() {
           _detailLoading = false;
           _detailError = '这个平台没有返回剧集列表，可能是暂时不可用。';
@@ -552,14 +593,26 @@ class _ShellState extends State<Shell> {
 
   /// Opens one category as a paged grid, replacing the page in the content
   /// column (the sidebar keeps its 首页 selection).
-  void _openGrid(String title, String typeId, Map<String, String> filters) {
+  void _openGrid(
+    String title,
+    String typeId,
+    Map<String, String> filters, {
+    String? siteKey,
+  }) {
     setState(() {
       _detail = null;
       _detailRaw = null;
       _detailEpisode = null;
       _detailLoading = false;
       _detailError = null;
-      _grid = (title: title, typeId: typeId, filters: filters, items: null);
+      _gridSerial++;
+      _grid = (
+        title: title,
+        typeId: typeId,
+        filters: filters,
+        items: null,
+        siteKey: siteKey,
+      );
     });
     _header.push(title, _closeGrid, showSearch: false);
   }
@@ -573,11 +626,13 @@ class _ShellState extends State<Shell> {
       _detailEpisode = null;
       _detailLoading = false;
       _detailError = null;
+      _gridSerial++;
       _grid = (
         title: title,
         typeId: '',
         filters: const {},
         items: List.unmodifiable(items),
+        siteKey: null,
       );
     });
     _header.push(title, _closeGrid, showSearch: false);
@@ -621,6 +676,12 @@ class _ShellState extends State<Shell> {
     // 本身没有播放地址，原版是跳搜索页按片名搜，而不是开一个空播放器。
     if (item.isSearchLink) {
       _openSearchFor(item.title);
+      return;
+    }
+    // 目录卡片不走播放：与卡片点击一致，直接列出子视频（例如轮播或历史入口
+    // 拿到 vod_tag=folder 的条目）。
+    if (item.isDirectory) {
+      _openGrid(item.title, item.id, const {}, siteKey: item.siteKey);
       return;
     }
     // As with _openDetail, a TVBox/jar card already carries its play lines;
@@ -1084,13 +1145,12 @@ class _ShellState extends State<Shell> {
     final grid = _grid;
     if (grid != null) {
       return GridPage(
-        key: ValueKey(
-          'grid-${grid.typeId}-${grid.filters.hashCode}-${grid.items?.length ?? 0}',
-        ),
+        key: ValueKey('grid-$_gridSerial-${grid.typeId}'),
         title: grid.title,
         typeId: grid.typeId,
         filters: grid.filters,
         items: grid.items,
+        siteKey: grid.siteKey,
       );
     }
     switch (_page) {

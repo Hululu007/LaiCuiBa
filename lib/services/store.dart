@@ -1509,8 +1509,8 @@ class AppStore extends ChangeNotifier {
   /// Deliberately looser than [spiderAddressOf]: search is worth attempting for
   /// any `js`/`tvbox` source with a remote address, and a bundle that fails to
   /// resolve simply yields no hits.
-  (String, String)? _jsSource() {
-    final source = currentSource;
+  (String, String)? _jsSource([SourceInfo? selected]) {
+    final source = selected ?? currentSource;
     if (source == null) return null;
     if (source.type != 'cat' && source.type != 'js' && source.type != 'tvbox') {
       return null;
@@ -1522,6 +1522,24 @@ class AppStore extends ChangeNotifier {
       return null;
     }
     return (source.id, url);
+  }
+
+  /// The source id and subscription address a cat host request needs for
+  /// [source], or null when the source cannot run in the host.
+  ///
+  /// Remote sources keep [_jsSource]'s looser rule. Locally imported cat
+  /// bundles are addressed with `file://`, which [_jsSource] rejects, yet the
+  /// host boots them through [spiderAddressOf] -- the same address the home
+  /// feed uses. Every spider call site goes through here so search, play,
+  /// categories and the filter panel agree with the home page about which
+  /// sources can run.
+  ({String sourceId, String md5Url})? _catHostAddressOf(SourceInfo? source) {
+    if (source == null) return null;
+    final remote = _jsSource(source);
+    if (remote != null) return (sourceId: remote.$1, md5Url: remote.$2);
+    final local = spiderAddressOf(source);
+    if (local == null) return null;
+    return (sourceId: source.id, md5Url: local);
   }
 
   // -------------------------------------------------------------------------
@@ -1804,8 +1822,7 @@ class AppStore extends ChangeNotifier {
 
     // A cat / js / tvbox source with a usable address needs the spider host.
     // Only when that host is actually missing does the runtime wording apply.
-    final js = _jsSource();
-    if (source != null && js != null) {
+    if (_catHostAddressOf(source) != null) {
       return spider != null
           ? SearchUnavailableReason.none
           : SearchUnavailableReason.missingRuntime;
@@ -1906,14 +1923,15 @@ class AppStore extends ChangeNotifier {
         mount.close();
       }
     }
+    final source = currentSource;
     final session = spider;
-    final js = _jsSource();
-    if (session == null || js == null) return null;
-    final sites = currentSource!.searchableSites;
+    final host = _catHostAddressOf(source);
+    if (source == null || session == null || host == null) return null;
+    final sites = source.searchableSites;
     if (sites.isEmpty) return null;
     return session.search(
-      sourceId: js.$1,
-      md5Url: js.$2,
+      sourceId: host.sourceId,
+      md5Url: host.md5Url,
       sites: sites,
       keyword: keyword,
       strict: strict,
@@ -1947,14 +1965,15 @@ class AppStore extends ChangeNotifier {
       return _scriptSearchStream(currentSource!, pySites, keyword, strict);
     }
 
+    final source = currentSource;
     final session = spider;
-    final js = _jsSource();
-    if (session == null || js == null) return null;
-    final sites = currentSource!.searchableSites;
+    final host = _catHostAddressOf(source);
+    if (source == null || session == null || host == null) return null;
+    final sites = source.searchableSites;
     if (sites.isEmpty) return null;
     return session.searchStream(
-      sourceId: js.$1,
-      md5Url: js.$2,
+      sourceId: host.sourceId,
+      md5Url: host.md5Url,
       sites: sites,
       keyword: keyword,
       strict: strict,
@@ -2218,16 +2237,18 @@ class AppStore extends ChangeNotifier {
     }
 
     final session = spider;
-    final js = _jsSource();
-    if (session == null || js == null) return null;
-    final site = siteKey == null ? null : siteOf(js.$1, siteKey);
+    if (session == null) return null;
+    final source = currentSource;
+    final host = _catHostAddressOf(source);
+    if (source == null || host == null) return null;
+    final site = siteKey == null ? null : siteOf(host.sourceId, siteKey);
     if (site == null) return null;
     // The search list's vod_id is the id the source uses for a detail lookup.
     final vodId = item.id;
     if (vodId.isEmpty) return null;
     return session.detail(
-      sourceId: js.$1,
-      md5Url: js.$2,
+      sourceId: host.sourceId,
+      md5Url: host.md5Url,
       site: site,
       vodId: vodId,
     );
@@ -2298,16 +2319,16 @@ class AppStore extends ChangeNotifier {
     }
 
     final session = spider;
-    final js = _jsSource();
-    if (session == null || js == null) return null;
+    final host = _catHostAddressOf(currentSource);
+    if (session == null || host == null) return null;
     final siteKey = item.siteKey;
-    final site = siteKey == null ? null : siteOf(js.$1, siteKey);
+    final site = siteKey == null ? null : siteOf(host.sourceId, siteKey);
     if (site == null) return null;
     final vodId = item.id;
     if (vodId.isEmpty) return null;
     final target = await session.playTarget(
-      sourceId: js.$1,
-      md5Url: js.$2,
+      sourceId: host.sourceId,
+      md5Url: host.md5Url,
       site: site,
       vodId: vodId,
       flag: flag,
@@ -2465,11 +2486,11 @@ class AppStore extends ChangeNotifier {
       }
     }
     final session = spider;
-    final js = _jsSource();
-    if (session == null || js == null) return const [];
+    final host = _catHostAddressOf(currentSource);
+    if (session == null || host == null) return const [];
     return await session.home(
-          sourceId: js.$1,
-          md5Url: js.$2,
+          sourceId: host.sourceId,
+          md5Url: host.md5Url,
           site: site,
         ) ??
         const [];
@@ -2498,9 +2519,13 @@ class AppStore extends ChangeNotifier {
       return client?.homeFull();
     }
     final session = spider;
-    final js = _jsSource();
-    if (session == null || js == null) return null;
-    return session.homeFull(sourceId: js.$1, md5Url: js.$2, site: site);
+    final host = _catHostAddressOf(source);
+    if (session == null || host == null) return null;
+    return session.homeFull(
+      sourceId: host.sourceId,
+      md5Url: host.md5Url,
+      site: site,
+    );
   }
 
   /// One page of category [tid] on the home site, for the grid page.
@@ -2515,9 +2540,12 @@ class AppStore extends ChangeNotifier {
     String tid, {
     int page = 1,
     Map<String, String> filters = const {},
+    String? siteKey,
   }) async {
     final source = currentSource;
-    final site = homeSite;
+    // 省略 siteKey 时用 homeSite（网格「查看全部」等入口）；给出时按卡片所属
+    // 站点定位，口径与 detailReal 一致——folder 二级列表必须从同一站点取。
+    final site = siteKey == null ? homeSite : siteOf(source?.id ?? '', siteKey);
     if (source == null || site == null) {
       return const CategoryPage.failure('没有可用的站点');
     }
@@ -2550,14 +2578,14 @@ class AppStore extends ChangeNotifier {
       );
     }
     final session = spider;
-    final js = _jsSource();
-    if (session == null || js == null) {
+    final host = _catHostAddressOf(source);
+    if (session == null || host == null) {
       return const CategoryPage.failure('猫源宿主没有启动');
     }
     return _pageOf(
       await session.category(
-        sourceId: js.$1,
-        md5Url: js.$2,
+        sourceId: host.sourceId,
+        md5Url: host.md5Url,
         site: site,
         tid: tid,
         page: '$page',
@@ -2577,8 +2605,9 @@ class AppStore extends ChangeNotifier {
   /// Category feed for one `tid`. Empty when the upstream site has no fresh
   /// feed for that category.
   Future<List<MediaItem>> categoryReal(String tid) async {
+    final source = currentSource;
     final site = homeSite;
-    if (site == null) return const [];
+    if (source == null || site == null) return const [];
     if (hasCmsHome) {
       final client = _cmsClient(site);
       try {
@@ -2589,11 +2618,11 @@ class AppStore extends ChangeNotifier {
       }
     }
     final session = spider;
-    final js = _jsSource();
-    if (session == null || js == null) return const [];
+    final host = _catHostAddressOf(source);
+    if (session == null || host == null) return const [];
     final list = await session.category(
-      sourceId: js.$1,
-      md5Url: js.$2,
+      sourceId: host.sourceId,
+      md5Url: host.md5Url,
       site: site,
       tid: tid,
     );

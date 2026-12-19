@@ -29,6 +29,7 @@ class MediaItem {
     this.sourceName,
     this.live = false,
     this.action,
+    this.isFolder,
   });
 
   final String id;
@@ -93,6 +94,14 @@ class MediaItem {
   /// 可空是为了热重载：旧对象读回来是 null，读取处一律当普通卡片兜底。
   final String? action;
 
+  /// 目录/合集卡片（catvod `vod_tag=folder`），点开应列出子视频而不是进详情。
+  /// 「名师」下的「杨丽萍老师」即此类：detail 只回空壳，category 才给播放列表。
+  /// 可空是为了热重载与旧缓存：读取处一律按 false 兜底。
+  final bool? isFolder;
+
+  /// 这张卡是不是二级目录入口（在解析阶段就已确定，不靠点击后试探）。
+  bool get isDirectory => isFolder ?? false;
+
   /// 导航/推荐源（如「导航|万事顺遂」的 `csp_DoubanCAT`）给出的条目本身没有
   /// 播放地址，源用 `msearch:<站外id>` 前缀明确告诉宿主「这是去别处搜的入口」。
   /// 原版点这类条目直接跳搜索页按片名搜，不进没有选集的详情页。
@@ -120,6 +129,7 @@ class MediaItem {
     sourceName: sourceName,
     live: live,
     action: action,
+    isFolder: isFolder,
   );
 
   /// Keeps a usable poster from [other] when a fresh detail response has none.
@@ -143,6 +153,7 @@ class MediaItem {
     sourceName: sourceName,
     live: live,
     action: action,
+    isFolder: isFolder,
   );
 
   /// Same record with the fields only a detail fetch can supply. Every
@@ -177,6 +188,7 @@ class MediaItem {
     sourceName: sourceName,
     live: live,
     action: action,
+    isFolder: isFolder,
   );
 
   /// Same record with manually scraped TMDB artwork/meta applied. Only the
@@ -206,6 +218,7 @@ class MediaItem {
     sourceName: sourceName,
     live: live,
     action: action,
+    isFolder: isFolder,
   );
 
   /// Persisted only for the home feed cache: cold start paints last week's
@@ -232,6 +245,7 @@ class MediaItem {
     if (sourceName != null) 'sourceName': sourceName,
     if (live != null) 'live': live,
     if (action != null) 'action': action,
+    if (isFolder != null) 'isFolder': isFolder,
   };
 
   factory MediaItem.fromJson(Map<String, dynamic> json) => MediaItem(
@@ -257,6 +271,7 @@ class MediaItem {
     sourceName: json['sourceName'] as String?,
     live: json['live'] as bool?,
     action: json['action'] as String?,
+    isFolder: json['isFolder'] as bool?,
   );
 }
 
