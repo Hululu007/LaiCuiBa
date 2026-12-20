@@ -1265,10 +1265,12 @@ void main() {
       '投屏',
       '选集',
       '画中画',
-      '截图',
+      '音量',
       '全屏',
     ];
-    for (final label in [...top, ...bottom]) {
+    // 截图默认收在「不显示」里。
+    final hidden = ['截图'];
+    for (final label in [...top, ...bottom, ...hidden]) {
       expect(
         find.byKey(Key('lcb_player_button_$label')),
         findsOneWidget,
@@ -1285,8 +1287,12 @@ void main() {
       expect(yOf(bottom[i]), greaterThan(yOf(bottom[i - 1])));
     }
     expect(yOf(bottom.first), greaterThan(yOf(top.last)));
+    expect(yOf(hidden.first), greaterThan(yOf(bottom.last)));
     // 右侧是拖拽把手，不是「还有下一页」的箭头。
-    expect(find.byIcon(Icons.menu), findsNWidgets(top.length + bottom.length));
+    expect(
+      find.byIcon(Icons.menu),
+      findsNWidgets(top.length + bottom.length + hidden.length),
+    );
     expect(find.byIcon(CupertinoIcons.chevron_forward), findsNothing);
 
     final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
@@ -1378,15 +1384,18 @@ void main() {
     );
     expect(yOf('字幕'), lessThan(yOf('倍速')));
 
-    // 2) 把「评论」拖进「不显示」空区 → 顶栏拿掉，隐藏组多一行。
-    final hiddenCenter = tester.getCenter(
-      find.byKey(const Key('lcb_player_group_hidden')),
+    // 2) 把「评论」拖到「不显示」里截图那一行的下半部 → 顶栏拿掉，排在截图后面。
+    final shotRect = tester.getRect(
+      find.byKey(const Key('lcb_player_button_截图')),
     );
-    await dragHandleTo('评论', hiddenCenter);
-    expect(store.settings.playerButtonLayout.hidden, ['comments']);
+    await dragHandleTo(
+      '评论',
+      Offset(shotRect.center.dx, shotRect.bottom - 8),
+    );
+    expect(store.settings.playerButtonLayout.hidden, ['shot', 'comments']);
     expect(store.settings.playerButtonLayout.top.contains('comments'), isFalse);
 
-    // 3) 从「不显示」拖回顶栏「片尾」上半部 → 恢复到片尾前面。
+    // 3) 从「不显示」拖回顶栏「片尾」上半部 → 恢复到片尾前面，截图仍留在隐藏区。
     final outroRect = tester.getRect(find.byKey(const Key('lcb_player_button_片尾')));
     await dragHandleTo(
       '评论',
@@ -1394,7 +1403,7 @@ void main() {
     );
     final top = store.settings.playerButtonLayout.top;
     expect(top.indexOf('comments'), top.indexOf('outro') - 1);
-    expect(store.settings.playerButtonLayout.hidden, isEmpty);
+    expect(store.settings.playerButtonLayout.hidden, ['shot']);
     expect(yOf('评论'), lessThan(yOf('片尾')));
   });
 

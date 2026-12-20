@@ -15,7 +15,8 @@ import 'remote_focusable.dart';
 /// * 一根细进度条在上，紫色已播 + 白色滑块；
 /// * 下一行左边是 `01:41 / 48:25` 加 上一集 / 快退10 / 播放暂停 / 快进10 / 下一集；
 /// * 右边是一排操作按钮：倍速 / 字幕 / 比例 / 画面 / 信息 / 投屏 / 选集 /
-///   画中画 / 截图 / 音量 / 全屏，按「播放页按钮样式」显示文字或图标。
+///   画中画 / 截图 / 音量 / 全屏，按「播放页按钮样式」显示文字或图标；顺序、
+///   显隐与音量位置都由「播放页按钮布局」决定（截图默认收在不显示里）。
 ///
 /// 原版没有「轨道」按钮，也没有片头胶囊；轨道并进了选集抽屉，片头只在右键进度条里。
 /// 弹幕开关也已从底栏拿掉：横屏时长显示到 `01:31:00` 这种带时分秒的长串后，
@@ -347,13 +348,12 @@ class PlayerBar extends StatelessWidget {
     );
   }
 
-  /// 底栏右侧按钮按「播放页按钮布局」渲染：顺序与显隐都来自 `layout.bottom`。
-  /// 手机竖屏仍沿用原有收敛规则（比例/画面/信息/投屏/音量收起，选集仅在
-  /// 多集时出现）；布局里没有的按钮不再凭空出现。
+  /// 底栏右侧按钮按「播放页按钮布局」渲染：顺序与显隐都来自 `layout.bottom`，
+  /// 音量控件也在其中，可随布局移动或隐藏。手机竖屏仍沿用原有收敛规则（比例/
+  /// 画面/信息/投屏/音量收起，选集仅在多集时出现）；布局里没有的按钮不再凭空出现。
   List<Widget> _barButtons(BuildContext context, bool phone) {
     final children = <Widget>[];
     var lastId = '';
-    var volumePlaced = false;
     void addSpacing(double width) {
       if (children.isNotEmpty && width > 0) {
         children.add(SizedBox(width: width));
@@ -450,6 +450,10 @@ class PlayerBar extends StatelessWidget {
             onTap: onScreenshot ?? () {},
             iconMode: iconMode,
           );
+        case 'volume':
+          // 音量控件由布局决定位置；手机竖屏继续收起，改用纵滑手势/物理键。
+          if (phone) return null;
+          return _volumeControl(context);
         case 'fullscreen':
           return _BarButton(
             key: const ValueKey('player-fullscreen'),
@@ -465,33 +469,13 @@ class PlayerBar extends StatelessWidget {
     }
 
     for (final id in layout.bottom) {
-      if (id == 'fullscreen') {
-        // 音量滑杆是固定控件，仍贴在「全屏」前面；全屏隐藏时落在末尾。
-        if (!phone) {
-          addSpacing(6);
-          children.add(_volumeControl(context));
-          volumePlaced = true;
-          lastId = 'volume';
-        }
-        final button = buildButton(id);
-        if (button == null) continue;
-        final gap = phone
-            ? (lastId == 'mini' ? 0.0 : 4.0)
-            : (lastId == 'volume' ? 6.0 : 4.0);
-        addSpacing(gap);
-        children.add(button);
-        lastId = id;
-        continue;
-      }
       final button = buildButton(id);
       if (button == null) continue;
-      addSpacing(children.isEmpty ? 0 : 4);
+      // 竖屏画中画与全屏原本贴在一起，保持原有的 0 间距；其余统一 4。
+      final gap = phone && id == 'fullscreen' && lastId == 'mini' ? 0.0 : 4.0;
+      addSpacing(children.isEmpty ? 0 : gap);
       children.add(button);
       lastId = id;
-    }
-    if (!phone && !volumePlaced) {
-      addSpacing(6);
-      children.add(_volumeControl(context));
     }
     return children;
   }
@@ -499,6 +483,7 @@ class PlayerBar extends StatelessWidget {
   Widget _volumeControl(BuildContext context) {
     final icon = volume <= 0 ? Icons.volume_off : Icons.volume_up;
     return Row(
+      key: const ValueKey('player-volume'),
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icon, size: 18, color: Colors.white),

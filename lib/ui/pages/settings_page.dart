@@ -4328,6 +4328,12 @@ _PlayerButtonVisual _playerButtonVisual(String id) {
         icon: Icons.photo_camera,
         color: LcbColors.sysTeal,
       );
+    case 'volume':
+      return (
+        label: '音量',
+        icon: Icons.volume_up,
+        color: LcbColors.sysIndigo,
+      );
     case 'fullscreen':
       return (
         label: '全屏',

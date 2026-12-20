@@ -24,14 +24,72 @@ void main() {
       'cast',
       'episodes',
       'mini',
-      'shot',
+      'volume',
       'fullscreen',
     ]);
-    expect(layout.hidden, isEmpty);
+    // 截图默认收在「不显示」里，音量位置可调。
+    expect(layout.hidden, ['shot']);
     expect(
-      {...layout.top, ...layout.bottom}.length,
-      PlayerButtonLayout.topIds.length + PlayerButtonLayout.bottomIds.length,
+      {...layout.top, ...layout.bottom, ...layout.hidden}.length,
+      PlayerButtonLayout.topIds.length +
+          PlayerButtonLayout.bottomIds.length +
+          PlayerButtonLayout.hiddenIds.length,
     );
+  });
+
+  test('旧版默认布局升级为新默认；自定义过的布局只补音量，保留截图位置', () {
+    const legacyBottom = [
+      'rate',
+      'subtitle',
+      'aspect',
+      'picture',
+      'info',
+      'cast',
+      'episodes',
+      'mini',
+      'shot',
+      'fullscreen',
+    ];
+    final upgraded = PlayerButtonLayout.fromJson({
+      'top': PlayerButtonLayout.topIds,
+      'bottom': legacyBottom,
+      'hidden': const [],
+    });
+    expect(upgraded.isDefault, isTrue);
+    expect(upgraded.bottom, PlayerButtonLayout.bottomIds);
+    expect(upgraded.hidden, ['shot']);
+
+    // 动过顺序的旧配置不整体重置：音量插到全屏前，截图仍在用户放的位置。
+    final custom = PlayerButtonLayout.fromJson({
+      'top': PlayerButtonLayout.topIds,
+      'bottom': const [
+        'subtitle',
+        'rate',
+        'aspect',
+        'picture',
+        'info',
+        'cast',
+        'episodes',
+        'mini',
+        'shot',
+        'fullscreen',
+      ],
+      'hidden': const [],
+    });
+    expect(custom.bottom, [
+      'subtitle',
+      'rate',
+      'aspect',
+      'picture',
+      'info',
+      'cast',
+      'episodes',
+      'mini',
+      'shot',
+      'volume',
+      'fullscreen',
+    ]);
+    expect(custom.hidden, isEmpty);
   });
 
   test('重排与隐藏：组内移动、拖进不显示、再从隐藏拖回原栏位', () {
@@ -40,12 +98,27 @@ void main() {
     expect(reordered.bottom.take(3), ['subtitle', 'rate', 'aspect']);
 
     final hidden = reordered.move('comments', group: 'hidden');
-    expect(hidden.hidden, ['comments']);
+    expect(hidden.hidden, ['shot', 'comments']);
     expect(hidden.top.contains('comments'), isFalse);
 
     final restored = hidden.move('comments', group: 'top', targetId: 'outro', after: false);
-    expect(restored.hidden, isEmpty);
+    expect(restored.hidden, ['shot']);
     expect(restored.top.indexOf('comments'), restored.top.indexOf('outro') - 1);
+
+    // 音量控件可重排、可隐藏，也能从隐藏拖回底栏。
+    expect(
+      layout.move('volume', group: 'bottom', targetId: 'rate').bottom.first,
+      'volume',
+    );
+    final hiddenVolume = layout.move('volume', group: 'hidden');
+    expect(hiddenVolume.hidden, ['shot', 'volume']);
+    expect(
+      hiddenVolume
+          .move('volume', group: 'bottom', targetId: 'fullscreen')
+          .bottom
+          .last,
+      'fullscreen',
+    );
   });
 
   test('非法移动被忽略：跨栏、未知按钮、目标不在目标组', () {
@@ -75,9 +148,9 @@ void main() {
       'skip',
       'diagnose',
     ]);
-    // 隐藏区的 kernel 是重复项，不会把顶栏的 kernel 吞掉。
-    expect(layout.hidden, ['outro']);
-    expect(layout.bottom.indexOf('rate'), 1);
+    // 隐藏区的 kernel 是重复项，不会把顶栏的 kernel 吞掉；漏掉的截图补进隐藏区。
+    expect(layout.hidden, ['outro', 'shot']);
+    expect(layout.bottom.take(2), ['rate', 'subtitle']);
     expect(layout.bottom.contains('subtitle'), isTrue);
   });
 
@@ -89,6 +162,7 @@ void main() {
     );
     expect(layout.top, PlayerButtonLayout.topIds);
     expect(layout.bottom, PlayerButtonLayout.bottomIds);
+    expect(layout.hidden, PlayerButtonLayout.hiddenIds);
   });
 
   test('toJson / fromJson 与 AppSettings 往返保持布局', () {

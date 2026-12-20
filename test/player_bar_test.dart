@@ -100,11 +100,12 @@ void main() {
       '投屏',
       '选集',
       '画中画',
-      '截图',
       '全屏',
     ]) {
       expect(find.text(label), findsOneWidget, reason: '缺了「$label」');
     }
+    // 截图默认收在「不显示」里，不在默认底栏出现。
+    expect(find.text('截图'), findsNothing);
     expect(find.text('轨道'), findsNothing);
     // 弹幕开关已从底栏拿掉，横屏长时长下不再挤掉别的按钮。
     expect(find.text('弹幕'), findsNothing);
@@ -125,7 +126,7 @@ void main() {
       'player-cast',
       'player-episodes',
       'player-mini-window',
-      'player-screenshot',
+      'player-volume',
       'player-fullscreen',
     ];
     for (final iconMode in [false, true]) {
@@ -218,6 +219,8 @@ void main() {
     ]) {
       expect(find.text(label), findsNothing, reason: '图标模式不该再写「$label」');
     }
+    // 截图默认收在「不显示」里，不在默认底栏出现。
+    expect(find.byIcon(Icons.photo_camera), findsNothing);
     for (final icon in [
       Icons.speed,
       Icons.closed_caption,
@@ -227,7 +230,6 @@ void main() {
       Icons.cast,
       Icons.format_list_bulleted,
       Icons.picture_in_picture_alt,
-      Icons.photo_camera,
       Icons.fullscreen,
       Icons.volume_up,
     ]) {
@@ -267,18 +269,46 @@ void main() {
     expect(picture, 1);
   });
 
-  testWidgets('底栏截图按钮可点，且跟随布局隐藏', (tester) async {
+  testWidgets('截图按钮默认隐藏，拖回底栏后可点', (tester) async {
     await _wide(tester);
     var shot = 0;
     await tester.pumpWidget(_wrap(_bar(onScreenshot: () => shot++)));
-
-    await tester.tap(find.byKey(const ValueKey('player-screenshot')));
-    expect(shot, 1);
-
-    final layout = PlayerButtonLayout.defaults.move('shot', group: 'hidden');
-    await tester.pumpWidget(_wrap(_bar(layout: layout)));
+    // 默认布局里截图在不显示，底栏不出现。
     expect(find.byKey(const ValueKey('player-screenshot')), findsNothing);
     expect(find.text('截图'), findsNothing);
+
+    final layout = PlayerButtonLayout.defaults.move(
+      'shot',
+      group: 'bottom',
+      targetId: 'mini',
+      after: true,
+    );
+    await tester.pumpWidget(_wrap(_bar(layout: layout, onScreenshot: () => shot++)));
+    await tester.tap(find.byKey(const ValueKey('player-screenshot')));
+    expect(shot, 1);
+  });
+
+  testWidgets('音量控件随布局移动和隐藏', (tester) async {
+    await _wide(tester);
+    final moved = PlayerButtonLayout.defaults.move(
+      'volume',
+      group: 'bottom',
+      targetId: 'rate',
+    );
+    await tester.pumpWidget(_wrap(_bar(iconMode: true, layout: moved)));
+    final volume = find.byKey(const ValueKey('player-volume'));
+    expect(volume, findsOneWidget);
+    expect(
+      tester.getRect(volume).left,
+      lessThan(tester.getRect(find.byKey(const ValueKey('player-rate'))).left),
+    );
+
+    final hidden = PlayerButtonLayout.defaults.move('volume', group: 'hidden');
+    await tester.pumpWidget(_wrap(_bar(iconMode: true, layout: hidden)));
+    expect(find.byKey(const ValueKey('player-volume')), findsNothing);
+    expect(find.byIcon(Icons.volume_up), findsNothing);
+    // 只剩进度条那一根滑杆。
+    expect(find.byType(Slider), findsOneWidget);
   });
 
   testWidgets('竖屏收起音量控件，选集按钮完整不被裁片', (tester) async {

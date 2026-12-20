@@ -21,8 +21,25 @@ class PlayerButtonLayout {
     'diagnose',
   ];
 
-  /// 底栏按钮 ID，顺序即播放页从左到右的默认顺序（音量滑杆是固定控件）。
+  /// 底栏按钮 ID，顺序即播放页从左到右的默认顺序（音量控件也在其中，可调位置）。
   static const List<String> bottomIds = <String>[
+    'rate',
+    'subtitle',
+    'aspect',
+    'picture',
+    'info',
+    'cast',
+    'episodes',
+    'mini',
+    'volume',
+    'fullscreen',
+  ];
+
+  /// 默认收在「不显示」里的底栏按钮；用户仍可在布局页把它拖回「底下一排」。
+  static const List<String> hiddenIds = <String>['shot'];
+
+  /// 上一版的默认底栏（截图还在底栏、没有音量项），只用于识别未改过的旧配置。
+  static const List<String> _legacyBottomIds = <String>[
     'rate',
     'subtitle',
     'aspect',
@@ -38,7 +55,7 @@ class PlayerButtonLayout {
   static const PlayerButtonLayout defaults = PlayerButtonLayout(
     top: topIds,
     bottom: bottomIds,
-    hidden: <String>[],
+    hidden: hiddenIds,
   );
 
   final List<String> top;
@@ -64,6 +81,7 @@ class PlayerButtonLayout {
     'cast',
     'episodes',
     'mini',
+    'volume',
     'shot',
     'fullscreen',
   };
@@ -93,6 +111,10 @@ class PlayerButtonLayout {
     Object? bottom,
     Object? hidden,
   }) {
+    // 没动过的旧版默认布局整体升级到新默认：截图收进「不显示」，音量按默认
+    // 位置出现在全屏前。自定义过的布局保留原样，只补漏掉的新按钮。
+    if (_isLegacyDefault(top, bottom, hidden)) return defaults;
+
     final seen = <String>{};
     List<String> readList(Object? raw, String group) {
       final out = <String>[];
@@ -117,13 +139,41 @@ class PlayerButtonLayout {
       if (seen.add(id)) topOut.add(id);
     }
     for (final id in bottomIds) {
-      if (seen.add(id)) bottomOut.add(id);
+      if (!seen.add(id)) continue;
+      // 新增的底栏按钮按默认相对位置插入（如音量落在全屏前），而不是一律
+      // 追到末尾；已有按钮的既有顺序不动。
+      final at = bottomIds.indexOf(id);
+      var insertAt = bottomOut.length;
+      for (var i = at + 1; i < bottomIds.length; i++) {
+        final idx = bottomOut.indexOf(bottomIds[i]);
+        if (idx >= 0) {
+          insertAt = idx;
+          break;
+        }
+      }
+      bottomOut.insert(insertAt, id);
+    }
+    for (final id in hiddenIds) {
+      if (seen.add(id)) hiddenOut.add(id);
     }
     return PlayerButtonLayout(
       top: List<String>.unmodifiable(topOut),
       bottom: List<String>.unmodifiable(bottomOut),
       hidden: List<String>.unmodifiable(hiddenOut),
     );
+  }
+
+  static bool _isLegacyDefault(Object? top, Object? bottom, Object? hidden) =>
+      _sameRawList(top, topIds) &&
+      _sameRawList(bottom, _legacyBottomIds) &&
+      (hidden == null || (hidden is List && hidden.isEmpty));
+
+  static bool _sameRawList(Object? raw, List<String> expected) {
+    if (raw is! List || raw.length != expected.length) return false;
+    for (var i = 0; i < expected.length; i++) {
+      if (raw[i] != expected[i]) return false;
+    }
+    return true;
   }
 
   Map<String, List<String>> toJson() => <String, List<String>>{
