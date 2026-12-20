@@ -155,6 +155,47 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('compact search header keeps the full 60px bar and divider',
+      (tester) async {
+    tester.view.physicalSize = const Size(411, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+
+    Rect headerSurface() {
+      final surface = find.descendant(
+        of: find.byType(ShellHeader),
+        matching: find.byWidgetPredicate((widget) {
+          if (widget is! DecoratedBox) return false;
+          final decoration = widget.decoration;
+          if (decoration is! BoxDecoration) return false;
+          final border = decoration.border;
+          return border is Border && border.bottom.width > 0;
+        }),
+      );
+      expect(surface, findsOneWidget);
+      return tester.getRect(surface);
+    }
+
+    expect(headerSurface(), const Rect.fromLTWH(0, 0, 411, 60));
+
+    await tester.tap(find.byKey(const ValueKey('global-search-entry')));
+    await tester.pumpAndSettle();
+
+    final searchSurface = headerSurface();
+    expect(searchSurface.top, 0);
+    expect(searchSurface.height, 60);
+    expect(searchSurface.bottom, 60);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('immersive mode without system bars keeps the header at the top',
       (tester) async {
     tester.view.physicalSize = const Size(411, 800);

@@ -86,6 +86,8 @@ class _ShellHeaderState extends State<ShellHeader> with WindowListener {
     return SizedBox(
       height: LcbMetrics.headerHeight,
       child: Row(
+        // 手机搜索态等内容不足 60 高时，背景盒仍应铺满整条顶栏并让分割线贴底。
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (desktop)
             _DragArea(
