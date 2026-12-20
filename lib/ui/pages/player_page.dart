@@ -183,6 +183,7 @@ class PlayerPage extends StatefulWidget {
     this.preloadFile,
     this.episodes = const [],
     this.episodeIndex,
+    this.openEpisodePanel = false,
     this.resume,
     this.skipGlobal = SkipRule.none,
     this.skipOverride = SkipOverride.none,
@@ -295,6 +296,10 @@ class PlayerPage extends StatefulWidget {
 
   /// Index of the episode currently playing, when [episodes] is non-empty.
   final int? episodeIndex;
+
+  /// 切线路后由上层重开这一页时置 true：首帧直接打开选集抽屉并把线路区
+  /// 展开，让用户接着看新线路下的剧集列表，不用再点一次选集。
+  final bool openEpisodePanel;
 
   /// Where to seek on open, for 续播. Carries the total it was recorded against
   /// so the clock can refuse it when the stream is a different cut.
@@ -608,6 +613,10 @@ class _PlayerPageState extends State<PlayerPage> {
   /// 拆到六个之后这种写法一定会漏。
   _PlayerPanel? _panel;
 
+  /// 只在切线路后重开这一页的第一次构建里展开线路区；之后用户关掉再开
+  /// 选集抽屉，恢复默认的收起状态。
+  bool _expandTracksOnOpen = false;
+
   /// 常驻信息浮层的开关。字段由设置页决定；这里只管这一场看不看。
 
   /// 画面比例与调节的当前值。比例从 widget 进来，调节滑一下改一下（同时下发
@@ -719,10 +728,15 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.openEpisodePanel) {
+      _panel = _PlayerPanel.episodes;
+      _expandTracksOnOpen = true;
+    }
     // autofocus 不够：shell 的 autofocus 先挂载、已经用掉了这个 Scope 唯一的
     // 名额。必须等这一帧挂完再显式抢焦点，方向键才能落到本页的绑定上。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _expandTracksOnOpen = false;
       _shortcutFocus.requestFocus();
       if (widget.codecDegradedNotice) {
         _showNotice('上次播放时应用异常退出，这类视频已改用兼容的硬解方式');
@@ -1723,15 +1737,13 @@ class _PlayerPageState extends State<PlayerPage> {
   /// page. The viewer's position rides along so the switch looks like a track
   /// change rather than a restart.
   void _switchLine(int index) {
-    if (index == widget.lineIndex) {
-      setState(() => _panel = null);
-      return;
-    }
+    if (index == widget.lineIndex) return;
     final carry = ResumePoint(
       positionMs: _position.inMilliseconds,
       totalMs: _duration.inMilliseconds,
     );
-    setState(() => _panel = null);
+    // 不收起抽屉：上层会带着「保持选集打开」重开这一页，新页直接摆出新
+    // 线路下的剧集和选中状态。
     widget.onLine?.call(index, carry);
   }
 
@@ -1891,7 +1903,9 @@ class _PlayerPageState extends State<PlayerPage> {
     _hideTimer?.cancel();
     if (!_playing) return;
     _hideTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted && _playing && !_seeking) {
+      // 面板开着的时候别把控制条一起收走：切线路后新页首帧就带着选集抽屉，
+      // 3 秒后底栏消失会让人找不到刚才点过的线路入口。
+      if (mounted && _playing && !_seeking && _panel == null) {
         setState(() => _controlsVisible = false);
       }
     });
@@ -2476,6 +2490,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 currentIndex: widget.episodeIndex ?? -1,
                 onPick: _pickEpisode,
                 settings: StoreScope.of(context).settings,
+                initialTracksExpanded: _expandTracksOnOpen,
                 // 线路 / 画质 / 声音和剧集放在同一个抽屉里：它们都属于
                 // 「这一集从哪儿播」。没有可切的内容时不摆这一块。
                 tracks: _tracksAvailable

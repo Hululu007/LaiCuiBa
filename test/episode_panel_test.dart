@@ -152,6 +152,38 @@ void main() {
     expect(find.byKey(const ValueKey('episode-chip-0')), findsOneWidget);
   });
 
+  testWidgets('切线路重开时线路区已经展开，不用再点一次', (tester) async {
+    await _wide(tester);
+    await tester.pumpWidget(
+      _wrap(
+        EpisodePanel(
+          episodes: const ['第1集', '第2集'],
+          currentIndex: 1,
+          onPick: (_) {},
+          initialTracksExpanded: true,
+          tracks: TrackSections(
+            choices: const TrackChoices(),
+            lines: const ['线路一', '线路二'],
+            lineIndex: 1,
+            onLine: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('收起线路'), findsOneWidget);
+    expect(find.text('线路'), findsOneWidget);
+    expect(find.text('线路一'), findsOneWidget);
+    expect(find.text('线路二'), findsOneWidget);
+    // 剧集列表还在，新线路的选中状态由调用方传入。
+    expect(find.byKey(const ValueKey('episode-chip-1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('episode-tracks-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('线路一'), findsNothing);
+    expect(find.text('切换线路'), findsOneWidget);
+  });
+
   testWidgets('搜索剧集时收线路区，关掉搜索再回来', (tester) async {
     await _wide(tester);
     await tester.pumpWidget(

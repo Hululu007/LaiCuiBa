@@ -20,6 +20,7 @@ class EpisodePanel extends StatefulWidget {
     this.title = '选集',
     this.settings,
     this.tracks,
+    this.initialTracksExpanded = false,
   });
 
   final List<String> episodes;
@@ -31,6 +32,10 @@ class EpisodePanel extends StatefulWidget {
   /// 可切换的线路 / 画质 / 声音选项；没有可切的内容时传 null。
   final Widget? tracks;
 
+  /// 进来时线路区是否已经展开。切线路后重开的这一页保持展开，用户不用
+  /// 再点一次「切换线路」；普通打开仍是收起的。
+  final bool initialTracksExpanded;
+
   @override
   State<EpisodePanel> createState() => _EpisodePanelState();
 }
@@ -39,7 +44,13 @@ class _EpisodePanelState extends State<EpisodePanel> {
   String _query = '';
   bool _descending = false;
   bool _searching = false;
-  bool _tracksExpanded = false;
+  late bool _tracksExpanded;
+
+  @override
+  void initState() {
+    super.initState();
+    _tracksExpanded = widget.initialTracksExpanded;
+  }
 
   String _labelOf(int index) {
     // 单集电影和详情页保持一致：网盘文件名塞进选集抽屉也是一长串，
