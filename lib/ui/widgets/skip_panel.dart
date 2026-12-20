@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
 import '../../services/skip_rule.dart';
+import 'glass_surface.dart';
 import 'remote_focusable.dart';
 
 /// 播放页弹出的「本剧片头片尾」面板。
@@ -51,96 +52,98 @@ class SkipPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      // 332 = 两行各六个预设 + 组名，量出来的最窄宽度。再窄一点「180」就会被
-      // 挤出边框，宁可宽一点也不要让最后一个预设看不见。
-      width: 332,
-      decoration: BoxDecoration(
-        color: const Color(0xF21C1C1E),
-        borderRadius: BorderRadius.circular(LcbRadius.card),
-        border: Border.all(color: const Color(0x1FFFFFFF)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x66000000),
-            blurRadius: 24,
-            offset: Offset(0, 8),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(14, 12, 14, 6),
-            child: Text(
-              '本剧片头片尾',
-              style: TextStyle(
-                fontSize: LcbType.bodyLarge,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
+    return LcbGlassSurface(
+      color: const Color(0xF21C1C1E),
+      borderRadius: BorderRadius.circular(LcbRadius.card),
+      child: Container(
+        // 332 = 两行各六个预设 + 组名，量出来的最窄宽度。再窄一点「180」就会被
+        // 挤出边框，宁可宽一点也不要让最后一个预设看不见。
+        width: 332,
+        decoration: BoxDecoration(
+          border: Border.all(color: const Color(0x1FFFFFFF)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x66000000),
+              blurRadius: 24,
+              offset: Offset(0, 8),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(14, 12, 14, 6),
+              child: Text(
+                '本剧片头片尾',
+                style: TextStyle(
+                  fontSize: LcbType.bodyLarge,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-            child: Text(
-              _statusLine(),
-              style: TextStyle(
-                fontSize: LcbType.label,
-                height: 1.35,
-                color: enabled
-                    ? const Color(0xFF9A9AA2)
-                    : const Color(0xFFE0A0A0),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+              child: Text(
+                _statusLine(),
+                style: TextStyle(
+                  fontSize: LcbType.label,
+                  height: 1.35,
+                  color: enabled
+                      ? const Color(0xFF9A9AA2)
+                      : const Color(0xFFE0A0A0),
+                ),
               ),
             ),
-          ),
-          _ChipRow(
-            label: '片头',
-            value: effective.intro.inSeconds,
-            onTap: enabled
-                ? (s) => onPicked(own.withIntro(s * 1000))
-                : null,
-          ),
-          _ChipRow(
-            label: '片尾',
-            value: effective.outro.inSeconds,
-            onTap: enabled
-                ? (s) => onPicked(own.withOutro(s * 1000))
-                : null,
-          ),
-          if (own.isNotEmpty)
-            InkWell(
-              onTap: enabled ? () => onPicked(SkipOverride.none) : null,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.settings_backup_restore,
-                      size: 14,
-                      color: enabled
-                          ? const Color(0xFF9A9AA2)
-                          : const Color(0xFF6A6A70),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '清除本剧设置',
-                      style: TextStyle(
-                        fontSize: LcbType.caption,
+            _ChipRow(
+              label: '片头',
+              value: effective.intro.inSeconds,
+              onTap: enabled
+                  ? (s) => onPicked(own.withIntro(s * 1000))
+                  : null,
+            ),
+            _ChipRow(
+              label: '片尾',
+              value: effective.outro.inSeconds,
+              onTap: enabled
+                  ? (s) => onPicked(own.withOutro(s * 1000))
+                  : null,
+            ),
+            if (own.isNotEmpty)
+              InkWell(
+                onTap: enabled ? () => onPicked(SkipOverride.none) : null,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.settings_backup_restore,
+                        size: 14,
                         color: enabled
                             ? const Color(0xFF9A9AA2)
                             : const Color(0xFF6A6A70),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 6),
+                      Text(
+                        '清除本剧设置',
+                        style: TextStyle(
+                          fontSize: LcbType.caption,
+                          color: enabled
+                              ? const Color(0xFF9A9AA2)
+                              : const Color(0xFF6A6A70),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            )
-          else
-            const SizedBox(height: 10),
-        ],
+              )
+            else
+              const SizedBox(height: 10),
+          ],
+        ),
       ),
     );
   }

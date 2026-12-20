@@ -410,7 +410,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('首页配色跟随顶部推荐封面的主色'), findsOneWidget);
-    expect(find.text('关闭后底栏与悬浮按钮使用纯色'), findsOneWidget);
+    expect(find.text('播放页底栏、浮层与悬浮按钮使用背景模糊'), findsOneWidget);
     expect(find.text('让首页封面延伸到屏幕顶端'), findsOneWidget);
     expect(_switchCount(tester), 4);
 

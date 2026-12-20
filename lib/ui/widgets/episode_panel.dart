@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/ai/title_clean_display.dart';
+import 'glass_surface.dart';
 import 'remote_focusable.dart';
 
 /// 播放页右下角的选集抽屉。原版是逐行列表，顶栏带排序与搜索；
@@ -101,128 +102,130 @@ class _EpisodePanelState extends State<EpisodePanel> {
         ),
       ),
     );
-    return Container(
-      width: 372,
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      decoration: BoxDecoration(
-        color: const Color(0xF21C1C1E),
-        borderRadius: BorderRadius.circular(LcbRadius.card),
-        border: Border.all(color: const Color(0x1FFFFFFF)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x66000000),
-            blurRadius: 24,
-            offset: Offset(0, 8),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(14, 10, hasEpisodes ? 8 : 14, 6),
-            child: Row(
-              children: [
-                Text(
-                  hasEpisodes || !hasTracks ? widget.title : '切换线路',
-                  style: const TextStyle(
-                    fontSize: LcbType.bodyLarge,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
-                ),
-                if (hasEpisodes) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    '共 ${widget.episodes.length} 集',
-                    style: const TextStyle(
-                      fontSize: LcbType.label,
-                      color: Color(0x8CFFFFFF),
-                    ),
-                  ),
-                  const Spacer(),
-                  if (hasTracks && !_searching)
-                    TextButton(
-                      key: const ValueKey('episode-tracks-toggle'),
-                      onPressed: () =>
-                          setState(() => _tracksExpanded = !_tracksExpanded),
-                      child: Text(_tracksExpanded ? '收起线路' : '切换线路'),
-                    ),
-                  TextButton(
-                    onPressed: () =>
-                        setState(() => _descending = !_descending),
-                    child: Text(_descending ? '倒序' : '正序'),
-                  ),
-                  IconButton(
-                    onPressed: () => setState(() {
-                      _searching = !_searching;
-                      if (!_searching) _query = '';
-                    }),
-                    icon: Icon(
-                      _searching ? Icons.search_off : Icons.search,
-                      size: 16,
-                    ),
-                    color: LcbColors.textSecondary,
-                    splashRadius: 18,
-                    tooltip: '搜索剧集',
-                  ),
-                ],
-              ],
+    return LcbGlassSurface(
+      color: const Color(0xF21C1C1E),
+      borderRadius: BorderRadius.circular(LcbRadius.card),
+      child: Container(
+        width: 372,
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        decoration: BoxDecoration(
+          border: Border.all(color: const Color(0x1FFFFFFF)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x66000000),
+              blurRadius: 24,
+              offset: Offset(0, 8),
             ),
-          ),
-          if (_searching)
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-              child: TextField(
-                autofocus: true,
-                onChanged: (value) =>
-                    setState(() => _query = value.trim()),
-                decoration: const InputDecoration(
-                  hintText: '搜索剧集',
-                  isDense: true,
-                  border: OutlineInputBorder(),
+              padding: EdgeInsets.fromLTRB(14, 10, hasEpisodes ? 8 : 14, 6),
+              child: Row(
+                children: [
+                  Text(
+                    hasEpisodes || !hasTracks ? widget.title : '切换线路',
+                    style: const TextStyle(
+                      fontSize: LcbType.bodyLarge,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                  if (hasEpisodes) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      '共 ${widget.episodes.length} 集',
+                      style: const TextStyle(
+                        fontSize: LcbType.label,
+                        color: Color(0x8CFFFFFF),
+                      ),
+                    ),
+                    const Spacer(),
+                    if (hasTracks && !_searching)
+                      TextButton(
+                        key: const ValueKey('episode-tracks-toggle'),
+                        onPressed: () =>
+                            setState(() => _tracksExpanded = !_tracksExpanded),
+                        child: Text(_tracksExpanded ? '收起线路' : '切换线路'),
+                      ),
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _descending = !_descending),
+                      child: Text(_descending ? '倒序' : '正序'),
+                    ),
+                    IconButton(
+                      onPressed: () => setState(() {
+                        _searching = !_searching;
+                        if (!_searching) _query = '';
+                      }),
+                      icon: Icon(
+                        _searching ? Icons.search_off : Icons.search,
+                        size: 16,
+                      ),
+                      color: LcbColors.textSecondary,
+                      splashRadius: 18,
+                      tooltip: '搜索剧集',
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (_searching)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: TextField(
+                  autofocus: true,
+                  onChanged: (value) =>
+                      setState(() => _query = value.trim()),
+                  decoration: const InputDecoration(
+                    hintText: '搜索剧集',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
                 ),
               ),
-            ),
-          if (showTracks) ...[
-            ConstrainedBox(
-              // 正常情况下只有线路一组（一两行）；多画质/多音轨这种少见情况
-              // 下别让轨道区把剧集列表挤没，超出部分在块内滚动。
-              constraints: BoxConstraints(
-                maxHeight: (maxHeight * 0.5).clamp(120.0, 260.0),
+            if (showTracks) ...[
+              ConstrainedBox(
+                // 正常情况下只有线路一组（一两行）；多画质/多音轨这种少见情况
+                // 下别让轨道区把剧集列表挤没，超出部分在块内滚动。
+                constraints: BoxConstraints(
+                  maxHeight: (maxHeight * 0.5).clamp(120.0, 260.0),
+                ),
+                child: SingleChildScrollView(child: widget.tracks),
               ),
-              child: SingleChildScrollView(child: widget.tracks),
-            ),
-            if (hasEpisodes)
-              Container(
-                height: 1,
-                margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                color: const Color(0x1FFFFFFF),
+              if (hasEpisodes)
+                Container(
+                  height: 1,
+                  margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                  color: const Color(0x1FFFFFFF),
+                ),
+            ],
+            if (hasEpisodes || !hasTracks)
+              Flexible(
+                child: visible.isEmpty
+                    ? emptyText
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                        itemCount: visible.length,
+                        itemBuilder: (_, position) {
+                          final index = visible[position];
+                          return _EpisodeRow(
+                            key: ValueKey('episode-chip-$index'),
+                            label: _labelOf(index),
+                            current: index == widget.currentIndex,
+                            onTap: index == widget.currentIndex
+                                ? null
+                                : () => widget.onPick(index),
+                          );
+                        },
+                      ),
               ),
           ],
-          if (hasEpisodes || !hasTracks)
-            Flexible(
-              child: visible.isEmpty
-                  ? emptyText
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                      itemCount: visible.length,
-                      itemBuilder: (_, position) {
-                        final index = visible[position];
-                        return _EpisodeRow(
-                          key: ValueKey('episode-chip-$index'),
-                          label: _labelOf(index),
-                          current: index == widget.currentIndex,
-                          onTap: index == widget.currentIndex
-                              ? null
-                              : () => widget.onPick(index),
-                        );
-                      },
-                    ),
-            ),
-        ],
+        ),
       ),
     );
   }

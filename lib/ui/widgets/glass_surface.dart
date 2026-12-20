@@ -13,8 +13,11 @@ class LcbGlassSurface extends StatelessWidget {
     required this.borderRadius,
     required this.child,
     this.enabled,
-    this.sigma = 18,
+    this.sigma = defaultSigma,
   });
+
+  /// 背景模糊半径；新增接入玻璃的表面统一沿用这个值。
+  static const double defaultSigma = 18;
 
   /// null 表示跟随设置页的「液态玻璃」；显式传值便于脱离 StoreScope 测试。
   final bool? enabled;

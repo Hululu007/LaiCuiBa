@@ -2119,7 +2119,7 @@ padding: const EdgeInsets.only(top: 168),
               icon: Icons.blur_on,
               color: LcbColors.sysTeal,
               title: '液态玻璃',
-              subtitle: '关闭后底栏与悬浮按钮使用纯色',
+              subtitle: '播放页底栏、浮层与悬浮按钮使用背景模糊',
               toggle: true,
               toggleValue: store.settings.liquidGlass,
               onToggle: (v) =>
