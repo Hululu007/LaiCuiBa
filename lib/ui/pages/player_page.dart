@@ -1589,7 +1589,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   /// 这条流有没有可切的线路 / 画质 / 音轨：决定选集抽屉里要不要摆轨道区，
   /// 以及只有一集时底栏还要不要留「选集」入口。
-  bool get _tracksAvailable => TrackPanel.worthShowing(
+  bool get _tracksAvailable => TrackSections.worthShowing(
     choices: _choices,
     lines: widget.lines,
     onLine: widget.onLine == null ? null : _switchLine,

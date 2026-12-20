@@ -12,29 +12,10 @@ Widget _wrap(Widget child) => MaterialApp(
 );
 
 void main() {
-  testWidgets(
-    'a stream with nothing to switch says so instead of faking options',
-    (tester) async {
-      await tester.pumpWidget(
-        _wrap(
-          const TrackPanel(
-            choices: TrackChoices(
-              audio: [TrackOption(id: '1', language: 'zh')],
-            ),
-          ),
-        ),
-      );
-
-      expect(find.text('这条流没有可切换的线路或音轨'), findsOneWidget);
-      expect(find.text('画质'), findsNothing);
-      expect(find.text('字幕'), findsNothing);
-    },
-  );
-
   testWidgets('groups appear only when there is a real choice', (tester) async {
     await tester.pumpWidget(
       _wrap(
-        TrackPanel(
+        TrackSections(
           choices: const TrackChoices(
             video: [
               TrackOption(id: '1', width: 3840, height: 2160),
@@ -75,7 +56,7 @@ void main() {
 
     await tester.pumpWidget(
       _wrap(
-        TrackPanel(
+        TrackSections(
           choices: const TrackChoices(
             audio: [
               TrackOption(id: '3', title: '国语'),
@@ -101,7 +82,7 @@ void main() {
   testWidgets('a single line is not offered as a choice', (tester) async {
     await tester.pumpWidget(
       _wrap(
-        TrackPanel(
+        TrackSections(
           choices: const TrackChoices(
             audio: [
               TrackOption(id: '1', title: '国语'),
@@ -120,10 +101,10 @@ void main() {
     expect(find.text('声音'), findsOneWidget);
   });
 
-  group('底栏要不要摆「轨道」按钮', () {
+  group('要不要摆线路与音轨入口', () {
     test('一条流一条音轨、一条线路时不摆——底栏就和原版一样', () {
       expect(
-        TrackPanel.worthShowing(
+        TrackSections.worthShowing(
           choices: const TrackChoices(
             audio: [TrackOption(id: '1', language: 'zh')],
             video: [TrackOption(id: '2', width: 1920, height: 1080)],
@@ -138,7 +119,7 @@ void main() {
 
     test('多条线路 / 多条画质 / 多条音轨，任意一条就摆', () {
       expect(
-        TrackPanel.worthShowing(
+        TrackSections.worthShowing(
           choices: const TrackChoices(),
           lines: const ['线路一', '线路二'],
           onLine: (_) {},
@@ -146,7 +127,7 @@ void main() {
         isTrue,
       );
       expect(
-        TrackPanel.worthShowing(
+        TrackSections.worthShowing(
           choices: const TrackChoices(
             video: [
               TrackOption(id: '1', width: 3840, height: 2160),
@@ -157,7 +138,7 @@ void main() {
         isTrue,
       );
       expect(
-        TrackPanel.worthShowing(
+        TrackSections.worthShowing(
           choices: const TrackChoices(
             audio: [
               TrackOption(id: '1', title: '国语'),
@@ -171,7 +152,7 @@ void main() {
 
     test('有多条线路但没人接切换时也不摆（点了什么都不会发生）', () {
       expect(
-        TrackPanel.worthShowing(
+        TrackSections.worthShowing(
           choices: const TrackChoices(),
           lines: const ['线路一', '线路二'],
         ),

@@ -71,7 +71,7 @@ class MappedTracks {
   SubtitleTrack? subtitleTrack(String id) =>
       id == 'no' ? SubtitleTrack.no() : _subById[id];
 
-  /// 把面板选项和「当前正在用的」合起来，给 [TrackPanel] 用。
+  /// 把面板选项和「当前正在用的」合起来，给 [TrackSections] 用。
   TrackChoices choicesFor(Track current) => TrackChoices(
     video: video,
     audio: audio,

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/theme.dart';
 import '../../services/track_choice.dart';
 import 'player_panel_chrome.dart';
 
@@ -33,6 +32,16 @@ class TrackSections extends StatelessWidget {
 
   final ValueChanged<TrackOption>? onVideo;
   final ValueChanged<TrackOption>? onAudio;
+
+  /// 要不要摆线路/画质/音轨入口：有线路可换，或者有多条视频/音轨。
+  static bool worthShowing({
+    required TrackChoices choices,
+    List<String> lines = const [],
+    ValueChanged<int>? onLine,
+  }) =>
+      (lines.length > 1 && onLine != null) ||
+      choices.hasVideoChoice ||
+      choices.hasAudioChoice;
 
   bool get _hasLines => lines.length > 1 && onLine != null;
 
@@ -72,72 +81,6 @@ class TrackSections extends StatelessWidget {
             ),
         ],
       ],
-    );
-  }
-}
-
-/// 播放页的独立「轨道」面板外壳：内容由 [TrackSections] 提供。
-///
-/// 播放页现在把线路/画质/声音并进了选集抽屉（见 [TrackSections]），这个独立
-/// 面板不再从播放页打开；保留外壳与空状态，供出错兜底等仍需要独立浮层的场合。
-class TrackPanel extends StatelessWidget {
-  const TrackPanel({
-    super.key,
-    required this.choices,
-    this.lines = const [],
-    this.lineIndex = 0,
-    this.onLine,
-    this.onVideo,
-    this.onAudio,
-  });
-
-  final TrackChoices choices;
-
-  /// 源给的多条播放线路。只有一条（或没有）时不显示线路组——那时候换线路
-  /// 等于重新解析同一个地址，白等一次。
-  final List<String> lines;
-  final int lineIndex;
-  final ValueChanged<int>? onLine;
-
-  final ValueChanged<TrackOption>? onVideo;
-  final ValueChanged<TrackOption>? onAudio;
-
-  bool get _hasLines => lines.length > 1 && onLine != null;
-
-  /// 要不要摆线路/画质/音轨入口：有线路可换，或者有多条视频/音轨。
-  static bool worthShowing({
-    required TrackChoices choices,
-    List<String> lines = const [],
-    ValueChanged<int>? onLine,
-  }) =>
-      (lines.length > 1 && onLine != null) ||
-      choices.hasVideoChoice ||
-      choices.hasAudioChoice;
-
-  @override
-  Widget build(BuildContext context) {
-    final hasAnything =
-        _hasLines || choices.hasVideoChoice || choices.hasAudioChoice;
-    if (!hasAnything) {
-      return const PlayerPanelShell(
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-          child: Text(
-            '这条流没有可切换的线路或音轨',
-            style: TextStyle(fontSize: LcbType.body, color: Color(0xFFB8B8BE)),
-          ),
-        ),
-      );
-    }
-    return PlayerPanelShell(
-      child: TrackSections(
-        choices: choices,
-        lines: lines,
-        lineIndex: lineIndex,
-        onLine: onLine,
-        onVideo: onVideo,
-        onAudio: onAudio,
-      ),
     );
   }
 }
