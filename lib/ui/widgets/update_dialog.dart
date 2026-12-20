@@ -14,6 +14,7 @@ import '../../services/github_mirrors.dart';
 import '../../services/release_installer.dart';
 import 'lcb_dialog_shell.dart';
 import '../../services/system_browser.dart' show openInSystemBrowser;
+import '../../services/tvbox_controller.dart' show tvboxController;
 import 'notice_dialog.dart' show showLcbNoticeDialog;
 import 'remote_dialog_scope.dart';
 import 'release_notes.dart' show releaseNotesView;
@@ -78,7 +79,18 @@ Future<void> showUpdateDialog(
 
 /// Production desktop handoff: close the managed window, then exit so the
 /// detached updater can overwrite the executable and relaunch it.
+///
+/// 先把 TVBox 兼容环境停干净：模拟器与 adb 跑在 AppData 的插件目录里，
+/// 不归更新脚本的安装目录清理管；留着会被新版当作在线实例复用，guest 异
+/// 常时就会卡在「播放代理 9978 未就绪」。更新脚本还按插件目录兜底清一次。
 Future<void> defaultDesktopRestart() async {
+  try {
+    if (tvboxController.host.paths.isInstalled) {
+      await tvboxController.stop().timeout(const Duration(seconds: 10));
+    }
+  } on Object {
+    // 停不下来也要让更新继续；更新脚本里的清理会兜底。
+  }
   await windowManager.close();
   exit(0);
 }

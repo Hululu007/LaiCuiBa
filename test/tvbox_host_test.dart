@@ -288,6 +288,7 @@ void main() {
       bool hostPackagePresent = true,
       Future<void>? gate,
       bool emulatorAlreadyOnline = false,
+      bool Function()? emulatorOnline,
     }) {
       return TvBoxHost(
         paths: paths,
@@ -311,8 +312,10 @@ void main() {
           // 默认模拟「本机还没起 emulator」：只有已拉起或显式要求时才报在线，
           // 否则 start() 开头的复用探测会把所有常规启动都当成熟环境。
           if (args.contains('devices')) {
-            final online =
-                emulatorAlreadyOnline || launched.contains(paths.emulatorExe);
+            final online = emulatorOnline != null
+                ? emulatorOnline()
+                : emulatorAlreadyOnline ||
+                    launched.contains(paths.emulatorExe);
             return Future.value(
               online
                   ? 'List of devices attached\nemulator-5568\tdevice'
@@ -710,6 +713,117 @@ void main() {
       }
       expect(caught, isA<TvBoxHostException>());
       expect(host.status.phase, TvBoxPhase.failed);
+    });
+
+    test('复用旧模拟器探活失败时，自动收掉它再冷启动重试一次', () async {
+      // 在线升级/强杀后留下的旧模拟器可能在跑，但 guest 里的宿主进程起不来：
+      // boot、install、am start、forward 都成功，只有 9978 永远不监听。
+      // 若不重启它，每次重试都会复用同一台，表现为「升级后再也起不来」。
+      var emulatorKilled = false;
+      var coldStarts = 0;
+      final host = TvBoxHost(
+        paths: paths,
+        processStarter: (exe, args, {workingDirectory, environment}) async {
+          launched.add(exe);
+          launchedArgs.add(args);
+          if (exe == paths.emulatorExe) coldStarts++;
+          return _FakeProcess();
+        },
+        outputCapture: (process, logPath, label) async {},
+        adbRunner: (args, {environment}) async {
+          adbCalls.add(args);
+          if (args.contains('getprop')) return '1';
+          if (args.contains('devices')) {
+            final online = !emulatorKilled || coldStarts > 0;
+            return online
+                ? 'List of devices attached\nemulator-5568\tdevice'
+                : 'List of devices attached';
+          }
+          if (args.contains('emu') && args.contains('kill')) {
+            emulatorKilled = true;
+            return 'OK';
+          }
+          if (args.contains('pm') && args.contains('path')) {
+            return 'package:/data/app/base.apk';
+          }
+          return 'ok';
+        },
+        // 旧实例在时端口永远不通；冷启动出了新实例才通。
+        portProbe: (port) async => coldStarts > 0,
+        sleeper: (_) async {},
+        randomSource: () => 'b' * 64,
+        // ignore: prefer_initializing_formals
+      );
+
+      await host.start(portTimeout: const Duration(milliseconds: 1));
+
+      expect(host.status.phase, TvBoxPhase.running);
+      expect(emulatorKilled, isTrue, reason: '必须先收掉旧模拟器');
+      expect(coldStarts, 1, reason: '旧实例收掉后应重新拉起一台 emulator');
+      final flat = adbCalls.map((c) => c.join(' ')).toList();
+      expect(flat, contains('emu kill'));
+      expect(
+        flat.where((c) => c.contains('DesktopHostActivity')).length,
+        2,
+        reason: '旧实例一次失败后，冷启动再走一遍宿主启动',
+      );
+      // 冷启动的 forward 必须重新建：旧规则指向已被收掉的 guest 端口。
+      expect(
+        flat.where((c) => c == 'forward tcp:9978 tcp:9978').length,
+        greaterThanOrEqualTo(2),
+      );
+    });
+
+    test('复用的还是坏实例时只重试一次，最终仍置 failed', () async {
+      var emulatorKilled = false;
+      var coldStarts = 0;
+      final host = TvBoxHost(
+        paths: paths,
+        processStarter: (exe, args, {workingDirectory, environment}) async {
+          launched.add(exe);
+          if (exe == paths.emulatorExe) coldStarts++;
+          return _FakeProcess();
+        },
+        outputCapture: (process, logPath, label) async {},
+        adbRunner: (args, {environment}) async {
+          adbCalls.add(args);
+          if (args.contains('getprop')) return '1';
+          if (args.contains('devices')) {
+            final online = !emulatorKilled || coldStarts > 0;
+            return online
+                ? 'List of devices attached\nemulator-5568\tdevice'
+                : 'List of devices attached';
+          }
+          if (args.contains('emu') && args.contains('kill')) {
+            emulatorKilled = true;
+            return 'OK';
+          }
+          if (args.contains('pm') && args.contains('path')) {
+            return 'package:/data/app/base.apk';
+          }
+          return 'ok';
+        },
+        portProbe: (port) async => false,
+        sleeper: (_) async {},
+        randomSource: () => 'b' * 64,
+        // ignore: prefer_initializing_formals
+      );
+
+      Object? caught;
+      try {
+        await host.start(portTimeout: const Duration(milliseconds: 1));
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught, isA<TvBoxHostException>());
+      expect('$caught', contains('9978'));
+      expect(host.status.phase, TvBoxPhase.failed);
+      // 一次复用失败 + 一次冷启动失败后必须停下，不能无限重试。
+      expect(coldStarts, 1);
+      expect(
+        adbCalls.where((c) => c.contains('emu') && c.contains('kill')).length,
+        1,
+      );
     });
 
     test('9978 通了但 10079 还没起，同样不算就绪', () async {
