@@ -1108,7 +1108,8 @@ class _PlayerPageState extends State<PlayerPage> {
       await _applyDecoder();
       await _applyMpvKernelSettings();
       await _player.setVolume(widget.initialVolume.toDouble());
-      await _player.setRate(widget.initialRate);
+      // 旧的连续滑块可能把 1.38x 写进默认倍速，开播时吸附到最近的固定档。
+      await _player.setRate(snapPlaybackRate(widget.initialRate));
       // 原版明文：自定义配置在其它设置之后应用，可以覆盖它们（含音量/倍速）。
       await _applyMpvConfig();
       final headers = <String, String>{
@@ -1609,12 +1610,16 @@ class _PlayerPageState extends State<PlayerPage> {
     widget.onEpisode?.call(index);
   }
 
-  /// 换倍速：立即下发，收起面板，并在画面上说一句（速度是听得出来的，但
-  /// 不知道自己按到了几倍速才是最难受的）。
+  /// 换倍速：拖动时逐档立即下发并提示当前档位，松手后才收起面板。
+  /// 速度是听得出来的，但不知道自己按到了几倍速才是最难受的。
   void _pickRate(double rate) {
-    _player.setRate(rate);
-    setState(() => _panel = null);
-    _showNotice('${rate}x 播放');
+    final snapped = snapPlaybackRate(rate);
+    _player.setRate(snapped);
+    _showNotice('${formatPlaybackRate(snapped)} 播放');
+  }
+
+  void _closeRatePanel() {
+    if (_panel == _PlayerPanel.rate) setState(() => _panel = null);
   }
 
   /// 长按画面临时快进：按下时记下 mpv 当前倍率，松手（或手势被取消）还原。
@@ -1623,7 +1628,7 @@ class _PlayerPageState extends State<PlayerPage> {
     if (_rateBeforeLongPress != null || !_playing) return;
     _rateBeforeLongPress = _rate;
     unawaited(_player.setRate(widget.longPressRate));
-    _showNotice('${widget.longPressRate.toStringAsFixed(0)}x 快进');
+    _showNotice('${formatPlaybackRate(widget.longPressRate)} 快进');
   }
 
   void _endLongPressRate() {
@@ -2375,7 +2380,11 @@ class _PlayerPageState extends State<PlayerPage> {
             Positioned(
               right: 20,
               bottom: 132 + bottomInset,
-              child: RatePanel(rate: _rate, onRate: _pickRate),
+              child: RatePanel(
+                rate: _rate,
+                onRate: _pickRate,
+                onRateEnd: _closeRatePanel,
+              ),
             ),
           if (_panel == _PlayerPanel.subtitle)
             Positioned(
