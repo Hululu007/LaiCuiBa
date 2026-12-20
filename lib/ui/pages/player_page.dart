@@ -520,7 +520,6 @@ class PlayerPage extends StatefulWidget {
 /// 字幕、比例、画面是三个按钮，对应原版底栏的三个文字按钮；线路 / 画质 / 音轨
 /// 不再单独占一个面板，直接并进了选集抽屉的剧集列表上方。
 enum _PlayerPanel {
-  rate,
   subtitle,
   danmaku,
   info,
@@ -1491,8 +1490,6 @@ class _PlayerPageState extends State<PlayerPage> {
     widget.onTrackPrefs?.call(key, next);
   }
 
-  void _toggleRatePanel() => _togglePanel(_PlayerPanel.rate);
-
   void _toggleSubtitlePanel() => _togglePanel(_PlayerPanel.subtitle);
 
   void _toggleSkipPanel() => _togglePanel(_PlayerPanel.skip);
@@ -1629,16 +1626,12 @@ class _PlayerPageState extends State<PlayerPage> {
     widget.onEpisode?.call(index);
   }
 
-  /// 换倍速：拖动时逐档立即下发并提示当前档位，松手后才收起面板。
+  /// 换倍速：点选档位后立即下发并提示当前档位（浮层由底栏自己收起）。
   /// 速度是听得出来的，但不知道自己按到了几倍速才是最难受的。
   void _pickRate(double rate) {
     final snapped = snapPlaybackRate(rate);
     _player.setRate(snapped);
     _showNotice('${formatPlaybackRate(snapped)} 播放');
-  }
-
-  void _closeRatePanel() {
-    if (_panel == _PlayerPanel.rate) setState(() => _panel = null);
   }
 
   /// 长按画面临时快进：按下时记下 mpv 当前倍率，松手（或手势被取消）还原。
@@ -2390,16 +2383,6 @@ class _PlayerPageState extends State<PlayerPage> {
                 onTap: _closePanels,
               ),
             ),
-          if (_panel == _PlayerPanel.rate)
-            Positioned(
-              right: 20,
-              bottom: 132 + bottomInset,
-              child: RatePanel(
-                rate: _rate,
-                onRate: _pickRate,
-                onRateEnd: _closeRatePanel,
-              ),
-            ),
           if (_panel == _PlayerPanel.subtitle)
             Positioned(
               right: 20,
@@ -2523,8 +2506,7 @@ class _PlayerPageState extends State<PlayerPage> {
               _scheduleHide();
             },
             onSeekChanged: (v) => _seekValue = v,
-            onRatePanel: _toggleRatePanel,
-            rateOpen: _panel == _PlayerPanel.rate,
+            onRateChanged: _pickRate,
             onSubtitle: _toggleSubtitlePanel,
             subtitleOpen: _panel == _PlayerPanel.subtitle,
             onDanmaku: _toggleDanmakuPanel,

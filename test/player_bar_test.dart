@@ -49,7 +49,9 @@ PlayerBar _bar({
   VoidCallback? onFullScreen,
   VoidCallback? onMiniWindow,
   ValueChanged<double>? onVolumeChanged,
+  ValueChanged<double>? onRateChanged,
   double volume = 80,
+  double rate = 1.0,
   int episodeCount = 3,
   bool hasTracks = false,
   bool iconMode = false,
@@ -64,14 +66,13 @@ PlayerBar _bar({
   position: position ?? const Duration(minutes: 2, seconds: 25),
   duration: duration ?? const Duration(minutes: 49),
   live: live,
-  rate: 1.0,
+  rate: rate,
+  onRateChanged: onRateChanged,
   visible: true,
   onTogglePlay: () {},
   onSeekStart: () {},
   onSeekEnd: () {},
   onSeekChanged: (_) {},
-  onRatePanel: () {},
-  rateOpen: false,
   onSubtitle: onSubtitle ?? () {},
   subtitleOpen: false,
   onDanmaku: () {},
@@ -689,6 +690,112 @@ void main() {
     await tester.tapAt(const Offset(40, 40));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('player-volume-popup')), findsNothing);
+  });
+
+  testWidgets('点击倍速键在键正上方弹出竖向档位列表，点选即生效并收起', (tester) async {
+    await _wide(tester);
+    final picked = <double>[];
+    await tester.pumpWidget(
+      _wrap(_bar(iconMode: true, rate: 1.0, onRateChanged: picked.add)),
+    );
+    await tester.pumpAndSettle();
+
+    Rect r(String key) => tester.getRect(find.byKey(ValueKey(key)));
+    expect(find.byKey(const ValueKey('player-rate-popup')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('player-rate')));
+    await tester.pumpAndSettle();
+
+    // 竖向浮层：56×216 深色窄条，贴倍速键上方居中。
+    final popup = r('player-rate-popup');
+    final button = r('player-rate');
+    expect(popup.width, closeTo(56, 0.01));
+    expect(popup.height, closeTo(216, 0.01));
+    expect(popup.bottom, lessThanOrEqualTo(button.top));
+    expect(popup.center.dx, closeTo(button.center.dx, 0.01));
+
+    // 从上到下 2.0x → 0.5x；当前档位 1.0x 蓝色，其余白色。
+    const labels = ['2.0x', '1.5x', '1.25x', '1.0x', '0.75x', '0.5x'];
+    final tops = <double>[];
+    for (final label in labels) {
+      final text = tester.widget<Text>(find.text(label));
+      tops.add(tester.getTopLeft(find.text(label)).dy);
+      expect(
+        text.style?.color,
+        label == '1.0x' ? const Color(0xFF00AEEC) : Colors.white,
+        reason: '$label 的颜色不对',
+      );
+    }
+    for (var i = 1; i < tops.length; i++) {
+      expect(tops[i], greaterThan(tops[i - 1]), reason: '档位应从高到低排列');
+    }
+
+    await tester.tap(find.text('1.5x'));
+    await tester.pumpAndSettle();
+    expect(picked, [1.5]);
+    expect(find.byKey(const ValueKey('player-rate-popup')), findsNothing);
+
+    // 再点键打开，点外部收起。
+    await tester.tap(find.byKey(const ValueKey('player-rate')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('player-rate-popup')), findsOneWidget);
+    await tester.tapAt(const Offset(40, 40));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('player-rate-popup')), findsNothing);
+  });
+
+  testWidgets('倍速浮层高亮离当前倍速最近的档位', (tester) async {
+    await _wide(tester);
+    await tester.pumpWidget(
+      _wrap(_bar(iconMode: true, rate: 1.5, onRateChanged: (_) {})),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('player-rate')));
+    await tester.pumpAndSettle();
+
+    Color? colorOf(String label) =>
+        tester.widget<Text>(find.text(label)).style?.color;
+    expect(colorOf('1.5x'), const Color(0xFF00AEEC));
+    expect(colorOf('1.0x'), Colors.white);
+  });
+
+  testWidgets('倍速收进「更多」时仍可直接点选档位', (tester) async {
+    tester.view.physicalSize = const Size(500, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final picked = <double>[];
+    final layout = PlayerButtonLayout.defaults.move(
+      'rate',
+      group: 'bottom',
+      targetId: 'fullscreen',
+      after: true,
+    );
+    await tester.pumpWidget(
+      _wrap(
+        _bar(
+          iconMode: true,
+          layout: layout,
+          rate: 1.0,
+          onRateChanged: picked.add,
+          onEpisodes: () {},
+          position: const Duration(minutes: 35, seconds: 40),
+          duration: const Duration(hours: 1, minutes: 52, seconds: 10),
+          onPrev: () {},
+          onBack10: () {},
+          onForward10: () {},
+          onNext: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('player-rate')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('player-more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('player-more-rate-2.0x')));
+    await tester.pumpAndSettle();
+    expect(picked, [2.0]);
   });
 
   testWidgets('手机端间距统一为 4，放不下的按钮整项收进「更多」菜单', (tester) async {
