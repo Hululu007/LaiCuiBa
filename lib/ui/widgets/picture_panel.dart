@@ -8,19 +8,18 @@ import 'remote_focusable.dart';
 /// 播放页底栏「画面」按钮弹出的面板：亮度 / 对比度 / 饱和度 / 色相 / 伽马。
 ///
 /// 比例已经拆到「比例」按钮下；全屏 / 小窗 / 投屏与底栏重复，不再摆第二份；
-/// 截图改由「播放页按钮布局」里可自定义的底栏按钮提供。五个调节量都是 mpv
-/// 属性，滑一下改一下，窗口关掉也不会自己回去（值跟着设置存）。
+/// 截图改由「播放页按钮布局」里可自定义的底栏按钮提供；线路 / 画质 / 音轨
+/// 并进了选集抽屉里（和剧集放一起）。五个调节量都是 mpv 属性，滑一下改一下，
+/// 窗口关掉也不会自己回去（值跟着设置存）。
 class PicturePanel extends StatelessWidget {
   const PicturePanel({
     super.key,
     required this.adjust,
     required this.onAdjust,
-    this.onTracks,
   });
 
   final PictureAdjust adjust;
   final ValueChanged<PictureAdjust> onAdjust;
-  final VoidCallback? onTracks;
 
   @override
   Widget build(BuildContext context) {
@@ -57,14 +56,6 @@ class PicturePanel extends StatelessWidget {
           ),
           if (!adjust.isNeutral)
             _ResetRow(onTap: () => onAdjust(PictureAdjust.none)),
-          if (onTracks != null) ...[
-            const PanelGroupHeader('线路与轨道'),
-            PanelRow(
-              label: '切换线路 / 画质 / 音轨',
-              selected: false,
-              onTap: onTracks!,
-            ),
-          ],
         ],
       ),
     );

@@ -86,23 +86,9 @@ void main() {
       expect(find.text(label), findsNothing, reason: '画面面板不该再有「$label」');
     }
     expect(find.text('0% 是原始画面；这里的亮度和屏幕亮度分开'), findsNothing);
-  });
-
-  testWidgets('多条轨道时仍保留线路与轨道入口', (tester) async {
-    var opened = 0;
-    await tester.pumpWidget(
-      _wrap(
-        PicturePanel(
-          adjust: PictureAdjust.none,
-          onAdjust: _noop,
-          onTracks: () => opened++,
-        ),
-      ),
-    );
-
-    expect(find.text('线路与轨道'), findsOneWidget);
-    await tester.tap(find.text('切换线路 / 画质 / 音轨'));
-    expect(opened, 1);
+    // 线路 / 轨道已经并进选集抽屉，不再出现在画面面板。
+    expect(find.text('线路与轨道'), findsNothing);
+    expect(find.text('切换线路 / 画质 / 音轨'), findsNothing);
   });
 }
 

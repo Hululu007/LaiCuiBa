@@ -17,7 +17,7 @@ import 'remote_focusable.dart';
 /// * 右边是一排操作按钮：倍速 / 字幕 / 比例 / 画面 / 信息 / 投屏 / 选集 /
 ///   画中画 / 截图 / 音量 / 全屏，按「播放页按钮样式」显示文字或图标。
 ///
-/// 原版没有「轨道」按钮，也没有片头胶囊；这两件事分别放在画面面板和右键进度条里。
+/// 原版没有「轨道」按钮，也没有片头胶囊；轨道并进了选集抽屉，片头只在右键进度条里。
 /// 弹幕开关也已从底栏拿掉：横屏时长显示到 `01:31:00` 这种带时分秒的长串后，
 /// 多一个按钮就会把滚动栏最边上的图标挤出可视区；弹幕仍由设置页配置、播放页渲染。
 /// 缓冲转圈同样不画：media_kit 的 buffering 事件在部分源上播放全程都报 true，
@@ -54,8 +54,6 @@ class PlayerBar extends StatelessWidget {
     required this.episodesOpen,
     required this.episodeCount,
     required this.onSkipPanel,
-    this.onTracks,
-    this.tracksOpen = false,
     this.onNext,
     this.onPrev,
     this.onBack10,
@@ -71,6 +69,7 @@ class PlayerBar extends StatelessWidget {
     this.onVolumeChanged,
     this.iconMode = false,
     this.layout = PlayerButtonLayout.defaults,
+    this.hasTracks = false,
     this.bottomInset = 0,
   });
 
@@ -96,10 +95,6 @@ class PlayerBar extends StatelessWidget {
   final bool danmakuOn;
   final bool danmakuAsking;
 
-  /// 轨道（线路/画质/声音）保留参数兼容旧调用，但按钮已经移进画面面板。
-  final VoidCallback? onTracks;
-  final bool tracksOpen;
-
   final VoidCallback onAspect;
   final bool aspectOpen;
   final VoidCallback onPicture;
@@ -109,6 +104,10 @@ class PlayerBar extends StatelessWidget {
   final VoidCallback onEpisodes;
   final bool episodesOpen;
   final int episodeCount;
+
+  /// 这条流有没有可切的线路 / 画质 / 音轨。轨道区放在选集抽屉里，所以只有
+  /// 一集（甚至没有剧集）时也要靠「选集」按钮把它带出来，不能和选集一起藏掉。
+  final bool hasTracks;
 
   /// 右键（或长按）进度条打开本剧片头片尾；原版底栏没有这个按钮。
   final VoidCallback onSkipPanel;
@@ -422,7 +421,7 @@ class PlayerBar extends StatelessWidget {
             iconMode: iconMode,
           );
         case 'episodes':
-          if (episodeCount <= 1) return null;
+          if (episodeCount <= 1 && !hasTracks) return null;
           return _BarButton(
             key: const ValueKey('player-episodes'),
             label: '选集',

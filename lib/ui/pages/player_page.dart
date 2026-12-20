@@ -510,16 +510,15 @@ class PlayerPage extends StatefulWidget {
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
-/// 播放页右下角那几个互斥面板：字幕 / 轨道 / 片头片尾 / 比例 / 画面 / 选集。
+/// 播放页右下角那几个互斥面板：倍速 / 字幕 / 弹幕 / 信息 / 片头片尾 / 比例 / 画面 / 选集。
 ///
-/// 字幕、比例、画面是三个按钮，对应原版底栏的三个文字按钮；轨道只在这一条流
-/// 真的有多条线路/画质/音轨可切时才出现。
+/// 字幕、比例、画面是三个按钮，对应原版底栏的三个文字按钮；线路 / 画质 / 音轨
+/// 不再单独占一个面板，直接并进了选集抽屉的剧集列表上方。
 enum _PlayerPanel {
   rate,
   subtitle,
   danmaku,
   info,
-  tracks,
   skip,
   aspect,
   picture,
@@ -602,8 +601,8 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _externalAttached = false;
   bool _pickingSubtitle = false;
 
-  /// 右下角那一个槽位：字幕 / 轨道 / 片头片尾 / 比例 / 画面 / 选集同时只会开
-  /// 一个，所以存的是「现在开着哪个」而不是六个各管各的 bool。
+  /// 右下角那一个槽位：倍速 / 字幕 / 弹幕 / 信息 / 片头片尾 / 比例 / 画面 / 选集
+  /// 同时只会开一个，所以存的是「现在开着哪个」而不是各管各的 bool。
   ///
   /// 以前是三个 bool 各自在 setState 里把别人关掉，加一个面板就要改三处；
   /// 拆到六个之后这种写法一定会漏。
@@ -1482,8 +1481,6 @@ class _PlayerPageState extends State<PlayerPage> {
 
   void _toggleSubtitlePanel() => _togglePanel(_PlayerPanel.subtitle);
 
-  void _toggleTrackPanel() => _togglePanel(_PlayerPanel.tracks);
-
   void _toggleSkipPanel() => _togglePanel(_PlayerPanel.skip);
 
   Future<void> _toggleFullScreen() async {
@@ -1575,6 +1572,14 @@ class _PlayerPageState extends State<PlayerPage> {
   void _togglePicturePanel() => _togglePanel(_PlayerPanel.picture);
 
   void _toggleEpisodePanel() => _togglePanel(_PlayerPanel.episodes);
+
+  /// 这条流有没有可切的线路 / 画质 / 音轨：决定选集抽屉里要不要摆轨道区，
+  /// 以及只有一集时底栏还要不要留「选集」入口。
+  bool get _tracksAvailable => TrackPanel.worthShowing(
+    choices: _choices,
+    lines: widget.lines,
+    onLine: widget.onLine == null ? null : _switchLine,
+  );
 
   /// 六个面板共用一个右下角槽位：同时只会开一个，再点同一个就收起来。
   void _togglePanel(_PlayerPanel panel) {
@@ -2254,13 +2259,8 @@ class _PlayerPageState extends State<PlayerPage> {
                 retrying: _retrying,
                 onRetry: _retryOpen,
                 onOpenCatPanel: _catPanelAction(),
-                onSwitchLine: widget.lines.length > 1 &&
-                        TrackPanel.worthShowing(
-                          choices: _choices,
-                          lines: widget.lines,
-                          onLine: widget.onLine == null ? null : _switchLine,
-                        )
-                    ? _toggleTrackPanel
+                onSwitchLine: widget.lines.length > 1 && _tracksAvailable
+                    ? _toggleEpisodePanel
                     : null,
               ),
             ),
@@ -2437,19 +2437,6 @@ class _PlayerPageState extends State<PlayerPage> {
                 hasSource: widget.danmakuSources.isNotEmpty,
               ),
             ),
-          if (_panel == _PlayerPanel.tracks)
-            Positioned(
-              right: 20,
-              bottom: 132 + bottomInset,
-              child: TrackPanel(
-                choices: _choices,
-                lines: widget.lines,
-                lineIndex: widget.lineIndex,
-                onLine: widget.onLine == null ? null : _switchLine,
-                onVideo: (t) => _setVideo(t.id),
-                onAudio: (t) => _setAudio(t.id),
-              ),
-            ),
           if (_panel == _PlayerPanel.skip)
             Positioned(
               right: 20,
@@ -2478,13 +2465,6 @@ class _PlayerPageState extends State<PlayerPage> {
               child: PicturePanel(
                 adjust: _adjust,
                 onAdjust: _applyAdjust,
-                onTracks: TrackPanel.worthShowing(
-                  choices: _choices,
-                  lines: widget.lines,
-                  onLine: widget.onLine == null ? null : _switchLine,
-                )
-                    ? _toggleTrackPanel
-                    : null,
               ),
             ),
           if (_panel == _PlayerPanel.episodes)
@@ -2496,6 +2476,18 @@ class _PlayerPageState extends State<PlayerPage> {
                 currentIndex: widget.episodeIndex ?? -1,
                 onPick: _pickEpisode,
                 settings: StoreScope.of(context).settings,
+                // 线路 / 画质 / 声音和剧集放在同一个抽屉里：它们都属于
+                // 「这一集从哪儿播」。没有可切的内容时不摆这一块。
+                tracks: _tracksAvailable
+                    ? TrackSections(
+                        choices: _choices,
+                        lines: widget.lines,
+                        lineIndex: widget.lineIndex,
+                        onLine: widget.onLine == null ? null : _switchLine,
+                        onVideo: (t) => _setVideo(t.id),
+                        onAudio: (t) => _setAudio(t.id),
+                      )
+                    : null,
               ),
             ),
           PlayerBar(
@@ -2532,17 +2524,6 @@ class _PlayerPageState extends State<PlayerPage> {
             onScreenshot: _screenshot,
             miniWindow: _miniWindow,
             fullScreen: _fullScreen,
-            // 原版底栏没有「轨道」这一项：一条流的常见情况下这里没得换，
-            // 按钮就不出现。真的有多条线路/画质/音轨时才补一个。
-            onTracks:
-                TrackPanel.worthShowing(
-                  choices: _choices,
-                  lines: widget.lines,
-                  onLine: widget.onLine == null ? null : _switchLine,
-                )
-                ? _toggleTrackPanel
-                : null,
-            tracksOpen: _panel == _PlayerPanel.tracks,
             onAspect: _toggleAspectPanel,
             aspectOpen: _panel == _PlayerPanel.aspect,
             onPicture: _togglePicturePanel,
@@ -2552,6 +2533,7 @@ class _PlayerPageState extends State<PlayerPage> {
             onEpisodes: _toggleEpisodePanel,
             episodesOpen: _panel == _PlayerPanel.episodes,
             episodeCount: widget.episodes.length,
+            hasTracks: _tracksAvailable,
             onSkipPanel: _toggleSkipPanel,
             // 投屏中再点一次底栏投屏键即退出投屏（画面面板里的那行已移除）。
             onCast: _castDevice != null ? _stopCast : _cast,

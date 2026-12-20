@@ -33,12 +33,12 @@ PlayerBar _bar({
   VoidCallback? onScreenshot,
   VoidCallback? onAspect,
   VoidCallback? onPicture,
-  VoidCallback? onTracks,
   VoidCallback? onSkipPanel,
   VoidCallback? onBack10,
   VoidCallback? onForward10,
   VoidCallback? onNext,
   int episodeCount = 3,
+  bool hasTracks = false,
   bool iconMode = false,
   bool live = false,
   double bottomInset = 0,
@@ -64,7 +64,6 @@ PlayerBar _bar({
   onDanmaku: () {},
   danmakuOn: false,
   danmakuAsking: false,
-  onTracks: onTracks,
   onAspect: onAspect ?? () {},
   aspectOpen: false,
   onPicture: onPicture ?? () {},
@@ -74,6 +73,7 @@ PlayerBar _bar({
   onEpisodes: () {},
   episodesOpen: false,
   episodeCount: episodeCount,
+  hasTracks: hasTracks,
   onSkipPanel: onSkipPanel ?? () {},
   onBack10: onBack10,
   onForward10: onForward10,
@@ -321,6 +321,14 @@ void main() {
     await _wide(tester);
     await tester.pumpWidget(_wrap(_bar(episodeCount: 1)));
     expect(find.text('选集'), findsNothing);
+  });
+
+  testWidgets('只有一集但可切线路时，仍从「选集」进切换线路', (tester) async {
+    await _wide(tester);
+    await tester.pumpWidget(
+      _wrap(_bar(episodeCount: 1, hasTracks: true)),
+    );
+    expect(find.byKey(const ValueKey('player-episodes')), findsOneWidget);
   });
 
   testWidgets('直播不摆可拖进度条和 ±10 秒，时间位写「直播中」', (tester) async {
