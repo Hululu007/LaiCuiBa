@@ -42,6 +42,7 @@ import 'widgets/shell_header.dart';
 import 'widgets/shell_bottom_nav.dart';
 import 'widgets/remote_nav_focus.dart';
 import 'widgets/remote_focusable.dart';
+import 'widgets/outline_grid_fab.dart';
 import 'widgets/page_scroll.dart';
 import 'widgets/add_source_menu.dart';
 import 'widgets/source_dialogs.dart';
@@ -1521,7 +1522,7 @@ class _ShellState extends State<Shell> {
                                               _player == null)
                                             Positioned(
                                               right: 24,
-                                              bottom: 12,
+                                              bottom: 24,
                                               child: ListenableBuilder(
                                                 listenable:
                                                     StoreScope.of(context),
@@ -1534,7 +1535,10 @@ class _ShellState extends State<Shell> {
                                                     return const SizedBox
                                                         .shrink();
                                                   }
-                                                  return _HomeCategoryFab(
+                                                  return LcbOutlineGridFab(
+                                                    buttonKey: const ValueKey(
+                                                      'home-category-fab',
+                                                    ),
                                                     onTap: _openBrowse,
                                                     active: _homeBrowseOpen,
                                                   );
@@ -2568,47 +2572,6 @@ class _IconGhostState extends State<_IconGhost> {
             widget.icon,
             size: 15,
             color: widget.active ? LcbColors.primary : LcbColors.text,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 手机端首页右下角的分类悬浮按钮。窄屏顶栏放不下 ⊞，这里沿用搜索页右下角
-/// 圆形按钮的外观承载同一动作：切换首页顶部的分类/筛选行。active 时图标染
-/// 主题色，和顶栏 ⊞ 的高亮一致。
-class _HomeCategoryFab extends StatelessWidget {
-  const _HomeCategoryFab({required this.onTap, this.active = false});
-
-  final VoidCallback onTap;
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: ClickGestureDetector(
-        onTap: onTap,
-        child: Container(
-          key: const ValueKey('home-category-fab'),
-          width: 56,
-          height: 56,
-          decoration: BoxDecoration(
-            color: LcbColors.card,
-            shape: BoxShape.circle,
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x1A000000),
-                blurRadius: 16,
-                offset: Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Icon(
-            CupertinoIcons.square_grid_2x2_fill,
-            size: 18,
-            color: active ? LcbColors.primary : LcbColors.text,
           ),
         ),
       ),

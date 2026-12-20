@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:lai_cui_ba/core/theme.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/store.dart';
@@ -40,27 +41,50 @@ void main() {
 
     final fab = find.byKey(const ValueKey('home-category-fab'));
     expect(fab, findsOneWidget);
-    // 56px 圆形按钮，贴在右下角（距右 24、距内容区底 12）。
+    // 48px 镂空圆形按钮，贴在右下角（距右、距内容区底均 24）。
     final rect = tester.getRect(fab);
-    expect(rect.width, 56);
-    expect(rect.height, 56);
+    expect(rect.width, 48);
+    expect(rect.height, 48);
     expect(rect.right, 336.0);
     final navTop = tester.getTopLeft(
       find.byKey(const ValueKey('shell-bottom-nav')),
     ).dy;
-    expect(navTop - rect.bottom, 12.0);
+    expect(navTop - rect.bottom, 24.0);
     // 顶栏 ⊞ 在手机端仍然隐藏，避免两处重复入口。
     expect(find.byKey(const ValueKey('home-category-button')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('悬浮按钮是主题色镂空样式，浅色主题下不靠实心底', (tester) async {
+    await pumpAt(tester, await vodStore(), const Size(360, 780));
+
+    final fab = find.byKey(const ValueKey('home-category-fab'));
+    final decoration =
+        tester.widget<Container>(fab).decoration! as BoxDecoration;
+    expect(decoration.shape, BoxShape.circle);
+    expect(decoration.color!.a, lessThanOrEqualTo(0.10));
+    expect(decoration.color, isNot(LcbColors.card));
+    expect(decoration.border!.top.color, LcbColors.primary);
+    expect(decoration.border!.top.width, 1.8);
+    final icon = tester.widget<Icon>(
+      find.descendant(of: fab, matching: find.byType(Icon)),
+    );
+    expect(icon.color, LcbColors.primary);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('点击悬浮按钮展开分类栏', (tester) async {
     await pumpAt(tester, await vodStore(), const Size(360, 780));
 
-    await tester.tap(find.byKey(const ValueKey('home-category-fab')));
+    final fab = find.byKey(const ValueKey('home-category-fab'));
+    final idle = tester.widget<Container>(fab).decoration! as BoxDecoration;
+    await tester.tap(fab);
     await tester.pumpAndSettle();
 
     expect(find.byType(HomeBrowseBar), findsOneWidget);
+    final active = tester.widget<Container>(fab).decoration! as BoxDecoration;
+    expect(active.border!.top.width, 2.2);
+    expect(active.color!.a, greaterThan(idle.color!.a));
     expect(tester.takeException(), isNull);
   });
 
