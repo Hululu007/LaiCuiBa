@@ -190,4 +190,34 @@ void main() {
     expect(find.text('切换为剧照卡片'), findsNothing);
     expect(find.text('切换为文字卡片'), findsNothing);
   });
+
+  testWidgets('桌面窄窗口 + 长站点名时选集筛选行自动换行不溢出', (tester) async {
+    final overflows = <String>[];
+    final prev = FlutterError.onError;
+    FlutterError.onError = (details) {
+      final message = details.exception.toString();
+      if (message.contains('overflowed')) {
+        overflows.add(message);
+      } else {
+        prev?.call(details);
+      }
+    };
+    addTearDown(() => FlutterError.onError = prev);
+
+    final item = MediaItem(
+      id: 'detail-narrow-header',
+      title: '谷雨',
+      posterSeed: 1,
+      sourceName: '一个名字特别长的测试站点名称',
+      episodes: List.generate(30, (i) => '第${i + 1}集'),
+    );
+    // 600 以上走桌面版式，内容区最窄处一行放不下全部筛选项。
+    await pumpDetail(tester, 640, item);
+
+    expect(overflows, isEmpty, reason: '选集筛选行应换行而不是横向溢出');
+    // 换行后所有筛选项与总数仍在，不是被裁掉。
+    for (final label in ['原集名', '正序', '定位', '共 30 集']) {
+      expect(find.text(label), findsOneWidget, reason: '$label 应仍可见');
+    }
+  });
 }
