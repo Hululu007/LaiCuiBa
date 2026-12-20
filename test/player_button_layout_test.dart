@@ -24,6 +24,7 @@ void main() {
       'cast',
       'episodes',
       'mini',
+      'shot',
       'fullscreen',
     ]);
     expect(layout.hidden, isEmpty);

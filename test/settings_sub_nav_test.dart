@@ -1256,7 +1256,18 @@ void main() {
     }
 
     final top = ['内核', '硬解 / 软解', '片头', '跳过片头片尾', '片尾', '评论', 'AI 诊断'];
-    final bottom = ['倍速', '字幕', '比例', '画面', '信息', '投屏', '选集', '画中画', '全屏'];
+    final bottom = [
+      '倍速',
+      '字幕',
+      '比例',
+      '画面',
+      '信息',
+      '投屏',
+      '选集',
+      '画中画',
+      '截图',
+      '全屏',
+    ];
     for (final label in [...top, ...bottom]) {
       expect(
         find.byKey(Key('lcb_player_button_$label')),
@@ -1294,6 +1305,7 @@ void main() {
           'cast',
           'episodes',
           'mini',
+          'shot',
           'fullscreen',
         ],
         hidden: const ['outro'],

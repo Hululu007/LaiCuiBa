@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show DeviceOrientation;
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:lai_cui_ba/services/picture.dart';
 import 'package:lai_cui_ba/ui/pages/player_page.dart';
-import 'package:lai_cui_ba/ui/widgets/picture_panel.dart';
 import 'package:lai_cui_ba/ui/widgets/player_bar.dart';
 
 /// window_manager 在 Android 没有 MethodChannel 实现，播放页任何一次调用
@@ -144,27 +142,5 @@ void main() {
     await tester.pumpWidget(_wrap(_bar(onMiniWindow: null)));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('player-mini-window')), findsNothing);
-  });
-
-  testWidgets('画面面板小窗行：onMiniWindow 为 null 时不出现', (tester) async {
-    await _wide(tester);
-    const adjust = PictureAdjust();
-
-    await tester.pumpWidget(_wrap(PicturePanel(
-      adjust: adjust,
-      onAdjust: (_) {},
-      onFullScreen: () {},
-      onMiniWindow: () {},
-    )));
-    expect(find.text('小窗播放'), findsOneWidget);
-
-    await tester.pumpWidget(_wrap(PicturePanel(
-      adjust: adjust,
-      onAdjust: (_) {},
-      onFullScreen: () {},
-      onMiniWindow: null,
-    )));
-    await tester.pumpAndSettle();
-    expect(find.text('小窗播放'), findsNothing);
   });
 }

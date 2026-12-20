@@ -31,6 +31,7 @@ class PlayerButtonLayout {
     'cast',
     'episodes',
     'mini',
+    'shot',
     'fullscreen',
   ];
 
@@ -63,6 +64,7 @@ class PlayerButtonLayout {
     'cast',
     'episodes',
     'mini',
+    'shot',
     'fullscreen',
   };
 

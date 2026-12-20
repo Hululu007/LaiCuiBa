@@ -15,7 +15,7 @@ import 'remote_focusable.dart';
 /// * 一根细进度条在上，紫色已播 + 白色滑块；
 /// * 下一行左边是 `01:41 / 48:25` 加 上一集 / 快退10 / 播放暂停 / 快进10 / 下一集；
 /// * 右边是一排操作按钮：倍速 / 字幕 / 比例 / 画面 / 信息 / 投屏 / 选集 /
-///   画中画 / 音量 / 全屏，按「播放页按钮样式」显示文字或图标。
+///   画中画 / 截图 / 音量 / 全屏，按「播放页按钮样式」显示文字或图标。
 ///
 /// 原版没有「轨道」按钮，也没有片头胶囊；这两件事分别放在画面面板和右键进度条里。
 /// 弹幕开关也已从底栏拿掉：横屏时长显示到 `01:31:00` 这种带时分秒的长串后，
@@ -64,6 +64,7 @@ class PlayerBar extends StatelessWidget {
     this.casting = false,
     this.onMiniWindow,
     this.onFullScreen,
+    this.onScreenshot,
     this.miniWindow = false,
     this.fullScreen = false,
     this.volume = 100,
@@ -120,6 +121,9 @@ class PlayerBar extends StatelessWidget {
   final bool casting;
   final VoidCallback? onMiniWindow;
   final VoidCallback? onFullScreen;
+
+  /// 截图：不再放进画面面板，改为底栏里可自定义的按钮。
+  final VoidCallback? onScreenshot;
   final bool miniWindow;
   final bool fullScreen;
 
@@ -422,7 +426,7 @@ class PlayerBar extends StatelessWidget {
           return _BarButton(
             key: const ValueKey('player-episodes'),
             label: '选集',
-            icon: Icons.list,
+            icon: Icons.format_list_bulleted,
             active: episodesOpen,
             onTap: onEpisodes,
             iconMode: iconMode,
@@ -436,6 +440,15 @@ class PlayerBar extends StatelessWidget {
             icon: Icons.picture_in_picture_alt,
             active: miniWindow,
             onTap: mini,
+            iconMode: iconMode,
+          );
+        case 'shot':
+          return _BarButton(
+            key: const ValueKey('player-screenshot'),
+            label: '截图',
+            icon: Icons.photo_camera,
+            active: false,
+            onTap: onScreenshot ?? () {},
             iconMode: iconMode,
           );
         case 'fullscreen':

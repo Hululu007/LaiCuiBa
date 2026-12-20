@@ -30,6 +30,7 @@ Future<void> _phone(WidgetTester tester) async {
 
 PlayerBar _bar({
   VoidCallback? onSubtitle,
+  VoidCallback? onScreenshot,
   VoidCallback? onAspect,
   VoidCallback? onPicture,
   VoidCallback? onTracks,
@@ -81,6 +82,7 @@ PlayerBar _bar({
   volume: 80,
   onFullScreen: () {},
   onMiniWindow: () {},
+  onScreenshot: onScreenshot ?? () {},
   layout: layout ?? PlayerButtonLayout.defaults,
 );
 
@@ -98,6 +100,7 @@ void main() {
       '投屏',
       '选集',
       '画中画',
+      '截图',
       '全屏',
     ]) {
       expect(find.text(label), findsOneWidget, reason: '缺了「$label」');
@@ -122,6 +125,7 @@ void main() {
       'player-cast',
       'player-episodes',
       'player-mini-window',
+      'player-screenshot',
       'player-fullscreen',
     ];
     for (final iconMode in [false, true]) {
@@ -209,6 +213,7 @@ void main() {
       '投屏',
       '选集',
       '画中画',
+      '截图',
       '全屏',
     ]) {
       expect(find.text(label), findsNothing, reason: '图标模式不该再写「$label」');
@@ -220,8 +225,9 @@ void main() {
       Icons.tune,
       Icons.info_outline,
       Icons.cast,
-      Icons.list,
+      Icons.format_list_bulleted,
       Icons.picture_in_picture_alt,
+      Icons.photo_camera,
       Icons.fullscreen,
       Icons.volume_up,
     ]) {
@@ -259,6 +265,20 @@ void main() {
 
     await tester.tap(find.text('画面'));
     expect(picture, 1);
+  });
+
+  testWidgets('底栏截图按钮可点，且跟随布局隐藏', (tester) async {
+    await _wide(tester);
+    var shot = 0;
+    await tester.pumpWidget(_wrap(_bar(onScreenshot: () => shot++)));
+
+    await tester.tap(find.byKey(const ValueKey('player-screenshot')));
+    expect(shot, 1);
+
+    final layout = PlayerButtonLayout.defaults.move('shot', group: 'hidden');
+    await tester.pumpWidget(_wrap(_bar(layout: layout)));
+    expect(find.byKey(const ValueKey('player-screenshot')), findsNothing);
+    expect(find.text('截图'), findsNothing);
   });
 
   testWidgets('竖屏收起音量控件，选集按钮完整不被裁片', (tester) async {
@@ -353,7 +373,7 @@ void main() {
         'diagnose',
       ],
       bottom: const ['subtitle', 'rate', 'episodes', 'cast'],
-      hidden: const ['aspect', 'picture', 'info', 'mini', 'fullscreen'],
+      hidden: const ['aspect', 'picture', 'info', 'mini', 'shot', 'fullscreen'],
     );
     await tester.pumpWidget(
       _wrap(_bar(iconMode: false, layout: layout)),
@@ -369,6 +389,7 @@ void main() {
       'player-picture',
       'player-info',
       'player-mini-window',
+      'player-screenshot',
       'player-fullscreen',
     ]) {
       expect(find.byKey(ValueKey(key)), findsNothing, reason: '$key 已隐藏');

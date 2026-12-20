@@ -51,9 +51,6 @@ class InfoPanel extends StatelessWidget {
             onChanged: (value) => onChanged({...positions, key: value}),
           ),
         _MiniRow(on: miniProgress, onChanged: onMiniProgress),
-        const PanelNote(
-          '关闭时这一项不占用画面。桌面没有电量/网速读数时显示 --，不编造数据。',
-        ),
       ],
     ),
   );

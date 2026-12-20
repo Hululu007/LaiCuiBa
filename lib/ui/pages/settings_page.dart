@@ -4322,6 +4322,12 @@ _PlayerButtonVisual _playerButtonVisual(String id) {
         icon: Icons.picture_in_picture_alt,
         color: LcbColors.sysTeal,
       );
+    case 'shot':
+      return (
+        label: '截图',
+        icon: Icons.photo_camera,
+        color: LcbColors.sysTeal,
+      );
     case 'fullscreen':
       return (
         label: '全屏',

@@ -2469,14 +2469,6 @@ class _PlayerPageState extends State<PlayerPage> {
               child: PicturePanel(
                 adjust: _adjust,
                 onAdjust: _applyAdjust,
-                onFullScreen: _toggleFullScreen,
-                onMiniWindow: playerDesktopWindowing() ? _toggleMiniWindow : null,
-                onScreenshot: _screenshot,
-                fullScreen: _fullScreen,
-                miniWindow: _miniWindow,
-                casting: _castDevice != null,
-                onCast: _cast,
-                onStopCast: _stopCast,
                 onTracks: TrackPanel.worthShowing(
                   choices: _choices,
                   lines: widget.lines,
@@ -2528,6 +2520,7 @@ class _PlayerPageState extends State<PlayerPage> {
             onVolumeChanged: (value) => _player.setVolume(value),
             onMiniWindow: playerDesktopWindowing() ? _toggleMiniWindow : null,
             onFullScreen: _toggleFullScreen,
+            onScreenshot: _screenshot,
             miniWindow: _miniWindow,
             fullScreen: _fullScreen,
             // 原版底栏没有「轨道」这一项：一条流的常见情况下这里没得换，
@@ -2551,7 +2544,8 @@ class _PlayerPageState extends State<PlayerPage> {
             episodesOpen: _panel == _PlayerPanel.episodes,
             episodeCount: widget.episodes.length,
             onSkipPanel: _toggleSkipPanel,
-            onCast: _cast,
+            // 投屏中再点一次底栏投屏键即退出投屏（画面面板里的那行已移除）。
+            onCast: _castDevice != null ? _stopCast : _cast,
             casting: _castDevice != null,
             onBack10: _duration > Duration.zero
                 ? () => _nudge(const Duration(seconds: -10))
