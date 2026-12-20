@@ -77,56 +77,18 @@ void main() {
     expect(find.text('恢复原始画面'), findsNothing);
   });
 
-  testWidgets('画面面板还给出全屏、小窗和截图三个真出口', (tester) async {
-    tester.view.physicalSize = const Size(1280, 1100);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    var full = 0;
-    var mini = 0;
-    var shot = 0;
+  testWidgets('窗口操作不再重复出现，底部亮度提示也一并移除', (tester) async {
     await tester.pumpWidget(
-      _wrap(
-        PicturePanel(
-          adjust: PictureAdjust.none,
-          onAdjust: _noop,
-          onFullScreen: () => full++,
-          onMiniWindow: () => mini++,
-          onScreenshot: () => shot++,
-        ),
-      ),
+      _wrap(const PicturePanel(adjust: PictureAdjust.none, onAdjust: _noop)),
     );
 
-    expect(find.text('全屏（F）'), findsOneWidget);
-    expect(find.text('小窗播放'), findsOneWidget);
-    expect(find.text('截图'), findsOneWidget);
-    expect(find.text('投屏'), findsOneWidget);
-    await tester.tap(find.text('全屏（F）'));
-    await tester.tap(find.text('小窗播放'));
-    await tester.tap(find.text('截图'));
-    await tester.pump();
-    expect(full, 1);
-    expect(mini, 1);
-    expect(shot, 1);
-  });
-
-  testWidgets('投屏中给退出投屏，而不是再给一个投屏按钮', (tester) async {
-    tester.view.physicalSize = const Size(1280, 1100);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.pumpWidget(
-      _wrap(
-        const PicturePanel(
-          adjust: PictureAdjust.none,
-          onAdjust: _noop,
-          casting: true,
-        ),
-      ),
-    );
-    expect(find.text('退出投屏'), findsOneWidget);
-    expect(find.text('投屏'), findsNothing);
+    for (final label in ['窗口', '全屏（F）', '小窗播放', '截图', '投屏', '退出投屏']) {
+      expect(find.text(label), findsNothing, reason: '画面面板不该再有「$label」');
+    }
+    expect(find.text('0% 是原始画面；这里的亮度和屏幕亮度分开'), findsNothing);
+    // 线路 / 轨道已经并进选集抽屉，不再出现在画面面板。
+    expect(find.text('线路与轨道'), findsNothing);
+    expect(find.text('切换线路 / 画质 / 音轨'), findsNothing);
   });
 }
 

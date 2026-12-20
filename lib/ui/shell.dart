@@ -42,6 +42,7 @@ import 'widgets/shell_header.dart';
 import 'widgets/shell_bottom_nav.dart';
 import 'widgets/remote_nav_focus.dart';
 import 'widgets/remote_focusable.dart';
+import 'widgets/outline_grid_fab.dart';
 import 'widgets/page_scroll.dart';
 import 'widgets/add_source_menu.dart';
 import 'widgets/source_dialogs.dart';
@@ -728,6 +729,7 @@ class _ShellState extends State<Shell> {
     int? episodeIndex,
     int lineIndex, {
     ResumePoint? carry,
+    bool openEpisodePanel = false,
   }) {
     final previous = _player;
     if (previous != null &&
@@ -745,7 +747,13 @@ class _ShellState extends State<Shell> {
       _store.detailReal(item).then((full) {
         if (!mounted) return;
         if (full == null || full.playLines.isEmpty) return;
-        _openPlayer(full, episodeIndex ?? 0, 0, carry: carry);
+        _openPlayer(
+          full,
+          episodeIndex ?? 0,
+          0,
+          carry: carry,
+          openEpisodePanel: openEpisodePanel,
+        );
       });
       return;
     }
@@ -785,7 +793,13 @@ class _ShellState extends State<Shell> {
         // parse API fails. That used to be a silent no-op on tap -- the button
         // looked broken. Treat it like any other dead line instead.
         if (target == null || target.url.isEmpty) {
-          _nextPlayLine(item, episodeIndex, lineIndex, carry);
+          _nextPlayLine(
+            item,
+            episodeIndex,
+            lineIndex,
+            carry,
+            openEpisodePanel: openEpisodePanel,
+          );
           return;
         }
         _showPlayer(
@@ -796,6 +810,7 @@ class _ShellState extends State<Shell> {
           extraHeaders: target.headers,
           carry: carry,
           live: live,
+          openEpisodePanel: openEpisodePanel,
         );
       });
       return;
@@ -809,6 +824,7 @@ class _ShellState extends State<Shell> {
         url,
         carry: carry,
         live: live,
+        openEpisodePanel: openEpisodePanel,
       );
       return;
     }
@@ -825,6 +841,7 @@ class _ShellState extends State<Shell> {
         resolved,
         carry: carry,
         live: live,
+        openEpisodePanel: openEpisodePanel,
       );
     });
   }
@@ -836,8 +853,9 @@ class _ShellState extends State<Shell> {
     MediaItem item,
     int? episode,
     int lineIndex,
-    ResumePoint? carry,
-  ) {
+    ResumePoint? carry, {
+    bool openEpisodePanel = false,
+  }) {
     final attempts = _autoLineAttempts.putIfAbsent(
       _lineAttemptKey(item, episode),
       () => LineAutoSwitch(),
@@ -852,7 +870,13 @@ class _ShellState extends State<Shell> {
       );
       return;
     }
-    _openPlayer(item, episode, next, carry: carry);
+    _openPlayer(
+      item,
+      episode,
+      next,
+      carry: carry,
+      openEpisodePanel: openEpisodePanel,
+    );
   }
 
   void _showPlayer(
@@ -863,6 +887,7 @@ class _ShellState extends State<Shell> {
     Map<String, String> extraHeaders = const {},
     ResumePoint? carry,
     required bool live,
+    bool openEpisodePanel = false,
   }) {
     // Resume from the saved position, but only when the requested episode is
     // the one the history row recorded (a fresh episode starts from zero). The
@@ -874,20 +899,36 @@ class _ShellState extends State<Shell> {
     // total so the same check still applies.
     // 直播没有可续播的时间轴：源重解析后频道地址也会变，记住旧位置只会把
     // 下次点进来的画面拖到一个早已过去的时间点。
+    final playLines = item.playLines;
+    final selectedLine = (lineIndex >= 0 && lineIndex < playLines.length)
+        ? playLines[lineIndex]
+        : null;
+    // 选集列表以当前线路的剧集表为准：切线路后抽屉里直接是新线路的集名；
+    // 线路没带剧集（少数源只给出一份规范列表）时退回 item.episodes。
+    final episodes = selectedLine != null && selectedLine.episodes.isNotEmpty
+        ? List<String>.unmodifiable(
+            selectedLine.episodes.map((e) => e.label),
+          )
+        : item.episodes;
+    final safeEpisode = episodeIndex == null
+        ? null
+        : (episodes.isEmpty
+              ? episodeIndex
+              : episodeIndex.clamp(0, episodes.length - 1));
     final resume = live
         ? null
         : carry ??
-            (episodeIndex == null
+            (safeEpisode == null
                 ? null
-                : _store.resumePointFor(item, episodeIndex: episodeIndex));
-    final lines = item.playLines.map((l) => l.name).toList(growable: false);
+                : _store.resumePointFor(item, episodeIndex: safeEpisode));
+    final lines = playLines.map((l) => l.name).toList(growable: false);
     final lineName = (lineIndex >= 0 && lineIndex < lines.length)
         ? lines[lineIndex]
         : '';
     if (lineName.isNotEmpty) _store.savePlayLine(item, lineName);
     // 「上次异常退出已降级」只在这次启动、这条视频第一次开播时提示一次。
     // 在开播（而非 build）里消费，避免重建反复弹；切线路/换集不重复提示。
-    final noticeKey = '${item.id}|ep${episodeIndex ?? 0}';
+    final noticeKey = '${item.id}|ep${safeEpisode ?? 0}';
     final codecNotice = _store.consumeCodecNotice(noticeKey);
     // 换集/切线路是新的播放会话，预载计时与状态全部重置。
     _resetPreload();
@@ -903,15 +944,16 @@ class _ShellState extends State<Shell> {
         subtitle: StoreScope.of(
           context,
         ).siteNameOfKey(item.siteKey, fallback: item.sourceName ?? ''),
-        episodes: item.episodes,
-        episodeIndex: episodeIndex,
+        episodes: episodes,
+        episodeIndex: safeEpisode,
         lineIndex: lineIndex,
         lines: lines,
         trackKey: '${item.id}|$lineName',
-        subtitleKey: '${item.id}|ep${episodeIndex ?? 0}',
+        subtitleKey: '${item.id}|ep${safeEpisode ?? 0}',
         codecNotice: codecNotice,
         resume: resume,
         live: live,
+        openEpisodePanel: openEpisodePanel,
       );
     });
   }
@@ -1065,7 +1107,15 @@ class _ShellState extends State<Shell> {
         _lineAttemptKey(session.item, session.episodeIndex),
       );
     }
-    _openPlayer(session.item, session.episodeIndex, index, carry: carry);
+    _openPlayer(
+      session.item,
+      session.episodeIndex,
+      index,
+      carry: carry,
+      // 手动切线路：新页保持选集抽屉打开并展开线路区，用户能直接看到
+      // 新线路下的剧集；失败自动换线不抢用户的界面状态。
+      openEpisodePanel: !fromAuto,
+    );
   }
 
   /// 播放页报「这一集打不开」。挑下一条没自动试过的线路；全试过了就不动，
@@ -1301,6 +1351,7 @@ class _ShellState extends State<Shell> {
             preloadFile: player.preloadFile,
             episodes: player.episodes,
             episodeIndex: player.episodeIndex,
+            openEpisodePanel: player.openEpisodePanel,
             resume: player.resume,
             // 全局值 + 本剧覆盖分两份交进去：播放页自己合并，面板才能说清
             // 「这 90 秒是你给本剧设的，还是设置页那个默认值」。
@@ -1355,6 +1406,7 @@ class _ShellState extends State<Shell> {
               _store.settings.copyWith(danmakuBlockBottom: value),
             ),
             buttonsIcon: _store.settings.playerButtons == 'icon',
+            buttonLayout: _store.settings.playerButtonLayout,
             decoderMode: _store.settings.decoderMode,
             codecKey: player.subtitleKey,
             codecLabel: codecLabel,
@@ -1509,6 +1561,41 @@ class _ShellState extends State<Shell> {
                                                         : _body()),
                                             ),
                                           ),
+                                          // 手机端顶栏隐藏了 ⊞ 分类入口，改由右下角悬浮按钮
+                                          // 承担同一动作。只在首页且没有任何覆盖（详情/网格/
+                                          // 搜索/播放器）时显示，避免压住其它页面；直播源和
+                                          // 关闭该开关时同样不显示，规则与顶栏 ⊞ 一致。
+                                          if (compact &&
+                                              _page == LcbPage.home &&
+                                              _detail == null &&
+                                              _grid == null &&
+                                              !_search.isOpen &&
+                                              _player == null)
+                                            Positioned(
+                                              right: 24,
+                                              bottom: 24,
+                                              child: ListenableBuilder(
+                                                listenable:
+                                                    StoreScope.of(context),
+                                                builder: (context, _) {
+                                                  final store =
+                                                      StoreScope.of(context);
+                                                  if (store.hasLiveHome ||
+                                                      !store.settings
+                                                          .homeCategoryButton) {
+                                                    return const SizedBox
+                                                        .shrink();
+                                                  }
+                                                  return LcbOutlineGridFab(
+                                                    buttonKey: const ValueKey(
+                                                      'home-category-fab',
+                                                    ),
+                                                    onTap: _openBrowse,
+                                                    active: _homeBrowseOpen,
+                                                  );
+                                                },
+                                              ),
+                                            ),
                                         ],
                                       ),
                                     ),
@@ -1558,6 +1645,7 @@ class _PlayerSession {
     this.lineIndex = 0,
     this.resume,
     this.live = false,
+    this.openEpisodePanel = false,
   });
 
   /// The record being played. Kept on the session because 播放 can start from
@@ -1605,6 +1693,9 @@ class _PlayerSession {
   /// 故意留成可空：热重载不会重新执行构造函数，早于这个字段创建的会话读回
   /// 来就是 null。用 [playerSessionIsLive] 收口，别让一次 `r` 把播放页搞崩。
   final bool? live;
+
+  /// 切线路重开时让新播放页首帧就打开选集抽屉并展开线路区。
+  final bool openEpisodePanel;
 }
 
 /// 热重载遗留的会话里 [flag] 可能是 null；此时按频道 id 兜底，老直播会话
@@ -1868,8 +1959,13 @@ class _HeaderContent extends StatelessWidget {
                 },
               ),
             ],
-            // 手机没有可拖拽的无边框窗口，这个占位只会在标题省略后抢走空间。
-            if (!compact) const Expanded(child: HeaderDragGap()),
+            // 手机没有可拖拽的无边框窗口，这个占位只会在标题省略后抢走空间；
+            // 但顶栏仍需满高：否则 ShellHeader 的分割线会缩到 36px 按钮下沿，
+            // 返回图标和标题就紧贴着它。零宽满高占位不影响标题的 Expanded。
+            if (!compact)
+              const Expanded(child: HeaderDragGap())
+            else
+              const SizedBox(width: 0, height: LcbMetrics.headerHeight),
           ],
         ),
       );
@@ -1878,7 +1974,10 @@ class _HeaderContent extends StatelessWidget {
     // 搜索 mode owns the whole bar: an expanded field flush with the content
     // gutter, the 严格 toggle, the source picker and 取消. No title, no back.
     if (LcbSearchScope.of(context).isOpen) {
-      return _SearchHeader(onClose: onCloseSearch);
+      return _SearchHeader(
+        onClose: onCloseSearch,
+        compact: compact,
+      );
     }
 
     // 设置子页（← 外观）在原版里比其它带返回的页面更靠左：返回箭头距侧栏 36
@@ -2967,17 +3066,22 @@ class _SearchBoxState extends State<_SearchBox> {
 
 /// The header strip while 搜索 mode is open.
 ///
-/// Measured at 1920x1040: the field runs 240..1625 (48 tall, 13px corners), 12px
+/// Measured at 1920x1040: the field runs 240..1625 (13px corners), 12px
 /// to the 42x26 严格 pill, 21px to the 16px source glyph, then 取消 in the brand
-/// violet ending at 1769.
+/// violet ending at 1769. 输入框高度在原版 48 基础上略收到 44，避免在 60 高
+/// 顶栏里上下几乎贴满。两端都保持视觉尺寸与水平占位：手机端 40 高输入框、
+/// 8px 视觉间距，严格/视图/取消热区 44/40/44×40；桌面端热区只做垂直扩展
+/// （44/21/文字宽 × 40），输入框内清除圆热区 28×28，水平布局不变。
 class _SearchHeader extends StatelessWidget {
-  const _SearchHeader({required this.onClose});
+  const _SearchHeader({required this.onClose, this.compact = false});
 
   final VoidCallback onClose;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final search = LcbSearchScope.of(context);
+    final gap = compact ? 6.0 : 12.0;
     return Padding(
       // 16 = the content gutter; the trailing 8 matches the page headers.
       // The right-hand gaps are redistributed (17 + 23) rather than the field
@@ -2985,14 +3089,14 @@ class _SearchHeader extends StatelessWidget {
       padding: const EdgeInsets.only(left: 16, right: 8, top: 2),
       child: Row(
         children: [
-          Expanded(child: _SearchField(search: search)),
-          const SizedBox(width: 12),
-          _StrictPill(search: search),
-          const SizedBox(width: 12),
-          const _SearchViewToggle(),
-          const SizedBox(width: 12),
-          _CancelButton(onTap: onClose),
-          const SizedBox(width: 16),
+          Expanded(child: _SearchField(search: search, compact: compact)),
+          SizedBox(width: gap),
+          _StrictPill(search: search, compact: compact),
+          if (!compact) const SizedBox(width: 12),
+          _SearchViewToggle(compact: compact),
+          if (!compact) const SizedBox(width: 12),
+          _CancelButton(onTap: onClose, compact: compact),
+          if (!compact) const SizedBox(width: 16),
         ],
       ),
     );
@@ -3000,27 +3104,47 @@ class _SearchHeader extends StatelessWidget {
 }
 
 class _SearchField extends StatelessWidget {
-  const _SearchField({required this.search});
+  const _SearchField({required this.search, this.compact = false});
 
   final LcbSearch search;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final clearGlyph = Container(
+      width: compact ? 16 : 18,
+      height: compact ? 16 : 18,
+      decoration: const BoxDecoration(
+        color: Color(0xFFBFBFC2),
+        shape: BoxShape.circle,
+      ),
+      child: Icon(
+        CupertinoIcons.xmark,
+        size: compact ? 9 : 10,
+        color: Colors.white,
+      ),
+    );
     return Container(
-      height: 48,
-      padding: const EdgeInsets.only(left: 14, right: 6),
+      key: const ValueKey('global-search-field'),
+      height: compact ? 40 : 44,
+      padding: EdgeInsets.only(
+        left: compact ? 12 : 14,
+        right: compact ? 0 : 6,
+      ),
       decoration: BoxDecoration(
         color: LcbColors.searchFill,
-        borderRadius: BorderRadius.circular(LcbRadius.field),
+        borderRadius: BorderRadius.circular(
+          compact ? LcbRadius.control : LcbRadius.field,
+        ),
       ),
       child: Row(
         children: [
           Icon(
             CupertinoIcons.search,
-            size: 18,
+            size: compact ? 17 : 18,
             color: LcbColors.textTitle,
           ),
-          const SizedBox(width: 8),
+          SizedBox(width: compact ? 6 : 8),
           Expanded(
             child: TextField(
               controller: search.text,
@@ -3051,18 +3175,17 @@ class _SearchField extends StatelessWidget {
               cursor: SystemMouseCursors.click,
               child: RemoteGestureDetector(
                 onTap: search.clearQuery,
-                child: Container(
-                  width: 18,
-                  height: 18,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFBFBFC2),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    CupertinoIcons.xmark,
-                    size: 10,
-                    color: Colors.white,
-                  ),
+                behavior: HitTestBehavior.opaque,
+                child: SizedBox(
+                  key: const ValueKey('global-search-clear-hit'),
+                  width: 28,
+                  height: 28,
+                  child: compact
+                      ? Center(child: clearGlyph)
+                      : Align(
+                          alignment: Alignment.centerRight,
+                          child: clearGlyph,
+                        ),
                 ),
               ),
             ),
@@ -3075,34 +3198,45 @@ class _SearchField extends StatelessWidget {
 /// The 严格 toggle: grey when off, brand violet with white text when on, which
 /// turns the query from a contains-match into an exact-title match.
 class _StrictPill extends StatelessWidget {
-  const _StrictPill({required this.search});
+  const _StrictPill({required this.search, this.compact = false});
 
   final LcbSearch search;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final on = search.strict;
+    final pill = Container(
+      key: const ValueKey('global-search-strict'),
+      width: compact ? 40 : 44,
+      height: compact ? 26 : 28,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: on ? LcbColors.primaryDim : LcbColors.searchFill,
+        borderRadius: BorderRadius.circular(
+          compact ? 13 : LcbRadius.panel,
+        ),
+      ),
+      child: Text(
+        '严格',
+        style: TextStyle(
+          fontSize: LcbType.bodyLarge,
+          fontWeight: FontWeight.w600,
+          height: 1.0,
+          color: on ? Colors.white : LcbColors.text,
+        ),
+      ),
+    );
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: RemoteGestureDetector(
         onTap: search.toggleStrict,
-        child: Container(
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
+          key: const ValueKey('global-search-strict-hit'),
           width: 44,
-          height: 28,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: on ? LcbColors.primaryDim : LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(LcbRadius.panel),
-          ),
-          child: Text(
-            '严格',
-            style: TextStyle(
-              fontSize: LcbType.bodyLarge,
-              fontWeight: FontWeight.w600,
-              height: 1.0,
-              color: on ? Colors.white : LcbColors.text,
-            ),
-          ),
+          height: 40,
+          child: Center(child: pill),
         ),
       ),
     );
@@ -3114,29 +3248,36 @@ class _StrictPill extends StatelessWidget {
 /// 它和右下角的圆形悬浮按钮长得像，但职责不同：悬浮按钮打开「搜索哪些
 /// 资源」，这里只切结果视图。原版按田字时结果排成海报墙，再按一次回到列表。
 class _SearchViewToggle extends StatelessWidget {
-  const _SearchViewToggle();
+  const _SearchViewToggle({this.compact = false});
+
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final search = LcbSearchScope.of(context);
+    final size = compact ? 19.0 : 21.0;
+    // 图标跟随当前视图：宫格模式显示田字，列表模式显示列表线。
+    final icon = search.grid
+        ? Icon(
+            CupertinoIcons.square_grid_2x2,
+            size: size,
+            color: LcbColors.textTitle,
+          )
+        : Icon(
+            CupertinoIcons.rectangle_grid_1x2,
+            size: size,
+            color: LcbColors.primaryDim,
+          );
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: RemoteGestureDetector(
         onTap: search.toggleGrid,
-        child: Padding(
-          padding: const EdgeInsets.all(0),
-          // 图标跟随当前视图：宫格模式显示田字，列表模式显示列表线。
-          child: search.grid
-              ? Icon(
-                  CupertinoIcons.square_grid_2x2,
-                  size: 21,
-                  color: LcbColors.textTitle,
-                )
-              : Icon(
-                  CupertinoIcons.rectangle_grid_1x2,
-                  size: 21,
-                  color: LcbColors.primaryDim,
-                ),
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
+          key: const ValueKey('global-search-view-hit'),
+          width: compact ? 40 : size,
+          height: 40,
+          child: Center(child: icon),
         ),
       ),
     );
@@ -3144,26 +3285,31 @@ class _SearchViewToggle extends StatelessWidget {
 }
 
 class _CancelButton extends StatelessWidget {
-  const _CancelButton({required this.onTap});
+  const _CancelButton({required this.onTap, this.compact = false});
 
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final label = Text(
+      '取消',
+      style: TextStyle(
+        fontSize: LcbType.subtitle,
+        height: 1.0,
+        color: LcbColors.primaryDim,
+      ),
+    );
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: RemoteGestureDetector(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(
-            '取消',
-            style: TextStyle(
-              fontSize: LcbType.subtitle,
-              height: 1.0,
-              color: LcbColors.primaryDim,
-            ),
-          ),
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
+          key: const ValueKey('global-search-cancel-hit'),
+          width: compact ? 44 : null,
+          height: 40,
+          child: Center(child: label),
         ),
       ),
     );

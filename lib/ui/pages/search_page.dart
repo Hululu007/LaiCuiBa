@@ -13,6 +13,7 @@ import '../../services/ai/title_clean_display.dart';
 import '../../services/search.dart';
 import '../../services/store.dart';
 import '../widgets/media_card.dart';
+import '../widgets/outline_grid_fab.dart';
 import '../widgets/search_sources_dialog.dart';
 import '../widgets/remote_focusable.dart';
 
@@ -28,7 +29,14 @@ class SearchPage extends StatelessWidget {
     return Stack(
       children: [
         Positioned.fill(child: _states(context)),
-        const Positioned(right: 24, bottom: 12, child: _SourceFab()),
+        Positioned(
+          right: 24,
+          bottom: 24,
+          child: LcbOutlineGridFab(
+            buttonKey: const ValueKey('search-sources-fab'),
+            onTap: () => showSearchSourcesSheet(context),
+          ),
+        ),
       ],
     );
   }
@@ -54,43 +62,6 @@ class SearchPage extends StatelessWidget {
     if (outcome.isEmpty) return const _SearchNoResults();
 
     return _Results(search: search, outcome: outcome);
-  }
-}
-
-/// The 56px circular source picker pinned to the bottom-right corner, as in the
-/// original's search page.
-class _SourceFab extends StatelessWidget {
-  const _SourceFab();
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: ClickGestureDetector(
-        onTap: () => showSearchSourcesSheet(context),
-        child: Container(
-          key: const ValueKey('search-sources-fab'),
-          width: 56,
-          height: 56,
-          decoration: BoxDecoration(
-            color: LcbColors.card,
-            shape: BoxShape.circle,
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x1A000000),
-                blurRadius: 16,
-                offset: Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Icon(
-            CupertinoIcons.square_grid_2x2_fill,
-            size: 18,
-            color: LcbColors.text,
-          ),
-        ),
-      ),
-    );
   }
 }
 

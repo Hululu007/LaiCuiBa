@@ -1040,58 +1040,74 @@ class _EpisodeHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          height: 32,
-          child: Row(
-            children: [
-              const _SectionTitle('选集'),
-              const Spacer(),
-              _FilterChip(
-                label: siteLabel,
-                icon: CupertinoIcons.layers,
-                caret: true,
-                onTap: onPlatform,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 标题与第一行筛选键同高居中；筛选项换行时标题仍贴在首行。
+            const SizedBox(
+              height: 32,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _SectionTitle('选集'),
               ),
-              const SizedBox(width: 6),
-              _LineChip(
-                lineNames: lineNames,
-                selectedLine: selectedLine,
-                onSelectLine: onSelectLine,
+            ),
+            const SizedBox(width: 12),
+            // 筛选项不再死挤一行：桌面窄窗口、长站点名/线路名或大字号下自动
+            // 换行，「共 N 集」与刷新钮跟着最后一行靠右，避免 Row 横向溢出。
+            Expanded(
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 6,
+                runSpacing: 8,
+                children: [
+                  _FilterChip(
+                    label: siteLabel,
+                    icon: CupertinoIcons.layers,
+                    caret: true,
+                    onTap: onPlatform,
+                  ),
+                  _LineChip(
+                    lineNames: lineNames,
+                    selectedLine: selectedLine,
+                    onSelectLine: onSelectLine,
+                  ),
+                  // 同上：按钮文字是「切到哪一边」，不靠选中底色表达状态。
+                  _FilterChip(
+                    label: originalNames ? '整理后' : '原集名',
+                    icon: CupertinoIcons.arrow_right_arrow_left,
+                    onTap: onOriginalNames,
+                  ),
+                  _FilterChip(
+                    label: descending ? '倒序' : '正序',
+                    icon: CupertinoIcons.arrow_up_arrow_down,
+                    onTap: onDescending,
+                  ),
+                  _FilterChip(
+                    label: '定位',
+                    icon: CupertinoIcons.scope,
+                    onTap: onLocate,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 11),
+                    child: Text(
+                      '共 $total 集',
+                      style: TextStyle(
+                        fontSize: LcbType.body,
+                        fontWeight: FontWeight.w600,
+                        color: LcbColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  if (onRefresh != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 2),
+                      child: _RefreshButton(onTap: onRefresh!),
+                    ),
+                ],
               ),
-              const SizedBox(width: 6),
-              // 同上：按钮文字是「切到哪一边」，不靠选中底色表达状态。
-              _FilterChip(
-                label: originalNames ? '整理后' : '原集名',
-                icon: CupertinoIcons.arrow_right_arrow_left,
-                onTap: onOriginalNames,
-              ),
-              const SizedBox(width: 6),
-              _FilterChip(
-                label: descending ? '倒序' : '正序',
-                icon: CupertinoIcons.arrow_up_arrow_down,
-                onTap: onDescending,
-              ),
-              const SizedBox(width: 6),
-              _FilterChip(
-                label: '定位',
-                icon: CupertinoIcons.scope,
-                onTap: onLocate,
-              ),
-              const SizedBox(width: 17),
-              Text(
-                '共 $total 集',
-                style: TextStyle(
-                  fontSize: LcbType.body,
-                  fontWeight: FontWeight.w600,
-                  color: LcbColors.textSecondary,
-                ),
-              ),
-              if (onRefresh != null) ...[
-                const SizedBox(width: 8),
-                _RefreshButton(onTap: onRefresh!),
-              ],
-            ],
-          ),
+            ),
+          ],
         ),
         if (ranges.length > 1) ...[
           const SizedBox(height: 13),

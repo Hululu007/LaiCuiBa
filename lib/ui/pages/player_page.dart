@@ -183,6 +183,7 @@ class PlayerPage extends StatefulWidget {
     this.preloadFile,
     this.episodes = const [],
     this.episodeIndex,
+    this.openEpisodePanel = false,
     this.resume,
     this.skipGlobal = SkipRule.none,
     this.skipOverride = SkipOverride.none,
@@ -216,6 +217,7 @@ class PlayerPage extends StatefulWidget {
     this.onDanmakuBlockTop,
     this.onDanmakuBlockBottom,
     this.buttonsIcon = false,
+    this.buttonLayout = PlayerButtonLayout.defaults,
     this.decoderMode = 'hardware',
     this.codecKey,
     this.codecLabel,
@@ -294,6 +296,10 @@ class PlayerPage extends StatefulWidget {
 
   /// Index of the episode currently playing, when [episodes] is non-empty.
   final int? episodeIndex;
+
+  /// 切线路后由上层重开这一页时置 true：首帧直接打开选集抽屉并把线路区
+  /// 展开，让用户接着看新线路下的剧集列表，不用再点一次选集。
+  final bool openEpisodePanel;
 
   /// Where to seek on open, for 续播. Carries the total it was recorded against
   /// so the clock can refuse it when the stream is a different cut.
@@ -392,6 +398,9 @@ class PlayerPage extends StatefulWidget {
 
   /// 原版 player_buttons：文字还是图标。
   final bool buttonsIcon;
+
+  /// 播放页按钮布局：顶栏 / 底栏按钮的顺序与显隐。
+  final PlayerButtonLayout buttonLayout;
 
   /// 设置页选的 mpv 解码方式：hardware / software。
   final String decoderMode;
@@ -506,16 +515,15 @@ class PlayerPage extends StatefulWidget {
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
-/// 播放页右下角那几个互斥面板：字幕 / 轨道 / 片头片尾 / 比例 / 画面 / 选集。
+/// 播放页右下角那几个互斥面板：倍速 / 字幕 / 弹幕 / 信息 / 片头片尾 / 比例 / 画面 / 选集。
 ///
-/// 字幕、比例、画面是三个按钮，对应原版底栏的三个文字按钮；轨道只在这一条流
-/// 真的有多条线路/画质/音轨可切时才出现。
+/// 字幕、比例、画面是三个按钮，对应原版底栏的三个文字按钮；线路 / 画质 / 音轨
+/// 不再单独占一个面板，直接并进了选集抽屉的剧集列表上方。
 enum _PlayerPanel {
   rate,
   subtitle,
   danmaku,
   info,
-  tracks,
   skip,
   aspect,
   picture,
@@ -598,12 +606,16 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _externalAttached = false;
   bool _pickingSubtitle = false;
 
-  /// 右下角那一个槽位：字幕 / 轨道 / 片头片尾 / 比例 / 画面 / 选集同时只会开
-  /// 一个，所以存的是「现在开着哪个」而不是六个各管各的 bool。
+  /// 右下角那一个槽位：倍速 / 字幕 / 弹幕 / 信息 / 片头片尾 / 比例 / 画面 / 选集
+  /// 同时只会开一个，所以存的是「现在开着哪个」而不是各管各的 bool。
   ///
   /// 以前是三个 bool 各自在 setState 里把别人关掉，加一个面板就要改三处；
   /// 拆到六个之后这种写法一定会漏。
   _PlayerPanel? _panel;
+
+  /// 只在切线路后重开这一页的第一次构建里展开线路区；之后用户关掉再开
+  /// 选集抽屉，恢复默认的收起状态。
+  bool _expandTracksOnOpen = false;
 
   /// 常驻信息浮层的开关。字段由设置页决定；这里只管这一场看不看。
 
@@ -716,10 +728,15 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.openEpisodePanel) {
+      _panel = _PlayerPanel.episodes;
+      _expandTracksOnOpen = true;
+    }
     // autofocus 不够：shell 的 autofocus 先挂载、已经用掉了这个 Scope 唯一的
     // 名额。必须等这一帧挂完再显式抢焦点，方向键才能落到本页的绑定上。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _expandTracksOnOpen = false;
       _shortcutFocus.requestFocus();
       if (widget.codecDegradedNotice) {
         _showNotice('上次播放时应用异常退出，这类视频已改用兼容的硬解方式');
@@ -1104,7 +1121,8 @@ class _PlayerPageState extends State<PlayerPage> {
       await _applyDecoder();
       await _applyMpvKernelSettings();
       await _player.setVolume(widget.initialVolume.toDouble());
-      await _player.setRate(widget.initialRate);
+      // 旧的连续滑块可能把 1.38x 写进默认倍速，开播时吸附到最近的固定档。
+      await _player.setRate(snapPlaybackRate(widget.initialRate));
       // 原版明文：自定义配置在其它设置之后应用，可以覆盖它们（含音量/倍速）。
       await _applyMpvConfig();
       final headers = <String, String>{
@@ -1477,8 +1495,6 @@ class _PlayerPageState extends State<PlayerPage> {
 
   void _toggleSubtitlePanel() => _togglePanel(_PlayerPanel.subtitle);
 
-  void _toggleTrackPanel() => _togglePanel(_PlayerPanel.tracks);
-
   void _toggleSkipPanel() => _togglePanel(_PlayerPanel.skip);
 
   Future<void> _toggleFullScreen() async {
@@ -1571,6 +1587,14 @@ class _PlayerPageState extends State<PlayerPage> {
 
   void _toggleEpisodePanel() => _togglePanel(_PlayerPanel.episodes);
 
+  /// 这条流有没有可切的线路 / 画质 / 音轨：决定选集抽屉里要不要摆轨道区，
+  /// 以及只有一集时底栏还要不要留「选集」入口。
+  bool get _tracksAvailable => TrackSections.worthShowing(
+    choices: _choices,
+    lines: widget.lines,
+    onLine: widget.onLine == null ? null : _switchLine,
+  );
+
   /// 六个面板共用一个右下角槽位：同时只会开一个，再点同一个就收起来。
   void _togglePanel(_PlayerPanel panel) {
     _hideTimer?.cancel();
@@ -1605,12 +1629,16 @@ class _PlayerPageState extends State<PlayerPage> {
     widget.onEpisode?.call(index);
   }
 
-  /// 换倍速：立即下发，收起面板，并在画面上说一句（速度是听得出来的，但
-  /// 不知道自己按到了几倍速才是最难受的）。
+  /// 换倍速：拖动时逐档立即下发并提示当前档位，松手后才收起面板。
+  /// 速度是听得出来的，但不知道自己按到了几倍速才是最难受的。
   void _pickRate(double rate) {
-    _player.setRate(rate);
-    setState(() => _panel = null);
-    _showNotice('${rate}x 播放');
+    final snapped = snapPlaybackRate(rate);
+    _player.setRate(snapped);
+    _showNotice('${formatPlaybackRate(snapped)} 播放');
+  }
+
+  void _closeRatePanel() {
+    if (_panel == _PlayerPanel.rate) setState(() => _panel = null);
   }
 
   /// 长按画面临时快进：按下时记下 mpv 当前倍率，松手（或手势被取消）还原。
@@ -1619,7 +1647,7 @@ class _PlayerPageState extends State<PlayerPage> {
     if (_rateBeforeLongPress != null || !_playing) return;
     _rateBeforeLongPress = _rate;
     unawaited(_player.setRate(widget.longPressRate));
-    _showNotice('${widget.longPressRate.toStringAsFixed(0)}x 快进');
+    _showNotice('${formatPlaybackRate(widget.longPressRate)} 快进');
   }
 
   void _endLongPressRate() {
@@ -1709,15 +1737,13 @@ class _PlayerPageState extends State<PlayerPage> {
   /// page. The viewer's position rides along so the switch looks like a track
   /// change rather than a restart.
   void _switchLine(int index) {
-    if (index == widget.lineIndex) {
-      setState(() => _panel = null);
-      return;
-    }
+    if (index == widget.lineIndex) return;
     final carry = ResumePoint(
       positionMs: _position.inMilliseconds,
       totalMs: _duration.inMilliseconds,
     );
-    setState(() => _panel = null);
+    // 不收起抽屉：上层会带着「保持选集打开」重开这一页，新页直接摆出新
+    // 线路下的剧集和选中状态。
     widget.onLine?.call(index, carry);
   }
 
@@ -1877,7 +1903,9 @@ class _PlayerPageState extends State<PlayerPage> {
     _hideTimer?.cancel();
     if (!_playing) return;
     _hideTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted && _playing && !_seeking) {
+      // 面板开着的时候别把控制条一起收走：切线路后新页首帧就带着选集抽屉，
+      // 3 秒后底栏消失会让人找不到刚才点过的线路入口。
+      if (mounted && _playing && !_seeking && _panel == null) {
         setState(() => _controlsVisible = false);
       }
     });
@@ -2245,13 +2273,8 @@ class _PlayerPageState extends State<PlayerPage> {
                 retrying: _retrying,
                 onRetry: _retryOpen,
                 onOpenCatPanel: _catPanelAction(),
-                onSwitchLine: widget.lines.length > 1 &&
-                        TrackPanel.worthShowing(
-                          choices: _choices,
-                          lines: widget.lines,
-                          onLine: widget.onLine == null ? null : _switchLine,
-                        )
-                    ? _toggleTrackPanel
+                onSwitchLine: widget.lines.length > 1 && _tracksAvailable
+                    ? _toggleEpisodePanel
                     : null,
               ),
             ),
@@ -2304,11 +2327,13 @@ class _PlayerPageState extends State<PlayerPage> {
             top: 0,
             left: 0,
             right: 0,
-            child: _TopBar(
+            child: PlayerTopBar(
               title: _titleLine,
               subtitle: _subtitleLine,
               onClose: widget.onClose,
               visible: chromeVisible,
+              iconMode: widget.buttonsIcon,
+              layout: widget.buttonLayout,
               onKernel: () => showKernelDialog(context),
               hardware: _decoderMode != 'software',
               onToggleHardware: _toggleDecoder,
@@ -2369,7 +2394,11 @@ class _PlayerPageState extends State<PlayerPage> {
             Positioned(
               right: 20,
               bottom: 132 + bottomInset,
-              child: RatePanel(rate: _rate, onRate: _pickRate),
+              child: RatePanel(
+                rate: _rate,
+                onRate: _pickRate,
+                onRateEnd: _closeRatePanel,
+              ),
             ),
           if (_panel == _PlayerPanel.subtitle)
             Positioned(
@@ -2422,19 +2451,6 @@ class _PlayerPageState extends State<PlayerPage> {
                 hasSource: widget.danmakuSources.isNotEmpty,
               ),
             ),
-          if (_panel == _PlayerPanel.tracks)
-            Positioned(
-              right: 20,
-              bottom: 132 + bottomInset,
-              child: TrackPanel(
-                choices: _choices,
-                lines: widget.lines,
-                lineIndex: widget.lineIndex,
-                onLine: widget.onLine == null ? null : _switchLine,
-                onVideo: (t) => _setVideo(t.id),
-                onAudio: (t) => _setAudio(t.id),
-              ),
-            ),
           if (_panel == _PlayerPanel.skip)
             Positioned(
               right: 20,
@@ -2463,21 +2479,6 @@ class _PlayerPageState extends State<PlayerPage> {
               child: PicturePanel(
                 adjust: _adjust,
                 onAdjust: _applyAdjust,
-                onFullScreen: _toggleFullScreen,
-                onMiniWindow: playerDesktopWindowing() ? _toggleMiniWindow : null,
-                onScreenshot: _screenshot,
-                fullScreen: _fullScreen,
-                miniWindow: _miniWindow,
-                casting: _castDevice != null,
-                onCast: _cast,
-                onStopCast: _stopCast,
-                onTracks: TrackPanel.worthShowing(
-                  choices: _choices,
-                  lines: widget.lines,
-                  onLine: widget.onLine == null ? null : _switchLine,
-                )
-                    ? _toggleTrackPanel
-                    : null,
               ),
             ),
           if (_panel == _PlayerPanel.episodes)
@@ -2489,6 +2490,19 @@ class _PlayerPageState extends State<PlayerPage> {
                 currentIndex: widget.episodeIndex ?? -1,
                 onPick: _pickEpisode,
                 settings: StoreScope.of(context).settings,
+                initialTracksExpanded: _expandTracksOnOpen,
+                // 线路 / 画质 / 声音和剧集放在同一个抽屉里：它们都属于
+                // 「这一集从哪儿播」。没有可切的内容时不摆这一块。
+                tracks: _tracksAvailable
+                    ? TrackSections(
+                        choices: _choices,
+                        lines: widget.lines,
+                        lineIndex: widget.lineIndex,
+                        onLine: widget.onLine == null ? null : _switchLine,
+                        onVideo: (t) => _setVideo(t.id),
+                        onAudio: (t) => _setAudio(t.id),
+                      )
+                    : null,
               ),
             ),
           PlayerBar(
@@ -2517,23 +2531,14 @@ class _PlayerPageState extends State<PlayerPage> {
             danmakuOn: _danmakuOn,
             danmakuAsking: _danmakuLoading,
             iconMode: widget.buttonsIcon,
+            layout: widget.buttonLayout,
             volume: _volume,
             onVolumeChanged: (value) => _player.setVolume(value),
             onMiniWindow: playerDesktopWindowing() ? _toggleMiniWindow : null,
             onFullScreen: _toggleFullScreen,
+            onScreenshot: _screenshot,
             miniWindow: _miniWindow,
             fullScreen: _fullScreen,
-            // 原版底栏没有「轨道」这一项：一条流的常见情况下这里没得换，
-            // 按钮就不出现。真的有多条线路/画质/音轨时才补一个。
-            onTracks:
-                TrackPanel.worthShowing(
-                  choices: _choices,
-                  lines: widget.lines,
-                  onLine: widget.onLine == null ? null : _switchLine,
-                )
-                ? _toggleTrackPanel
-                : null,
-            tracksOpen: _panel == _PlayerPanel.tracks,
             onAspect: _toggleAspectPanel,
             aspectOpen: _panel == _PlayerPanel.aspect,
             onPicture: _togglePicturePanel,
@@ -2543,8 +2548,10 @@ class _PlayerPageState extends State<PlayerPage> {
             onEpisodes: _toggleEpisodePanel,
             episodesOpen: _panel == _PlayerPanel.episodes,
             episodeCount: widget.episodes.length,
+            hasTracks: _tracksAvailable,
             onSkipPanel: _toggleSkipPanel,
-            onCast: _cast,
+            // 投屏中再点一次底栏投屏键即退出投屏（画面面板里的那行已移除）。
+            onCast: _castDevice != null ? _stopCast : _cast,
             casting: _castDevice != null,
             onBack10: _duration > Duration.zero
                 ? () => _nudge(const Duration(seconds: -10))
@@ -2577,8 +2584,10 @@ class _PlayerPageState extends State<PlayerPage> {
 /// `MPV`(播放内核) / 闪电(硬解开关) / |<(把当前点设为片头结束) /
 /// 紫色 >>(自动跳过片头片尾设置) / >|(把当前剩余设为片尾长度) / 评论抽屉。
 /// 竖屏只保留紫色的自动跳过入口；其余在设置页或详情页有对应入口。
-class _TopBar extends StatelessWidget {
-  const _TopBar({
+/// 操作按钮跟随「播放页按钮样式」：图标模式下是图标，文字模式下是短标签。
+class PlayerTopBar extends StatelessWidget {
+  const PlayerTopBar({
+    super.key,
     required this.title,
     required this.onClose,
     required this.visible,
@@ -2595,6 +2604,8 @@ class _TopBar extends StatelessWidget {
     this.onDragWindow,
     this.onToggleFullScreen,
     this.subtitle,
+    this.iconMode = true,
+    this.layout = PlayerButtonLayout.defaults,
   });
 
   final String title;
@@ -2612,11 +2623,113 @@ class _TopBar extends StatelessWidget {
   final bool maximized;
   final bool windowing;
 
+  /// 「播放页按钮样式」：false 时顶栏操作按钮显示文字，true 时显示图标。
+  final bool iconMode;
+
+  /// 播放页按钮布局：顶栏按钮的顺序与显隐（`layout.top`）。
+  final PlayerButtonLayout layout;
+
   /// 桌面端拖动标题区移动无边框窗口；手机端为 null，标题不拦截手势。
   final VoidCallback? onDragWindow;
 
   /// 双击标题区切全屏 / 还原小窗，全平台对称（移动端走系统栏+转向）。
   final VoidCallback? onToggleFullScreen;
+
+  /// 顶栏操作按钮按「播放页按钮布局」渲染：顺序与显隐都来自 `layout.top`。
+  /// 竖屏沿用原有收敛规则，只保留「跳过片头片尾」；其余项在设置页或详情页
+  /// 仍有入口，不为竖屏硬塞一排按钮。
+  List<Widget> _actionButtons(bool phone, double iconGap, double actionLead) {
+    final widgets = <Widget>[];
+    var lastId = '';
+    for (final id in layout.top) {
+      if (phone && id != 'skip') continue;
+      Widget? button;
+      switch (id) {
+        case 'kernel':
+          button = ClickGestureDetector(
+            key: const ValueKey('player-kernel'),
+            behavior: HitTestBehavior.opaque,
+            onTap: onKernel,
+            child: const Text(
+              'MPV',
+              style: TextStyle(
+                fontSize: LcbType.caption,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+                shadows: [
+                  Shadow(color: Color(0x99000000), blurRadius: 4),
+                ],
+              ),
+            ),
+          );
+        case 'decoder':
+          button = _TopIcon(
+            key: const ValueKey('player-hardware'),
+            icon: hardware ? Icons.bolt : Icons.offline_bolt,
+            label: hardware ? '硬解' : '软解',
+            tooltip: hardware ? '硬解已开，点击关闭' : '硬解已关，点击开启',
+            iconMode: iconMode,
+            onTap: onToggleHardware,
+          );
+        case 'intro':
+          button = _TopIcon(
+            key: const ValueKey('player-intro'),
+            icon: Icons.skip_previous,
+            label: '片头',
+            tooltip: '片头：把当前点设为片头结束',
+            iconMode: iconMode,
+            onTap: onIntro,
+          );
+        case 'skip':
+          button = _TopIcon(
+            key: const ValueKey('player-skip'),
+            icon: Icons.fast_forward,
+            label: '跳过片头片尾',
+            tooltip: '自动跳过片头片尾',
+            color: const Color(0xFFC8B6FF),
+            iconMode: iconMode,
+            onTap: onSkipSettings,
+          );
+        case 'outro':
+          button = _TopIcon(
+            key: const ValueKey('player-outro'),
+            icon: Icons.skip_next,
+            label: '片尾',
+            tooltip: '片尾：把当前剩余设为片尾长度',
+            iconMode: iconMode,
+            onTap: onOutro,
+          );
+        case 'comments':
+          button = _TopIcon(
+            key: const ValueKey('player-comments'),
+            icon: Icons.chat_bubble,
+            label: '评论',
+            tooltip: '评论',
+            iconMode: iconMode,
+            onTap: onComments,
+          );
+        case 'diagnose':
+          button = _TopIcon(
+            key: const ValueKey('player-diagnose'),
+            icon: Icons.medical_information,
+            label: 'AI 诊断',
+            tooltip: 'AI 播放诊断',
+            iconMode: iconMode,
+            onTap: onDiagnose,
+          );
+        default:
+          button = null;
+      }
+      if (button == null) continue;
+      final gap = widgets.isEmpty
+          ? 0.0
+          : (lastId == 'kernel' ? actionLead : iconGap);
+      if (gap > 0) widgets.add(SizedBox(width: gap));
+      widgets.add(button);
+      lastId = id;
+    }
+    return widgets;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2633,6 +2746,7 @@ class _TopBar extends StatelessWidget {
     final iconGap = phone ? 6.0 : 10.0;
     final actionLead = phone ? 8.0 : 14.0;
     final trailingPad = phone ? 8.0 : 12.0;
+    final actions = _actionButtons(phone, iconGap, actionLead);
     return AnimatedOpacity(
       opacity: visible ? 1 : 0,
       duration: const Duration(milliseconds: 180),
@@ -2699,66 +2813,9 @@ class _TopBar extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // 竖屏只留最常用的「自动跳过片头片尾」。内核/硬解在设置页
-                    // 的「播放内核」「默认解码」里仍可改；批注在详情页有入口。
-                    if (!phone) ...[
-                      ClickGestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: onKernel,
-                        child: const Text(
-                          'MPV',
-                          style: TextStyle(
-                            fontSize: LcbType.caption,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                            shadows: [
-                              Shadow(color: Color(0x99000000), blurRadius: 4),
-                            ],
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: actionLead),
-                      _TopIcon(
-                        icon: hardware ? Icons.bolt : Icons.offline_bolt,
-                        tooltip: hardware ? '硬解已开，点击关闭' : '硬解已关，点击开启',
-                        onTap: onToggleHardware,
-                      ),
-                      SizedBox(width: iconGap),
-                      _TopIcon(
-                        icon: Icons.skip_previous,
-                        tooltip: '片头：把当前点设为片头结束',
-                        onTap: onIntro,
-                      ),
-                      SizedBox(width: iconGap),
-                    ],
-                    _TopIcon(
-                      icon: Icons.fast_forward,
-                      tooltip: '自动跳过片头片尾',
-                      color: const Color(0xFFC8B6FF),
-                      onTap: onSkipSettings,
-                    ),
-                    if (!phone) ...[
-                      SizedBox(width: iconGap),
-                      _TopIcon(
-                        icon: Icons.skip_next,
-                        tooltip: '片尾：把当前剩余设为片尾长度',
-                        onTap: onOutro,
-                      ),
-                      SizedBox(width: iconGap),
-                      _TopIcon(
-                        icon: Icons.chat_bubble,
-                        tooltip: '评论',
-                        onTap: onComments,
-                      ),
-                      SizedBox(width: iconGap),
-                      _TopIcon(
-                        icon: Icons.medical_information,
-                        tooltip: 'AI 播放诊断',
-                        onTap: onDiagnose,
-                      ),
-                    ],
+                    ...actions,
                     if (windowing) ...[
-                      SizedBox(width: actionLead),
+                      if (actions.isNotEmpty) SizedBox(width: actionLead),
                       _SmallWinButton(
                         icon: Icons.remove,
                         tooltip: '最小化',
@@ -2795,16 +2852,21 @@ class _TopBar extends StatelessWidget {
 
 class _TopIcon extends StatefulWidget {
   const _TopIcon({
+    super.key,
     required this.icon,
+    required this.label,
     required this.tooltip,
     required this.onTap,
     this.color = Colors.white,
+    this.iconMode = true,
   });
 
   final IconData icon;
+  final String label;
   final String tooltip;
   final VoidCallback onTap;
   final Color color;
+  final bool iconMode;
 
   @override
   State<_TopIcon> createState() => _TopIconState();
@@ -2815,6 +2877,7 @@ class _TopIconState extends State<_TopIcon> {
 
   @override
   Widget build(BuildContext context) {
+    final fg = _hover ? Colors.white : widget.color;
     return Tooltip(
       message: widget.tooltip,
       child: MouseRegion(
@@ -2825,18 +2888,29 @@ class _TopIconState extends State<_TopIcon> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           child: Container(
-            width: 24,
             height: 28,
+            constraints: BoxConstraints(minWidth: widget.iconMode ? 24 : 28),
+            padding: EdgeInsets.symmetric(horizontal: widget.iconMode ? 0 : 6),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: _hover ? const Color(0x33FFFFFF) : Colors.transparent,
               borderRadius: BorderRadius.circular(LcbRadius.chip),
             ),
-            child: Icon(
-              widget.icon,
-              size: 17,
-              color: _hover ? Colors.white : widget.color,
-            ),
+            child: widget.iconMode
+                ? Icon(widget.icon, size: 17, color: fg)
+                : Text(
+                    widget.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: LcbType.caption,
+                      fontWeight: FontWeight.w600,
+                      color: fg,
+                      shadows: const [
+                        Shadow(color: Color(0x99000000), blurRadius: 4),
+                      ],
+                    ),
+                  ),
           ),
         ),
       ),

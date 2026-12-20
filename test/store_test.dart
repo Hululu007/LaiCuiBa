@@ -1427,7 +1427,7 @@ void main() {
       final rule = store.skipRuleFor('三体');
       expect(rule.intro, const Duration(seconds: 90));
       expect(rule.outro, const Duration(seconds: 60));
-      expect(store.skipOverrideCount, 0);
+      expect(store.settings.skipOverrides, isEmpty);
     });
 
     test('只改片头的那部剧，片尾还是全局的', () async {
@@ -1438,7 +1438,7 @@ void main() {
       expect(store.skipRuleFor('三体').outro, const Duration(seconds: 60));
       // 别的剧不受影响。
       expect(store.skipRuleFor('狂飙').intro, const Duration(seconds: 90));
-      expect(store.skipOverrideCount, 1);
+      expect(store.settings.skipOverrides, hasLength(1));
     });
 
     test('单独设置能跨重启留住', () async {
@@ -1466,7 +1466,7 @@ void main() {
 
       expect(store.skipRuleFor('三体'), SkipRule.none);
       // 关掉不等于删掉：再打开还是原来那组。
-      expect(store.skipOverrideCount, 1);
+      expect(store.settings.skipOverrides, hasLength(1));
       await store.updateSettings(store.settings.copyWith(skipIntroOutro: true));
       expect(store.skipRuleFor('三体').intro, const Duration(seconds: 15));
     });
@@ -1475,22 +1475,19 @@ void main() {
       final store = await fresh();
       await store.setSkipOverride('三体', const SkipOverride(introMs: 15000));
       await store.setSkipOverride('狂飙', const SkipOverride(outroMs: 30000));
-      expect(store.skipOverrideCount, 2);
+      expect(store.settings.skipOverrides, hasLength(2));
 
       await store.setSkipOverride('三体', SkipOverride.none);
-      expect(store.skipOverrideCount, 1);
+      expect(store.settings.skipOverrides, hasLength(1));
       expect(store.skipRuleFor('三体').intro, const Duration(seconds: 90));
-
-      await store.clearSkipOverrides();
-      expect(store.skipOverrideCount, 0);
-      expect(store.skipRuleFor('狂飙').outro, const Duration(seconds: 60));
+      expect(store.skipRuleFor('狂飙').outro, const Duration(seconds: 30));
     });
 
     test('作品名前后的空格不算另一部剧', () async {
       final store = await fresh();
       await store.setSkipOverride(' 三体 ', const SkipOverride(introMs: 15000));
       expect(store.skipOverrideFor('三体').introMs, 15000);
-      expect(store.skipOverrideCount, 1);
+      expect(store.settings.skipOverrides, hasLength(1));
     });
   });
 

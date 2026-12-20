@@ -2,9 +2,11 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:lai_cui_ba/core/theme.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/ui/pages/search_page.dart';
 
 /// 1.1.9 取证的像素基线（1360×859 客户区实测，弹框是固定像素、不随窗口缩放）：
 /// 卡片 558×561；pill 与资源行左距 16；标题旁搜索圆钮 32；资源行高 68、图标方块 36。
@@ -36,6 +38,28 @@ void main() {
     expect(sheet.height, 561);
     expect(find.text('搜索哪些资源'), findsOneWidget);
     expect(find.text('取消全部'), findsOneWidget);
+  });
+
+  testWidgets('搜索页选源悬浮按钮与首页分类按钮共用主题色镂空样式', (tester) async {
+    await openSheet(tester);
+    final fab = find.byKey(const ValueKey('search-sources-fab'));
+    final decoration =
+        tester.widget<Container>(fab).decoration! as BoxDecoration;
+    expect(decoration.shape, BoxShape.circle);
+    expect(decoration.color!.a, lessThanOrEqualTo(0.10));
+    expect(decoration.color, isNot(LcbColors.card));
+    expect(decoration.border!.top.color, LcbColors.primary);
+    expect(decoration.border!.top.width, 1.8);
+    final icon = tester.widget<Icon>(
+      find.descendant(of: fab, matching: find.byType(Icon)),
+    );
+    expect(icon.color, LcbColors.primary);
+    // 锚在搜索页右下角：距右、距底均为 24。
+    final page = tester.getRect(find.byType(SearchPage));
+    final rect = tester.getRect(fab);
+    expect(rect.width, 48);
+    expect(page.right - rect.right, 24.0);
+    expect(page.bottom - rect.bottom, 24.0);
   });
 
   testWidgets('资源行高 68、图标方块 36，对齐 1.1.9', (tester) async {

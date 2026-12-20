@@ -2,6 +2,7 @@
 
 #include <dwmapi.h>
 #include <flutter_windows.h>
+#include <imm.h>
 
 #include "resource.h"
 
@@ -51,6 +52,40 @@ void EnableFullDpiSupportIfAvailable(HWND hwnd) {
     enable_non_client_dpi_scaling(hwnd);
   }
   FreeLibrary(user32_module);
+}
+
+// Rebuilds the default IMM32 input context of |hwnd| after the window regains
+// focus from another application. Windows can keep reusing a stale input
+// context for the focused Flutter view, which stops IME composition messages
+// and turns Chinese input into plain keyboard input until the context is reset.
+// See https://github.com/flutter/flutter/issues/190042.
+void ResetInputContext(HWND hwnd) {
+  if (hwnd == nullptr || !IsWindow(hwnd)) {
+    return;
+  }
+  HIMC context = ImmGetContext(hwnd);
+  if (context == nullptr) {
+    return;
+  }
+  // Never interrupt a composition that is still in progress.
+  const bool composing =
+      ImmGetCompositionString(context, GCS_COMPSTR, nullptr, 0) > 0;
+  const bool open = composing ? false : ImmGetOpenStatus(context) != FALSE;
+  ImmReleaseContext(hwnd, context);
+  if (composing) {
+    return;
+  }
+
+  // Detach the stale association first, then attach the default one.
+  ImmAssociateContext(hwnd, nullptr);
+  ImmAssociateContextEx(hwnd, nullptr, IACE_DEFAULT);
+  if (open) {
+    HIMC restored = ImmGetContext(hwnd);
+    if (restored != nullptr) {
+      ImmSetOpenStatus(restored, TRUE);
+      ImmReleaseContext(hwnd, restored);
+    }
+  }
 }
 
 }  // namespace
@@ -208,9 +243,18 @@ Win32Window::MessageHandler(HWND hwnd,
     }
 
     case WM_ACTIVATE:
+      if (LOWORD(wparam) == WA_INACTIVE) {
+        // Focus left this application; the IME context may go stale.
+        needs_ime_context_reset_ = child_content_ != nullptr;
+        return 0;
+      }
       if (child_content_ != nullptr) {
         SetFocus(child_content_);
+        if (needs_ime_context_reset_) {
+          ResetInputContext(child_content_);
+        }
       }
+      needs_ime_context_reset_ = false;
       return 0;
 
     case WM_DWMCOLORIZATIONCOLORCHANGED:

@@ -1,3 +1,4 @@
+import 'dart:async' show Timer;
 import 'dart:io' show Directory, Platform, Process;
 
 import 'package:file_selector/file_selector.dart'
@@ -23,7 +24,8 @@ import '../../core/nav.dart'
 import '../../core/platform_info.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
-import '../../models/models.dart' show AppSettings, MediaItem, SourceInfo;
+import '../../models/models.dart'
+    show AppSettings, MediaItem, PlayerButtonLayout, SourceInfo;
 import '../../services/ai/subtitle_translate.dart' show AiTranslationConfig;
 import '../../services/app_icons.dart' show loadAppIconPackName, loadAppIcons;
 import '../../services/app_update.dart' show AppUpdateChecker;
@@ -64,6 +66,7 @@ import '../widgets/danmaku_source_dialogs.dart'
         showDanmakuPluginDialog,
         showLogVarSourceDialog;
 import '../widgets/input_dialog.dart' show showLcbInputDialog;
+import '../widgets/input_number_dialog.dart' show showLcbNumberInputDialog;
 import '../widgets/key_capture_dialog.dart' show showLcbKeyCaptureDialog;
 import '../widgets/media_badges.dart'
     show BadgePng, MediaBadgeLocation, MediaBadgeRow;
@@ -835,7 +838,7 @@ class _SettingsPageState extends State<SettingsPage> {
       case '内核设置':
         return _kernelRows(store);
       case '播放页按钮布局':
-        return _playerButtonLayoutRows();
+        return _playerButtonLayoutRows(store);
       case '硬解兼容模式':
         return _codecCompatRows(store);
       case '字幕':
@@ -1296,73 +1299,25 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
     ];
   }
 
-  /// 1.1.9「播放页按钮布局」是子页：顶上一排 / 底下一排 / 不显示三段，
-  /// 每行右侧是拖拽把手，没有进入下一级的箭头。按钮尚未接入播放页排布，
-  /// 这里只对齐形态与文案；点击行给诚实提示，绝不假装已经能拖动生效。
-  List<Widget> _playerButtonLayoutRows() {
-    _Row row(String title, IconData icon, Color color) => _Row(
-          key: Key('lcb_player_button_$title'),
-          icon: icon,
-          color: color,
-          title: title,
-          trailingIcon: Icons.menu,
-          onTap: () => _toast('播放页按钮布局尚未接入'),
-        );
-
-    return [
-      const _GroupLabel('顶上一排'),
-      const _Note('横屏在标题右边；竖屏在标题下面另起一行', topGap: 0),
-      _Group(
-        rows: [
-          row('内核', CupertinoIcons.globe, LcbColors.sysPurple),
-          row('硬解 / 软解', Icons.bolt, LcbColors.sysIndigo),
-          row('片头', Icons.first_page, LcbColors.sysBlue),
-          row('跳过片头片尾', Icons.fast_forward, LcbColors.sysIndigo),
-          row('片尾', Icons.last_page, LcbColors.sysBlue),
-          row('小窗', CupertinoIcons.rectangle_on_rectangle, LcbColors.sysTeal),
-          if (!lcbIsMobilePlatform)
-            row('全屏（电脑版）', Icons.fullscreen, LcbColors.sysBlue),
-          row('评论', Icons.chat_bubble, LcbColors.sysPurple),
-        ],
-      ),
-      const SizedBox(height: 20),
-      const _GroupLabel('底下一排'),
-      const _Note('进度条下面；竖屏放不下会自动换行', topGap: 0),
-      _Group(
-        rows: [
-          row('倍速', Icons.speed, LcbColors.sysIndigo),
-          row('画质', Icons.high_quality, LcbColors.sysPurple),
-          row('字幕', Icons.closed_caption, LcbColors.sysIndigo),
-          row('音轨', Icons.graphic_eq, LcbColors.sysBlue),
-          row('视轨', Icons.video_file, LcbColors.sysBlue),
-          row('弹幕', Icons.subtitles_outlined, LcbColors.sysPurple),
-          row('比例', Icons.aspect_ratio, LcbColors.sysTeal),
-          row('画面', Icons.tune, LcbColors.sysIndigo),
-          row('信息', Icons.info_outline, LcbColors.sysBlue),
-          row('投屏', Icons.cast, LcbColors.sysIndigo),
-          if (!lcbIsMobilePlatform)
-            row('AirPlay（iOS）', Icons.airplay, LcbColors.sysTeal),
-          row('选集', Icons.list_alt, LcbColors.sysPurple),
-        ],
-      ),
-      const SizedBox(height: 20),
-      const _GroupLabel('不显示'),
-      const _Note('拖到这里的按钮不出现在播放页', topGap: 0),
-      // 原版这里是空的放置区；拖拽尚未接入，保留同款空卡片，不放假按钮。
-      const _Card(child: SizedBox(height: 48)),
-    ];
+  /// 1.1.9「播放页按钮布局」子页：顶上一排 / 底下一排 / 不显示三段。
+  /// 拖动右侧把手排序、拖进「不显示」隐藏，改动写回设置并直接作用到播放页。
+  List<Widget> _playerButtonLayoutRows(AppStore store) {
+    return [_PlayerButtonLayoutEditor(store: store)];
   }
 
-  /// 标题右侧「恢复默认」走原版确认弹框。按钮排布尚未接入，确认后只给
-  /// 诚实提示，不写入任何设置——不能让用户以为布局已经复位。
+  /// 标题右侧「恢复默认」走原版确认弹框；确认后把布局写回默认并持久化。
   Future<void> _confirmResetPlayerButtonLayout() async {
+    final store = StoreScope.of(context);
     final confirmed = await showLcbConfirmDialog(
       context: context,
       title: '恢复默认布局？',
       confirmLabel: '恢复默认',
       danger: false,
     );
-    if (confirmed == true && mounted) _toast('播放页按钮布局尚未接入');
+    if (confirmed == true && mounted) {
+      await store.resetPlayerButtonLayout();
+      if (mounted) _toast('已恢复默认布局');
+    }
   }
 
   Future<void> _pickMpvBufferMB(AppStore store) async {
@@ -2164,7 +2119,7 @@ padding: const EdgeInsets.only(top: 168),
               icon: Icons.blur_on,
               color: LcbColors.sysTeal,
               title: '液态玻璃',
-              subtitle: '关闭后底栏与悬浮按钮使用纯色',
+              subtitle: '播放页底栏、浮层与悬浮按钮使用背景模糊',
               toggle: true,
               toggleValue: store.settings.liquidGlass,
               onToggle: (v) =>
@@ -2921,6 +2876,50 @@ padding: const EdgeInsets.only(top: 168),
     await store.updateSettings(store.settings.copyWith(gesturePosition: picked));
   }
 
+  /// 跳过片头的总开关说明：时长没设时，开关打开也不会跳。
+  String _skipRuleHint(AppStore store) {
+    if (!store.settings.skipIntroOutro) return '已关闭';
+    final intro = store.settings.introSkipMs;
+    final outro = store.settings.outroSkipMs;
+    if (intro <= 0 && outro <= 0) return '开关已开，但还没设时长，暂时不会跳';
+    return '按下面设置的秒数自动跳过';
+  }
+
+  String _skipLabel(int ms) => ms <= 0 ? '未设置' : '${ms ~/ 1000} 秒';
+
+  /// 设置片头/片尾时长。0 表示清除，和播放页「本剧设置」的语义一致。
+  /// 总开关关闭时时长不可设置，打开对应弹框的入口也一并禁用。
+  Future<void> _editSkip(AppStore store, {required bool intro}) async {
+    if (!store.settings.skipIntroOutro) return;
+    final currentMs = intro
+        ? store.settings.introSkipMs
+        : store.settings.outroSkipMs;
+    // 与原弹框一致：留空/填 0 表示不跳，超过十五分钟按误触钳到 900 秒。
+    final seconds = await showLcbNumberInputDialog(
+      context: context,
+      title: intro ? '片头时长' : '片尾时长',
+      hint: intro ? '每集开头跳过多少秒' : '离结尾多少秒算看完',
+      initialValue: currentMs > 0 ? currentMs ~/ 1000 : null,
+      min: 0,
+      max: 900,
+      maxLength: 3,
+      suffix: '秒',
+      presets: const [30, 60, 90, 120, 180, 240],
+      showClear: true,
+      note: '留空或填 0 表示不跳；最长 900 秒。超过片长四成的设置不会生效，'
+          '以免把正片当成片头跳掉。',
+    );
+    if (seconds == null) return;
+    await store.updateSettings(
+      intro
+          ? store.settings.copyWith(introSkipMs: seconds * 1000)
+          : store.settings.copyWith(outroSkipMs: seconds * 1000),
+    );
+    if (!mounted) return;
+    final what = intro ? '片头' : '片尾';
+    _toast(seconds == 0 ? '已清除$what时长' : '$what已设为 $seconds 秒');
+  }
+
   /// 「上下滑动换集」：打开时按用户上次对双指的上次偏好联动（默认打开）；
   /// 关闭时联动关闭双指，双指行随之禁用，但保留用户偏好，下次打开时沿用。
   void _toggleVerticalEpisodeSwitch(AppStore store, bool value) {
@@ -3233,11 +3232,57 @@ padding: const EdgeInsets.only(top: 168),
           ),
         ],
         const SizedBox(height: 23),
-        // 1.1.9 没有「更多」分组：下面两项都是我们自己的真功能（超越项），
-        // 只做汇总入口，不冒充原版项。
+        // 1.1.9 没有「更多」分组：下面都是我们自己的真功能（超越项），
+        // 只做汇总入口，不冒充原版项。跳过片头片尾曾误删，现恢复到这里。
         const _GroupLabel('更多'),
         _Group(
           rows: [
+            _Row(
+              key: const Key('lcb_row_skip_intro_outro'),
+              icon: CupertinoIcons.arrow_right_arrow_left,
+              color: LcbColors.sysBlue,
+              title: '跳过片头片尾',
+              subtitle: _skipRuleHint(store),
+              toggle: true,
+              toggleValue: store.settings.skipIntroOutro,
+              onToggle: (v) => store.updateSettings(
+                store.settings.copyWith(skipIntroOutro: v),
+              ),
+            ),
+            _Row(
+              key: const Key('lcb_row_skip_intro'),
+              icon: CupertinoIcons.timer,
+              color: LcbColors.sysTeal,
+              title: '片头时长',
+              subtitle: store.settings.skipIntroOutro
+                  ? '每集开头自动跳过这么长'
+                  : '需先开启「跳过片头片尾」',
+              value: store.settings.skipIntroOutro
+                  ? _skipLabel(store.settings.introSkipMs)
+                  : '未启用',
+              enabled: store.settings.skipIntroOutro,
+              onTap: store.settings.skipIntroOutro
+                  ? () => _editSkip(store, intro: true)
+                  : null,
+            ),
+            _Row(
+              key: const Key('lcb_row_skip_outro'),
+              icon: CupertinoIcons.time_solid,
+              color: LcbColors.sysTeal,
+              title: '片尾时长',
+              subtitle: store.settings.skipIntroOutro
+                  ? '离结尾这么近就算看完，接着下一集'
+                  : '需先开启「跳过片头片尾」',
+              value: store.settings.skipIntroOutro
+                  ? _skipLabel(store.settings.outroSkipMs)
+                  : '未启用',
+              enabled: store.settings.skipIntroOutro,
+              onTap: store.settings.skipIntroOutro
+                  ? () => _editSkip(store, intro: false)
+                  : null,
+            ),
+            // 「本剧单独设置」只提供批量清除，不展示具体剧目，已从设置页隐藏；
+            // 播放页的单剧覆盖面板与总开关禁止覆盖的逻辑保持不变。
             _Row(
               icon: CupertinoIcons.textformat,
               color: LcbColors.sysTeal,
@@ -4182,6 +4227,555 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
   }
 }
 
+/// 播放页按钮在设置页里的展示形态；ID 与 PlayerButtonLayout 一一对应。
+typedef _PlayerButtonVisual = ({String label, IconData icon, Color color});
+
+_PlayerButtonVisual _playerButtonVisual(String id) {
+  switch (id) {
+    case 'kernel':
+      return (
+        label: '内核',
+        icon: CupertinoIcons.globe,
+        color: LcbColors.sysPurple,
+      );
+    case 'decoder':
+      return (
+        label: '硬解 / 软解',
+        icon: Icons.bolt,
+        color: LcbColors.sysIndigo,
+      );
+    case 'intro':
+      return (
+        label: '片头',
+        icon: Icons.first_page,
+        color: LcbColors.sysBlue,
+      );
+    case 'skip':
+      return (
+        label: '跳过片头片尾',
+        icon: Icons.fast_forward,
+        color: LcbColors.sysIndigo,
+      );
+    case 'outro':
+      return (
+        label: '片尾',
+        icon: Icons.last_page,
+        color: LcbColors.sysBlue,
+      );
+    case 'comments':
+      return (
+        label: '评论',
+        icon: Icons.chat_bubble,
+        color: LcbColors.sysPurple,
+      );
+    case 'diagnose':
+      return (
+        label: 'AI 诊断',
+        icon: Icons.medical_information,
+        color: LcbColors.sysTeal,
+      );
+    case 'rate':
+      return (
+        label: '倍速',
+        icon: Icons.speed,
+        color: LcbColors.sysIndigo,
+      );
+    case 'subtitle':
+      return (
+        label: '字幕',
+        icon: Icons.closed_caption,
+        color: LcbColors.sysIndigo,
+      );
+    case 'aspect':
+      return (
+        label: '比例',
+        icon: Icons.aspect_ratio,
+        color: LcbColors.sysTeal,
+      );
+    case 'picture':
+      return (
+        label: '画面',
+        icon: Icons.tune,
+        color: LcbColors.sysIndigo,
+      );
+    case 'info':
+      return (
+        label: '信息',
+        icon: Icons.info_outline,
+        color: LcbColors.sysBlue,
+      );
+    case 'cast':
+      return (
+        label: '投屏',
+        icon: Icons.cast,
+        color: LcbColors.sysIndigo,
+      );
+    case 'episodes':
+      return (
+        label: '选集',
+        icon: Icons.list_alt,
+        color: LcbColors.sysPurple,
+      );
+    case 'mini':
+      return (
+        label: '画中画',
+        icon: Icons.picture_in_picture_alt,
+        color: LcbColors.sysTeal,
+      );
+    case 'shot':
+      return (
+        label: '截图',
+        icon: Icons.photo_camera,
+        color: LcbColors.sysTeal,
+      );
+    case 'volume':
+      return (
+        label: '音量',
+        icon: Icons.volume_up,
+        color: LcbColors.sysIndigo,
+      );
+    case 'fullscreen':
+      return (
+        label: '全屏',
+        icon: Icons.fullscreen,
+        color: LcbColors.sysBlue,
+      );
+    default:
+      return (label: id, icon: Icons.circle, color: LcbColors.sysGray);
+  }
+}
+
+/// 「播放页按钮布局」编辑器：三段列表共用一个拖拽状态，拖动右侧把手排序、
+/// 拖进「不显示」隐藏，隐藏项也能直接拖回它原本所属的栏位。跨栏拖动（底栏
+/// 按钮拖进顶栏）会被忽略，因为两端控件结构不同。
+class _PlayerButtonLayoutEditor extends StatefulWidget {
+  const _PlayerButtonLayoutEditor({required this.store});
+
+  final AppStore store;
+
+  @override
+  State<_PlayerButtonLayoutEditor> createState() =>
+      _PlayerButtonLayoutEditorState();
+}
+
+class _PlayerButtonLayoutEditorState extends State<_PlayerButtonLayoutEditor> {
+  final Map<String, GlobalKey> _rowKeys = <String, GlobalKey>{};
+  final Map<String, GlobalKey> _groupKeys = <String, GlobalKey>{};
+
+  String? _draggingId;
+  String? _hoverGroup;
+  String? _hoverTargetId;
+  bool _hoverAfter = false;
+  Offset _dragPosition = Offset.zero;
+  Timer? _autoScrollTimer;
+  double _autoScrollDelta = 0;
+
+  PlayerButtonLayout get _layout => widget.store.playerButtonLayout;
+
+  @override
+  void dispose() {
+    _stopAutoScroll();
+    super.dispose();
+  }
+
+  bool _canDrop(String id, String group) =>
+      group == 'hidden' || PlayerButtonLayout.barOf(id) == group;
+
+  void _startDrag(String id) {
+    _stopAutoScroll();
+    setState(() {
+      _draggingId = id;
+      _hoverGroup = null;
+      _hoverTargetId = null;
+      _hoverAfter = false;
+    });
+  }
+
+  void _onDragUpdate(Offset globalPosition) {
+    _dragPosition = globalPosition;
+    _updateHover();
+    _updateAutoScroll(globalPosition);
+  }
+
+  void _finishDrag() {
+    final id = _draggingId;
+    if (id == null) return;
+    _updateHover();
+    final hover = _currentHover;
+    _endDrag();
+    if (hover == null) return;
+    final next = _layout.move(
+      id,
+      group: hover.group,
+      targetId: hover.targetId,
+      after: hover.after,
+    );
+    if (next.sameAs(_layout)) return;
+    widget.store.updatePlayerButtonLayout(next);
+  }
+
+  void _endDrag() {
+    _stopAutoScroll();
+    if (!mounted) return;
+    setState(() {
+      _draggingId = null;
+      _hoverGroup = null;
+      _hoverTargetId = null;
+      _hoverAfter = false;
+    });
+  }
+
+  ({String group, String? targetId, bool after})? _currentHover;
+
+  void _updateHover() {
+    final id = _draggingId;
+    if (id == null) return;
+    final next = _hoverAt(_dragPosition, id);
+    if (next == null && _hoverGroup == null) return;
+    final same = next != null &&
+        _hoverGroup == next.group &&
+        _hoverTargetId == next.targetId &&
+        _hoverAfter == next.after;
+    if (same) {
+      _currentHover = next;
+      return;
+    }
+    _currentHover = next;
+    setState(() {
+      _hoverGroup = next?.group;
+      _hoverTargetId = next?.targetId;
+      _hoverAfter = next?.after ?? false;
+    });
+  }
+
+  ({String group, String? targetId, bool after})? _hoverAt(
+    Offset position,
+    String draggingId,
+  ) {
+    // 指针还压在被拖的那一行上时不给任何落点提示，避免原地误插到末尾。
+    final ownBox =
+        _rowKeys[draggingId]?.currentContext?.findRenderObject() as RenderBox?;
+    if (ownBox != null && ownBox.hasSize) {
+      final ownRect = ownBox.localToGlobal(Offset.zero) & ownBox.size;
+      if (ownRect.contains(position)) return null;
+    }
+
+    final layout = _layout;
+    for (final (group, ids) in [
+      ('top', layout.top),
+      ('bottom', layout.bottom),
+      ('hidden', layout.hidden),
+    ]) {
+      for (final id in ids) {
+        if (id == draggingId) continue;
+        final box =
+            _rowKeys[id]?.currentContext?.findRenderObject() as RenderBox?;
+        if (box == null || !box.hasSize) continue;
+        final rect = box.localToGlobal(Offset.zero) & box.size;
+        if (!rect.contains(position)) continue;
+        if (!_canDrop(draggingId, group)) return null;
+        return (group: group, targetId: id, after: position.dy >= rect.center.dy);
+      }
+    }
+
+    for (final group in ['top', 'bottom', 'hidden']) {
+      final box =
+          _groupKeys[group]?.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) continue;
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (!rect.contains(position)) continue;
+      if (!_canDrop(draggingId, group)) return null;
+      return (group: group, targetId: null, after: true);
+    }
+    return null;
+  }
+
+  void _updateAutoScroll(Offset position) {
+    final scrollable = Scrollable.maybeOf(context);
+    if (scrollable == null) {
+      _stopAutoScroll();
+      return;
+    }
+    final height = MediaQuery.sizeOf(context).height;
+    // 设置页顶部有壳层页头，可滚动区上沿大约在 120 以下；底部留出安全边。
+    final down = position.dy > height - 96;
+    final up = position.dy < 130;
+    if (!down && !up) {
+      _stopAutoScroll();
+      return;
+    }
+    _autoScrollDelta = down ? 14 : -14;
+    _autoScrollTimer ??= Timer.periodic(const Duration(milliseconds: 16), (_) {
+      if (!mounted) return;
+      final pos = scrollable.position;
+      final target = (pos.pixels + _autoScrollDelta).clamp(
+        pos.minScrollExtent,
+        pos.maxScrollExtent,
+      );
+      if (target == pos.pixels) return;
+      pos.jumpTo(target);
+      // 列表滚动了但指针没动，重新按当前位置算落点，避免拖到底部时还指在
+      // 已经滚走的旧行上。
+      _updateHover();
+    });
+  }
+
+  void _stopAutoScroll() {
+    _autoScrollTimer?.cancel();
+    _autoScrollTimer = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
+    final layout = _layout;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _GroupLabel('顶上一排'),
+        const _Note('横屏在标题右边；竖屏在标题下面另起一行', topGap: 0),
+        _buildGroup('top', layout.top, compact),
+        const SizedBox(height: 20),
+        const _GroupLabel('底下一排'),
+        const _Note('进度条下面；竖屏放不下会自动换行', topGap: 0),
+        _buildGroup('bottom', layout.bottom, compact),
+        const SizedBox(height: 20),
+        const _GroupLabel('不显示'),
+        const _Note('拖到这里的按钮不出现在播放页', topGap: 0),
+        _buildGroup('hidden', layout.hidden, compact),
+      ],
+    );
+  }
+
+  Widget _buildGroup(String group, List<String> ids, bool compact) {
+    final dragging = _draggingId;
+    final highlighted = dragging != null && _hoverGroup == group && _hoverTargetId == null;
+    final key = _groupKeys.putIfAbsent(group, () => GlobalKey());
+    final children = <Widget>[];
+    if (ids.isEmpty) {
+      children.add(const SizedBox(height: 48));
+    } else {
+      for (var i = 0; i < ids.length; i++) {
+        if (i > 0) {
+          children.add(
+            Divider(
+              height: 1,
+              thickness: 1,
+              indent: compact ? 74 : 106,
+              endIndent: 16,
+              color: LcbColors.cardDivider,
+            ),
+          );
+        }
+        final id = ids[i];
+        final highlightBefore =
+            dragging != null &&
+            _hoverGroup == group &&
+            _hoverTargetId == id &&
+            !_hoverAfter;
+        final highlightAfter =
+            dragging != null &&
+            _hoverGroup == group &&
+            _hoverTargetId == id &&
+            _hoverAfter;
+        children.add(
+          Container(
+            key: _rowKeys.putIfAbsent(id, () => GlobalKey()),
+            child: _PlayerButtonDragRow(
+              key: Key('lcb_player_button_${_playerButtonVisual(id).label}'),
+              id: id,
+              dragging: dragging == id,
+              highlightBefore: highlightBefore,
+              highlightAfter: highlightAfter,
+              onDragStarted: () => _startDrag(id),
+              onDragUpdate: _onDragUpdate,
+              onDragEnd: _finishDrag,
+            ),
+          ),
+        );
+      }
+    }
+    return KeyedSubtree(
+      key: Key('lcb_player_group_$group'),
+      child: Container(
+        key: key,
+        decoration: BoxDecoration(
+          color: LcbColors.card,
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
+        ),
+        foregroundDecoration: highlighted
+            ? BoxDecoration(
+                borderRadius: BorderRadius.circular(LcbRadius.panel),
+                border: Border.all(color: LcbColors.primary, width: 2),
+              )
+            : null,
+        child: Column(children: children),
+      ),
+    );
+  }
+}
+
+/// 布局页的一行：右侧把手是真拖拽入口，行本身只显示图标 / 文案与插入指示线。
+class _PlayerButtonDragRow extends StatelessWidget {
+  const _PlayerButtonDragRow({
+    super.key,
+    required this.id,
+    required this.dragging,
+    required this.highlightBefore,
+    required this.highlightAfter,
+    required this.onDragStarted,
+    required this.onDragUpdate,
+    required this.onDragEnd,
+  });
+
+  final String id;
+  final bool dragging;
+  final bool highlightBefore;
+  final bool highlightAfter;
+  final VoidCallback onDragStarted;
+  final ValueChanged<Offset> onDragUpdate;
+  final VoidCallback onDragEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final visual = _playerButtonVisual(id);
+    final row = _Row(
+      icon: visual.icon,
+      color: visual.color,
+      title: visual.label,
+      readOnly: true,
+      trailingWidget: _buildHandle(visual),
+    );
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Opacity(opacity: dragging ? 0.35 : 1, child: row),
+        if (highlightBefore)
+          Positioned(
+            top: 0,
+            left: 12,
+            right: 12,
+            child: IgnorePointer(child: _insertLine()),
+          ),
+        if (highlightAfter)
+          Positioned(
+            bottom: 0,
+            left: 12,
+            right: 12,
+            child: IgnorePointer(child: _insertLine()),
+          ),
+      ],
+    );
+  }
+
+  Widget _insertLine() => Container(
+    height: 2,
+    decoration: BoxDecoration(
+      color: LcbColors.primary,
+      borderRadius: BorderRadius.circular(LcbRadius.hairline),
+    ),
+  );
+
+  Widget _buildHandle(_PlayerButtonVisual visual) {
+    final handle = SizedBox(
+      width: 28,
+      height: 44,
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Icon(Icons.menu, size: 17, color: LcbColors.settingsQuiet),
+      ),
+    );
+    final feedback = _PlayerButtonDragFeedback(
+      label: visual.label,
+      icon: visual.icon,
+      color: visual.color,
+    );
+    final childWhenDragging = Opacity(opacity: 0.35, child: handle);
+    if (lcbIsMobilePlatform) {
+      return LongPressDraggable<String>(
+        data: id,
+        delay: const Duration(milliseconds: 180),
+        feedback: feedback,
+        childWhenDragging: childWhenDragging,
+        onDragStarted: onDragStarted,
+        onDragUpdate: (details) => onDragUpdate(details.globalPosition),
+        onDragEnd: (_) => onDragEnd(),
+        child: handle,
+      );
+    }
+    return MouseRegion(
+      cursor: SystemMouseCursors.grab,
+      child: Draggable<String>(
+        data: id,
+        feedback: feedback,
+        childWhenDragging: childWhenDragging,
+        onDragStarted: onDragStarted,
+        onDragUpdate: (details) => onDragUpdate(details.globalPosition),
+        onDragEnd: (_) => onDragEnd(),
+        child: handle,
+      ),
+    );
+  }
+}
+
+class _PlayerButtonDragFeedback extends StatelessWidget {
+  const _PlayerButtonDragFeedback({
+    required this.label,
+    required this.icon,
+    required this.color,
+  });
+
+  final String label;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        width: 280,
+        height: compact ? LcbMetrics.settingsRowCompactHeight : 60,
+        padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 16),
+        decoration: BoxDecoration(
+          color: LcbColors.card,
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
+          border: Border.all(
+            color: LcbColors.primary.withValues(alpha: 0.35),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.18),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            _IconDisc(icon: icon, color: color, size: compact ? 32 : 36),
+            SizedBox(width: compact ? 10 : 14),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: LcbType.section,
+                  fontWeight: FontWeight.w600,
+                  color: LcbColors.text,
+                ),
+              ),
+            ),
+            Icon(Icons.menu, size: 17, color: LcbColors.settingsQuiet),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _GroupLabel extends StatelessWidget {
   const _GroupLabel(this.text, {this.topGap = 0});
 
@@ -4273,7 +4867,6 @@ class _Row extends StatefulWidget {
     this.valueResolver,
     this.valueWidget,
     this.valueDot,
-    this.trailingIcon,
     this.trailingWidget,
     this.toggle,
     this.toggleValue,
@@ -4308,9 +4901,6 @@ class _Row extends StatefulWidget {
 
   /// 1.1.9 强调色行右侧显示的是当前色点，不是文字值。
   final Color? valueDot;
-
-  /// 1.1.9「我的界面」三行右侧是拖拽手柄而不是箭头。
-  final IconData? trailingIcon;
 
   /// 可交互的尾部控件（真拖拽手柄），与 [trailingIcon]/chevron 互斥。
   final Widget? trailingWidget;
@@ -4525,18 +5115,8 @@ class _RowState extends State<_Row> with SingleTickerProviderStateMixin {
                   padding: const EdgeInsets.only(left: 12),
                   child: _Switch(value: _isOn, enabled: widget.enabled),
                 ),
-              // 「我的界面」三行的尾部是真正可拖的手柄（ReorderableDragStartListener）。
+              // 可交互的尾部控件（真拖拽手柄），与 chevron 互斥。
               if (widget.trailingWidget != null) widget.trailingWidget!
-              // 「导航栏」入口行的手柄只是形态，排序依赖侧栏结构，本版不假拖。
-              else if (widget.trailingIcon != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: Icon(
-                    widget.trailingIcon,
-                    size: 17,
-                    color: LcbColors.settingsQuiet,
-                  ),
-                )
               // 什么都不做的行就不画箭头：箭头是在说「点我还有下一页」。
               else if (widget.toggle == null && widget.onTap != null)
                 Padding(

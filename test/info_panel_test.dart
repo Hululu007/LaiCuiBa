@@ -34,6 +34,9 @@ void main() {
       expect(find.text(spot), findsWidgets);
     }
 
+    // 底部不再附带那行说明。
+    expect(find.textContaining('不编造数据'), findsNothing);
+
     // 第一行的「左上」把分辨率之外的项写进设置。
     await tester.tap(find.text('左上').first);
     expect(saved['battery'], 'topLeft');

@@ -97,6 +97,10 @@ class Win32Window {
 
   // window handle for hosted content.
   HWND child_content_ = nullptr;
+
+  // Set when the window stopped being active, so the Flutter view's IME
+  // input context is rebuilt once it is activated again.
+  bool needs_ime_context_reset_ = false;
 };
 
 #endif  // RUNNER_WIN32_WINDOW_H_

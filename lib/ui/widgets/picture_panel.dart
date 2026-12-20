@@ -7,37 +7,19 @@ import 'remote_focusable.dart';
 
 /// 播放页底栏「画面」按钮弹出的面板：亮度 / 对比度 / 饱和度 / 色相 / 伽马。
 ///
-/// 比例已经拆到「比例」按钮下，这里只剩调节——五个量都是 mpv 属性，滑一下
-/// 改一下，窗口关掉也不会自己回去（值跟着设置存）。
+/// 比例已经拆到「比例」按钮下；全屏 / 小窗 / 投屏与底栏重复，不再摆第二份；
+/// 截图改由「播放页按钮布局」里可自定义的底栏按钮提供；线路 / 画质 / 音轨
+/// 并进了选集抽屉里（和剧集放一起）。五个调节量都是 mpv 属性，滑一下改一下，
+/// 窗口关掉也不会自己回去（值跟着设置存）。
 class PicturePanel extends StatelessWidget {
   const PicturePanel({
     super.key,
     required this.adjust,
     required this.onAdjust,
-    this.onFullScreen,
-    this.onMiniWindow,
-    this.onScreenshot,
-    this.fullScreen = false,
-    this.miniWindow = false,
-    this.casting = false,
-    this.onCast,
-    this.onStopCast,
-    this.onTracks,
   });
 
   final PictureAdjust adjust;
   final ValueChanged<PictureAdjust> onAdjust;
-  final VoidCallback? onFullScreen;
-  final VoidCallback? onMiniWindow;
-  final VoidCallback? onScreenshot;
-  final bool fullScreen;
-  final bool miniWindow;
-
-  /// 投屏状态与入口（原版底栏那一排里有「投屏」）。
-  final bool casting;
-  final VoidCallback? onCast;
-  final VoidCallback? onStopCast;
-  final VoidCallback? onTracks;
 
   @override
   Widget build(BuildContext context) {
@@ -74,47 +56,6 @@ class PicturePanel extends StatelessWidget {
           ),
           if (!adjust.isNeutral)
             _ResetRow(onTap: () => onAdjust(PictureAdjust.none)),
-          if (onTracks != null) ...[
-            const PanelGroupHeader('线路与轨道'),
-            PanelRow(
-              label: '切换线路 / 画质 / 音轨',
-              selected: false,
-              onTap: onTracks!,
-            ),
-          ],
-          const PanelGroupHeader('窗口'),
-          PanelRow(
-            label: '全屏（F）',
-            selected: fullScreen,
-            detail: fullScreen ? '退出全屏' : null,
-            onTap: onFullScreen ?? () {},
-          ),
-          // 小窗是桌面窗口能力；Android 上传 null 时不摆假按钮。
-          if (onMiniWindow case final mini?)
-            PanelRow(
-              label: '小窗播放',
-              selected: miniWindow,
-              detail: miniWindow ? '还原窗口' : null,
-              onTap: mini,
-            ),
-          PanelRow(
-            label: '截图',
-            selected: false,
-            onTap: onScreenshot ?? () {},
-          ),
-          if (casting)
-            PanelRow(
-              label: '退出投屏',
-              selected: false,
-              onTap: onStopCast ?? () {},
-            )
-          else
-            PanelRow(
-              label: '投屏',
-              selected: false,
-              onTap: onCast ?? () {},
-            ),
-          const PanelNote('0% 是原始画面；这里的亮度和屏幕亮度分开'),
         ],
       ),
     );

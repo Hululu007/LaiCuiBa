@@ -798,6 +798,17 @@ class AppStore extends ChangeNotifier {
     await updateSettings(_settings.copyWith(navOrder: order));
   }
 
+  /// 播放页顶栏 / 底栏按钮布局，写回设置并持久化。
+  PlayerButtonLayout get playerButtonLayout => _settings.playerButtonLayout;
+
+  Future<void> updatePlayerButtonLayout(PlayerButtonLayout next) async {
+    if (next.sameAs(_settings.playerButtonLayout)) return;
+    await updateSettings(_settings.copyWith(playerButtonLayout: next));
+  }
+
+  Future<void> resetPlayerButtonLayout() =>
+      updatePlayerButtonLayout(PlayerButtonLayout.defaults);
+
   /// 「导航栏」入口显隐。设置入口（id=3）按 1.1.9 说明不可隐藏，这里再
   /// 兜一层：即便 UI 传错也不写进偏好，避免把用户锁在无法回到设置的界面里。
   Future<void> setNavEntryEnabled(int id, bool enabled) async {
@@ -1158,15 +1169,6 @@ class AppStore extends ChangeNotifier {
       next[key] = override.toJson();
     }
     await updateSettings(_settings.copyWith(skipOverrides: next));
-  }
-
-  /// 有多少部作品单独设过，设置页拿它显示条数。
-  int get skipOverrideCount => _settings.skipOverrides.length;
-
-  /// 把所有本剧设置清掉，全部回到全局那一组。
-  Future<void> clearSkipOverrides() async {
-    if (_settings.skipOverrides.isEmpty) return;
-    await updateSettings(_settings.copyWith(skipOverrides: const {}));
   }
 
   bool _sameOverride(Map<String, int> raw, SkipOverride override) {
