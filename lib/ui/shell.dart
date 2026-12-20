@@ -1919,7 +1919,10 @@ class _HeaderContent extends StatelessWidget {
     // 搜索 mode owns the whole bar: an expanded field flush with the content
     // gutter, the 严格 toggle, the source picker and 取消. No title, no back.
     if (LcbSearchScope.of(context).isOpen) {
-      return _SearchHeader(onClose: onCloseSearch);
+      return _SearchHeader(
+        onClose: onCloseSearch,
+        compact: compact,
+      );
     }
 
     // 设置子页（← 外观）在原版里比其它带返回的页面更靠左：返回箭头距侧栏 36
@@ -3008,17 +3011,22 @@ class _SearchBoxState extends State<_SearchBox> {
 
 /// The header strip while 搜索 mode is open.
 ///
-/// Measured at 1920x1040: the field runs 240..1625 (48 tall, 13px corners), 12px
+/// Measured at 1920x1040: the field runs 240..1625 (13px corners), 12px
 /// to the 42x26 严格 pill, 21px to the 16px source glyph, then 取消 in the brand
-/// violet ending at 1769.
+/// violet ending at 1769. 输入框高度在原版 48 基础上略收到 44，避免在 60 高
+/// 顶栏里上下几乎贴满。两端都保持视觉尺寸与水平占位：手机端 40 高输入框、
+/// 8px 视觉间距，严格/视图/取消热区 44/40/44×40；桌面端热区只做垂直扩展
+/// （44/21/文字宽 × 40），输入框内清除圆热区 28×28，水平布局不变。
 class _SearchHeader extends StatelessWidget {
-  const _SearchHeader({required this.onClose});
+  const _SearchHeader({required this.onClose, this.compact = false});
 
   final VoidCallback onClose;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final search = LcbSearchScope.of(context);
+    final gap = compact ? 6.0 : 12.0;
     return Padding(
       // 16 = the content gutter; the trailing 8 matches the page headers.
       // The right-hand gaps are redistributed (17 + 23) rather than the field
@@ -3026,14 +3034,14 @@ class _SearchHeader extends StatelessWidget {
       padding: const EdgeInsets.only(left: 16, right: 8, top: 2),
       child: Row(
         children: [
-          Expanded(child: _SearchField(search: search)),
-          const SizedBox(width: 12),
-          _StrictPill(search: search),
-          const SizedBox(width: 12),
-          const _SearchViewToggle(),
-          const SizedBox(width: 12),
-          _CancelButton(onTap: onClose),
-          const SizedBox(width: 16),
+          Expanded(child: _SearchField(search: search, compact: compact)),
+          SizedBox(width: gap),
+          _StrictPill(search: search, compact: compact),
+          if (!compact) const SizedBox(width: 12),
+          _SearchViewToggle(compact: compact),
+          if (!compact) const SizedBox(width: 12),
+          _CancelButton(onTap: onClose, compact: compact),
+          if (!compact) const SizedBox(width: 16),
         ],
       ),
     );
@@ -3041,27 +3049,47 @@ class _SearchHeader extends StatelessWidget {
 }
 
 class _SearchField extends StatelessWidget {
-  const _SearchField({required this.search});
+  const _SearchField({required this.search, this.compact = false});
 
   final LcbSearch search;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final clearGlyph = Container(
+      width: compact ? 16 : 18,
+      height: compact ? 16 : 18,
+      decoration: const BoxDecoration(
+        color: Color(0xFFBFBFC2),
+        shape: BoxShape.circle,
+      ),
+      child: Icon(
+        CupertinoIcons.xmark,
+        size: compact ? 9 : 10,
+        color: Colors.white,
+      ),
+    );
     return Container(
-      height: 48,
-      padding: const EdgeInsets.only(left: 14, right: 6),
+      key: const ValueKey('global-search-field'),
+      height: compact ? 40 : 44,
+      padding: EdgeInsets.only(
+        left: compact ? 12 : 14,
+        right: compact ? 0 : 6,
+      ),
       decoration: BoxDecoration(
         color: LcbColors.searchFill,
-        borderRadius: BorderRadius.circular(LcbRadius.field),
+        borderRadius: BorderRadius.circular(
+          compact ? LcbRadius.control : LcbRadius.field,
+        ),
       ),
       child: Row(
         children: [
           Icon(
             CupertinoIcons.search,
-            size: 18,
+            size: compact ? 17 : 18,
             color: LcbColors.textTitle,
           ),
-          const SizedBox(width: 8),
+          SizedBox(width: compact ? 6 : 8),
           Expanded(
             child: TextField(
               controller: search.text,
@@ -3092,18 +3120,17 @@ class _SearchField extends StatelessWidget {
               cursor: SystemMouseCursors.click,
               child: RemoteGestureDetector(
                 onTap: search.clearQuery,
-                child: Container(
-                  width: 18,
-                  height: 18,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFBFBFC2),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    CupertinoIcons.xmark,
-                    size: 10,
-                    color: Colors.white,
-                  ),
+                behavior: HitTestBehavior.opaque,
+                child: SizedBox(
+                  key: const ValueKey('global-search-clear-hit'),
+                  width: 28,
+                  height: 28,
+                  child: compact
+                      ? Center(child: clearGlyph)
+                      : Align(
+                          alignment: Alignment.centerRight,
+                          child: clearGlyph,
+                        ),
                 ),
               ),
             ),
@@ -3116,34 +3143,45 @@ class _SearchField extends StatelessWidget {
 /// The 严格 toggle: grey when off, brand violet with white text when on, which
 /// turns the query from a contains-match into an exact-title match.
 class _StrictPill extends StatelessWidget {
-  const _StrictPill({required this.search});
+  const _StrictPill({required this.search, this.compact = false});
 
   final LcbSearch search;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final on = search.strict;
+    final pill = Container(
+      key: const ValueKey('global-search-strict'),
+      width: compact ? 40 : 44,
+      height: compact ? 26 : 28,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: on ? LcbColors.primaryDim : LcbColors.searchFill,
+        borderRadius: BorderRadius.circular(
+          compact ? 13 : LcbRadius.panel,
+        ),
+      ),
+      child: Text(
+        '严格',
+        style: TextStyle(
+          fontSize: LcbType.bodyLarge,
+          fontWeight: FontWeight.w600,
+          height: 1.0,
+          color: on ? Colors.white : LcbColors.text,
+        ),
+      ),
+    );
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: RemoteGestureDetector(
         onTap: search.toggleStrict,
-        child: Container(
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
+          key: const ValueKey('global-search-strict-hit'),
           width: 44,
-          height: 28,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: on ? LcbColors.primaryDim : LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(LcbRadius.panel),
-          ),
-          child: Text(
-            '严格',
-            style: TextStyle(
-              fontSize: LcbType.bodyLarge,
-              fontWeight: FontWeight.w600,
-              height: 1.0,
-              color: on ? Colors.white : LcbColors.text,
-            ),
-          ),
+          height: 40,
+          child: Center(child: pill),
         ),
       ),
     );
@@ -3155,29 +3193,36 @@ class _StrictPill extends StatelessWidget {
 /// 它和右下角的圆形悬浮按钮长得像，但职责不同：悬浮按钮打开「搜索哪些
 /// 资源」，这里只切结果视图。原版按田字时结果排成海报墙，再按一次回到列表。
 class _SearchViewToggle extends StatelessWidget {
-  const _SearchViewToggle();
+  const _SearchViewToggle({this.compact = false});
+
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final search = LcbSearchScope.of(context);
+    final size = compact ? 19.0 : 21.0;
+    // 图标跟随当前视图：宫格模式显示田字，列表模式显示列表线。
+    final icon = search.grid
+        ? Icon(
+            CupertinoIcons.square_grid_2x2,
+            size: size,
+            color: LcbColors.textTitle,
+          )
+        : Icon(
+            CupertinoIcons.rectangle_grid_1x2,
+            size: size,
+            color: LcbColors.primaryDim,
+          );
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: RemoteGestureDetector(
         onTap: search.toggleGrid,
-        child: Padding(
-          padding: const EdgeInsets.all(0),
-          // 图标跟随当前视图：宫格模式显示田字，列表模式显示列表线。
-          child: search.grid
-              ? Icon(
-                  CupertinoIcons.square_grid_2x2,
-                  size: 21,
-                  color: LcbColors.textTitle,
-                )
-              : Icon(
-                  CupertinoIcons.rectangle_grid_1x2,
-                  size: 21,
-                  color: LcbColors.primaryDim,
-                ),
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
+          key: const ValueKey('global-search-view-hit'),
+          width: compact ? 40 : size,
+          height: 40,
+          child: Center(child: icon),
         ),
       ),
     );
@@ -3185,26 +3230,31 @@ class _SearchViewToggle extends StatelessWidget {
 }
 
 class _CancelButton extends StatelessWidget {
-  const _CancelButton({required this.onTap});
+  const _CancelButton({required this.onTap, this.compact = false});
 
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final label = Text(
+      '取消',
+      style: TextStyle(
+        fontSize: LcbType.subtitle,
+        height: 1.0,
+        color: LcbColors.primaryDim,
+      ),
+    );
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: RemoteGestureDetector(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(
-            '取消',
-            style: TextStyle(
-              fontSize: LcbType.subtitle,
-              height: 1.0,
-              color: LcbColors.primaryDim,
-            ),
-          ),
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
+          key: const ValueKey('global-search-cancel-hit'),
+          width: compact ? 44 : null,
+          height: 40,
+          child: Center(child: label),
         ),
       ),
     );
