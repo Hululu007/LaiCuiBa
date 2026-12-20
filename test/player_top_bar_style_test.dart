@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:lai_cui_ba/models/player_button_layout.dart';
 import 'package:lai_cui_ba/ui/pages/player_page.dart';
 
 /// 「播放页按钮样式」（player_buttons）必须覆盖顶栏操作按钮，不能只管底栏。
@@ -34,6 +35,7 @@ PlayerTopBar _topBar({
   VoidCallback? onOutro,
   VoidCallback? onComments,
   VoidCallback? onDiagnose,
+  PlayerButtonLayout? layout,
 }) => PlayerTopBar(
   title: '示例影片',
   subtitle: '第1集 · 共30集',
@@ -50,6 +52,7 @@ PlayerTopBar _topBar({
   maximized: false,
   windowing: false,
   iconMode: iconMode,
+  layout: layout ?? PlayerButtonLayout.defaults,
 );
 
 void main() {
@@ -170,6 +173,67 @@ void main() {
     expect(find.byKey(const ValueKey('player-skip')), findsOneWidget);
     expect(find.byIcon(Icons.fast_forward), findsOneWidget);
     expect(find.text('跳过片头片尾'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('顶栏跟随按钮布局：重排顺序、隐藏按钮生效，竖屏规则仍保留', (tester) async {
+    await _wide(tester);
+    final layout = PlayerButtonLayout.normalized(
+      top: const ['comments', 'kernel', 'decoder'],
+      bottom: const [
+        'rate',
+        'subtitle',
+        'aspect',
+        'picture',
+        'info',
+        'cast',
+        'episodes',
+        'mini',
+        'fullscreen',
+      ],
+      hidden: const ['intro', 'skip', 'outro', 'diagnose'],
+    );
+    await tester.pumpWidget(
+      _wrap(_topBar(iconMode: false, layout: layout)),
+    );
+
+    double leftOf(String key) =>
+        tester.getRect(find.byKey(ValueKey(key))).left;
+    expect(leftOf('player-comments'), lessThan(leftOf('player-kernel')));
+    expect(leftOf('player-kernel'), lessThan(leftOf('player-hardware')));
+    for (final key in [
+      'player-intro',
+      'player-skip',
+      'player-outro',
+      'player-diagnose',
+    ]) {
+      expect(find.byKey(ValueKey(key)), findsNothing, reason: '$key 已隐藏');
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('手机竖屏的跳过按钮隐藏后不再硬塞其他顶栏按钮', (tester) async {
+    await _phone(tester);
+    final layout = PlayerButtonLayout.normalized(
+      top: const ['kernel', 'decoder', 'intro', 'outro', 'comments', 'diagnose'],
+      bottom: const [
+        'rate',
+        'subtitle',
+        'aspect',
+        'picture',
+        'info',
+        'cast',
+        'episodes',
+        'mini',
+        'fullscreen',
+      ],
+      hidden: const ['skip'],
+    );
+    await tester.pumpWidget(_wrap(_topBar(iconMode: true, layout: layout)));
+
+    expect(find.byKey(const ValueKey('player-skip')), findsNothing);
+    expect(find.byKey(const ValueKey('player-kernel')), findsNothing);
+    expect(find.byKey(const ValueKey('player-hardware')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

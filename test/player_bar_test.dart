@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:lai_cui_ba/models/player_button_layout.dart';
 import 'package:lai_cui_ba/ui/widgets/player_bar.dart';
 
 /// 底栏是原版对齐里最容易悄悄长东西的地方：每加一个功能都想在条上放个按钮。
@@ -42,6 +43,7 @@ PlayerBar _bar({
   double bottomInset = 0,
   Duration? position,
   Duration? duration,
+  PlayerButtonLayout? layout,
 }) => PlayerBar(
   bottomInset: bottomInset,
   playing: true,
@@ -79,6 +81,7 @@ PlayerBar _bar({
   volume: 80,
   onFullScreen: () {},
   onMiniWindow: () {},
+  layout: layout ?? PlayerButtonLayout.defaults,
 );
 
 void main() {
@@ -335,5 +338,44 @@ void main() {
     // 整条（含时间）上移的量必须正好等于导航栏高度，多一点会莫名悬空。
     expect(withoutInset.bottom - withInset.bottom, 48);
     expect(withInset.bottom, lessThan(852 - 48));
+  });
+
+  testWidgets('底栏跟随按钮布局：重排顺序并隐藏按钮，音量滑杆仍在', (tester) async {
+    await _wide(tester);
+    final layout = PlayerButtonLayout.normalized(
+      top: const [
+        'kernel',
+        'decoder',
+        'intro',
+        'skip',
+        'outro',
+        'comments',
+        'diagnose',
+      ],
+      bottom: const ['subtitle', 'rate', 'episodes', 'cast'],
+      hidden: const ['aspect', 'picture', 'info', 'mini', 'fullscreen'],
+    );
+    await tester.pumpWidget(
+      _wrap(_bar(iconMode: false, layout: layout)),
+    );
+
+    double leftOf(String key) =>
+        tester.getRect(find.byKey(ValueKey(key))).left;
+    expect(leftOf('player-subtitle'), lessThan(leftOf('player-rate')));
+    expect(leftOf('player-rate'), lessThan(leftOf('player-episodes')));
+    expect(leftOf('player-episodes'), lessThan(leftOf('player-cast')));
+    for (final key in [
+      'player-aspect',
+      'player-picture',
+      'player-info',
+      'player-mini-window',
+      'player-fullscreen',
+    ]) {
+      expect(find.byKey(ValueKey(key)), findsNothing, reason: '$key 已隐藏');
+    }
+    expect(find.text('比例'), findsNothing);
+    expect(find.text('全屏'), findsNothing);
+    // 进度条 + 音量滑杆：全屏隐藏了，音量也不会跟着消失。
+    expect(find.byType(Slider), findsNWidgets(2));
   });
 }

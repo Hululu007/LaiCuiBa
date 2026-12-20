@@ -1,5 +1,9 @@
 import 'dart:convert';
 
+import 'player_button_layout.dart';
+
+export 'player_button_layout.dart';
+
 /// String-list fields read back from a persisted cache. Source payloads are
 /// loosely typed, so coerce rather than trust the cast.
 List<String> _lcbStrings(Object? raw) => (raw as List?)
@@ -1200,6 +1204,7 @@ class AppSettings {
     this.widgetProxy = const {},
     this.tmdbApiKey = '',
     this.playerButtons = 'icon',
+    this.playerButtonLayout = PlayerButtonLayout.defaults,
     this.decoderMode = 'hardware',
     this.mpvConfig = '',
     this.mpvMaxBufferMB = 400,
@@ -1428,6 +1433,9 @@ class AppSettings {
   /// 播放底栏的操作按钮显示成文字还是图标（原版 player_buttons）。
   final String playerButtons;
 
+  /// 播放页顶栏 / 底栏按钮的排序与显隐，播放页按这份布局渲染。
+  final PlayerButtonLayout playerButtonLayout;
+
   /// mpv 的硬解 / 软解（hwdec），只作用于当前唯一可用的 mpv 内核。
   final String decoderMode;
 
@@ -1548,6 +1556,7 @@ class AppSettings {
     Map<String, dynamic>? widgetProxy,
     String? tmdbApiKey,
     String? playerButtons,
+    PlayerButtonLayout? playerButtonLayout,
     String? decoderMode,
     String? mpvConfig,
     int? mpvMaxBufferMB,
@@ -1654,6 +1663,7 @@ class AppSettings {
       widgetProxy: widgetProxy ?? this.widgetProxy,
       tmdbApiKey: tmdbApiKey ?? this.tmdbApiKey,
       playerButtons: playerButtons ?? this.playerButtons,
+      playerButtonLayout: playerButtonLayout ?? this.playerButtonLayout,
       decoderMode: decoderMode ?? this.decoderMode,
       mpvConfig: mpvConfig ?? this.mpvConfig,
       mpvMaxBufferMB: mpvMaxBufferMB ?? this.mpvMaxBufferMB,
@@ -1765,6 +1775,7 @@ class AppSettings {
     'widgetProxy': Map<String, dynamic>.from(widgetProxy),
     'tmdbApiKey': tmdbApiKey,
     'playerButtons': playerButtons,
+    'playerButtonLayout': playerButtonLayout.toJson(),
     'decoderMode': decoderMode,
     'mpvConfig': mpvConfig,
     'mpvMaxBufferMB': mpvMaxBufferMB,
@@ -1916,6 +1927,9 @@ class AppSettings {
       widgetProxy: _readStringMap(extra.remove('widgetProxy')),
       tmdbApiKey: pop('tmdbApiKey', ''),
       playerButtons: pop('playerButtons', 'icon'),
+      playerButtonLayout: PlayerButtonLayout.fromJson(
+        extra.remove('playerButtonLayout'),
+      ),
       decoderMode: pop('decoderMode', 'hardware'),
       mpvConfig: pop('mpvConfig', ''),
       mpvMaxBufferMB: pop('mpvMaxBufferMB', 400),

@@ -216,6 +216,7 @@ class PlayerPage extends StatefulWidget {
     this.onDanmakuBlockTop,
     this.onDanmakuBlockBottom,
     this.buttonsIcon = false,
+    this.buttonLayout = PlayerButtonLayout.defaults,
     this.decoderMode = 'hardware',
     this.codecKey,
     this.codecLabel,
@@ -392,6 +393,9 @@ class PlayerPage extends StatefulWidget {
 
   /// 原版 player_buttons：文字还是图标。
   final bool buttonsIcon;
+
+  /// 播放页按钮布局：顶栏 / 底栏按钮的顺序与显隐。
+  final PlayerButtonLayout buttonLayout;
 
   /// 设置页选的 mpv 解码方式：hardware / software。
   final String decoderMode;
@@ -2310,6 +2314,7 @@ class _PlayerPageState extends State<PlayerPage> {
               onClose: widget.onClose,
               visible: chromeVisible,
               iconMode: widget.buttonsIcon,
+              layout: widget.buttonLayout,
               onKernel: () => showKernelDialog(context),
               hardware: _decoderMode != 'software',
               onToggleHardware: _toggleDecoder,
@@ -2518,6 +2523,7 @@ class _PlayerPageState extends State<PlayerPage> {
             danmakuOn: _danmakuOn,
             danmakuAsking: _danmakuLoading,
             iconMode: widget.buttonsIcon,
+            layout: widget.buttonLayout,
             volume: _volume,
             onVolumeChanged: (value) => _player.setVolume(value),
             onMiniWindow: playerDesktopWindowing() ? _toggleMiniWindow : null,
@@ -2599,6 +2605,7 @@ class PlayerTopBar extends StatelessWidget {
     this.onToggleFullScreen,
     this.subtitle,
     this.iconMode = true,
+    this.layout = PlayerButtonLayout.defaults,
   });
 
   final String title;
@@ -2619,11 +2626,110 @@ class PlayerTopBar extends StatelessWidget {
   /// 「播放页按钮样式」：false 时顶栏操作按钮显示文字，true 时显示图标。
   final bool iconMode;
 
+  /// 播放页按钮布局：顶栏按钮的顺序与显隐（`layout.top`）。
+  final PlayerButtonLayout layout;
+
   /// 桌面端拖动标题区移动无边框窗口；手机端为 null，标题不拦截手势。
   final VoidCallback? onDragWindow;
 
   /// 双击标题区切全屏 / 还原小窗，全平台对称（移动端走系统栏+转向）。
   final VoidCallback? onToggleFullScreen;
+
+  /// 顶栏操作按钮按「播放页按钮布局」渲染：顺序与显隐都来自 `layout.top`。
+  /// 竖屏沿用原有收敛规则，只保留「跳过片头片尾」；其余项在设置页或详情页
+  /// 仍有入口，不为竖屏硬塞一排按钮。
+  List<Widget> _actionButtons(bool phone, double iconGap, double actionLead) {
+    final widgets = <Widget>[];
+    var lastId = '';
+    for (final id in layout.top) {
+      if (phone && id != 'skip') continue;
+      Widget? button;
+      switch (id) {
+        case 'kernel':
+          button = ClickGestureDetector(
+            key: const ValueKey('player-kernel'),
+            behavior: HitTestBehavior.opaque,
+            onTap: onKernel,
+            child: const Text(
+              'MPV',
+              style: TextStyle(
+                fontSize: LcbType.caption,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+                shadows: [
+                  Shadow(color: Color(0x99000000), blurRadius: 4),
+                ],
+              ),
+            ),
+          );
+        case 'decoder':
+          button = _TopIcon(
+            key: const ValueKey('player-hardware'),
+            icon: hardware ? Icons.bolt : Icons.offline_bolt,
+            label: hardware ? '硬解' : '软解',
+            tooltip: hardware ? '硬解已开，点击关闭' : '硬解已关，点击开启',
+            iconMode: iconMode,
+            onTap: onToggleHardware,
+          );
+        case 'intro':
+          button = _TopIcon(
+            key: const ValueKey('player-intro'),
+            icon: Icons.skip_previous,
+            label: '片头',
+            tooltip: '片头：把当前点设为片头结束',
+            iconMode: iconMode,
+            onTap: onIntro,
+          );
+        case 'skip':
+          button = _TopIcon(
+            key: const ValueKey('player-skip'),
+            icon: Icons.fast_forward,
+            label: '跳过片头片尾',
+            tooltip: '自动跳过片头片尾',
+            color: const Color(0xFFC8B6FF),
+            iconMode: iconMode,
+            onTap: onSkipSettings,
+          );
+        case 'outro':
+          button = _TopIcon(
+            key: const ValueKey('player-outro'),
+            icon: Icons.skip_next,
+            label: '片尾',
+            tooltip: '片尾：把当前剩余设为片尾长度',
+            iconMode: iconMode,
+            onTap: onOutro,
+          );
+        case 'comments':
+          button = _TopIcon(
+            key: const ValueKey('player-comments'),
+            icon: Icons.chat_bubble,
+            label: '评论',
+            tooltip: '评论',
+            iconMode: iconMode,
+            onTap: onComments,
+          );
+        case 'diagnose':
+          button = _TopIcon(
+            key: const ValueKey('player-diagnose'),
+            icon: Icons.medical_information,
+            label: 'AI 诊断',
+            tooltip: 'AI 播放诊断',
+            iconMode: iconMode,
+            onTap: onDiagnose,
+          );
+        default:
+          button = null;
+      }
+      if (button == null) continue;
+      final gap = widgets.isEmpty
+          ? 0.0
+          : (lastId == 'kernel' ? actionLead : iconGap);
+      if (gap > 0) widgets.add(SizedBox(width: gap));
+      widgets.add(button);
+      lastId = id;
+    }
+    return widgets;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2640,6 +2746,7 @@ class PlayerTopBar extends StatelessWidget {
     final iconGap = phone ? 6.0 : 10.0;
     final actionLead = phone ? 8.0 : 14.0;
     final trailingPad = phone ? 8.0 : 12.0;
+    final actions = _actionButtons(phone, iconGap, actionLead);
     return AnimatedOpacity(
       opacity: visible ? 1 : 0,
       duration: const Duration(milliseconds: 180),
@@ -2706,85 +2813,9 @@ class PlayerTopBar extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // 竖屏只留最常用的「自动跳过片头片尾」。内核/硬解在设置页
-                    // 的「播放内核」「默认解码」里仍可改；批注在详情页有入口。
-                    if (!phone) ...[
-                      ClickGestureDetector(
-                        key: const ValueKey('player-kernel'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: onKernel,
-                        child: const Text(
-                          'MPV',
-                          style: TextStyle(
-                            fontSize: LcbType.caption,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                            shadows: [
-                              Shadow(color: Color(0x99000000), blurRadius: 4),
-                            ],
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: actionLead),
-                      _TopIcon(
-                        key: const ValueKey('player-hardware'),
-                        icon: hardware ? Icons.bolt : Icons.offline_bolt,
-                        label: hardware ? '硬解' : '软解',
-                        tooltip: hardware ? '硬解已开，点击关闭' : '硬解已关，点击开启',
-                        iconMode: iconMode,
-                        onTap: onToggleHardware,
-                      ),
-                      SizedBox(width: iconGap),
-                      _TopIcon(
-                        key: const ValueKey('player-intro'),
-                        icon: Icons.skip_previous,
-                        label: '片头',
-                        tooltip: '片头：把当前点设为片头结束',
-                        iconMode: iconMode,
-                        onTap: onIntro,
-                      ),
-                      SizedBox(width: iconGap),
-                    ],
-                    _TopIcon(
-                      key: const ValueKey('player-skip'),
-                      icon: Icons.fast_forward,
-                      label: '跳过片头片尾',
-                      tooltip: '自动跳过片头片尾',
-                      color: const Color(0xFFC8B6FF),
-                      iconMode: iconMode,
-                      onTap: onSkipSettings,
-                    ),
-                    if (!phone) ...[
-                      SizedBox(width: iconGap),
-                      _TopIcon(
-                        key: const ValueKey('player-outro'),
-                        icon: Icons.skip_next,
-                        label: '片尾',
-                        tooltip: '片尾：把当前剩余设为片尾长度',
-                        iconMode: iconMode,
-                        onTap: onOutro,
-                      ),
-                      SizedBox(width: iconGap),
-                      _TopIcon(
-                        key: const ValueKey('player-comments'),
-                        icon: Icons.chat_bubble,
-                        label: '评论',
-                        tooltip: '评论',
-                        iconMode: iconMode,
-                        onTap: onComments,
-                      ),
-                      SizedBox(width: iconGap),
-                      _TopIcon(
-                        key: const ValueKey('player-diagnose'),
-                        icon: Icons.medical_information,
-                        label: 'AI 诊断',
-                        tooltip: 'AI 播放诊断',
-                        iconMode: iconMode,
-                        onTap: onDiagnose,
-                      ),
-                    ],
+                    ...actions,
                     if (windowing) ...[
-                      SizedBox(width: actionLead),
+                      if (actions.isNotEmpty) SizedBox(width: actionLead),
                       _SmallWinButton(
                         icon: Icons.remove,
                         tooltip: '最小化',

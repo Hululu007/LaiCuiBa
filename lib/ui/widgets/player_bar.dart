@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
+import '../../models/models.dart';
 import '../../services/player/volume_step.dart' show maxVolume;
 import 'glass_surface.dart';
 import 'shell_bottom_nav.dart';
@@ -68,6 +69,7 @@ class PlayerBar extends StatelessWidget {
     this.volume = 100,
     this.onVolumeChanged,
     this.iconMode = false,
+    this.layout = PlayerButtonLayout.defaults,
     this.bottomInset = 0,
   });
 
@@ -127,6 +129,9 @@ class PlayerBar extends StatelessWidget {
 
   /// player_buttons 设置：原版截图是图标，所以默认应走图标；文字只是可选项。
   final bool iconMode;
+
+  /// 播放页按钮布局：底栏按钮的顺序与显隐（`layout.bottom`）。
+  final PlayerButtonLayout layout;
 
   /// 系统导航栏压在画面上的高度（`MediaQuery.viewPadding.bottom`）。
   ///
@@ -323,107 +328,7 @@ class PlayerBar extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              _BarButton(
-                                key: const ValueKey('player-rate'),
-                                label: '倍速',
-                                icon: Icons.speed,
-                                active: rateOpen || rate != 1.0,
-                                onTap: onRatePanel,
-                                iconMode: iconMode,
-                              ),
-                              const SizedBox(width: 4),
-                              _BarButton(
-                                key: const ValueKey('player-subtitle'),
-                                label: '字幕',
-                                icon: Icons.closed_caption,
-                                active: subtitleOpen,
-                                onTap: onSubtitle,
-                                iconMode: iconMode,
-                              ),
-                              // 竖屏只留常用项：比例/画面/信息/投屏在手机上
-                              // 收起，桌面原版那一排保持不变。
-                              if (!phone) ...[
-                                const SizedBox(width: 4),
-                                _BarButton(
-                                  key: const ValueKey('player-aspect'),
-                                  label: '比例',
-                                  icon: Icons.aspect_ratio,
-                                  active: aspectOpen,
-                                  onTap: onAspect,
-                                  iconMode: iconMode,
-                                ),
-                                const SizedBox(width: 4),
-                                _BarButton(
-                                  key: const ValueKey('player-picture'),
-                                  label: '画面',
-                                  icon: Icons.tune,
-                                  active: pictureOpen,
-                                  onTap: onPicture,
-                                  iconMode: iconMode,
-                                ),
-                                const SizedBox(width: 4),
-                                _BarButton(
-                                  key: const ValueKey('player-info'),
-                                  label: '信息',
-                                  icon: Icons.info_outline,
-                                  active: infoOpen,
-                                  onTap: onInfo,
-                                  iconMode: iconMode,
-                                ),
-                                const SizedBox(width: 4),
-                                _BarButton(
-                                  key: const ValueKey('player-cast'),
-                                  label: '投屏',
-                                  icon: Icons.cast,
-                                  active: casting,
-                                  onTap: onCast ?? () {},
-                                  iconMode: iconMode,
-                                ),
-                              ],
-                              if (episodeCount > 1) ...[
-                                const SizedBox(width: 4),
-                                _BarButton(
-                                  key: const ValueKey('player-episodes'),
-                                  label: '选集',
-                                  icon: Icons.list,
-                                  active: episodesOpen,
-                                  onTap: onEpisodes,
-                                  iconMode: iconMode,
-                                ),
-                              ],
-                              // 画中画是桌面窗口能力；Android 上传 null 时不显示，
-                              // 免得摆一个点了没反应的假按钮。
-                              if (onMiniWindow case final mini?) ...[
-                                const SizedBox(width: 4),
-                                _BarButton(
-                                  key: const ValueKey('player-mini-window'),
-                                  label: '画中画',
-                                  icon: Icons.picture_in_picture_alt,
-                                  active: miniWindow,
-                                  onTap: mini,
-                                  iconMode: iconMode,
-                                ),
-                              ],
-                              // 竖屏音量交给手势/物理键：底栏这根 44px 滑杆
-                              // 会把滚动栏里的「选集」挤出可视区，只剩一个
-                              // 显示不全的残片。桌面保持原版那一排不变。
-                              if (!phone) ...[
-                                const SizedBox(width: 6),
-                                _volumeControl(context),
-                                const SizedBox(width: 6),
-                              ],
-                              _BarButton(
-                                key: const ValueKey('player-fullscreen'),
-                                label: '全屏',
-                                icon: fullScreen
-                                    ? Icons.fullscreen_exit
-                                    : Icons.fullscreen,
-                                active: false,
-                                onTap: onFullScreen ?? () {},
-                                iconMode: iconMode,
-                              ),
-                            ],
+                            children: _barButtons(context, phone),
                           ),
                         ),
                       ),
@@ -437,6 +342,146 @@ class PlayerBar extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// 底栏右侧按钮按「播放页按钮布局」渲染：顺序与显隐都来自 `layout.bottom`。
+  /// 手机竖屏仍沿用原有收敛规则（比例/画面/信息/投屏/音量收起，选集仅在
+  /// 多集时出现）；布局里没有的按钮不再凭空出现。
+  List<Widget> _barButtons(BuildContext context, bool phone) {
+    final children = <Widget>[];
+    var lastId = '';
+    var volumePlaced = false;
+    void addSpacing(double width) {
+      if (children.isNotEmpty && width > 0) {
+        children.add(SizedBox(width: width));
+      }
+    }
+
+    Widget? buildButton(String id) {
+      switch (id) {
+        case 'rate':
+          return _BarButton(
+            key: const ValueKey('player-rate'),
+            label: '倍速',
+            icon: Icons.speed,
+            active: rateOpen || rate != 1.0,
+            onTap: onRatePanel,
+            iconMode: iconMode,
+          );
+        case 'subtitle':
+          return _BarButton(
+            key: const ValueKey('player-subtitle'),
+            label: '字幕',
+            icon: Icons.closed_caption,
+            active: subtitleOpen,
+            onTap: onSubtitle,
+            iconMode: iconMode,
+          );
+        case 'aspect':
+          if (phone) return null;
+          return _BarButton(
+            key: const ValueKey('player-aspect'),
+            label: '比例',
+            icon: Icons.aspect_ratio,
+            active: aspectOpen,
+            onTap: onAspect,
+            iconMode: iconMode,
+          );
+        case 'picture':
+          if (phone) return null;
+          return _BarButton(
+            key: const ValueKey('player-picture'),
+            label: '画面',
+            icon: Icons.tune,
+            active: pictureOpen,
+            onTap: onPicture,
+            iconMode: iconMode,
+          );
+        case 'info':
+          if (phone) return null;
+          return _BarButton(
+            key: const ValueKey('player-info'),
+            label: '信息',
+            icon: Icons.info_outline,
+            active: infoOpen,
+            onTap: onInfo,
+            iconMode: iconMode,
+          );
+        case 'cast':
+          if (phone) return null;
+          return _BarButton(
+            key: const ValueKey('player-cast'),
+            label: '投屏',
+            icon: Icons.cast,
+            active: casting,
+            onTap: onCast ?? () {},
+            iconMode: iconMode,
+          );
+        case 'episodes':
+          if (episodeCount <= 1) return null;
+          return _BarButton(
+            key: const ValueKey('player-episodes'),
+            label: '选集',
+            icon: Icons.list,
+            active: episodesOpen,
+            onTap: onEpisodes,
+            iconMode: iconMode,
+          );
+        case 'mini':
+          final mini = onMiniWindow;
+          if (mini == null) return null;
+          return _BarButton(
+            key: const ValueKey('player-mini-window'),
+            label: '画中画',
+            icon: Icons.picture_in_picture_alt,
+            active: miniWindow,
+            onTap: mini,
+            iconMode: iconMode,
+          );
+        case 'fullscreen':
+          return _BarButton(
+            key: const ValueKey('player-fullscreen'),
+            label: '全屏',
+            icon: fullScreen ? Icons.fullscreen_exit : Icons.fullscreen,
+            active: false,
+            onTap: onFullScreen ?? () {},
+            iconMode: iconMode,
+          );
+        default:
+          return null;
+      }
+    }
+
+    for (final id in layout.bottom) {
+      if (id == 'fullscreen') {
+        // 音量滑杆是固定控件，仍贴在「全屏」前面；全屏隐藏时落在末尾。
+        if (!phone) {
+          addSpacing(6);
+          children.add(_volumeControl(context));
+          volumePlaced = true;
+          lastId = 'volume';
+        }
+        final button = buildButton(id);
+        if (button == null) continue;
+        final gap = phone
+            ? (lastId == 'mini' ? 0.0 : 4.0)
+            : (lastId == 'volume' ? 6.0 : 4.0);
+        addSpacing(gap);
+        children.add(button);
+        lastId = id;
+        continue;
+      }
+      final button = buildButton(id);
+      if (button == null) continue;
+      addSpacing(children.isEmpty ? 0 : 4);
+      children.add(button);
+      lastId = id;
+    }
+    if (!phone && !volumePlaced) {
+      addSpacing(6);
+      children.add(_volumeControl(context));
+    }
+    return children;
   }
 
   Widget _volumeControl(BuildContext context) {

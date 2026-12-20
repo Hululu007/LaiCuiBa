@@ -1356,6 +1356,7 @@ class _ShellState extends State<Shell> {
               _store.settings.copyWith(danmakuBlockBottom: value),
             ),
             buttonsIcon: _store.settings.playerButtons == 'icon',
+            buttonLayout: _store.settings.playerButtonLayout,
             decoderMode: _store.settings.decoderMode,
             codecKey: player.subtitleKey,
             codecLabel: codecLabel,

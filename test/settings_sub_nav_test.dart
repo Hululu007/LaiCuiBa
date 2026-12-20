@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lai_cui_ba/core/app_info.dart' show LcbAppInfo;
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/main.dart';
+import 'package:lai_cui_ba/models/player_button_layout.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/services/tvbox_host.dart'
     show TvBoxHost, TvBoxPhase, TvBoxStatus;
@@ -1227,7 +1229,7 @@ void main() {
     expect(store.settings.m3u8AdFilter, isFalse);
   });
 
-  testWidgets('播放页按钮布局是子页，三组文案与按钮把手按 1.1.9 对齐', (
+  testWidgets('播放页按钮布局是子页：清单与播放页真实按钮一致，恢复默认写回设置', (
     tester,
   ) async {
     await _pumpApp(tester, height: 2600);
@@ -1253,30 +1255,8 @@ void main() {
       expect(find.text(text), findsOneWidget, reason: '按钮布局缺少 $text');
     }
 
-    final top = [
-      '内核',
-      '硬解 / 软解',
-      '片头',
-      '跳过片头片尾',
-      '片尾',
-      '小窗',
-      '全屏（电脑版）',
-      '评论',
-    ];
-    final bottom = [
-      '倍速',
-      '画质',
-      '字幕',
-      '音轨',
-      '视轨',
-      '弹幕',
-      '比例',
-      '画面',
-      '信息',
-      '投屏',
-      'AirPlay（iOS）',
-      '选集',
-    ];
+    final top = ['内核', '硬解 / 软解', '片头', '跳过片头片尾', '片尾', '评论', 'AI 诊断'];
+    final bottom = ['倍速', '字幕', '比例', '画面', '信息', '投屏', '选集', '画中画', '全屏'];
     for (final label in [...top, ...bottom]) {
       expect(
         find.byKey(Key('lcb_player_button_$label')),
@@ -1298,7 +1278,30 @@ void main() {
     expect(find.byIcon(Icons.menu), findsNWidgets(top.length + bottom.length));
     expect(find.byIcon(CupertinoIcons.chevron_forward), findsNothing);
 
-    // 恢复默认是确认弹框；排布尚未接入，确认后不写任何设置。
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+    expect(store.settings.playerButtonLayout.isDefault, isTrue);
+
+    // 先改一次布局，再从页头恢复默认：确认后真写回默认并提示。
+    await store.updatePlayerButtonLayout(
+      PlayerButtonLayout.normalized(
+        top: const ['comments', 'kernel', 'decoder', 'intro', 'skip', 'diagnose'],
+        bottom: const [
+          'rate',
+          'subtitle',
+          'aspect',
+          'picture',
+          'info',
+          'cast',
+          'episodes',
+          'mini',
+          'fullscreen',
+        ],
+        hidden: const ['outro'],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(store.settings.playerButtonLayout.hidden, ['outro']);
+
     await tester.tap(find.text('恢复默认'));
     await tester.pumpAndSettle();
     expect(find.text('恢复默认布局？'), findsOneWidget);
@@ -1309,17 +1312,78 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('播放页按钮布局尚未接入'), findsOneWidget);
-
-    await tester.pump(const Duration(seconds: 3));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('内核'));
-    await tester.pumpAndSettle();
-    expect(find.text('播放页按钮布局尚未接入'), findsOneWidget);
+    expect(store.settings.playerButtonLayout.isDefault, isTrue);
+    expect(find.text('已恢复默认布局'), findsOneWidget);
+    expect(find.byKey(const Key('lcb_player_button_片尾')), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
     expect(find.text('播放设置'), findsOneWidget);
+  });
+
+  testWidgets('播放页按钮布局：拖动把手真切顺序，拖进不显示隐藏，还能拖回顶栏', (
+    tester,
+  ) async {
+    await _pumpApp(tester, height: 2600);
+    await _openPlayback(tester);
+    await tester.ensureVisible(find.text('播放页按钮布局'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('播放页按钮布局'));
+    await tester.pumpAndSettle();
+
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+    double yOf(String label) => tester.getTopLeft(
+      find.byKey(Key('lcb_player_button_$label')),
+    ).dy;
+    Finder handleOf(String label) => find.descendant(
+      of: find.byKey(Key('lcb_player_button_$label')),
+      matching: find.byIcon(Icons.menu),
+    );
+
+    Future<void> dragHandleTo(String label, Offset target) async {
+      final gesture = await tester.startGesture(
+        tester.getCenter(handleOf(label)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      await gesture.moveBy(const Offset(0, 12));
+      await tester.pump(const Duration(milliseconds: 20));
+      await gesture.moveTo(target);
+      await tester.pump(const Duration(milliseconds: 20));
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    // 1) 把「倍速」拖到「字幕」下半部 → 底栏前两项变成 字幕、倍速。
+    final subtitleRect = tester.getRect(find.byKey(const Key('lcb_player_button_字幕')));
+    await dragHandleTo(
+      '倍速',
+      Offset(subtitleRect.center.dx, subtitleRect.bottom - 6),
+    );
+    expect(
+      store.settings.playerButtonLayout.bottom.take(3).toList(),
+      ['subtitle', 'rate', 'aspect'],
+    );
+    expect(yOf('字幕'), lessThan(yOf('倍速')));
+
+    // 2) 把「评论」拖进「不显示」空区 → 顶栏拿掉，隐藏组多一行。
+    final hiddenCenter = tester.getCenter(
+      find.byKey(const Key('lcb_player_group_hidden')),
+    );
+    await dragHandleTo('评论', hiddenCenter);
+    expect(store.settings.playerButtonLayout.hidden, ['comments']);
+    expect(store.settings.playerButtonLayout.top.contains('comments'), isFalse);
+
+    // 3) 从「不显示」拖回顶栏「片尾」上半部 → 恢复到片尾前面。
+    final outroRect = tester.getRect(find.byKey(const Key('lcb_player_button_片尾')));
+    await dragHandleTo(
+      '评论',
+      Offset(outroRect.center.dx, outroRect.top + 8),
+    );
+    final top = store.settings.playerButtonLayout.top;
+    expect(top.indexOf('comments'), top.indexOf('outro') - 1);
+    expect(store.settings.playerButtonLayout.hidden, isEmpty);
+    expect(yOf('评论'), lessThan(yOf('片尾')));
   });
 
   testWidgets('播放页解码/按钮样式/倍速等是单选弹框且写回真实设置', (

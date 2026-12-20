@@ -63,9 +63,9 @@ void main() {
     await back(tester);
 
     await openRow(tester, '播放页按钮布局');
-    expect(find.text('全屏（电脑版）'), findsNothing);
+    expect(find.text('全屏'), findsOneWidget);
+    expect(find.text('画中画'), findsOneWidget);
     expect(find.text('AirPlay（iOS）'), findsNothing);
-    expect(find.text('小窗'), findsOneWidget);
     await back(tester);
     await back(tester);
 
