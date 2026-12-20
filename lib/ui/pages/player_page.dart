@@ -2304,11 +2304,12 @@ class _PlayerPageState extends State<PlayerPage> {
             top: 0,
             left: 0,
             right: 0,
-            child: _TopBar(
+            child: PlayerTopBar(
               title: _titleLine,
               subtitle: _subtitleLine,
               onClose: widget.onClose,
               visible: chromeVisible,
+              iconMode: widget.buttonsIcon,
               onKernel: () => showKernelDialog(context),
               hardware: _decoderMode != 'software',
               onToggleHardware: _toggleDecoder,
@@ -2577,8 +2578,10 @@ class _PlayerPageState extends State<PlayerPage> {
 /// `MPV`(播放内核) / 闪电(硬解开关) / |<(把当前点设为片头结束) /
 /// 紫色 >>(自动跳过片头片尾设置) / >|(把当前剩余设为片尾长度) / 评论抽屉。
 /// 竖屏只保留紫色的自动跳过入口；其余在设置页或详情页有对应入口。
-class _TopBar extends StatelessWidget {
-  const _TopBar({
+/// 操作按钮跟随「播放页按钮样式」：图标模式下是图标，文字模式下是短标签。
+class PlayerTopBar extends StatelessWidget {
+  const PlayerTopBar({
+    super.key,
     required this.title,
     required this.onClose,
     required this.visible,
@@ -2595,6 +2598,7 @@ class _TopBar extends StatelessWidget {
     this.onDragWindow,
     this.onToggleFullScreen,
     this.subtitle,
+    this.iconMode = true,
   });
 
   final String title;
@@ -2611,6 +2615,9 @@ class _TopBar extends StatelessWidget {
   final VoidCallback onDiagnose;
   final bool maximized;
   final bool windowing;
+
+  /// 「播放页按钮样式」：false 时顶栏操作按钮显示文字，true 时显示图标。
+  final bool iconMode;
 
   /// 桌面端拖动标题区移动无边框窗口；手机端为 null，标题不拦截手势。
   final VoidCallback? onDragWindow;
@@ -2703,6 +2710,7 @@ class _TopBar extends StatelessWidget {
                     // 的「播放内核」「默认解码」里仍可改；批注在详情页有入口。
                     if (!phone) ...[
                       ClickGestureDetector(
+                        key: const ValueKey('player-kernel'),
                         behavior: HitTestBehavior.opaque,
                         onTap: onKernel,
                         child: const Text(
@@ -2719,41 +2727,59 @@ class _TopBar extends StatelessWidget {
                       ),
                       SizedBox(width: actionLead),
                       _TopIcon(
+                        key: const ValueKey('player-hardware'),
                         icon: hardware ? Icons.bolt : Icons.offline_bolt,
+                        label: hardware ? '硬解' : '软解',
                         tooltip: hardware ? '硬解已开，点击关闭' : '硬解已关，点击开启',
+                        iconMode: iconMode,
                         onTap: onToggleHardware,
                       ),
                       SizedBox(width: iconGap),
                       _TopIcon(
+                        key: const ValueKey('player-intro'),
                         icon: Icons.skip_previous,
+                        label: '片头',
                         tooltip: '片头：把当前点设为片头结束',
+                        iconMode: iconMode,
                         onTap: onIntro,
                       ),
                       SizedBox(width: iconGap),
                     ],
                     _TopIcon(
+                      key: const ValueKey('player-skip'),
                       icon: Icons.fast_forward,
+                      label: '跳过片头片尾',
                       tooltip: '自动跳过片头片尾',
                       color: const Color(0xFFC8B6FF),
+                      iconMode: iconMode,
                       onTap: onSkipSettings,
                     ),
                     if (!phone) ...[
                       SizedBox(width: iconGap),
                       _TopIcon(
+                        key: const ValueKey('player-outro'),
                         icon: Icons.skip_next,
+                        label: '片尾',
                         tooltip: '片尾：把当前剩余设为片尾长度',
+                        iconMode: iconMode,
                         onTap: onOutro,
                       ),
                       SizedBox(width: iconGap),
                       _TopIcon(
+                        key: const ValueKey('player-comments'),
                         icon: Icons.chat_bubble,
+                        label: '评论',
                         tooltip: '评论',
+                        iconMode: iconMode,
                         onTap: onComments,
                       ),
                       SizedBox(width: iconGap),
                       _TopIcon(
+                        key: const ValueKey('player-diagnose'),
                         icon: Icons.medical_information,
+                        label: 'AI 诊断',
                         tooltip: 'AI 播放诊断',
+                        iconMode: iconMode,
                         onTap: onDiagnose,
                       ),
                     ],
@@ -2795,16 +2821,21 @@ class _TopBar extends StatelessWidget {
 
 class _TopIcon extends StatefulWidget {
   const _TopIcon({
+    super.key,
     required this.icon,
+    required this.label,
     required this.tooltip,
     required this.onTap,
     this.color = Colors.white,
+    this.iconMode = true,
   });
 
   final IconData icon;
+  final String label;
   final String tooltip;
   final VoidCallback onTap;
   final Color color;
+  final bool iconMode;
 
   @override
   State<_TopIcon> createState() => _TopIconState();
@@ -2815,6 +2846,7 @@ class _TopIconState extends State<_TopIcon> {
 
   @override
   Widget build(BuildContext context) {
+    final fg = _hover ? Colors.white : widget.color;
     return Tooltip(
       message: widget.tooltip,
       child: MouseRegion(
@@ -2825,18 +2857,29 @@ class _TopIconState extends State<_TopIcon> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           child: Container(
-            width: 24,
             height: 28,
+            constraints: BoxConstraints(minWidth: widget.iconMode ? 24 : 28),
+            padding: EdgeInsets.symmetric(horizontal: widget.iconMode ? 0 : 6),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: _hover ? const Color(0x33FFFFFF) : Colors.transparent,
               borderRadius: BorderRadius.circular(LcbRadius.chip),
             ),
-            child: Icon(
-              widget.icon,
-              size: 17,
-              color: _hover ? Colors.white : widget.color,
-            ),
+            child: widget.iconMode
+                ? Icon(widget.icon, size: 17, color: fg)
+                : Text(
+                    widget.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: LcbType.caption,
+                      fontWeight: FontWeight.w600,
+                      color: fg,
+                      shadows: const [
+                        Shadow(color: Color(0x99000000), blurRadius: 4),
+                      ],
+                    ),
+                  ),
           ),
         ),
       ),

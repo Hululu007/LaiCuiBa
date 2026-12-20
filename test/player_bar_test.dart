@@ -94,6 +94,8 @@ void main() {
       '信息',
       '投屏',
       '选集',
+      '画中画',
+      '全屏',
     ]) {
       expect(find.text(label), findsOneWidget, reason: '缺了「$label」');
     }
@@ -104,6 +106,30 @@ void main() {
     // 缓冲转圈已移除：它在部分源上播放全程都转，还挤掉右侧滚动栏的图标。
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.text('02:25 / 49:00'), findsOneWidget);
+  });
+
+  testWidgets('底栏按钮默认顺序不随样式切换改变', (tester) async {
+    await _wide(tester);
+    const order = [
+      'player-rate',
+      'player-subtitle',
+      'player-aspect',
+      'player-picture',
+      'player-info',
+      'player-cast',
+      'player-episodes',
+      'player-mini-window',
+      'player-fullscreen',
+    ];
+    for (final iconMode in [false, true]) {
+      await tester.pumpWidget(_wrap(_bar(iconMode: iconMode)));
+      var lastLeft = double.negativeInfinity;
+      for (final key in order) {
+        final left = tester.getRect(find.byKey(ValueKey(key))).left;
+        expect(left, greaterThan(lastLeft), reason: '$key 顺序被改动了');
+        lastLeft = left;
+      }
+    }
   });
 
   testWidgets('手机上字幕键完整可见，不会被转圈挤出可视区', (tester) async {
@@ -179,6 +205,8 @@ void main() {
       '信息',
       '投屏',
       '选集',
+      '画中画',
+      '全屏',
     ]) {
       expect(find.text(label), findsNothing, reason: '图标模式不该再写「$label」');
     }
