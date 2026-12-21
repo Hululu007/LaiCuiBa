@@ -2,20 +2,20 @@ name: Develop
 
 # A tag push titles a Release run with the commit it was cut from; a manual
 # dispatch has no such message, and GitHub would fall back to the bare workflow
-# name, leaving every run indistinguishable in the list. Read it like a release
-# prepare commit instead, and name the run after the commit it builds.
-run-name: 'chore(develop): prepare dev-${{ github.sha }}'
+# name, leaving every run indistinguishable in the list. Name the run after the
+# branch it builds instead.
+run-name: 'chore(develop): build pre-release from ${{ inputs.ref }}'
 
-# On-demand bundles from the GPLv3 branch. Nothing is published: the three
-# files land in this run's artifacts, each as its own download so a single
-# platform can be taken without pulling the other two.
+# On-demand GPLv3 pre-releases. Each dispatch reads the latest official
+# vX.Y.Z tag, takes the next vX.Y.Z-dev.N serial, builds that commit, then
+# publishes the bundle as a GitHub Pre-release under the new tag (created by
+# the publish step and pointing at the built commit). Older pre-releases stay
+# in history, just like official releases.
 #
 # Why manual instead of "every push to develop": a run takes 5-10 minutes of
 # wall clock (Windows and the two APKs build in parallel), and develop is
-# pushed far more often than a testable bundle is actually wanted. Three things
-# keep it cheap: concurrency (a new run supersedes a queued one), a -dev.<sha>
-# suffix so a bundle can be traced to its commit, and artifact names that end
-# with that version so nothing is ever mistaken for a release asset.
+# pushed far more often than a testable bundle is actually wanted. The run is
+# serialized so two dispatches cannot compute the same dev serial.
 on:
   workflow_dispatch:
     inputs:
@@ -29,31 +29,41 @@ permissions:
   contents: read
 
 concurrency:
-  group: develop-build-${{ inputs.ref }}
-  cancel-in-progress: true
+  group: develop-publish
+  cancel-in-progress: false
 
 jobs:
   stamp:
     name: Stamp the dev version
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.stamp.outputs.version }}
-      sha: ${{ steps.stamp.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      base_tag: ${{ steps.plan.outputs.base_tag }}
+      sha: ${{ steps.plan.outputs.sha }}
+      short_sha: ${{ steps.plan.outputs.short_sha }}
+      build_number: ${{ steps.plan.outputs.build_number }}
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref }}
 
-      # The base version stays the pubspec one so a dev bundle sorts next to
-      # the release it descends from; the sha is what makes it identifiable.
-      - name: Compute version
-        id: stamp
+      # The base version and build ordinal come from the latest official tag,
+      # not develop's working copy: if develop already bumped +build ahead of
+      # the next release, the dev versionCode would otherwise outrank it.
+      - name: Compute dev version
+        id: plan
         run: |
-          BASE="$(python tool/ci_release.py version)"
-          SHA="$(git rev-parse --short=7 HEAD)"
-          echo "version=${BASE}-dev.${SHA}" >> "$GITHUB_OUTPUT"
-          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
-          echo "Building ${BASE}-dev.${SHA} from $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          git ls-remote --tags --refs origin | sed 's#.*refs/tags/##' > remote_tags.txt
+          BASE_TAG="$(python tool/ci_release.py latest-release-tag < remote_tags.txt)"
+          git fetch --depth=1 origin tag "${BASE_TAG}"
+          git show "${BASE_TAG}:pubspec.yaml" > base_pubspec.yaml
+          BASE_BUILD="$(python tool/ci_release.py build-number --pubspec base_pubspec.yaml)"
+          python tool/ci_release.py dev-plan --base-build "$BASE_BUILD" < remote_tags.txt | tee dev_plan.txt
+          cat dev_plan.txt >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Building $(grep '^tag=' dev_plan.txt | cut -d= -f2) from $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
 
   build:
     name: Build bundles
@@ -63,10 +73,10 @@ jobs:
       contents: read
     with:
       version: ${{ needs.stamp.outputs.version }}
-      ref: ${{ inputs.ref }}
+      build-number: ${{ needs.stamp.outputs.build_number }}
+      ref: ${{ needs.stamp.outputs.sha }}
       # The version goes on the end of each artifact name, so a download is
-      # traceable to a commit without opening the run while the platform name
-      # still leads.
+      # traceable to its pre-release while the platform name still leads.
       artifact-suffix: -${{ needs.stamp.outputs.version }}
       # develop carries the GPLv3 runtimes, whose modules compile with
       # sourceCompatibility 21 and against a compileSdk the runner does not
@@ -77,3 +87,50 @@ jobs:
       java-version: '21'
       android-sdk-platform: '37.0'
     secrets: inherit
+
+  publish:
+    name: Publish pre-release
+    needs: [stamp, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: artifacts
+
+      - name: Prepare pre-release notes
+        env:
+          TAG: ${{ needs.stamp.outputs.tag }}
+          BASE_TAG: ${{ needs.stamp.outputs.base_tag }}
+          SHORT_SHA: ${{ needs.stamp.outputs.short_sha }}
+        run: |
+          cat > release_notes.md <<EOF
+          GPLv3 内测版，不是正式版，仅用于测试。
+
+          - 版本：${TAG}
+          - 正式基线：${BASE_TAG}
+          - 构建提交：${SHORT_SHA}
+
+          正式版请到 Releases 页面选择最新正式版；内测版不会推送给正式版用户。
+          EOF
+
+      # gh creates the tag at the built commit when it does not exist yet. A
+      # pre-release is excluded from /releases/latest, so official clients
+      # never see it.
+      - name: Create GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.stamp.outputs.tag }}
+          VERSION: ${{ needs.stamp.outputs.version }}
+          SHA: ${{ needs.stamp.outputs.sha }}
+        run: |
+          gh release create "$TAG" \
+            --target "$SHA" \
+            --prerelease \
+            --title "${TAG}（GPLv3 内测版）" \
+            --notes-file release_notes.md \
+            "artifacts/windows-x64-${VERSION}/LaiCuiBa-${VERSION}-windows-x64.zip" \
+            "artifacts/android-arm64-v8a-${VERSION}/LaiCuiBa-${VERSION}-android-arm64-v8a.apk" \
+            "artifacts/android-armeabi-v7a-${VERSION}/LaiCuiBa-${VERSION}-android-armeabi-v7a.apk"

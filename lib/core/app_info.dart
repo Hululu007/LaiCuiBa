@@ -4,7 +4,14 @@ abstract final class LcbAppInfo {
   /// Product name shown to users. Dart package names stay snake_case, so the
   /// display name is kept here rather than derived from `package:` metadata.
   static const name = 'LaiCuiBa';
-  static const version = '0.5.6';
+
+  /// The published bundle's exact version (including a `-dev.N` suffix on
+  /// develop builds). CI injects it with `--dart-define=LCB_VERSION=...`;
+  /// local runs and tests fall back to the release version.
+  static const version = String.fromEnvironment(
+    'LCB_VERSION',
+    defaultValue: '0.5.6',
+  );
   static const build = 32;
 
   /// 「设置 → 关于 → 联系我们」的 QQ 群，对齐 1.1.9 的点击加群 / 长按复制群号。

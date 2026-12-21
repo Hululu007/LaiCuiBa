@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lai_cui_ba/core/build_channel.dart';
 import 'package:lai_cui_ba/services/app_update.dart';
 import 'package:lai_cui_ba/services/network_settings.dart';
 import 'package:lai_cui_ba/models/models.dart';
@@ -25,19 +26,83 @@ void main() {
   });
 
   group('AppUpdateChecker', () {
-    test('default endpoints put one proxy before direct GitHub', () {
-      final endpoints = AppUpdateChecker().endpoints();
+    test('release endpoints put one proxy before direct GitHub', () {
+      final endpoints = AppUpdateChecker(
+        channel: LcbBuildChannel.release,
+      ).endpoints();
       expect(endpoints, hasLength(2));
       expect(endpoints[0].host, 'gh-proxy.org');
       expect(endpoints[1].host, 'api.github.com');
+      expect(endpoints[1].path, endsWith('/releases/latest'));
+    });
+
+    test('develop endpoints read the pre-release list instead of latest', () {
+      final endpoints = AppUpdateChecker(
+        channel: LcbBuildChannel.develop,
+      ).endpoints();
+      expect(endpoints, hasLength(2));
+      expect(endpoints[0].host, 'gh-proxy.org');
+      expect(endpoints[1].host, 'api.github.com');
+      expect(endpoints[1].path, endsWith('/releases'));
+      expect(endpoints[1].queryParameters['per_page'], '100');
     });
 
     late HttpServer server;
     late Map<String, dynamic> payload;
+    late List<Map<String, dynamic>> devPayload;
     late int status;
 
     setUp(() async {
       status = 200;
+      devPayload = [
+        {
+          'tag_name': 'v0.5.6-dev.1',
+          'prerelease': true,
+          'draft': false,
+          'body': '第一个内测版',
+          'html_url': 'https://github.com/zhujinrun/LaiCuiBa/releases/tag/v0.5.6-dev.1',
+          'assets': [],
+        },
+        {
+          'tag_name': 'v0.5.6-dev.2',
+          'prerelease': true,
+          'draft': false,
+          'body': '第二个内测版',
+          'html_url': 'https://github.com/zhujinrun/LaiCuiBa/releases/tag/v0.5.6-dev.2',
+          'assets': [
+            {
+              'name': 'LaiCuiBa-0.5.6-dev.2-windows-x64.zip',
+              'browser_download_url': 'https://example.test/dev-win.zip',
+            },
+          ],
+        },
+        // Higher stable release and non-prerelease/malformed entries must not
+        // leak into the develop channel.
+        {
+          'tag_name': 'v0.5.7',
+          'prerelease': false,
+          'draft': false,
+          'body': '正式版',
+          'html_url': 'https://github.com/zhujinrun/LaiCuiBa/releases/tag/v0.5.7',
+          'assets': [],
+        },
+        {
+          'tag_name': 'v0.5.6-dev.9',
+          'prerelease': false,
+          'draft': false,
+          'body': '不是预发布',
+          'html_url': 'https://example.test/dev9',
+          'assets': [],
+        },
+        {
+          'tag_name': 'v0.5.6-dev.99',
+          'prerelease': true,
+          'draft': true,
+          'body': '草稿',
+          'html_url': 'https://example.test/dev99',
+          'assets': [],
+        },
+      ];
       payload = {
         'tag_name': 'v9.9.9',
         'body': '## 9.9.9\n- 一个新功能',
@@ -63,10 +128,11 @@ void main() {
             ..close();
           return;
         }
+        final body = request.uri.path == '/dev' ? devPayload : payload;
         request.response
           ..statusCode = request.uri.path == '/first' ? 500 : status
           ..headers.contentType = ContentType.json
-          ..write(jsonEncode(payload))
+          ..write(jsonEncode(body))
           ..close();
       });
     });
@@ -78,10 +144,19 @@ void main() {
     AppUpdateChecker checker() => AppUpdateChecker(
       dio: NetworkSettings.createDio(),
       currentVersion: '0.1.9',
+      channel: LcbBuildChannel.release,
       endpointOverride: Uri.parse(
         'http://127.0.0.1:${server.port}/releases/latest',
       ),
     );
+
+    AppUpdateChecker devChecker({String currentVersion = '0.5.6-dev.1'}) =>
+        AppUpdateChecker(
+          dio: NetworkSettings.createDio(),
+          currentVersion: currentVersion,
+          channel: LcbBuildChannel.develop,
+          endpointOverride: Uri.parse('http://127.0.0.1:${server.port}/dev'),
+        );
 
     test('parses a newer release from real HTTP JSON', () async {
       final result = await checker().check();
@@ -159,6 +234,36 @@ void main() {
       ).check();
       expect(result.ok, isFalse);
       expect(result.error, contains('HTTP 500'));
+    });
+
+    test('develop channel picks the newest pre-release and reports it', () async {
+      final result = await devChecker().check();
+      expect(result.ok, isTrue);
+      expect(result.hasUpdate, isTrue);
+      expect(result.release!.version, '0.5.6-dev.2');
+      expect(result.release!.notes, contains('第二个内测版'));
+      expect(result.release!.assets.single, 'https://example.test/dev-win.zip');
+    });
+
+    test('develop channel treats the installed pre-release as up to date', () async {
+      final result = await devChecker(currentVersion: '0.5.6-dev.2').check();
+      expect(result.ok, isTrue);
+      expect(result.hasUpdate, isFalse);
+      expect(result.release!.version, '0.5.6-dev.2');
+    });
+
+    test('develop channel never treats a stable release as an update', () async {
+      final result = await devChecker(currentVersion: '0.5.6-dev.2').check();
+      expect(result.release!.version, isNot('0.5.7'));
+      final official = await devChecker(currentVersion: '0.5.6').check();
+      expect(official.hasUpdate, isFalse);
+    });
+
+    test('develop channel fails clearly when no pre-release exists', () async {
+      devPayload = [];
+      final result = await devChecker().check();
+      expect(result.ok, isFalse);
+      expect(result.error, contains('还没有内测版本'));
     });
   });
 

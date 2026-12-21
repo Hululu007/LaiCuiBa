@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Small helpers for the tag-driven GitHub release workflow.
+"""Small helpers for the tag-driven release and develop pre-release workflows.
 
-The workflow only needs two things that are easy to get wrong in shell one
-liners: the pushed tag must describe the version in pubspec.yaml, and the
-release body must come from the matching CHANGELOG.md section. That section is
-shown to users in the app, so it is also checked for Chinese, user-facing
-wording before it is published.
+They cover the parts that are easy to get wrong in shell one liners: the
+pushed tag must describe the version in pubspec.yaml, the release body must
+come from the matching CHANGELOG.md section, and develop pre-releases need the
+next vX.Y.Z-dev.N serial plus a versionCode that stays above their base
+release and below the next one.
 """
 
 from __future__ import annotations
@@ -23,6 +23,17 @@ VERSION_LINE = re.compile(
     r"^version:\s*(?P<version>\d+\.\d+\.\d+(?:\+\d+)?)\s*$", re.MULTILINE
 )
 TAG = re.compile(r"^v(?P<version>\d+\.\d+\.\d+)$")
+BUILD_NUMBER = re.compile(r"^\d+\.\d+\.\d+\+(?P<build>\d+)$")
+DEV_TAG = re.compile(r"^v(?P<version>\d+\.\d+\.\d+)-dev\.(?P<serial>\d+)$")
+
+# Android versionCode is shared by release and develop builds:
+#   release: build * STRIDE
+#   develop: build * STRIDE + dev serial
+# Keeping the dev serial below STRIDE guarantees every dev build of a release
+# sorts below the next official release while staying above its own base.
+VERSION_CODE_STRIDE = 1000
+MAX_DEV_SERIAL = VERSION_CODE_STRIDE - 1
+MAX_VERSION_CODE = 2_100_000_000
 
 # The release body is rendered verbatim in the app's 版本更新 dialog, so it
 # has to read like user-facing Chinese, not a commit message. Keep a Changelog
@@ -64,16 +75,103 @@ def fail(message: str) -> None:
     raise SystemExit(1)
 
 
-def pubspec_version() -> str:
-    text = PUBSPEC.read_text(encoding="utf-8")
+def pubspec_version(path: Path = PUBSPEC) -> str:
+    text = path.read_text(encoding="utf-8")
     match = VERSION_LINE.search(text)
     if match is None:
-        fail("pubspec.yaml has no semantic version line")
+        fail(f"{path} has no semantic version line")
     return match.group("version")
 
 
 def base_version(version: str) -> str:
     return version.split("+", 1)[0]
+
+
+def build_number(version: str) -> int:
+    match = BUILD_NUMBER.fullmatch(version)
+    if match is None:
+        fail(f"version {version!r} has no +build ordinal")
+    return int(match.group("build"))
+
+
+def pubspec_build(path: Path = PUBSPEC) -> int:
+    return build_number(pubspec_version(path))
+
+
+def release_version_code(build: int) -> int:
+    if build < 1:
+        fail(f"build number {build} must be positive")
+    code = build * VERSION_CODE_STRIDE
+    if code > MAX_VERSION_CODE:
+        fail(f"versionCode {code} exceeds Android maximum {MAX_VERSION_CODE}")
+    return code
+
+
+def dev_version_code(build: int, serial: int) -> int:
+    if not 1 <= serial <= MAX_DEV_SERIAL:
+        fail(f"dev serial {serial} must be between 1 and {MAX_DEV_SERIAL}")
+    return release_version_code(build) + serial
+
+
+def _release_key(tag: str) -> tuple[int, int, int]:
+    match = TAG.fullmatch(tag)
+    if match is None:
+        fail(f"tag {tag!r} must look like vX.Y.Z")
+    major, minor, patch = match.group("version").split(".")
+    return int(major), int(minor), int(patch)
+
+
+def latest_release_tag(tags: list[str]) -> str:
+    official = [tag.strip() for tag in tags if TAG.fullmatch(tag.strip())]
+    if not official:
+        fail("no official release tag (vX.Y.Z) found")
+    return max(official, key=_release_key)
+
+
+def previous_release_tag(tags: list[str], current: str) -> str | None:
+    current_key = _release_key(current)
+    earlier = [
+        tag.strip()
+        for tag in tags
+        if TAG.fullmatch(tag.strip()) and _release_key(tag.strip()) < current_key
+    ]
+    return max(earlier, key=_release_key) if earlier else None
+
+
+def next_dev_plan(tags: list[str], base_build: int) -> dict[str, str | int]:
+    base_tag = latest_release_tag(tags)
+    base = TAG.fullmatch(base_tag)
+    assert base is not None
+    base_version = base.group("version")
+    serials: list[int] = []
+    for tag in tags:
+        match = DEV_TAG.fullmatch(tag.strip())
+        if match is not None and match.group("version") == base_version:
+            serials.append(int(match.group("serial")))
+    serial = max(serials, default=0) + 1
+    if serial > MAX_DEV_SERIAL:
+        fail(f"dev serial {serial} exceeds {MAX_DEV_SERIAL} for {base_tag}")
+    version = f"{base_version}-dev.{serial}"
+    return {
+        "base_tag": base_tag,
+        "tag": f"v{version}",
+        "version": version,
+        "serial": serial,
+        "build_number": dev_version_code(base_build, serial),
+    }
+
+
+def check_build_bump(current_build: int, previous_build: int) -> None:
+    if current_build <= previous_build:
+        fail(
+            f"pubspec build number {current_build} must be greater than "
+            f"the previous release's {previous_build}"
+        )
+    print(f"build number {current_build} is newer than {previous_build}")
+
+
+def read_tag_lines() -> list[str]:
+    return [line.strip() for line in sys.stdin if line.strip()]
 
 
 def check_tag(tag: str) -> None:
@@ -164,12 +262,50 @@ def main() -> None:
     body.add_argument("version")
     body.add_argument("--output", type=Path)
 
+    sub.add_parser("latest-release-tag")
+
+    previous = sub.add_parser("previous-release-tag")
+    previous.add_argument("current")
+
+    build = sub.add_parser("build-number")
+    build.add_argument("--pubspec", type=Path, default=PUBSPEC)
+
+    code = sub.add_parser("version-code")
+    code.add_argument("--pubspec", type=Path, default=PUBSPEC)
+
+    plan = sub.add_parser("dev-plan")
+    plan.add_argument("--base-build", type=int, required=True)
+
+    bump = sub.add_parser("check-build-bump")
+    bump.add_argument("previous", type=int)
+
     args = parser.parse_args()
     if args.command == "version":
         print(base_version(pubspec_version()))
         return
     if args.command == "check-tag":
         check_tag(args.tag)
+        return
+    if args.command == "latest-release-tag":
+        print(latest_release_tag(read_tag_lines()))
+        return
+    if args.command == "previous-release-tag":
+        previous_tag = previous_release_tag(read_tag_lines(), args.current)
+        if previous_tag is not None:
+            print(previous_tag)
+        return
+    if args.command == "build-number":
+        print(pubspec_build(args.pubspec))
+        return
+    if args.command == "version-code":
+        print(release_version_code(pubspec_build(args.pubspec)))
+        return
+    if args.command == "dev-plan":
+        for key, value in next_dev_plan(read_tag_lines(), args.base_build).items():
+            print(f"{key}={value}")
+        return
+    if args.command == "check-build-bump":
+        check_build_bump(pubspec_build(), args.previous)
         return
 
     text = changelog_body(args.version)
