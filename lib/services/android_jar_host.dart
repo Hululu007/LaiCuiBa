@@ -31,6 +31,17 @@ class AndroidJarHost extends SourceHost {
   @override
   bool get isRunning => _started;
 
+  /// Wait past JarBridge's own 30s `CallTimeout` for its reply: the bridge
+  /// answers an expired call with a timeout error, so Dart can tell it apart
+  /// from a hang instead of abandoning the task on the shared worker pool.
+  static const Duration _callTimeout = Duration(seconds: 32);
+
+  @override
+  Duration get categoryCallTimeout => const Duration(seconds: 34);
+
+  @override
+  bool get serializesCalls => false;
+
   @override
   void bind(String key, {String jar = '', String api = ''}) {
     _bindings[key] = (jar: jar, api: api);
@@ -106,7 +117,7 @@ class AndroidJarHost extends SourceHost {
       'ext': ext,
       'method': method,
       'args': jsonEncode(args),
-    }, timeout: timeout);
+    }, timeout: timeout ?? _callTimeout);
     final result = reply['result'];
     return result is String ? result : (result == null ? '' : '$result');
   }

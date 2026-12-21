@@ -27,6 +27,19 @@ class AndroidQuickJsHost extends SourceHost {
   @override
   bool get isRunning => _started;
 
+  /// The in-process QuickJS runtime is not re-entrant, so calls serialize on
+  /// its side; send category fetches one at a time for the same reason as the
+  /// Node `.js` host.
+  @override
+  bool get serializesCalls => true;
+
+  /// Wait past QuickJsBridge's 30s per-call budget so its own timeout reply
+  /// reaches Dart before the call is abandoned.
+  static const Duration _callTimeout = Duration(seconds: 32);
+
+  @override
+  Duration get categoryCallTimeout => const Duration(seconds: 34);
+
   Future<Map<String, dynamic>> _dispatch(
     String op,
     Map<String, dynamic> body, {
@@ -95,7 +108,7 @@ class AndroidQuickJsHost extends SourceHost {
       'ext': ext,
       'method': method,
       'args': jsonEncode(args),
-    }, timeout: timeout);
+    }, timeout: timeout ?? _callTimeout);
     final result = reply['result'];
     return result is String ? result : (result == null ? '' : '$result');
   }

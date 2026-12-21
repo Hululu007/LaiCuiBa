@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:lai_cui_ba/services/android_jar_host.dart';
+import 'package:lai_cui_ba/services/android_quickjs_host.dart';
 import 'package:lai_cui_ba/services/chaquopy_py_host.dart';
 import 'package:lai_cui_ba/services/js_host.dart';
 import 'package:lai_cui_ba/services/py_host.dart';
@@ -8,8 +10,9 @@ import 'package:lai_cui_ba/services/source_host.dart';
 
 /// The home catalogue decides whether to send categories one at a time or as
 /// a concurrent batch from [SourceHost.serializesCalls]. These assertions pin
-/// each real host to the scheduling its runtime actually has and keep the
-/// default per-category budget in place.
+/// each real host to the scheduling its runtime actually has, and pin the
+/// bridge-call budgets that keep Dart from abandoning calls the native
+/// bridges are still running.
 void main() {
   test('only runtimes that answer calls in order are marked serial', () {
     expect(
@@ -25,6 +28,8 @@ void main() {
       ChaquopyPyHost(exec: (_) async => '{}').serializesCalls,
       isFalse,
     );
+    // Jar host: catvod's shared fixed(5) pool.
+    expect(AndroidJarHost(exec: (_) async => '{}').serializesCalls, isFalse);
 
     // Node `.js` host: single promise queue.
     expect(
@@ -44,9 +49,20 @@ void main() {
       ).serializesCalls,
       isTrue,
     );
+    // QuickJS: script calls run on one owner queue.
+    expect(
+      AndroidQuickJsHost(exec: (_) async => '{}').serializesCalls,
+      isTrue,
+    );
   });
 
-  test('hosts without a native bridge budget keep the 15s default', () {
+  test('Android jar and QuickJS budgets outlast their 30s bridges', () {
+    final jar = AndroidJarHost(exec: (_) async => '{}');
+    final quickjs = AndroidQuickJsHost(exec: (_) async => '{}');
+
+    expect(jar.categoryCallTimeout, const Duration(seconds: 34));
+    expect(quickjs.categoryCallTimeout, const Duration(seconds: 34));
+    // Hosts without a native bridge budget keep the 15s default.
     expect(
       PyHost(pythonPath: 'python', hostScript: 'py_host.py')
           .categoryCallTimeout,
