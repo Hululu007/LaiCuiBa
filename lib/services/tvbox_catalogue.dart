@@ -39,11 +39,19 @@ String _budgetText(Duration budget) => budget.inSeconds >= 1
 /// The original asks the spider for its categories once, then fetches a
 /// category only when the user opens it. Our home has no tabs, so it shows
 /// rails from several categories at once -- but fetching all of them up front
-/// made the first paint wait for every category in one serial JNI worker. This
+/// made the first paint wait for every category in one serial worker. This
 /// class keeps the category list and a cursor: [load] takes the first few, and
 /// [loadMore] takes the next batch when the page scrolls to the bottom. One
 /// instance belongs to one source+site; the store keeps it so [loadMore]
 /// continues where [load] left off.
+///
+/// Calls are timed one by one from when they are actually sent: a serial host
+/// (the Node `.js` site host, the TVBox compat guest) answers in FIFO order,
+/// so sending five categories at once used to make the last ones expire while
+/// still queued behind the first ones, silently dropping their rails. Serial
+/// hosts now get one call at a time, and every settled category is reported
+/// through `onProgress` so the page can paint the early rails instead of
+/// waiting for the slowest one.
 class TvBoxCatalogue {
   TvBoxCatalogue(this.source, {this.siteName = ''});
 
@@ -67,31 +75,52 @@ class TvBoxCatalogue {
   /// Categories appended each time the page reaches the bottom.
   static const nextBatch = 4;
 
-  /// A category call that stalls must not hold the page. Slightly longer than
-  /// the 猫源 budget: a TVBox source typically parses an HTML page itself.
+  /// A one-shot `home` call that stalls must not hold the front page.
   static const pageTimeout = Duration(seconds: 8);
 
-  static const _emptyPage = SpiderList(
-    items: [],
-    page: 1,
-    pageCount: 1,
-    total: 0,
-  );
+  /// A category page is richer than the category list and the source parses
+  /// it itself; on a slow network or a compat guest one call can take several
+  /// seconds. Earlier rails are already on screen, so give each call room to
+  /// finish instead of turning a slow answer into a missing rail.
+  static const categoryTimeout = Duration(seconds: 15);
 
-  List<SpiderClass>? _picked;
+  /// How many times one category is attempted before it is left out: the
+  /// first pass plus one retry, so a transient timeout does not punch a hole
+  /// in the home page.
+  static const maxAttempts = 2;
+
+  /// One category and what came back for it.
+  final List<_CategorySlot> _slots = [];
+  bool _hasSlots = false;
   int _cursor = 0;
 
-  /// First error behind the categories of the round [load] is running: keeps
-  /// 「没答上来」 from masquerading as 「分类下没有片单」 when the calls actually
-  /// died (host refused, budget expired).
+  /// First error behind the categories of the batch the current [load] is
+  /// running: keeps 「没答上来」 from masquerading as 「分类下没有片单」 when
+  /// the calls actually died (host refused, budget expired).
   Object? _pageFailure;
 
+  /// Bumped for every batch and by [cancel]. Work from an older generation
+  /// stops dispatching further calls, so a source/site switch cannot leave a
+  /// trail of queued requests on a serial host.
+  int _generation = 0;
+
   /// True when [loadMore] still has categories left to fetch.
-  bool get hasMore => _picked != null && _cursor < _picked!.length;
+  bool get hasMore => _hasSlots && _cursor < _slots.length;
+
+  /// Abandons whatever this feed is still fetching. The store calls this when
+  /// it replaces the feed for a new source or site.
+  void cancel() {
+    _generation++;
+  }
 
   /// First page: ask the source for its categories once, then fetch only the
-  /// first [count] of them.
-  Future<CatalogueFeed> load({int count = firstBatch}) async {
+  /// first [count] of them. [onProgress] receives every rail settled so far,
+  /// in category order, as each category finishes.
+  Future<CatalogueFeed> load({
+    int count = firstBatch,
+    void Function(List<HomeSection> sections)? onProgress,
+  }) async {
+    final generation = ++_generation;
     // "No answer" and "answered with no categories" are different. A config
     // panel source (and any source whose category list is temporarily empty)
     // legitimately answers `class: []`; treating that as a failed refresh made
@@ -103,6 +132,9 @@ class TvBoxCatalogue {
       null,
       onError: (error) => failure = error,
     );
+    if (generation != _generation) {
+      return CatalogueFeed(sections: const [], siteName: siteName);
+    }
     if (home == null) {
       return CatalogueFeed.failure(
         tvboxHomeFailure(failure, siteName: siteName),
@@ -111,27 +143,47 @@ class TvBoxCatalogue {
     }
     final classes = home.classes;
     if (classes.isEmpty) {
+      _slots.clear();
+      _hasSlots = true;
+      _cursor = 0;
       return CatalogueFeed(
         sections: const [],
         siteName: siteName,
         note: '这个源没有返回分类',
       );
     }
-    _picked = classes.take(maxSections).toList();
+    final picked = classes.take(maxSections).toList(growable: false);
+    _slots
+      ..clear()
+      ..addAll([
+        for (var i = 0; i < picked.length; i++) _CategorySlot(i, picked[i]),
+      ]);
+    _hasSlots = true;
     _cursor = 0;
-    final feed = await _takeNext(count);
+    final feed = await _takeNext(
+      count,
+      generation: generation,
+      onProgress: onProgress,
+    );
+    if (generation != _generation) {
+      return CatalogueFeed(sections: const [], siteName: siteName);
+    }
     // An empty first batch is a real answer worth naming: without it the page
     // just looks blank and the user cannot tell the source from the app. When
     // the calls died rather than answered, say that instead -- 「分类下暂时没有
     // 片单」 would send the user looking for content that was never fetched.
-    if (feed.sections.isEmpty && feed.error == null) {
+    if (feed.sections.isEmpty) {
       final failed = _pageFailure;
       return CatalogueFeed(
         sections: const [],
         siteName: siteName,
         error: failed != null
-            ? tvboxHomeFailure(failed, siteName: siteName)
-            : '$siteName 的前 ${_picked!.length} 个分类下暂时没有片单',
+            ? tvboxHomeFailure(
+                failed,
+                siteName: siteName,
+                budget: categoryTimeout,
+              )
+            : '$siteName 的前 ${_slots.length} 个分类下暂时没有片单',
       );
     }
     return feed;
@@ -139,44 +191,91 @@ class TvBoxCatalogue {
 
   /// Append the next batch of categories. Returns only the newly fetched rails
   /// so the caller can append them; null means everything has been loaded.
-  Future<CatalogueFeed?> loadMore({int count = nextBatch}) async {
+  Future<CatalogueFeed?> loadMore({
+    int count = nextBatch,
+    void Function(List<HomeSection> sections)? onProgress,
+  }) async {
     if (!hasMore) return null;
-    return _takeNext(count);
+    return _takeNext(count, onProgress: onProgress);
   }
 
-  Future<CatalogueFeed> _takeNext(int count) async {
-    final picked = _picked!;
-    final end = (_cursor + count).clamp(0, picked.length);
-    final slice = picked.sublist(_cursor, end);
+  Future<CatalogueFeed> _takeNext(
+    int count, {
+    int? generation,
+    void Function(List<HomeSection> sections)? onProgress,
+  }) async {
+    final gen = generation ?? ++_generation;
+    final slots = List<_CategorySlot>.of(_slots);
+    final work = <_CategorySlot>[];
+    while (work.length < count && _cursor < _slots.length) {
+      work.add(_slots[_cursor++]);
+    }
+    final before = <_CategorySlot>{
+      for (final slot in slots)
+        if (slot.section != null) slot,
+    };
     _pageFailure = null;
-    final pages = await Future.wait([
-      for (final entry in slice)
-        _guard(
-          () => source.category(entry.typeId),
-          _emptyPage,
-          onError: (error) => _pageFailure ??= error,
-        ),
-    ]);
-    _cursor = end;
+    var pending = work;
+    while (pending.isNotEmpty && gen == _generation) {
+      final retry = <_CategorySlot>[];
+      if (source.host.serializesCalls) {
+        for (final slot in pending) {
+          if (gen != _generation) break;
+          final ok = await _fetchSlot(slot, gen);
+          if (!ok && slot.attempts < maxAttempts) retry.add(slot);
+          if (gen == _generation) onProgress?.call(_sectionsOf(slots));
+        }
+      } else {
+        await Future.wait([
+          for (final slot in pending)
+            _fetchSlot(slot, gen).then((ok) {
+              if (!ok && slot.attempts < maxAttempts) retry.add(slot);
+              if (gen == _generation) onProgress?.call(_sectionsOf(slots));
+            }),
+        ]);
+        retry.sort((a, b) => a.index.compareTo(b.index));
+      }
+      pending = retry;
+    }
 
-    final sections = <HomeSection>[];
-    for (var i = 0; i < slice.length; i++) {
-      final items = pages[i].items
+    final added = <HomeSection>[
+      for (final slot in slots)
+        if (slot.section != null && !before.contains(slot)) slot.section!,
+    ];
+    return CatalogueFeed(sections: added, siteName: siteName);
+  }
+
+  Future<bool> _fetchSlot(_CategorySlot slot, int gen) async {
+    slot.attempts++;
+    try {
+      final page = await source.category(
+        slot.category.typeId,
+      ).timeout(categoryTimeout);
+      if (gen != _generation) return false;
+      final items = page.items
           .take(maxItemsPerSection)
           .toList(growable: false);
-      if (items.isEmpty) continue;
-      sections.add(
-        HomeSection(
-          title: slice[i].name,
+      if (items.isNotEmpty) {
+        slot.section = HomeSection(
+          title: slot.category.name,
           items: items,
-          typeId: slice[i].typeId,
-        ),
-      );
+          typeId: slot.category.typeId,
+        );
+      }
+      return true;
+    } on Object catch (error) {
+      if (gen != _generation) return false;
+      _pageFailure ??= error;
+      return false;
     }
-    return CatalogueFeed(sections: sections, siteName: siteName);
   }
 
-  /// One dead category must not fail the page; a stall reads as "no data".
+  List<HomeSection> _sectionsOf(List<_CategorySlot> slots) => [
+    for (final slot in slots)
+      if (slot.section != null) slot.section!,
+  ];
+
+  /// Runs [body], keeping "it said nothing" apart from "it said nothing yet".
   /// [onError] is how the caller still learns what went wrong, so the page can
   /// name the failure instead of assuming the source had nothing to show.
   Future<T> _guard<T>(
@@ -191,4 +290,14 @@ class TvBoxCatalogue {
       return fallback;
     }
   }
+}
+
+/// One category's place in the batch, and the rail it answered with.
+class _CategorySlot {
+  _CategorySlot(this.index, this.category);
+
+  final int index;
+  final SpiderClass category;
+  int attempts = 0;
+  HomeSection? section;
 }

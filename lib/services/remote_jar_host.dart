@@ -101,6 +101,12 @@ class RemoteJarHost extends SourceHost {
   @override
   bool get isRunning => _started;
 
+  /// The guest answers jar calls off the main looper; treat it as serial so
+  /// category fetches go through one RPC at a time and each call's budget
+  /// covers its own network work instead of waiting behind four others.
+  @override
+  bool get serializesCalls => true;
+
   @override
   void bind(String key, {String jar = '', String api = ''}) {
     final previous = _issued[key];

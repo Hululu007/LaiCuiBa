@@ -1677,7 +1677,13 @@ class AppStore extends ChangeNotifier {
 
   /// The active source's home rails through its script host, or null when it
   /// does not run there.
-  Future<CatalogueFeed?> scriptCatalogue() async {
+  ///
+  /// [onProgress] receives the rails settled so far as each category answers,
+  /// so the home page can paint the first ones before a slow serial host has
+  /// worked through the rest of the batch.
+  Future<CatalogueFeed?> scriptCatalogue({
+    void Function(List<HomeSection> sections)? onProgress,
+  }) async {
     final runtime = scripts;
     final source = currentSource;
     if (runtime == null || source == null) return null;
@@ -1695,18 +1701,25 @@ class AppStore extends ChangeNotifier {
     // fresh feed rather than continue the previous one's category list.
     final existing = _scriptFeedKey == key ? _scriptFeed : null;
     final feed = existing ?? TvBoxCatalogue(client, siteName: site.name);
+    if (existing == null) {
+      // Abandon the previous site's unfinished batch so its queued category
+      // calls cannot pile up on a serial host and slow this site down.
+      _scriptFeed?.cancel();
+    }
     _scriptFeedKey = key;
     _scriptFeed = feed;
-    return feed.load();
+    return feed.load(onProgress: onProgress);
   }
 
   /// Fetches the next batch of categories for the home page and returns only
   /// the new rails, or null when every category has been loaded. Callers append
   /// these to what [scriptCatalogue] already painted.
-  Future<CatalogueFeed?> scriptCatalogueMore() async {
+  Future<CatalogueFeed?> scriptCatalogueMore({
+    void Function(List<HomeSection> sections)? onProgress,
+  }) async {
     final feed = _scriptFeed;
     if (feed == null) return null;
-    return feed.loadMore();
+    return feed.loadMore(onProgress: onProgress);
   }
 
   /// True when the current script feed still has categories left to fetch.
@@ -1715,6 +1728,7 @@ class AppStore extends ChangeNotifier {
   /// Forget the lazy feed so the next [scriptCatalogue] starts from the first
   /// category. Paired with the homeFeed drop on source changes.
   void _dropScriptFeed() {
+    _scriptFeed?.cancel();
     _scriptFeed = null;
     _scriptFeedKey = null;
   }
@@ -2957,6 +2971,9 @@ class AppStore extends ChangeNotifier {
     if (index < 0) return;
     if (_sources[index].homeSite == siteKey) return;
     _sources[index] = _sources[index].copyWith(homeSite: siteKey);
+    // The previous site's category batch belongs to a page that is no longer
+    // shown; stop it before it queues more requests on a serial host.
+    _dropScriptFeed();
     await _persistSources();
     notifyListeners();
   }

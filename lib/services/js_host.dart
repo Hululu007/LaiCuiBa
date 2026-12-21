@@ -21,4 +21,10 @@ class JsHost extends SourceHost {
          // which may be a read-only install directory.
          environment: {'LCB_JS_DATA': dataDir},
        );
+
+  /// `js_site_host.js` answers through a single promise chain: a second call
+  /// waits until the first source function returns. Sending categories one at
+  /// a time avoids counting that queue wait against each call's timeout.
+  @override
+  bool get serializesCalls => true;
 }

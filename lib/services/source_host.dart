@@ -69,6 +69,15 @@ class SourceHost {
 
   bool get isRunning => _process != null;
 
+  /// Whether calls are answered one at a time, in the order they were sent.
+  ///
+  /// A line-JSON host runs one request loop; requests sent while another is
+  /// still running wait in its queue. Callers that fan out category fetches
+  /// use this to send them one at a time instead, so a queued call's timeout
+  /// is measured from when the host actually starts it rather than from
+  /// dispatch -- otherwise later categories expire before they even begin.
+  bool get serializesCalls => false;
+
   /// The tail of the child's stderr, newest last.
   String get recentLog => _log.join('\n');
 
