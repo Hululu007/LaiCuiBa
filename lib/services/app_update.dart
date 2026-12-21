@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:pub_semver/pub_semver.dart';
 
 import '../core/app_info.dart';
+import '../core/build_channel.dart';
 import 'github_mirrors.dart';
 import 'network_settings.dart';
 
@@ -189,6 +190,11 @@ ReleaseAsset? pickReleaseAssetDetail(
 
 /// Checks the project's GitHub Releases for a newer version.
 ///
+/// Release builds read `/releases/latest`, which never returns a pre-release.
+/// Develop builds read the releases list and pick the newest `vX.Y.Z-dev.N`
+/// pre-release instead; mixing the two would make SemVer treat a dev build as
+/// older than the official release it descends from.
+///
 /// Endpoint candidates come from [GitHubMirrors], which keeps the API list
 /// separate from downloads: ghfast works for release files but returns 403
 /// for api.github.com. A blocked first route silently falls through.
@@ -198,6 +204,7 @@ class AppUpdateChecker {
     Dio? dio,
     this.repo = 'zhujinrun/LaiCuiBa',
     this.currentVersion = LcbAppInfo.version,
+    this.channel = LcbBuildChannel.name,
     Uri? endpointOverride,
     List<Uri>? endpoints,
     Duration? timeout,
@@ -212,12 +219,17 @@ class AppUpdateChecker {
   final Dio _dio;
   final String repo;
   final String currentVersion;
+  final String channel;
   final List<Uri>? _endpointOverrides;
+
+  bool get _isDevelop => channel == LcbBuildChannel.develop;
 
   List<Uri> endpoints() =>
       _endpointOverrides ??
       GitHubMirrors.apiEndpoints(
-        'https://api.github.com/repos/$repo/releases/latest',
+        _isDevelop
+            ? 'https://api.github.com/repos/$repo/releases?per_page=100'
+            : 'https://api.github.com/repos/$repo/releases/latest',
       );
 
   /// Tries every endpoint in order; only a total failure becomes an error,
@@ -261,49 +273,76 @@ class AppUpdateChecker {
     try {
       final data = response.data;
       final json = data is String ? jsonDecode(data) : data;
-      if (json is! Map<String, dynamic>) {
-        return const UpdateCheckResult.failure('检查失败：返回内容格式不对');
+      final release = _isDevelop
+          ? _latestDevRelease(json)
+          : _releaseFromJson(json);
+      if (release == null) {
+        return UpdateCheckResult.failure(
+          _isDevelop ? '检查失败：还没有内测版本' : '检查失败：没有版本号',
+        );
       }
-      final tag = json['tag_name'];
-      if (tag is! String || tag.trim().isEmpty) {
-        return const UpdateCheckResult.failure('检查失败：没有版本号');
-      }
-      final notes = json['body'] is String ? json['body'] as String : '';
-      final pageUrl = json['html_url'] is String
-          ? json['html_url'] as String
-          : 'https://github.com/$repo/releases';
-      final rawAssets = json['assets'];
-      final assets = <String>[];
-      final assetDetails = <ReleaseAsset>[];
-      if (rawAssets is List) {
-        for (final item in rawAssets) {
-          if (item is Map && item['browser_download_url'] is String) {
-            final url = item['browser_download_url'] as String;
-            assets.add(url);
-            assetDetails.add(
-              ReleaseAsset(
-                name: item['name'] is String ? item['name'] as String : '',
-                url: url,
-                digest:
-                    item['digest'] is String ? item['digest'] as String : null,
-                size: item['size'] is int ? item['size'] as int : null,
-              ),
-            );
-          }
-        }
-      }
-      final release = AppRelease(
-        tag: tag.trim(),
-        notes: notes.trim(),
-        pageUrl: pageUrl,
-        assets: List.unmodifiable(assets),
-        assetDetails: List.unmodifiable(assetDetails),
-      );
       return compareAppVersion(release.version, currentVersion) > 0
           ? UpdateCheckResult.available(release)
           : UpdateCheckResult.upToDate(release);
     } on Object catch (error) {
       return UpdateCheckResult.failure('检查失败：$error');
     }
+  }
+
+  static final _devTag = RegExp(r'^v\d+\.\d+\.\d+-dev\.\d+$');
+
+  AppRelease? _latestDevRelease(Object? json) {
+    if (json is! List) return null;
+    AppRelease? best;
+    for (final item in json) {
+      if (item is! Map<String, dynamic>) continue;
+      if (item['draft'] == true || item['prerelease'] != true) continue;
+      final tag = item['tag_name'];
+      if (tag is! String || !_devTag.hasMatch(tag.trim())) continue;
+      final release = _releaseFromJson(item);
+      if (release == null) continue;
+      if (best == null ||
+          compareAppVersion(release.version, best.version) > 0) {
+        best = release;
+      }
+    }
+    return best;
+  }
+
+  AppRelease? _releaseFromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    final tag = json['tag_name'];
+    if (tag is! String || tag.trim().isEmpty) return null;
+    final notes = json['body'] is String ? json['body'] as String : '';
+    final pageUrl = json['html_url'] is String
+        ? json['html_url'] as String
+        : 'https://github.com/$repo/releases';
+    final rawAssets = json['assets'];
+    final assets = <String>[];
+    final assetDetails = <ReleaseAsset>[];
+    if (rawAssets is List) {
+      for (final item in rawAssets) {
+        if (item is Map && item['browser_download_url'] is String) {
+          final url = item['browser_download_url'] as String;
+          assets.add(url);
+          assetDetails.add(
+            ReleaseAsset(
+              name: item['name'] is String ? item['name'] as String : '',
+              url: url,
+              digest:
+                  item['digest'] is String ? item['digest'] as String : null,
+              size: item['size'] is int ? item['size'] as int : null,
+            ),
+          );
+        }
+      }
+    }
+    return AppRelease(
+      tag: tag.trim(),
+      notes: notes.trim(),
+      pageUrl: pageUrl,
+      assets: List.unmodifiable(assets),
+      assetDetails: List.unmodifiable(assetDetails),
+    );
   }
 }

@@ -34,6 +34,15 @@ The Android packages bundle Python and mpv. Catvod `.js` sources additionally
 need the original's 18.20.4 `libnode.so` installed from the 猫源 settings row;
 see [Android](#android). To build from source instead, jump to [Run](#run).
 
+### Pre-release builds (GPLv3)
+
+Pre-release builds from `develop` are published on the same
+[Releases page](https://github.com/zhujinrun/LaiCuiBa/releases) as
+`vX.Y.Z-dev.1`, `vX.Y.Z-dev.2` and so on, marked **Pre-release**. They include
+the TVBox compatibility environment and newer test changes, are not official
+releases, and are never offered to stable-channel users. Open the newest
+pre-release entry and pick the asset matching your platform.
+
 ## Quick start
 
 1. **Add a source.** On the Resources page open **添加资源** and pick a source

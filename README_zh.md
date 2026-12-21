@@ -25,6 +25,10 @@
 
 Android 包已内置 Python 与 mpv。catvod `.js` 片源还需要从「猫源」设置行安装原版的 18.20.4 `libnode.so`，详见 [Android](#android)。想从源码构建请看 [运行](#run)。
 
+### 内测版（GPLv3）
+
+`develop` 分支的内测包也发布在同一个 [Releases 页面](https://github.com/zhujinrun/LaiCuiBa/releases)，版本号形如 `vX.Y.Z-dev.1`、`vX.Y.Z-dev.2`，带有 **Pre-release** 标记。内测版包含 TVBox 兼容环境和较新的测试改动，不属于正式版，也不会向正式版用户推送更新；在 Releases 页面找到最新一条 Pre-release，按同样的平台文件名下载即可。
+
 ## 快速开始
 
 1. **添加片源。** 在资源页打开「添加资源」，选择类型：粘贴 catvod / TVBox 订阅地址、填 Emby / Jellyfin 服务器、填直播列表地址，或导入本地文件 / 文件夹。九个入口与原版一致；导入类操作完全在本机完成。

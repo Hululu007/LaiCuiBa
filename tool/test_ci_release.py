@@ -59,5 +59,90 @@ class ReleaseNotesTest(unittest.TestCase):
         )
 
 
+class VersionCodeTest(unittest.TestCase):
+    def assertRejected(self, callable_) -> None:
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                callable_()
+
+    def test_release_and_dev_codes_stay_monotonic(self) -> None:
+        codes = [
+            ci_release.release_version_code(32),
+            ci_release.dev_version_code(32, 1),
+            ci_release.dev_version_code(32, 2),
+            ci_release.release_version_code(33),
+            ci_release.dev_version_code(33, 1),
+        ]
+        self.assertEqual(codes, [32000, 32001, 32002, 33000, 33001])
+        self.assertEqual(codes, sorted(codes))
+        self.assertEqual(len(codes), len(set(codes)))
+
+    def test_dev_serial_is_bounded_by_stride(self) -> None:
+        self.assertEqual(
+            ci_release.dev_version_code(32, ci_release.MAX_DEV_SERIAL),
+            32 * ci_release.VERSION_CODE_STRIDE + ci_release.MAX_DEV_SERIAL,
+        )
+        self.assertRejected(
+            lambda: ci_release.dev_version_code(32, ci_release.VERSION_CODE_STRIDE)
+        )
+
+    def test_parses_build_ordinal_and_rejects_missing_one(self) -> None:
+        self.assertEqual(ci_release.build_number("0.5.6+32"), 32)
+        self.assertRejected(lambda: ci_release.build_number("0.5.6"))
+
+    def test_latest_and_previous_release_tag_ignore_dev_tags(self) -> None:
+        tags = [
+            "v0.5.4",
+            "v0.5.5",
+            "v0.5.6",
+            "v0.5.6-dev.1",
+            "v0.5.6-dev.2",
+            "v0.5.7-dev.1",
+        ]
+        self.assertEqual(ci_release.latest_release_tag(tags), "v0.5.6")
+        self.assertEqual(
+            ci_release.previous_release_tag(tags, "v0.5.6"), "v0.5.5"
+        )
+        self.assertIsNone(ci_release.previous_release_tag(tags, "v0.5.4"))
+        self.assertRejected(lambda: ci_release.latest_release_tag(["v0.5.6-dev.1"]))
+
+    def test_dev_plan_takes_next_serial_for_latest_release(self) -> None:
+        tags = [
+            "v0.5.5",
+            "v0.5.6",
+            "v0.5.6-dev.1",
+            "v0.5.6-dev.2",
+            "v0.5.5-dev.9",
+        ]
+        plan = ci_release.next_dev_plan(tags, base_build=32)
+        self.assertEqual(
+            plan,
+            {
+                "base_tag": "v0.5.6",
+                "tag": "v0.5.6-dev.3",
+                "version": "0.5.6-dev.3",
+                "serial": 3,
+                "build_number": 32003,
+            },
+        )
+
+    def test_dev_plan_follows_the_next_official_tag(self) -> None:
+        tags = ["v0.5.6", "v0.5.6-dev.1", "v0.5.7"]
+        plan = ci_release.next_dev_plan(tags, base_build=33)
+        self.assertEqual(plan["base_tag"], "v0.5.7")
+        self.assertEqual(plan["tag"], "v0.5.7-dev.1")
+        self.assertEqual(plan["build_number"], 33001)
+
+    def test_dev_plan_rejects_exhausted_serial_range(self) -> None:
+        tags = ["v0.5.6", f"v0.5.6-dev.{ci_release.MAX_DEV_SERIAL}"]
+        self.assertRejected(lambda: ci_release.next_dev_plan(tags, 32))
+
+    def test_build_bump_requires_strict_increase(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci_release.check_build_bump(33, 32)
+        self.assertRejected(lambda: ci_release.check_build_bump(32, 32))
+        self.assertRejected(lambda: ci_release.check_build_bump(31, 32))
+
+
 if __name__ == "__main__":
     unittest.main()

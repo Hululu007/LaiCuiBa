@@ -4,14 +4,20 @@ name: Build bundles
 # build. It lives in one file so a packaging fix (runtime layout, per-ABI
 # loop, bundle verification) cannot land in one path and drift in the other.
 #
-# Callers pass the version that goes into the asset names, which is the only
-# thing that differs between a release and a dev build: the release uses the
-# pubspec version, the dev build appends -dev.<sha>.
+# Callers pass the version and build number: the release uses the pubspec
+# version and build ordinal, while a dev build uses vX.Y.Z-dev.N and the next
+# serialized Android versionCode.
 on:
   workflow_call:
     inputs:
       version:
-        description: Version string embedded in the asset file names.
+        description: Version string embedded in asset names and the app itself.
+        required: true
+        type: string
+      build-number:
+        description: >-
+          Numeric build identifier used for Android versionCode and platform
+          build metadata; release is build*1000, develop adds the dev serial.
         required: true
         type: string
       ref:
@@ -87,7 +93,7 @@ jobs:
         run: flutter config --enable-windows-desktop
 
       - name: Build release
-        run: flutter build windows --release
+        run: flutter build windows --release --build-name=${{ inputs.version }} --build-number=${{ inputs.build-number }} --dart-define=LCB_VERSION=${{ inputs.version }}
 
       - name: Add Node and Python runtimes
         shell: pwsh
@@ -278,6 +284,9 @@ jobs:
             while :; do
               echo "::group::Build $abi (attempt $attempt)"
               if flutter build apk --release \
+                  --build-name="${VERSION}" \
+                  --build-number=${{ inputs.build-number }} \
+                  --dart-define=LCB_VERSION="${VERSION}" \
                   --target-platform="$platform" \
                   -Pdisable-abi-filtering=true; then
                 echo "::endgroup::"
