@@ -26,25 +26,31 @@ void main() {
   });
 
   group('AppUpdateChecker', () {
-    test('release endpoints put one proxy before direct GitHub', () {
+    test('release endpoints put mirrors before direct GitHub', () {
       final endpoints = AppUpdateChecker(
         channel: LcbBuildChannel.release,
       ).endpoints();
-      expect(endpoints, hasLength(2));
+      expect(endpoints, hasLength(5));
       expect(endpoints[0].host, 'gh-proxy.org');
-      expect(endpoints[1].host, 'api.github.com');
-      expect(endpoints[1].path, endsWith('/releases/latest'));
+      expect(endpoints.last.host, 'api.github.com');
+      expect(endpoints.last.path, endsWith('/releases/latest'));
+      // 不支持 API 的镜像（ghfast、axisnow）不进入 API 候选。
+      expect(endpoints.map((uri) => uri.host), isNot(contains('ghfast.top')));
+      expect(
+        endpoints.map((uri) => uri.host),
+        isNot(contains('axisnow.gh-proxy.org')),
+      );
     });
 
     test('develop endpoints read the pre-release list instead of latest', () {
       final endpoints = AppUpdateChecker(
         channel: LcbBuildChannel.develop,
       ).endpoints();
-      expect(endpoints, hasLength(2));
+      expect(endpoints, hasLength(5));
       expect(endpoints[0].host, 'gh-proxy.org');
-      expect(endpoints[1].host, 'api.github.com');
-      expect(endpoints[1].path, endsWith('/releases'));
-      expect(endpoints[1].queryParameters['per_page'], '100');
+      expect(endpoints.last.host, 'api.github.com');
+      expect(endpoints.last.path, endsWith('/releases'));
+      expect(endpoints.last.queryParameters['per_page'], '100');
     });
 
     late HttpServer server;

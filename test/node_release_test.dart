@@ -17,9 +17,11 @@ NodeState fakeState() => const NodeState(
 void main() {
   test('release URL 带代理前缀，官方地址兜底，不含假镜像主机', () {
     final urls = NodeRelease.urls();
-    expect(urls.length, 3);
+    // 默认镜像 + 其余内置镜像兜底 + 官方地址。
+    expect(urls.length, 7);
     expect(urls.first, startsWith('https://gh-proxy.org/https://github.com/'));
-    expect(urls[1], startsWith('https://ghfast.top/https://github.com/'));
+    expect(urls[1], startsWith('https://v4.gh-proxy.org/https://github.com/'));
+    expect(urls, contains(startsWith('https://ghfast.top/https://github.com/')));
     expect(urls.last, startsWith('https://github.com/nodejs-mobile/'));
     for (final u in urls) {
       expect(u, contains(NodeRelease.asset));

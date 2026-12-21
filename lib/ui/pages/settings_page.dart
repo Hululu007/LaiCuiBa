@@ -35,6 +35,7 @@ import '../../services/background_images.dart';
 import '../../services/custom_fonts.dart';
 import '../../services/danmaku/danmaku_api.dart';
 import '../../services/data_locale.dart';
+import '../../services/github_mirrors.dart';
 import '../../services/ui_locale.dart';
 import '../../services/icon_packs.dart';
 import '../../services/image_cache_stats.dart';
@@ -68,6 +69,7 @@ import '../widgets/danmaku_source_dialogs.dart'
 import '../widgets/input_dialog.dart' show showLcbInputDialog;
 import '../widgets/input_number_dialog.dart' show showLcbNumberInputDialog;
 import '../widgets/key_capture_dialog.dart' show showLcbKeyCaptureDialog;
+import '../widgets/mirror_settings_dialog.dart' show showGitHubMirrorDialog;
 import '../widgets/media_badges.dart'
     show BadgePng, MediaBadgeLocation, MediaBadgeRow;
 import '../widgets/notice_dialog.dart' show showLcbNoticeDialog;
@@ -1648,9 +1650,39 @@ padding: const EdgeInsets.only(top: 168),
               subtitle: '点一下检查是否有新版本',
               onTap: _checkForUpdate,
             ),
+            _Row(
+              icon: CupertinoIcons.globe,
+              color: LcbColors.sysTeal,
+              title: 'GitHub 下载镜像',
+              subtitle: '自动测速选最快，或手动指定加速前缀',
+              value: GitHubMirrors.describeSelection(
+                store.settings.githubMirror,
+              ),
+              onTap: () => _openMirrorSettings(store),
+            ),
           ],
         ),
       ];
+
+  Future<void> _openMirrorSettings(AppStore store) async {
+    final picked = await showGitHubMirrorDialog(
+      context: context,
+      current: store.settings.githubMirror,
+    );
+    if (!mounted) return;
+    if (picked == null) {
+      // 即使取消，弹窗里可能刚测过速（自动模式的最佳镜像已更新），
+      // 重新构建让入口行的「自动（xxx）」立即反映出来。
+      setState(() {});
+      return;
+    }
+    final normalized = picked == GitHubMirrors.auto
+        ? GitHubMirrors.auto
+        : (GitHubMirrors.normalizePrefix(picked) ?? GitHubMirrors.auto);
+    await store.updateSettings(
+      store.settings.copyWith(githubMirror: normalized),
+    );
+  }
 
   Future<void> _checkForUpdate() async {
     if (!mounted) return;

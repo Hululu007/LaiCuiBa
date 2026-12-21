@@ -245,11 +245,15 @@ request and got no usable response. Check the subscription URL is reachable
 from this machine, then retry. Numbers on the resource page are measured, not
 cached placeholders.
 
-**Update check fails / hangs.** The checker tries `gh-proxy.org` first, then
-GitHub's API directly; a blocked first route silently falls through, and a
-total failure only shows up in the manual check. **下载更新** opens the asset
-through the same proxy; **复制官方下载地址** always copies the original GitHub
-URL. Nothing is uploaded during a check.
+**Update check fails / hangs.** By default the checker leads with the
+speed-probed fastest mirror (falling back to `gh-proxy.org` before any probe)
+and works through the built-in mirror pool to GitHub's API directly; a blocked
+route silently falls through, and a total failure only shows up in the manual
+check. **设置 → 版本更新 → GitHub 下载镜像** runs a download-speed probe, picks
+the fastest mirror automatically or accepts a custom prefix, and the same route
+also covers raw config files, badge images and built-in runtime downloads.
+**下载更新** opens the asset through the same mirror; **复制官方下载地址**
+always copies the original GitHub URL. Nothing is uploaded during a check.
 
 **Playback fails with no media badges shown.** That is intentional: badges are
 only drawn when playback is actually OK. Check the source address first; if the
