@@ -21,11 +21,24 @@ add_executable(${BINARY_NAME} WIN32
 apply_standard_settings(${BINARY_NAME})
 
 # Add preprocessor definitions for the build version.
-target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
+#
+# Published builds pass the full versionCode through --build-number (release
+# build ordinal * 1000, plus a dev serial). Local builds have no
+# --build-number, so Flutter falls back to pubspec's small +build ordinal;
+# scale it by the same stride as Android so local builds stay comparable with
+# published ones without any extra command-line flags.
+set(LCB_VERSION_BUILD ${FLUTTER_VERSION_BUILD})
+set(LCB_VERSION_STRING "${FLUTTER_VERSION}")
+if(LCB_VERSION_BUILD LESS 1000)
+  math(EXPR LCB_VERSION_BUILD "${LCB_VERSION_BUILD} * 1000")
+  string(REGEX REPLACE "\\+[0-9]+$" "+${LCB_VERSION_BUILD}" LCB_VERSION_STRING "${FLUTTER_VERSION}")
+endif()
+
+target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${LCB_VERSION_STRING}\"")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MAJOR=${FLUTTER_VERSION_MAJOR}")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MINOR=${FLUTTER_VERSION_MINOR}")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_PATCH=${FLUTTER_VERSION_PATCH}")
-target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_BUILD=${FLUTTER_VERSION_BUILD}")
+target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_BUILD=${LCB_VERSION_BUILD}")
 
 # Disable Windows macros that collide with C++ standard library functions.
 target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
