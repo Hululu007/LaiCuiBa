@@ -128,6 +128,29 @@ void main() {
         EpisodeKind.series,
       );
     });
+
+    test('纯数字集名判为 series，电影版本名仍为 film', () {
+      expect(
+        TitleCleanDisplay.kindOf(['1', '2', '3', '4'], live: false),
+        EpisodeKind.series,
+        reason: '纯数字是源站常见集号写法，应按等宽 4 列排版',
+      );
+      expect(
+        TitleCleanDisplay.kindOf(['01', '02'], live: false),
+        EpisodeKind.series,
+      );
+      // 显示层判定保持不变：数字标签仍原样展示，不被洗成「第N集」。
+      expect(TitleCleanDisplay.looksLikeVersionList(['1', '2', '3']), isTrue);
+      // 真正的版本名（含中文）继续走电影自适应。
+      expect(
+        TitleCleanDisplay.kindOf(['国语', '粤语'], live: false),
+        EpisodeKind.film,
+      );
+      expect(
+        TitleCleanDisplay.kindOf(['1', '原声版'], live: false),
+        EpisodeKind.film,
+      );
+    });
   });
 
   Future<void> pumpDetail(WidgetTester tester, MediaItem item) async {
@@ -214,5 +237,41 @@ void main() {
     expect(find.text('第1集'), findsOneWidget);
     expect(find.text('第2集'), findsOneWidget);
     expect(find.text('BD国英双语双字'), findsNothing);
+  });
+
+  testWidgets('手机窄屏下纯数字集名按 4 个一排等宽显示', (tester) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StoreScope(
+          store: store,
+          child: const DetailPage(
+            item: MediaItem(
+              id: 'numeric-series',
+              title: '国民Quiz',
+              episodes: ['1', '2', '3', '4', '5', '6', '7', '8'],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    Finder chip(int i) => find.byKey(ValueKey('episode-chip-$i'));
+    final firstRow = [for (var i = 0; i < 4; i++) tester.getRect(chip(i))];
+    final secondRowFirst = tester.getRect(chip(4));
+    for (var i = 1; i < 4; i++) {
+      expect(firstRow[i].top, firstRow[0].top, reason: '前 4 集应在同一排');
+      expect(firstRow[i].width, firstRow[0].width, reason: '等宽槽位');
+    }
+    expect(secondRowFirst.top, greaterThan(firstRow[0].top));
+    // 纯数字标签原样展示。
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('8'), findsOneWidget);
   });
 }
