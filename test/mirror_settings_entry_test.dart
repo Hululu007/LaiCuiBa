@@ -77,4 +77,38 @@ void main() {
     final reloaded = await AppStore.load();
     expect(reloaded.settings.githubMirror, 'https://v6.gh-proxy.org/');
   });
+
+  testWidgets('设置搜索能搜到 GitHub 下载镜像并跳到版本更新页', (tester) async {
+    tester.view.physicalSize = const Size(1920, 1040);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final store = await AppStore.load();
+    await store.updateSettings(store.settings.copyWith(autoCheckUpdate: false));
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-search-trigger')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('settings-search-field')),
+      '镜像',
+    );
+    await tester.pumpAndSettle();
+
+    final result = find.byKey(
+      const ValueKey('settings-search-result-GitHub 下载镜像'),
+    );
+    expect(result, findsOneWidget);
+
+    await tester.tap(result);
+    await tester.pumpAndSettle();
+
+    // 落在版本更新页，并显示新副标题说明影响范围。
+    expect(find.text('GitHub 下载镜像'), findsOneWidget);
+    expect(find.text('更新、配置抓取与运行时下载共用'), findsOneWidget);
+  });
 }

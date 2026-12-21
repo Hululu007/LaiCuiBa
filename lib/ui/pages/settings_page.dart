@@ -375,6 +375,9 @@ class _SettingsPageState extends State<SettingsPage> {
     '下载管理',
     '账号管理',
     'AI 大模型',
+    // 版本更新页里的「GitHub 下载镜像」是唯一可调的网络线路项，纳入索引后
+    // 设置搜索（如搜「镜像」「GitHub」）才能定位到它。
+    '版本更新',
   ];
 
   ({int files, int bytes}) _preloadStats = (files: 0, bytes: 0);
@@ -1654,7 +1657,7 @@ padding: const EdgeInsets.only(top: 168),
               icon: CupertinoIcons.globe,
               color: LcbColors.sysTeal,
               title: 'GitHub 下载镜像',
-              subtitle: '自动测速选最快，或手动指定加速前缀',
+              subtitle: '更新、配置抓取与运行时下载共用',
               value: GitHubMirrors.describeSelection(
                 store.settings.githubMirror,
               ),
