@@ -213,6 +213,7 @@ void main() {
       final result = await AppUpdateChecker(
         dio: NetworkSettings.createDio(),
         currentVersion: '0.1.9',
+        channel: LcbBuildChannel.release,
         endpoints: [
           Uri.parse('http://127.0.0.1:${server.port}/first'),
           Uri.parse('http://127.0.0.1:${server.port}/second'),
