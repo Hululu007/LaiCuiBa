@@ -37,15 +37,14 @@ void main() {
   );
   const result = UpdateCheckResult.available(release);
 
-  group('downloadHintFor', () {
+  group('按钮悬浮提示', () {
     test('Windows promises automatic restart, Android the system installer', () {
-      final windows = downloadHintFor(LcbPlatform.windows);
-      final android = downloadHintFor(LcbPlatform.android);
+      final windows = downloadTooltipFor(LcbPlatform.windows);
+      final android = downloadTooltipFor(LcbPlatform.android);
       expect(windows, contains('重启应用'));
       expect(android, contains('系统安装器'));
-      // Both still explain the copy-link fallback.
-      expect(windows, contains('复制官方下载地址'));
-      expect(android, contains('复制官方下载地址'));
+      expect(windows, isNot(contains('浏览器')));
+      expect(copyUrlTooltip, contains('原始'));
     });
 
     test('unsupported platforms still describe the browser download', () {
@@ -55,8 +54,8 @@ void main() {
         LcbPlatform.ios,
         LcbPlatform.web,
       ]) {
-        expect(downloadHintFor(platform), contains('浏览器'));
-        expect(downloadHintFor(platform), isNot(contains('重启应用')));
+        expect(downloadTooltipFor(platform), contains('浏览器'));
+        expect(downloadTooltipFor(platform), isNot(contains('重启应用')));
       }
     });
   });
@@ -111,6 +110,20 @@ void main() {
     await tester.pumpAndSettle();
     return installer;
   }
+
+  testWidgets('按钮悬浮提示代替正文提示行', (tester) async {
+    await openDialog(
+      tester,
+      onInstall: (progress, cancelled) async =>
+          ReleaseInstallOutcome.installerOpened,
+    );
+
+    expect(find.byTooltip('自动下载并重启应用完成更新'), findsOneWidget);
+    expect(find.byTooltip(copyUrlTooltip), findsOneWidget);
+    // 原来正文里的整行说明已经移除。
+    expect(find.textContaining('是复制原始下载链接'), findsNothing);
+    expect(find.textContaining('会在浏览器中打开当前平台的安装包'), findsNothing);
+  });
 
   testWidgets('Windows download shows progress then restart message',
       (tester) async {

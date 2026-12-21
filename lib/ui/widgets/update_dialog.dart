@@ -26,20 +26,20 @@ import 'shell_bottom_nav.dart' show shellUsesBottomNav;
 /// `Platform.isAndroid == false` but can set a 375px viewport).
 bool updateDialogIsCompact(double width) => shellUsesBottomNav(width);
 
-/// Explains what 下载更新 actually does on this platform. Windows/Android
-/// download in-app and apply the release automatically; every other platform
-/// still opens the browser. Kept separate from the dialog so each branch can
-/// be asserted without rendering the whole shell.
-String downloadHintFor(LcbPlatform platform) {
-  const tail = '「复制官方下载地址」是复制原始下载链接。';
+/// Hover tooltip for 下载更新: what the button actually does on this platform.
+/// Windows/Android download in-app and apply the release automatically; every
+/// other platform still opens the browser. Kept separate from the dialog so
+/// each branch can be asserted without rendering the whole shell.
+String downloadTooltipFor(LcbPlatform platform) {
   return switch (platform) {
-    LcbPlatform.windows =>
-      '「下载更新」会自动下载并重启应用完成更新；$tail',
-    LcbPlatform.android =>
-      '「下载更新」会自动下载并调起系统安装器完成更新；$tail',
-    _ => '「下载更新」会在浏览器中打开当前平台的安装包；$tail',
+    LcbPlatform.windows => '自动下载并重启应用完成更新',
+    LcbPlatform.android => '自动下载并调起系统安装器完成更新',
+    _ => '在浏览器中打开当前平台的安装包',
   };
 }
+
+/// Hover tooltip for 复制官方下载地址: copies the original release link.
+const String copyUrlTooltip = '复制原始下载链接';
 
 /// The original's 版本更新 dialog: notes, 下载更新 / 复制官方下载地址,
 /// and a 不再提示 box that silences one specific version.
@@ -292,6 +292,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     final browserUrl = asset?.url ?? release.pageUrl;
     final canDownload = newer && (asset != null || release.assets.isNotEmpty);
     final downloadLabel = asset != null ? '下载更新' : '查看下载';
+    final downloadTip = asset != null && _canInstallInApp
+        ? downloadTooltipFor(detectLcbPlatform())
+        : '在浏览器中打开下载链接';
     Future<void> download() async {
       final chosen = asset;
       if (chosen != null && _canInstallInApp) {
@@ -306,14 +309,20 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         Row(
           children: [
             if (canDownload)
-              TextButton(
-                onPressed: () => unawaited(download()),
-                child: Text(downloadLabel),
+              Tooltip(
+                message: downloadTip,
+                child: TextButton(
+                  onPressed: () => unawaited(download()),
+                  child: Text(downloadLabel),
+                ),
               ),
             if (newer)
-              TextButton(
-                onPressed: _copy,
-                child: const Text('复制官方下载地址'),
+              Tooltip(
+                message: copyUrlTooltip,
+                child: TextButton(
+                  onPressed: _copy,
+                  child: const Text('复制官方下载地址'),
+                ),
               ),
             const Spacer(),
             TextButton(onPressed: _close, child: const Text('关闭')),
@@ -330,20 +339,26 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             children: [
               if (canDownload) ...[
                 Expanded(
-                  child: FilledButton(
-                    onPressed: () => unawaited(download()),
-                    style: _rowButtonStyle,
-                    child: Text(downloadLabel),
+                  child: Tooltip(
+                    message: downloadTip,
+                    child: FilledButton(
+                      onPressed: () => unawaited(download()),
+                      style: _rowButtonStyle,
+                      child: Text(downloadLabel),
+                    ),
                   ),
                 ),
                 if (newer) const SizedBox(width: 12),
               ],
               if (newer)
                 Expanded(
-                  child: OutlinedButton(
-                    onPressed: _copy,
-                    style: _rowButtonStyle,
-                    child: const Text('复制官方下载地址'),
+                  child: Tooltip(
+                    message: copyUrlTooltip,
+                    child: OutlinedButton(
+                      onPressed: _copy,
+                      style: _rowButtonStyle,
+                      child: const Text('复制官方下载地址'),
+                    ),
                   ),
                 ),
             ],
@@ -443,9 +458,12 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             children: [
               Expanded(child: status),
               if (newer)
-                TextButton(
-                  onPressed: _copy,
-                  child: const Text('复制官方下载地址'),
+                Tooltip(
+                  message: copyUrlTooltip,
+                  child: TextButton(
+                    onPressed: _copy,
+                    child: const Text('复制官方下载地址'),
+                  ),
                 ),
               TextButton(
                 onPressed: () => unawaited(_retryInstall()),
@@ -474,10 +492,13 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 if (newer) ...[
                   const SizedBox(width: 12),
                   Expanded(
-                    child: OutlinedButton(
-                      onPressed: _copy,
-                      style: _rowButtonStyle,
-                      child: const Text('复制官方下载地址'),
+                    child: Tooltip(
+                      message: copyUrlTooltip,
+                      child: OutlinedButton(
+                        onPressed: _copy,
+                        style: _rowButtonStyle,
+                        child: const Text('复制官方下载地址'),
+                      ),
                     ),
                   ),
                 ],
@@ -501,9 +522,12 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           children: [
             Expanded(child: status),
             if (newer)
-              TextButton(
-                onPressed: _copy,
-                child: const Text('复制官方下载地址'),
+              Tooltip(
+                message: copyUrlTooltip,
+                child: TextButton(
+                  onPressed: _copy,
+                  child: const Text('复制官方下载地址'),
+                ),
               ),
             TextButton(onPressed: _close, child: const Text('关闭')),
           ],
@@ -520,9 +544,12 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               if (newer)
-                TextButton(
-                  onPressed: _copy,
-                  child: const Text('复制官方下载地址'),
+                Tooltip(
+                  message: copyUrlTooltip,
+                  child: TextButton(
+                    onPressed: _copy,
+                    child: const Text('复制官方下载地址'),
+                  ),
                 ),
               TextButton(onPressed: _close, child: const Text('关闭')),
             ],
@@ -593,13 +620,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                   if (release.notes.isNotEmpty)
                     releaseNotesView(release.notes),
                   if (newer) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      downloadHintFor(platform),
-                      style: TextStyle(
-                          fontSize: LcbType.caption, color: LcbColors.settingsQuiet),
-                    ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         const Icon(Icons.notifications_off_outlined, size: 16),
