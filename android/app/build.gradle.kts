@@ -24,7 +24,12 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        versionCode = flutter.versionCode
+        // Published builds pass the full versionCode through --build-number
+        // (release build ordinal * 1000, plus a dev serial). Local builds have
+        // no --build-number, so Flutter falls back to pubspec's small +build
+        // ordinal; scale that by the same stride so local APKs stay comparable
+        // with published ones without any extra command-line flags.
+        versionCode = flutter.versionCode.let { if (it < 1000) it * 1000 else it }
         versionName = flutter.versionName
 
         // Match the original APK's two ARM builds: x64 = arm64-v8a,
