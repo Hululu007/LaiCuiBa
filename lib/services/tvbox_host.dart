@@ -1356,6 +1356,7 @@ class TvBoxHost {
     void Function(String stage)? onStage,
     Duration bootTimeout = const Duration(seconds: 240),
     Duration portTimeout = const Duration(seconds: 30),
+    bool retryOnStaleEmulator = true,
   }) async {
     if (!paths.isInstalled) {
       throw const TvBoxHostException('TVBox 环境插件未安装');
@@ -1479,10 +1480,34 @@ class TvBoxHost {
       // 两个端口共享同一份等待预算：就绪是「整个宿主起来」这一件事，不该
       // 因为中间多等一个端口就让失败路径的时长翻倍。
       final readyBy = DateTime.now().add(portTimeout);
+      String? unavailable;
       for (final MapEntry(key: port, value: label) in readyPorts.entries) {
         if (!await _waitForPort(port, readyBy)) {
-          throw TvBoxHostException('兼容环境端口暂不可用（$label 未就绪）');
+          unavailable = label;
+          break;
         }
+      }
+
+      // 复用的旧模拟器可能是上一次会话/在线升级前留下的异常实例：boot、
+      // adb install、am start、forward 全都会「成功」，唯独 guest 里的宿主
+      // 进程起不来、9978 永远不监听。此时每次重试都会再次复用同一台，表现
+      // 成「升级后再也起不来」。自动收掉它再冷启动重试一次，把这条路封死。
+      if (unavailable != null && reusingEmulator && retryOnStaleEmulator) {
+        debugPrint(
+          'TvBox: reused emulator never became ready ($unavailable); '
+          'restarting it cold once',
+        );
+        onStage?.call('正在重新启动 Android 兼容环境…');
+        await _killReusedEmulator(env);
+        return _start(
+          onStage: onStage,
+          bootTimeout: bootTimeout,
+          portTimeout: portTimeout,
+          retryOnStaleEmulator: false,
+        );
+      }
+      if (unavailable != null) {
+        throw TvBoxHostException('兼容环境端口暂不可用（$unavailable 未就绪）');
       }
 
       // 7) 后台宿主就绪即完成。这里刻意不拉 scrcpy 窗口：自动启动只要求
@@ -1553,6 +1578,27 @@ class TvBoxHost {
       if (!DateTime.now().isBefore(deadline)) return false;
       await _sleep(const Duration(seconds: 1));
     }
+  }
+
+  /// 收掉一台被复用的旧模拟器，等它真正从 `adb devices` 消失再返回。
+  ///
+  /// 复用实例没有本进程的 [Process] 句柄，只能走模拟器控制台 `emu kill`；
+  /// 不确认它退出就立刻冷启动，会撞上 5568 与 AVD 锁。失败不抛——后面
+  /// 冷启动仍会再探一次在线状态，最坏只是在原地失败。
+  Future<void> _killReusedEmulator(Map<String, String> env) async {
+    try {
+      await _runAdb(<String>['emu', 'kill'], env: env);
+    } on Object catch (e) {
+      debugPrint('TvBox: emu kill failed (non-fatal): $e');
+    }
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    while (DateTime.now().isBefore(deadline)) {
+      if (!await _isEmulatorOnline(env)) break;
+      await _sleep(const Duration(milliseconds: 300));
+    }
+    // 旧实例的 forward 规则指向已经不存在的 guest 端口；先撤掉，避免
+    // 冷启动后的探活打到旧规则上。
+    await _removeForwards();
   }
 
   Future<void> _runAdb(List<String> args, {Map<String, String>? env}) async {

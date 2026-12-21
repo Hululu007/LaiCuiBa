@@ -103,6 +103,32 @@ $work = {
     } |
     Stop-Process -Force -ErrorAction SilentlyContinue
 
+  # 2.5 TVBox 兼容环境的模拟器与 adb 跑在 AppData 的插件目录里，不在 $Dir
+  #     下，上面的清理碰不到。旧模拟器若带着异常 guest 活到新版启动之后，
+  #     新版会复用同一台实例，然后一直报「播放代理 9978 未就绪」。更新前
+  #     先让 emulator-5568 退出、再收掉插件目录下的进程（只限本插件路径，
+  #     不碰用户其他安卓工具），新版启动时就是干净的冷启动。
+  $TvBoxRoot = Join-Path $env:APPDATA 'LaiCuiBa\LaiCuiBa\environment_plugins\tvbox-android\engine'
+  try {
+    $TvBoxAdb = Join-Path $TvBoxRoot 'sdk\platform-tools\adb.exe'
+    if (Test-Path -LiteralPath $TvBoxAdb) {
+      & $TvBoxAdb -s emulator-5568 emu kill *> $null
+      Write-UpdaterLog 'tvbox emulator kill issued'
+    }
+  } catch {
+    Write-UpdaterLog "tvbox emulator cleanup failed: $($_.Exception.Message)"
+  }
+  try {
+    Get-Process -ErrorAction SilentlyContinue |
+      Where-Object {
+        $_.Path -and $_.Path.StartsWith($TvBoxRoot, [System.StringComparison]::OrdinalIgnoreCase)
+      } |
+      Stop-Process -Force -ErrorAction SilentlyContinue
+    Write-UpdaterLog 'tvbox engine processes stopped'
+  } catch {
+    Write-UpdaterLog "tvbox process cleanup failed: $($_.Exception.Message)"
+  }
+
   # 3. Wait for the exe handle to be released (media_kit's libmpv.dll too).
   $exePath = Join-Path $Dir $Exe
   $unlockDeadline = (Get-Date).AddSeconds(30)

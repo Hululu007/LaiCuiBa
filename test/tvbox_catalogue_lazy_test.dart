@@ -210,4 +210,241 @@ void main() {
     // content that was never fetched.
     expect(feed.error, '二小4k网盘 兼容宿主拒绝了请求（403）');
   });
+
+  test('serial host fetches categories one at a time and reports each rail',
+      () async {
+    final host = _ScriptedHost(
+      serial: true,
+      delay: const Duration(milliseconds: 5),
+      bodies: {
+        'home': (_) => jsonEncode({'class': classes}),
+        'category': (args) => jsonEncode({
+              'list': [
+                {'vod_id': 'v${args[0]}', 'vod_name': '片${args[0]}'},
+              ],
+            }),
+      },
+    );
+    final catalogue = TvBoxCatalogue(sourceOf(host));
+    final progress = <int>[];
+
+    final feed = await catalogue.load(
+      onProgress: (sections) => progress.add(sections.length),
+    );
+
+    // 串行宿主（Node `.js` 站点 / TVBox 兼容环境）一次只处理一个请求：
+    // 分批发出去只会让后面的分类在队列里超过预算，被当成空分类丢掉。
+    expect(host.maxActive, 1);
+    expect(host.asked, ['t0', 't1', 't2', 't3', 't4']);
+    expect(feed.sections.map((e) => e.title),
+        ['分类0', '分类1', '分类2', '分类3', '分类4']);
+    // 每完成一个分类就报一次，页面可以立刻画出前面的 rail。
+    expect(progress, [1, 2, 3, 4, 5]);
+  });
+
+  test('parallel host still fetches a batch concurrently', () async {
+    final gate = Completer<void>();
+    final host = _ScriptedHost(
+      bodies: {
+        'home': (_) => jsonEncode({'class': classes}),
+        'category': (args) => jsonEncode({
+              'list': [
+                {'vod_id': 'v${args[0]}', 'vod_name': '片${args[0]}'},
+              ],
+            }),
+      },
+      hold: gate,
+    );
+    final catalogue = TvBoxCatalogue(sourceOf(host));
+
+    final loading = catalogue.load();
+    for (var i = 0; i < 50 && host.asked.length < TvBoxCatalogue.firstBatch; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(host.maxActive, greaterThan(1));
+    expect(host.asked.length, TvBoxCatalogue.firstBatch);
+
+    gate.complete();
+    final feed = await loading;
+    expect(feed.sections.length, TvBoxCatalogue.firstBatch);
+  });
+
+  test('a category that fails once is retried before its rail is dropped',
+      () async {
+    final host = _ScriptedHost(
+      failFirst: true,
+      bodies: {
+        'home': (_) => jsonEncode({'class': classes}),
+        'category': (args) => jsonEncode({
+              'list': [
+                {'vod_id': 'v${args[0]}', 'vod_name': '片${args[0]}'},
+              ],
+            }),
+      },
+    );
+
+    final feed = await TvBoxCatalogue(sourceOf(host)).load(count: 2);
+
+    expect(feed.sections.map((e) => e.title), ['分类0', '分类1']);
+    expect(host.attempts['t0'], 2);
+    expect(host.attempts['t1'], 2);
+  });
+
+  test('a category that times out is not retried on a serial host', () async {
+    final host = _ScriptedHost(
+      serial: true,
+      timeoutTids: const {'t0'},
+      bodies: {
+        'home': (_) => jsonEncode({'class': classes}),
+        'category': (args) => jsonEncode({
+              'list': [
+                {'vod_id': 'v${args[0]}', 'vod_name': '片${args[0]}'},
+              ],
+            }),
+      },
+    );
+    final catalogue = TvBoxCatalogue(sourceOf(host));
+
+    final feed = await catalogue.load(count: 2);
+
+    // 已超时的分类不会重试：再等一轮只会继续占住串行队列。
+    expect(feed.sections.map((e) => e.title), ['分类1']);
+    expect(host.attempts['t0'], 1);
+    expect(host.attempts['t1'], 1);
+    expect(catalogue.lastBatchStalled, isTrue);
+  });
+
+  test('serial batch stops at its budget and leaves the rest for loadMore',
+      () async {
+    final host = _ScriptedHost(
+      serial: true,
+      delay: const Duration(milliseconds: 40),
+      bodies: {
+        'home': (_) => jsonEncode({'class': classes}),
+        'category': (args) => jsonEncode({
+              'list': [
+                {'vod_id': 'v${args[0]}', 'vod_name': '片${args[0]}'},
+              ],
+            }),
+      },
+    );
+    final catalogue = TvBoxCatalogue(sourceOf(host));
+
+    final first = await catalogue.load(
+      count: 3,
+      batchBudget: const Duration(milliseconds: 30),
+    );
+
+    // 第一个分类已完成的 rail 保留，游标退回到未发送的分类。
+    expect(first.sections.map((e) => e.title), ['分类0']);
+    expect(host.asked, ['t0']);
+    expect(catalogue.hasMore, isTrue);
+    expect(catalogue.lastBatchStalled, isTrue);
+
+    final more = await catalogue.loadMore(
+      count: 2,
+      batchBudget: const Duration(seconds: 5),
+    );
+    expect(more!.sections.map((e) => e.title), ['分类1', '分类2']);
+    expect(host.asked, ['t0', 't1', 't2']);
+    expect(catalogue.lastBatchStalled, isFalse);
+  });
+
+  test('cancel stops an abandoned batch from sending further categories',
+      () async {
+    final gate = Completer<void>();
+    final host = _ScriptedHost(
+      serial: true,
+      hold: gate,
+      bodies: {
+        'home': (_) => jsonEncode({'class': classes}),
+        'category': (args) => jsonEncode({
+              'list': [
+                {'vod_id': 'v${args[0]}', 'vod_name': '片${args[0]}'},
+              ],
+            }),
+      },
+    );
+    final catalogue = TvBoxCatalogue(sourceOf(host));
+
+    final loading = catalogue.load();
+    for (var i = 0; i < 50 && host.asked.isEmpty; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(host.asked, ['t0']);
+    catalogue.cancel();
+    gate.complete();
+    final feed = await loading;
+
+    // 切换平台后旧批次不应继续往宿主队列塞请求。
+    expect(host.asked, ['t0']);
+    expect(feed.sections, isEmpty);
+  });
+}
+
+/// A [FakePyHost] whose calls can be held, delayed or failed on demand so the
+/// catalogue's scheduling contract is observable.
+class _ScriptedHost extends FakePyHost {
+  _ScriptedHost({
+    required super.bodies,
+    this.serial = false,
+    this.delay = Duration.zero,
+    this.hold,
+    this.failFirst = false,
+    this.timeoutTids = const {},
+  });
+
+  final bool serial;
+  final Duration delay;
+  Completer<void>? hold;
+  final bool failFirst;
+  final Set<String> timeoutTids;
+
+  final List<String> asked = [];
+  final Map<String, int> attempts = {};
+  int active = 0;
+  int maxActive = 0;
+
+  @override
+  bool get serializesCalls => serial;
+
+  @override
+  Future<String> call({
+    required String key,
+    required String path,
+    required String method,
+    String ext = '',
+    List<Object?> args = const [],
+    Duration? timeout,
+  }) async {
+    if (method == 'category') {
+      final tid = '${args.first}';
+      asked.add(tid);
+      attempts[tid] = (attempts[tid] ?? 0) + 1;
+    }
+    active++;
+    if (active > maxActive) maxActive = active;
+    try {
+      if (method == 'category' && hold != null) await hold!.future;
+      if (delay > Duration.zero) await Future<void>.delayed(delay);
+      if (method == 'category' && timeoutTids.contains('${args.first}')) {
+        throw TimeoutException('分类超时', const Duration(seconds: 15));
+      }
+      if (method == 'category' &&
+          failFirst &&
+          attempts['${args.first}'] == 1) {
+        throw StateError('源第一次挂了');
+      }
+      return await super.call(
+        key: key,
+        path: path,
+        method: method,
+        ext: ext,
+        args: args,
+        timeout: timeout,
+      );
+    } finally {
+      active--;
+    }
+  }
 }

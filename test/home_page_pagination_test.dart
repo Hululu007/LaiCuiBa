@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -123,6 +124,42 @@ void main() {
     );
     expect(find.text('分类5'), findsNothing);
   });
+
+  testWidgets('串行宿主下一个分类卡住时，先到的 rail 不会被整页挡住', (tester) async {
+    phoneSurface(tester);
+    final gate = Completer<void>();
+    final host = _SerialGatedHost(
+      gate: gate,
+      gatedTids: {'t1', 't2', 't3', 't4'},
+      bodies: {
+        'home': (_) => classes(5),
+        'category': (args) => jsonEncode({
+          'list': [
+            {'vod_id': 'v${indexOf(args)}', 'vod_name': '片'},
+          ],
+        }),
+      },
+    );
+    final store = await storeWith(host);
+
+    await tester.pumpWidget(
+      MaterialApp(home: StoreScope(store: store, child: const HomePage())),
+    );
+    // 第一条分类已经答完，后面的还压在宿主队列/等待里。
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('分类0'), findsOneWidget);
+    expect(find.text('分类1'), findsNothing);
+    // 首屏还没取完时会提示正在加载，而不是谎报已经到底。
+    expect(find.text('正在加载更多…'), findsOneWidget);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('分类0'), findsOneWidget);
+    expect(find.text('分类1'), findsOneWidget);
+    expect(find.text('正在加载更多…'), findsNothing);
+  });
 }
 
 /// A [ScriptSources] that hands out one already-built source, so the page can
@@ -146,4 +183,42 @@ class _FakeSources implements ScriptSources {
 
   @override
   Future<void> dispose() async {}
+}
+
+/// A serial host that holds selected categories until [gate] completes, so the
+/// page's progressive first paint can be observed while the batch is in flight.
+class _SerialGatedHost extends FakePyHost {
+  _SerialGatedHost({
+    required super.bodies,
+    required this.gate,
+    required this.gatedTids,
+  });
+
+  final Completer<void> gate;
+  final Set<String> gatedTids;
+
+  @override
+  bool get serializesCalls => true;
+
+  @override
+  Future<String> call({
+    required String key,
+    required String path,
+    required String method,
+    String ext = '',
+    List<Object?> args = const [],
+    Duration? timeout,
+  }) async {
+    if (method == 'category' && gatedTids.contains('${args.first}')) {
+      await gate.future;
+    }
+    return super.call(
+      key: key,
+      path: path,
+      method: method,
+      ext: ext,
+      args: args,
+      timeout: timeout,
+    );
+  }
 }

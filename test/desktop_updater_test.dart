@@ -24,6 +24,27 @@ void main() {
       expect(relaunch, greaterThan(expand));
     });
 
+    test('stops our TVBox emulator and plugin processes before expanding', () {
+      // 在线升级前旧模拟器跑在 AppData 的插件目录里，不在安装目录下，
+      // 不清理就会被新版复用成异常实例，卡在「播放代理 9978 未就绪」。
+      // 清理必须发生在旧进程退出之后、解压替换文件之前。
+      final parentWait =
+          windowsUpdaterScript.indexOf('Get-Process -Id \$ParentPid');
+      final tvboxKill = windowsUpdaterScript.indexOf('emu kill');
+      final stopEngine =
+          windowsUpdaterScript.indexOf("'tvbox engine processes stopped'");
+      final expand = windowsUpdaterScript.indexOf('Expand-Archive');
+
+      expect(tvboxKill, greaterThan(parentWait));
+      expect(stopEngine, greaterThan(tvboxKill));
+      expect(tvboxKill, lessThan(expand));
+      expect(windowsUpdaterScript, contains('tvbox-android'));
+      expect(windowsUpdaterScript, contains('emulator-5568'));
+      // 只清理本插件目录下的进程，不能把用户其他安卓工具一并杀掉。
+      expect(windowsUpdaterScript, contains('\$TvBoxRoot'));
+      expect(windowsUpdaterScript, contains('StartsWith(\$TvBoxRoot'));
+    });
+
     test('takes paths as parameters instead of interpolating them', () {
       expect(windowsUpdaterScript, contains('param('));
       expect(windowsUpdaterScript, contains('\$AppDir'));

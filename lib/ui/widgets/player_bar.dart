@@ -7,6 +7,8 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/player/volume_step.dart' show maxVolume;
 import 'glass_surface.dart';
+import 'rate_panel.dart'
+    show formatRateOption, kPlaybackRateStops, playbackRateStopIndex;
 import 'shell_bottom_nav.dart';
 import 'remote_focusable.dart';
 
@@ -77,14 +79,13 @@ class PlayerBar extends StatelessWidget {
     required this.position,
     required this.duration,
     this.live = false,
+    this.onRateChanged,
     required this.rate,
     required this.visible,
     required this.onTogglePlay,
     required this.onSeekStart,
     required this.onSeekEnd,
     required this.onSeekChanged,
-    required this.onRatePanel,
-    required this.rateOpen,
     required this.onSubtitle,
     required this.subtitleOpen,
     required this.onDanmaku,
@@ -126,15 +127,15 @@ class PlayerBar extends StatelessWidget {
   /// 直播没有时间轴：进度条不可拖，时间位显示「直播中」，±10 秒按钮收起。
   final bool live;
   final double rate;
+
+  /// 倍速浮层里点选档位时回调；播放页据此改倍速并提示。
+  final ValueChanged<double>? onRateChanged;
   final bool visible;
   final VoidCallback onTogglePlay;
   final VoidCallback onSeekStart;
   final VoidCallback onSeekEnd;
   final ValueChanged<double> onSeekChanged;
 
-  /// 倍速：原版是右上角那一排里的小图标，点开给几档。
-  final VoidCallback onRatePanel;
-  final bool rateOpen;
   final VoidCallback onSubtitle;
   final bool subtitleOpen;
   final VoidCallback onDanmaku;
@@ -459,6 +460,8 @@ class PlayerBar extends StatelessWidget {
                 overflow: entries.sublist(visible),
                 volume: volume,
                 onVolumeChanged: onVolumeChanged,
+                rate: rate,
+                onRateChanged: onRateChanged,
               ),
             ],
           ),
@@ -487,8 +490,9 @@ class PlayerBar extends StatelessWidget {
           id: id,
           label: '倍速',
           icon: Icons.speed,
-          active: rateOpen || rate != 1.0,
-          onTap: onRatePanel,
+          active: rate != 1.0,
+          onTap: () {},
+          isRate: true,
         );
       case 'subtitle':
         return _BarEntry(
@@ -591,6 +595,17 @@ class PlayerBar extends StatelessWidget {
         onChanged: onVolumeChanged,
       );
     }
+    if (entry.isRate) {
+      return _RateButton(
+        key: entry.key,
+        label: entry.label,
+        icon: entry.icon,
+        active: entry.active,
+        iconMode: iconMode,
+        rate: rate,
+        onChanged: onRateChanged,
+      );
+    }
     return _BarButton(
       key: entry.key,
       label: entry.label,
@@ -645,6 +660,7 @@ class _BarEntry {
     required this.onTap,
     this.active = false,
     this.isVolume = false,
+    this.isRate = false,
   });
 
   final String id;
@@ -653,6 +669,7 @@ class _BarEntry {
   final bool active;
   final VoidCallback onTap;
   final bool isVolume;
+  final bool isRate;
 
   Key get key => ValueKey(
     'player-${switch (id) {
@@ -672,12 +689,16 @@ class _MoreButton extends StatelessWidget {
     required this.overflow,
     required this.volume,
     required this.onVolumeChanged,
+    required this.rate,
+    required this.onRateChanged,
   });
 
   final bool iconMode;
   final List<_BarEntry> overflow;
   final double volume;
   final ValueChanged<double>? onVolumeChanged;
+  final double rate;
+  final ValueChanged<double>? onRateChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -688,6 +709,8 @@ class _MoreButton extends StatelessWidget {
         for (final entry in overflow)
           if (entry.isVolume)
             _MoreVolumeItem(volume: volume, onChanged: onVolumeChanged)
+          else if (entry.isRate)
+            _MoreRateItem(rate: rate, onChanged: onRateChanged)
           else
             PopupMenuItem<void>(
               key: ValueKey('player-more-${entry.id}'),
@@ -714,6 +737,226 @@ class _MoreButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 底栏倍速键：点击在键正上方弹出竖向倍速列表（2.0x 到 0.5x，当前档蓝色），
+/// 点选一档即生效并收起，点外部或再点一次图标收起。样式与音量浮层一致。
+class _RateButton extends StatefulWidget {
+  const _RateButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.active,
+    required this.iconMode,
+    required this.rate,
+    required this.onChanged,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool active;
+  final bool iconMode;
+  final double rate;
+  final ValueChanged<double>? onChanged;
+
+  @override
+  State<_RateButton> createState() => _RateButtonState();
+}
+
+class _RateButtonState extends State<_RateButton> {
+  final OverlayPortalController _portal = OverlayPortalController();
+  bool _hover = false;
+
+  void _toggle() {
+    if (_portal.isShowing) {
+      _portal.hide();
+    } else {
+      _portal.show();
+    }
+    setState(() {});
+  }
+
+  void _close() {
+    if (!_portal.isShowing) return;
+    _portal.hide();
+    setState(() {});
+  }
+
+  void _pick(double value) {
+    _close();
+    widget.onChanged?.call(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: OverlayPortal.overlayChildLayoutBuilder(
+        controller: _portal,
+        overlayChildBuilder: _buildPopup,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _toggle,
+          child: _BarButtonFace(
+            label: widget.label,
+            icon: widget.icon,
+            active: widget.active || _portal.isShowing,
+            iconMode: widget.iconMode,
+            hover: _hover || _portal.isShowing,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPopup(BuildContext context, OverlayChildLayoutInfo info) {
+    return _anchoredPopup(
+      info: info,
+      width: _ratePopupWidth,
+      height: kPlaybackRateStops.length * _rateItemHeight,
+      onDismiss: _close,
+      child: _RatePopup(rate: widget.rate, onPick: _pick),
+    );
+  }
+}
+
+/// 竖向倍速列表：深色圆角窄条，按参考图从上到下排 2.0x → 0.5x，当前档位
+/// 用蓝色标出。
+class _RatePopup extends StatelessWidget {
+  const _RatePopup({required this.rate, required this.onPick});
+
+  final double rate;
+  final ValueChanged<double> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = playbackRateStopIndex(rate);
+    return Container(
+      key: const ValueKey('player-rate-popup'),
+      width: _ratePopupWidth,
+      height: kPlaybackRateStops.length * _rateItemHeight,
+      decoration: BoxDecoration(
+        color: _popupBackground,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = kPlaybackRateStops.length - 1; i >= 0; i--)
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                key: ValueKey('player-rate-option-${formatRateOption(kPlaybackRateStops[i])}'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onPick(kPlaybackRateStops[i]),
+                child: SizedBox(
+                  height: _rateItemHeight,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          formatRateOption(kPlaybackRateStops[i]),
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: i == selected ? _popupAccent : _rateTextColor,
+                            fontSize: 14,
+                            fontWeight:
+                                i == selected ? FontWeight.w600 : FontWeight.w500,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 「更多」菜单里的倍速行：把六档固定倍速并排摆出来，点一下立即生效、
+/// 菜单保持打开可继续挑；与底栏竖向倍速浮层同一套档位和选中色。
+class _MoreRateItem extends PopupMenuItem<void> {
+  const _MoreRateItem({required this.rate, required this.onChanged})
+    : super(child: const SizedBox.shrink());
+
+  final double rate;
+  final ValueChanged<double>? onChanged;
+
+  @override
+  PopupMenuItemState<void, _MoreRateItem> createState() =>
+      _MoreRateItemState();
+}
+
+class _MoreRateItemState extends PopupMenuItemState<void, _MoreRateItem> {
+  late double _rate = widget.rate;
+
+  @override
+  void handleTap() {}
+
+  @override
+  Widget buildChild() {
+    final selected = playbackRateStopIndex(_rate);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.speed, size: 18),
+        const SizedBox(width: 12),
+        const Text('倍速'),
+        const SizedBox(width: 12),
+        // 固定宽度再换行：窄菜单或大字号下六档不会把菜单撑出屏幕。
+        SizedBox(
+          width: 180,
+          child: Wrap(
+            spacing: 4,
+            runSpacing: 2,
+            children: [
+              for (var i = 0; i < kPlaybackRateStops.length; i++)
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    key: ValueKey(
+                      'player-more-rate-${formatRateOption(kPlaybackRateStops[i])}',
+                    ),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      setState(() => _rate = kPlaybackRateStops[i]);
+                      widget.onChanged?.call(kPlaybackRateStops[i]);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 2,
+                      ),
+                      child: Text(
+                        formatRateOption(kPlaybackRateStops[i]),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: i == selected
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: i == selected
+                              ? _popupAccent
+                              : const Color(0xDEFFFFFF),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
 }
 
 /// 「更多」菜单里的音量行：内嵌滑杆，拖动时菜单保持打开。
@@ -951,11 +1194,57 @@ class _BarButtonState extends State<_BarButton> {
   }
 }
 
+/// 底栏竖向浮层（音量 / 倍速）与所贴按钮之间的间隔。
+const double _popupGap = 6;
+const Color _popupAccent = Color(0xFF00AEEC);
+
 /// 竖向音量浮层的尺寸：窄竖条、圆角；紧贴音量键上方居中弹出。
 const double _volumePopupWidth = 32;
 const double _volumePopupHeight = 100;
-const double _volumePopupGap = 6;
-const Color _volumeAccent = Color(0xFF00AEEC);
+
+/// 竖向倍速浮层的尺寸：六档固定倍速竖排，每档一行；与音量浮层同样圆角、
+/// 同样贴在倍速键正上方居中弹出。文字与选中色也沿用音量浮层那套深色底 + 蓝。
+const double _ratePopupWidth = 56;
+const double _rateItemHeight = 36;
+const Color _popupBackground = Color(0xFF121212);
+const Color _rateTextColor = Color(0xFFFFFFFF);
+
+/// 把一个竖向浮层贴到触发键正上方居中；顶部放不下时翻到键下方，左右夹在
+/// 屏幕内。铺满整屏的透明层负责点外部收起。
+Widget _anchoredPopup({
+  required OverlayChildLayoutInfo info,
+  required double width,
+  required double height,
+  required VoidCallback onDismiss,
+  required Widget child,
+}) {
+  final anchor = MatrixUtils.transformPoint(
+    info.childPaintTransform,
+    Offset(info.childSize.width / 2, 0),
+  );
+  final maxLeft = math.max(0.0, info.overlaySize.width - width);
+  final left = (anchor.dx - width / 2).clamp(0.0, maxLeft);
+  final above = anchor.dy - height - _popupGap;
+  return Positioned.fill(
+    child: Stack(
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: onDismiss,
+          ),
+        ),
+        Positioned(
+          left: left,
+          top: above >= 0
+              ? above
+              : anchor.dy + info.childSize.height + _popupGap,
+          child: child,
+        ),
+      ],
+    ),
+  );
+}
 
 /// 底栏音量键：占位与其他功能键同为 30×30 的图标键；点击在键正上方弹出竖向
 /// 音量浮层（顶部实时数值 + 竖向滑杆），点外部或再点一次图标收起。
@@ -1019,35 +1308,12 @@ class _VolumeButtonState extends State<_VolumeButton> {
   }
 
   Widget _buildPopup(BuildContext context, OverlayChildLayoutInfo info) {
-    final anchor = MatrixUtils.transformPoint(
-      info.childPaintTransform,
-      Offset(info.childSize.width / 2, 0),
-    );
-    final maxLeft = math.max(0.0, info.overlaySize.width - _volumePopupWidth);
-    final left = (anchor.dx - _volumePopupWidth / 2).clamp(0.0, maxLeft);
-    final above = anchor.dy - _volumePopupHeight - _volumePopupGap;
-    return Positioned.fill(
-      child: Stack(
-        children: [
-          // 点浮层外部任意位置收起。
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: _close,
-            ),
-          ),
-          Positioned(
-            left: left,
-            top: above >= 0
-                ? above
-                : anchor.dy + info.childSize.height + _volumePopupGap,
-            child: _VolumePopup(
-              volume: widget.volume,
-              onChanged: widget.onChanged,
-            ),
-          ),
-        ],
-      ),
+    return _anchoredPopup(
+      info: info,
+      width: _volumePopupWidth,
+      height: _volumePopupHeight,
+      onDismiss: _close,
+      child: _VolumePopup(volume: widget.volume, onChanged: widget.onChanged),
     );
   }
 }
@@ -1075,7 +1341,7 @@ class _VolumePopupState extends State<_VolumePopup> {
       height: _volumePopupHeight,
       padding: const EdgeInsets.only(top: 6, bottom: 7),
       decoration: BoxDecoration(
-        color: const Color(0xFF121212),
+        color: _popupBackground,
         borderRadius: BorderRadius.circular(6),
       ),
       child: Column(
@@ -1112,9 +1378,9 @@ class _VolumePopupState extends State<_VolumePopup> {
                   trackHeight: 2,
                   thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
                   overlayShape: SliderComponentShape.noOverlay,
-                  activeTrackColor: _volumeAccent,
+                  activeTrackColor: _popupAccent,
                   inactiveTrackColor: const Color(0xFFE7E7E7),
-                  thumbColor: _volumeAccent,
+                  thumbColor: _popupAccent,
                 ),
                 child: Slider(
                   key: const ValueKey('player-volume-slider'),

@@ -33,8 +33,6 @@ PlayerBar _bar({VoidCallback? onMiniWindow}) => PlayerBar(
   onSeekStart: () {},
   onSeekEnd: () {},
   onSeekChanged: (_) {},
-  onRatePanel: () {},
-  rateOpen: false,
   onSubtitle: () {},
   subtitleOpen: false,
   onDanmaku: () {},

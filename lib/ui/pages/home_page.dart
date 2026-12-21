@@ -84,10 +84,15 @@ class _HomePageState extends State<HomePage> {
   bool _syncPending = false;
 
   /// Script sources paint only the first few categories, then append more as
-  /// the page reaches the bottom. These two drive that footer: one guards
-  /// against double fetches, the other says when every category has arrived.
+  /// the page reaches the bottom. These drive that footer: one guards against
+  /// double fetches, the other says when every category has arrived.
   bool _loadingMore = false;
   bool _feedComplete = true;
+
+  /// True while the opening batch is still arriving. Kept apart from
+  /// [_loadingMore] so a scroll gesture cannot start a second batch while the
+  /// first one is still painting its rails progressively.
+  bool _feedLoading = false;
 
   /// Owns the page's scroll position so the page can ask, without waiting for
   /// a gesture, whether the rails it painted actually made it scrollable.
@@ -158,6 +163,7 @@ class _HomePageState extends State<HomePage> {
           : store.homeFeed.siteNameOf(key!);
       _failed = false;
       _loadingMore = false;
+      _feedLoading = id != null;
       _feedComplete = true;
       _mount = id != null && store.hasMount;
     });
@@ -180,8 +186,30 @@ class _HomePageState extends State<HomePage> {
         sections: sections,
         siteName: _sourceNameOf(store),
       );
-      setState(() => _sections = sections);
+      setState(() {
+        _sections = sections;
+        _feedLoading = false;
+      });
       return;
+    }
+
+    // With nothing cached the page sits on a spinner; script hosts answer
+    // categories one at a time, so show each rail as it lands instead of
+    // hiding the whole page until the slowest category finishes. Cached rails
+    // stay untouched until the refresher returns -- painting a partial batch
+    // over them would make the page blink down and back up.
+    final progressive = _sections == null;
+    void Function(List<HomeSection>)? onProgress;
+    if (progressive) {
+      onProgress = (sections) {
+        if (!_current(id, site) || sections.isEmpty) return;
+        setState(() {
+          _sections = sections;
+          _feedError = null;
+          _failed = false;
+          _feedComplete = false;
+        });
+      };
     }
 
     // A live list has channels instead of sites; the other two real runtimes
@@ -191,7 +219,7 @@ class _HomePageState extends State<HomePage> {
         : store.hasCmsHome
         ? await store.cmsCatalogue()
         : store.hasScriptHome
-        ? await store.scriptCatalogue()
+        ? await store.scriptCatalogue(onProgress: onProgress)
         : await store.spiderCatalogue();
     if (!_current(id, site)) return;
     final hadContent = _sections != null;
@@ -204,6 +232,7 @@ class _HomePageState extends State<HomePage> {
         // banner on every revisit was the complaint. With cached rails we keep
         // them silently. Only a source with no answer at all is a failure.
         if (!hadContent) _failed = true;
+        _feedLoading = false;
       });
       return;
     }
@@ -217,6 +246,7 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         _feedError = feed.note;
         _feedComplete = true;
+        _feedLoading = false;
       });
       return;
     }
@@ -233,6 +263,7 @@ class _HomePageState extends State<HomePage> {
       // Only script sources hold a category cursor; every other source already
       // answered in full, so there is nothing left to append.
       _feedComplete = !store.hasScriptHome || !store.scriptFeedHasMore;
+      _feedLoading = false;
     });
     // The first batch is on screen: if it did not fill the window, the wait for
     // a scroll gesture that can never happen starts here.
@@ -243,21 +274,47 @@ class _HomePageState extends State<HomePage> {
   /// Only script sources paginate; the guard keeps a single in-flight fetch so
   /// a fling cannot stack duplicate requests on the serial JNI worker.
   Future<void> _loadMore(AppStore store) async {
-    if (_loadingMore || _feedComplete || !store.hasScriptHome) return;
+    if (_loadingMore || _feedLoading || _feedComplete || !store.hasScriptHome) {
+      return;
+    }
     final id = _askedId;
     final site = _askedSite;
+    final base = _sections;
     setState(() => _loadingMore = true);
+    var keepPulling = false;
     try {
-      final more = await store.scriptCatalogueMore();
+      final more = await store.scriptCatalogueMore(
+        onProgress: (sections) {
+          if (id == null || !_current(id, site)) return;
+          setState(() => _sections = sections);
+        },
+      );
       // A source switch while this was in flight makes the batch someone
       // else's rails. Appending them would mix two catalogues on the new page
       // and then cache the mixture under the new source's key.
       if (id == null || !_current(id, site)) return;
-      if (more == null || more.sections.isEmpty) {
-        setState(() => _feedComplete = true);
+      if (more == null) {
+        setState(() {
+          _sections = base ?? const <HomeSection>[];
+          _feedComplete = true;
+        });
         return;
       }
-      final merged = [...?_sections, ...more.sections];
+      if (more.sections.isEmpty) {
+        // A batch of empty categories is not the end while categories remain,
+        // but a batch that stalled (timeout / budget spent) must not keep
+        // auto-pulling into a slow source: a gesture can ask again.
+        setState(() {
+          _sections = base ?? const <HomeSection>[];
+          _feedComplete = !store.scriptFeedHasMore;
+        });
+        keepPulling = !store.scriptFeedStalled && store.scriptFeedHasMore;
+        return;
+      }
+      keepPulling = true;
+      // [onProgress] may already have merged this batch into the page; build
+      // the final list from the pre-batch snapshot so its rails land once.
+      final merged = [...?base, ...more.sections];
       store.homeFeed.put(
         HomeFeedCache.keyOf(id, site),
         sections: merged,
@@ -269,7 +326,7 @@ class _HomePageState extends State<HomePage> {
       });
     } finally {
       if (mounted) setState(() => _loadingMore = false);
-      _pullWhileShort(store, id);
+      if (keepPulling) _pullWhileShort(store, id);
     }
   }
 
@@ -314,6 +371,7 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       _failed = false;
       _feedError = null;
+      _feedLoading = true;
       // Rails already on screen stay up while the retry runs: blanking them
       // would trade a readable page for a spinner the user just complained about.
       if (_sections == null) _feedSite = '';
@@ -609,7 +667,7 @@ class _HomePageState extends State<HomePage> {
                   // Same gap the sections use, so the note reads as one more
                   // section. The page's bottom clearance lives below it.
                   padding: const EdgeInsets.fromLTRB(0, sectionGap, 0, 44),
-                  child: _loadingMore
+                  child: (_loadingMore || (_feedLoading && !_feedComplete))
                       ? Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
