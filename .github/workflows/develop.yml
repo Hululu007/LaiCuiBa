@@ -129,7 +129,7 @@ jobs:
           gh release create "$TAG" \
             --target "$SHA" \
             --prerelease \
-            --title "${TAG}（GPLv3 内测版）" \
+            --title "$TAG" \
             --notes-file release_notes.md \
             "artifacts/windows-x64-${VERSION}/LaiCuiBa-${VERSION}-windows-x64.zip" \
             "artifacts/android-arm64-v8a-${VERSION}/LaiCuiBa-${VERSION}-android-arm64-v8a.apk" \
