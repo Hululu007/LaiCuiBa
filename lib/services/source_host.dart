@@ -78,6 +78,14 @@ class SourceHost {
   /// dispatch -- otherwise later categories expire before they even begin.
   bool get serializesCalls => false;
 
+  /// Time budget for one home category fetch through this host.
+  ///
+  /// Measured from when the category is actually sent, because serial callers
+  /// already wait for the previous one. A host whose native bridge enforces
+  /// its own longer per-call budget overrides this so the bridge can answer
+  /// first instead of Dart abandoning a call it is still running.
+  Duration get categoryCallTimeout => const Duration(seconds: 15);
+
   /// The tail of the child's stderr, newest last.
   String get recentLog => _log.join('\n');
 

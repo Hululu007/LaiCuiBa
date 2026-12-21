@@ -1725,6 +1725,9 @@ class AppStore extends ChangeNotifier {
   /// True when the current script feed still has categories left to fetch.
   bool get scriptFeedHasMore => _scriptFeed?.hasMore ?? false;
 
+  /// True when the last script batch timed out or ran out of budget.
+  bool get scriptFeedStalled => _scriptFeed?.lastBatchStalled ?? false;
+
   /// Forget the lazy feed so the next [scriptCatalogue] starts from the first
   /// category. Paired with the homeFeed drop on source changes.
   void _dropScriptFeed() {

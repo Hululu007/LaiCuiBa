@@ -281,6 +281,7 @@ class _HomePageState extends State<HomePage> {
     final site = _askedSite;
     final base = _sections;
     setState(() => _loadingMore = true);
+    var keepPulling = false;
     try {
       final more = await store.scriptCatalogueMore(
         onProgress: (sections) {
@@ -292,13 +293,25 @@ class _HomePageState extends State<HomePage> {
       // else's rails. Appending them would mix two catalogues on the new page
       // and then cache the mixture under the new source's key.
       if (id == null || !_current(id, site)) return;
-      if (more == null || more.sections.isEmpty) {
+      if (more == null) {
         setState(() {
           _sections = base ?? const <HomeSection>[];
           _feedComplete = true;
         });
         return;
       }
+      if (more.sections.isEmpty) {
+        // A batch of empty categories is not the end while categories remain,
+        // but a batch that stalled (timeout / budget spent) must not keep
+        // auto-pulling into a slow source: a gesture can ask again.
+        setState(() {
+          _sections = base ?? const <HomeSection>[];
+          _feedComplete = !store.scriptFeedHasMore;
+        });
+        keepPulling = !store.scriptFeedStalled && store.scriptFeedHasMore;
+        return;
+      }
+      keepPulling = true;
       // [onProgress] may already have merged this batch into the page; build
       // the final list from the pre-batch snapshot so its rails land once.
       final merged = [...?base, ...more.sections];
@@ -313,7 +326,7 @@ class _HomePageState extends State<HomePage> {
       });
     } finally {
       if (mounted) setState(() => _loadingMore = false);
-      _pullWhileShort(store, id);
+      if (keepPulling) _pullWhileShort(store, id);
     }
   }
 

@@ -290,6 +290,66 @@ void main() {
     expect(host.attempts['t1'], 2);
   });
 
+  test('a category that times out is not retried on a serial host', () async {
+    final host = _ScriptedHost(
+      serial: true,
+      timeoutTids: const {'t0'},
+      bodies: {
+        'home': (_) => jsonEncode({'class': classes}),
+        'category': (args) => jsonEncode({
+              'list': [
+                {'vod_id': 'v${args[0]}', 'vod_name': '片${args[0]}'},
+              ],
+            }),
+      },
+    );
+    final catalogue = TvBoxCatalogue(sourceOf(host));
+
+    final feed = await catalogue.load(count: 2);
+
+    // 已超时的分类不会重试：再等一轮只会继续占住串行队列。
+    expect(feed.sections.map((e) => e.title), ['分类1']);
+    expect(host.attempts['t0'], 1);
+    expect(host.attempts['t1'], 1);
+    expect(catalogue.lastBatchStalled, isTrue);
+  });
+
+  test('serial batch stops at its budget and leaves the rest for loadMore',
+      () async {
+    final host = _ScriptedHost(
+      serial: true,
+      delay: const Duration(milliseconds: 40),
+      bodies: {
+        'home': (_) => jsonEncode({'class': classes}),
+        'category': (args) => jsonEncode({
+              'list': [
+                {'vod_id': 'v${args[0]}', 'vod_name': '片${args[0]}'},
+              ],
+            }),
+      },
+    );
+    final catalogue = TvBoxCatalogue(sourceOf(host));
+
+    final first = await catalogue.load(
+      count: 3,
+      batchBudget: const Duration(milliseconds: 30),
+    );
+
+    // 第一个分类已完成的 rail 保留，游标退回到未发送的分类。
+    expect(first.sections.map((e) => e.title), ['分类0']);
+    expect(host.asked, ['t0']);
+    expect(catalogue.hasMore, isTrue);
+    expect(catalogue.lastBatchStalled, isTrue);
+
+    final more = await catalogue.loadMore(
+      count: 2,
+      batchBudget: const Duration(seconds: 5),
+    );
+    expect(more!.sections.map((e) => e.title), ['分类1', '分类2']);
+    expect(host.asked, ['t0', 't1', 't2']);
+    expect(catalogue.lastBatchStalled, isFalse);
+  });
+
   test('cancel stops an abandoned batch from sending further categories',
       () async {
     final gate = Completer<void>();
@@ -331,12 +391,14 @@ class _ScriptedHost extends FakePyHost {
     this.delay = Duration.zero,
     this.hold,
     this.failFirst = false,
+    this.timeoutTids = const {},
   });
 
   final bool serial;
   final Duration delay;
   Completer<void>? hold;
   final bool failFirst;
+  final Set<String> timeoutTids;
 
   final List<String> asked = [];
   final Map<String, int> attempts = {};
@@ -365,6 +427,9 @@ class _ScriptedHost extends FakePyHost {
     try {
       if (method == 'category' && hold != null) await hold!.future;
       if (delay > Duration.zero) await Future<void>.delayed(delay);
+      if (method == 'category' && timeoutTids.contains('${args.first}')) {
+        throw TimeoutException('分类超时', const Duration(seconds: 15));
+      }
       if (method == 'category' &&
           failFirst &&
           attempts['${args.first}'] == 1) {
