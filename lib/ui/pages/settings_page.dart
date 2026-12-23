@@ -167,6 +167,10 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 跳回根列表。只有一个 `_sub` 时做不到这一点。
   final List<String?> _parents = [];
 
+  /// 与 [_parents] 等长：进入子页时记下当前聚焦行的 debugLabel，返回时把焦点
+  /// 送回打开这一页的那一行（TV 遥控器返回后不用重新从第一行找）。
+  final List<String?> _focusReturnLabels = [];
+
   final ShortDramaPreloader _preloadCache = ShortDramaPreloader();
   final ImageCacheStats _imageCache = ImageCacheStats();
   final TmdbCache _tmdbCache = TmdbCache();
@@ -224,6 +228,7 @@ class _SettingsPageState extends State<SettingsPage> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _headerController == header) {
           header.push(widget.initialSub!, _back, showSearch: false);
+          _focusAfterSubChange(sub: _sub);
         }
       });
     }
@@ -255,6 +260,7 @@ class _SettingsPageState extends State<SettingsPage> {
       // so the back stack stays coherent, then open the target.
       if (_parents.isNotEmpty && _parents.last == _searchSub) {
         _parents.removeLast();
+        if (_focusReturnLabels.isNotEmpty) _focusReturnLabels.removeLast();
       }
       _open(entry.subPage);
     }
@@ -273,6 +279,11 @@ class _SettingsPageState extends State<SettingsPage> {
       final row = target is StatefulElement && target.state is _RowState
           ? target.state as _RowState
           : null;
+      // 遥控器选中搜索结果时也把焦点落到那一行，随后回车即可直接打开。
+      RemoteFocusRegistry.focusByDebugLabel(
+        'settings-row:${entry.title}',
+        alignment: 0.3,
+      );
       Scrollable.ensureVisible(
         target,
         alignment: 0.3,
@@ -469,6 +480,27 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  String? _focusedSettingsRowLabel() {
+    final label = FocusManager.instance.primaryFocus?.debugLabel;
+    if (label != null && label.startsWith('settings-row:')) return label;
+    return null;
+  }
+
+  /// 设置页在子页之间切换后把遥控器焦点放到合理位置：
+  /// 进入子页 → 新子页的第一项；返回 → 刚才打开这一页的那一行，找不到时
+  /// 退回当前页第一项。搜索子页自带 autofocus 的输入框，不抢焦点。
+  void _focusAfterSubChange({required String? sub, String? returnLabel}) {
+    if (sub == _searchSub) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _sub != sub) return;
+      if (returnLabel != null &&
+          RemoteFocusRegistry.focusByDebugLabel(returnLabel)) {
+        return;
+      }
+      RemoteFocusRegistry.focusContent();
+    });
+  }
+
   void _open(String sub) {
     if (sub == '播放') _refreshPreloadCache();
     if (sub == '数据与存储') {
@@ -476,7 +508,9 @@ class _SettingsPageState extends State<SettingsPage> {
       _refreshTmdbCache();
     }
     _parents.add(_sub);
+    _focusReturnLabels.add(_focusedSettingsRowLabel());
     setState(() => _sub = sub);
+    _focusAfterSubChange(sub: sub);
     final header = LcbPageHeaderScope.of(context);
     header.push(sub, _back, showSearch: false);
     if (sub == '组件') {
@@ -559,7 +593,10 @@ class _SettingsPageState extends State<SettingsPage> {
   void _back() {
     if (!mounted) return;
     final parent = _parents.isEmpty ? null : _parents.removeLast();
+    final returnLabel =
+        _focusReturnLabels.isEmpty ? null : _focusReturnLabels.removeLast();
     setState(() => _sub = parent);
+    _focusAfterSubChange(sub: parent, returnLabel: returnLabel);
     final header = LcbPageHeaderScope.of(context);
     header.clearExtraAction();
     header.clearExtra2Action();
@@ -5037,6 +5074,7 @@ class _RowState extends State<_Row> with SingleTickerProviderStateMixin {
       onExit: interactive ? (_) => setState(() => _hover = false) : null,
       child: ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
+        focusDebugLabel: 'settings-row:${widget.title}',
         onTap: interactive ? _handleTap : null,
         onLongPress: interactive ? widget.onLongPress : null,
         child: AnimatedBuilder(

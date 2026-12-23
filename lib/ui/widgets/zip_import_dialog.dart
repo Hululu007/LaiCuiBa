@@ -4,6 +4,7 @@ import '../../core/theme.dart';
 import '../../services/zip_package.dart';
 import 'lcb_dialog_shell.dart' show LcbDialogButton, LcbDialogShell;
 import 'remote_dialog_scope.dart' show showRemoteDialog;
+import 'remote_focusable.dart' show ClickGestureDetector;
 
 /// Result of 「选择要导入的配置」: the archive paths the user ticked.
 /// An empty list means the user dismissed / cleared and nothing is imported.
@@ -107,7 +108,7 @@ class _ZipImportDialogState extends State<ZipImportDialog> {
                   style: TextStyle(fontSize: LcbType.title, color: LcbColors.text),
                 ),
               ),
-              GestureDetector(
+              ClickGestureDetector(
                 onTap: () => setState(() => _selected.clear()),
                 behavior: HitTestBehavior.opaque,
                 child: Icon(Icons.cancel,
@@ -126,7 +127,7 @@ class _ZipImportDialogState extends State<ZipImportDialog> {
                 style: TextStyle(fontSize: LcbType.body, color: LcbColors.settingsQuiet),
               ),
             ),
-            GestureDetector(
+            ClickGestureDetector(
               onTap: _toggleAll,
               behavior: HitTestBehavior.opaque,
               child: Text(
@@ -164,7 +165,7 @@ class _ZipImportDialogState extends State<ZipImportDialog> {
     ),
   );
 
-  Widget _configRow(ZipConfigEntry config, int index) => GestureDetector(
+  Widget _configRow(ZipConfigEntry config, int index) => ClickGestureDetector(
     key: ZipImportDialog.configKey(index),
     onTap: () => _toggle(config.path),
     behavior: HitTestBehavior.opaque,

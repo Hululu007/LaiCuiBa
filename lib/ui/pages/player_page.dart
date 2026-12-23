@@ -2433,6 +2433,8 @@ class _PlayerPageState extends State<PlayerPage> {
           if (_panel != null)
             Positioned.fill(
               child: ClickGestureDetector(
+                // 整屏点外部关闭遮罩：只响应指针，不进焦点树抢面板控件。
+                focusable: false,
                 behavior: HitTestBehavior.opaque,
                 onTap: _closePanels,
               ),

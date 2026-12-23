@@ -30,6 +30,14 @@ class RemoteFocusRegistry {
   /// 弹到弹窗背后的侧栏，否则用户会看到"焦点消失"。
   static int dialogDepth = 0;
 
+  /// Shell 把内容视口的 GlobalKey 登记在这里。侧栏右键、内容区上边界、
+  /// 顶栏下边界都要靠这块矩形区分「顶栏 / 内容区 / 侧栏」。
+  static GlobalKey? contentKey;
+
+  /// 内容页还在加载（例如网格的首屏请求未回来）时先挂起，等第一个内容区
+  /// 可聚焦节点挂载后自动落焦点，免得切页后遥控器无处可去。
+  static bool _pendingContentFocus = false;
+
   static void registerSidebar(Iterable<FocusNode> values) {
     sidebar
       ..clear()
@@ -38,7 +46,306 @@ class RemoteFocusRegistry {
 
   static void unregisterSidebar() => sidebar.clear();
 
+  static void unregisterContent(GlobalKey key) {
+    if (contentKey == key) contentKey = null;
+  }
+
+  static void cancelPendingContentFocus() => _pendingContentFocus = false;
+
+  /// 内容视口的全局矩形；未挂载 / 旧测试场景返回 null。
+  static Rect? contentRect() {
+    final context = contentKey?.currentContext;
+    if (context == null) return null;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  /// 这个节点是否落在内容视口内（用中心点判定，过滤 ListView 缓存区里
+  /// 已经滚出视口的行）。
+  static bool isInContent(FocusNode node) {
+    final content = contentRect();
+    if (content == null) return false;
+    final rect = node.rect;
+    if (rect.isEmpty) return false;
+    return content.contains(rect.center);
+  }
+
+  /// 当前焦点树里所有真正可聚焦的叶子节点（跳过 FocusScope 自身）。
+  ///
+  /// 内容区里除了 [RemoteFocusable] 包装的控件，还有 Material 原生按钮 / 输入框
+  /// 等自带焦点节点；只查注册表会漏掉空态「添加资源」这类按钮，导致侧栏按右键
+  /// 找不到落入内容区的目标。
+  static Iterable<FocusNode> _treeFocusNodes() sync* {
+    final root = FocusManager.instance.rootScope;
+    final raw = <FocusNode>[];
+    for (final node in root.traversalDescendants) {
+      if (node is FocusScopeNode) continue;
+      if (node.parent == null || node.context == null || !node.canRequestFocus) {
+        continue;
+      }
+      if (node.skipTraversal) continue;
+      raw.add(node);
+    }
+    // 去掉自身只是焦点容器、里面还有别的可聚焦控件的包装节点（例如 shell 的
+    // _shellFocus）：真正可操作的是内层节点；但注册表里显式登记的 RemoteFocusable
+    // 即使内部还有嵌套按钮也保留，它本身就是卡片/行的主焦点。
+    final containers = <FocusNode>{};
+    for (final node in raw) {
+      var parent = node.parent;
+      while (parent != null) {
+        containers.add(parent);
+        parent = parent.parent;
+      }
+    }
+    for (final node in raw) {
+      if (containers.contains(node) && !nodes.contains(node)) continue;
+      yield node;
+    }
+  }
+
+  static List<FocusNode> _visibleContentNodes() {
+    final content = contentRect();
+    if (content == null) return <FocusNode>[];
+    final result = <FocusNode>[];
+    final seen = <FocusNode>{};
+    for (final node in _treeFocusNodes()) {
+      final rect = node.rect;
+      if (rect.isEmpty || !content.contains(rect.center)) continue;
+      if (seen.add(node)) result.add(node);
+    }
+    result.sort((a, b) {
+      final byTop = a.rect.top.compareTo(b.rect.top);
+      return byTop != 0 ? byTop : a.rect.left.compareTo(b.rect.left);
+    });
+    return result;
+  }
+
+  /// 「查看全部」这类分区头尾部动作：进内容区时不抢卡片主体的首焦点。
+  static const String sectionMoreLabel = 'LcbSectionMore';
+
+  static bool _isSectionMore(FocusNode node) =>
+      node.debugLabel == sectionMoreLabel;
+
+  /// 行优先找同方向最近节点：先锁定最近一行/列，再在该带内取次轴最近项。
+  ///
+  /// Flutter 默认几何遍历用「主轴距离 + 2×次轴距离」评分，会把右对齐的
+  /// 「查看全部」串成一列，跳过左对齐的卡片行（从查看全部按下到下一个
+  /// 查看全部）。这里改成 TV 网格规则：主轴最近带优先，带内对齐列。
+  static FocusNode? nearestInDirection(
+    FocusNode from,
+    TraversalDirection direction,
+  ) {
+    final origin = from.rect;
+    if (origin.isEmpty) return null;
+    final vertical = direction == TraversalDirection.up ||
+        direction == TraversalDirection.down;
+
+    final gaps = <FocusNode, double>{};
+    final offsets = <FocusNode, double>{};
+    for (final node in _treeFocusNodes()) {
+      if (node == from) continue;
+      // 内层动作按钮（卡片上的 ⋯）由 _nearestInnerFocus 下沉处理。
+      var ancestor = node.parent;
+      var inner = false;
+      while (ancestor != null) {
+        if (ancestor == from) {
+          inner = true;
+          break;
+        }
+        ancestor = ancestor.parent;
+      }
+      if (inner) continue;
+      final rect = node.rect;
+      if (rect.isEmpty) continue;
+
+      final dx = rect.center.dx - origin.center.dx;
+      final dy = rect.center.dy - origin.center.dy;
+      final ahead = switch (direction) {
+        TraversalDirection.left => dx < -0.5,
+        TraversalDirection.right => dx > 0.5,
+        TraversalDirection.up => dy < -0.5,
+        TraversalDirection.down => dy > 0.5,
+      };
+      if (!ahead) continue;
+
+      final double gap = switch (direction) {
+        TraversalDirection.left => origin.left - rect.right,
+        TraversalDirection.right => rect.left - origin.right,
+        TraversalDirection.up => origin.top - rect.bottom,
+        TraversalDirection.down => rect.top - origin.bottom,
+      };
+      final double offset = vertical ? dx.abs() : dy.abs();
+      gaps[node] = gap < 0 ? 0.0 : gap;
+      offsets[node] = offset;
+    }
+    if (gaps.isEmpty) return null;
+
+    if (!vertical) {
+      // 水平只走同一横排（y 真正相交）。跨排最近项（如顶栏、分组头）不该
+      // 被当作左右邻居——它们中心可能落在左侧，却不是「同行更左」；
+      // 没有同行目标时返回 null，由 _onKey 退回侧栏 / 允许冒泡。
+      FocusNode? best;
+      var bestDistance = double.infinity;
+      for (final node in gaps.keys) {
+        final rect = node.rect;
+        final sameRow =
+            rect.top < origin.bottom && rect.bottom > origin.top;
+        if (!sameRow) continue;
+        final distance = (rect.center.dx - origin.center.dx).abs();
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = node;
+        }
+      }
+      return best;
+    }
+
+    // 纵向：主轴最近带 + 带内次轴对齐。默认几何会把右对齐的「查看全部」
+    // 串成一列，跳过下方左对齐卡片行。
+    final minGap = gaps.values.reduce((a, b) => a < b ? a : b);
+    final band = origin.height * 0.75 + 24;
+    FocusNode? best;
+    var bestOffset = double.infinity;
+    var bestGap = double.infinity;
+    for (final entry in gaps.entries) {
+      if (entry.value > minGap + band) continue;
+      final offset = offsets[entry.key]!;
+      if (offset < bestOffset - 0.5 ||
+          ((offset - bestOffset).abs() <= 0.5 && entry.value < bestGap)) {
+        bestOffset = offset;
+        bestGap = entry.value;
+        best = entry.key;
+      }
+    }
+    return best;
+  }
+
+  static FocusNode? _firstContentNode() {
+    if (contentKey != null) {
+      final visible = _visibleContentNodes();
+      if (visible.isEmpty) return null;
+      // 进内容区优先落到卡片主体；「查看全部」是分区头尾部动作，
+      // 否则遥控器一进来就被串成一列查看全部，剧集卡片永远到不了。
+      for (final node in visible) {
+        if (!_isSectionMore(node)) return node;
+      }
+      return visible.first;
+    }
+    for (final node in nodes) {
+      if (node.parent != null && node.context != null) return node;
+    }
+    return null;
+  }
+
+  static void _requestNode(FocusNode node, {double? alignment}) {
+    if (node.parent == null || node.context == null) return;
+    node.requestFocus();
+    if (alignment != null) {
+      try {
+        Scrollable.ensureVisible(
+          node.context!,
+          alignment: alignment,
+          duration: Duration.zero,
+        );
+      } on Object {
+        // 节点不在滚动容器里时没有可对齐的视口，焦点已经切过去即可。
+      }
+    }
+  }
+
+  /// 焦点落到内容区第一个可见可聚焦项（阅读顺序：上→下、左→右）。
+  ///
+  /// 侧栏按右键调用；如果当前页还没有可聚焦项（加载中），会挂起等待第一个
+  /// 内容节点挂载后自动落焦点。返回是否立即找到了落点。
+  static bool focusContent() {
+    if (dialogDepth > 0) return false;
+    final node = _firstContentNode();
+    if (node == null) {
+      _pendingContentFocus = true;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _fulfillPendingContentFocus(),
+      );
+      return false;
+    }
+    _pendingContentFocus = false;
+    _requestNode(node);
+    return true;
+  }
+
+  static void _fulfillPendingContentFocus() {
+    if (!_pendingContentFocus || dialogDepth > 0) return;
+    final node = _firstContentNode();
+    if (node == null) return;
+    _pendingContentFocus = false;
+    _requestNode(node);
+  }
+
+  /// RemoteFocusable 挂载时通知注册表：页面数据到位后补上挂起的自动聚焦。
+  static void _notifyNodeMounted() {
+    if (!_pendingContentFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _fulfillPendingContentFocus(),
+    );
+  }
+
+  /// 内容区按上键时回到顶栏：取内容视口之外的第一个可聚焦项（阅读顺序）。
+  /// 顶栏没有可聚焦项时返回 false，由调用方退回侧栏。
+  static bool focusHeader() {
+    if (dialogDepth > 0) return false;
+    final content = contentRect();
+    final candidates = <FocusNode>[];
+    if (content != null) {
+      for (final node in _treeFocusNodes()) {
+        final rect = node.rect;
+        if (rect.isEmpty) continue;
+        // 只认顶栏（内容视口上方）的节点，避免把侧栏、弹层等其它区域当顶栏。
+        if (rect.bottom > content.top + 1) continue;
+        candidates.add(node);
+      }
+    } else {
+      // 未登记内容视口的老测试场景：按注册节点推断顶栏候选。
+      for (final node in nodes) {
+        if (node.parent == null || node.context == null) continue;
+        final rect = node.rect;
+        if (!rect.isEmpty) candidates.add(node);
+      }
+    }
+    if (candidates.isEmpty) return false;
+    candidates.sort((a, b) {
+      final byTop = a.rect.top.compareTo(b.rect.top);
+      return byTop != 0 ? byTop : a.rect.left.compareTo(b.rect.left);
+    });
+    _pendingContentFocus = false;
+    _requestNode(candidates.first);
+    return true;
+  }
+
+  /// 按 debugLabel 定位节点（设置子页返回时回到刚才打开它的那一行）。
+  static bool focusByDebugLabel(String label, {double alignment = 0.5}) {
+    if (dialogDepth > 0) return false;
+    FocusNode? fallback;
+    for (final node in nodes) {
+      if (node.debugLabel != label) continue;
+      if (node.parent == null || node.context == null) continue;
+      final rect = node.rect;
+      if (rect.isEmpty) continue;
+      final content = contentRect();
+      if (content == null || content.contains(rect.center)) {
+        fallback = node;
+        break;
+      }
+      fallback ??= node;
+    }
+    if (fallback == null) return false;
+    _pendingContentFocus = false;
+    _requestNode(fallback, alignment: alignment);
+    return true;
+  }
+
+  /// 兼容旧调用：优先内容区，fallback 到首个挂载节点。
   static void focusFirst() {
+    if (focusContent()) return;
     for (final node in nodes) {
       if (node.parent != null) {
         node.requestFocus();
@@ -53,6 +360,7 @@ class RemoteFocusRegistry {
 
   /// 内容区/顶栏按左或上时，若同一行/列已经没有更近的节点，回到侧栏。
   static void focusSidebar() {
+    _pendingContentFocus = false;
     if (dialogDepth > 0) return;
     final callback = focusSidebarCallback;
     if (callback != null) {
@@ -97,12 +405,15 @@ class RemoteFocusable extends StatefulWidget {
 class _RemoteFocusableState extends State<RemoteFocusable> {
   FocusNode? _owned;
 
-  FocusNode get node => widget.focusNode ?? (_owned ??= FocusNode());
+  FocusNode get node =>
+      widget.focusNode ??
+      (_owned ??= FocusNode(debugLabel: widget.debugLabel));
 
   @override
   void initState() {
     super.initState();
     RemoteFocusRegistry.nodes.add(node);
+    RemoteFocusRegistry._notifyNodeMounted();
   }
 
   @override
@@ -124,7 +435,28 @@ class _RemoteFocusableState extends State<RemoteFocusable> {
 
     final direction = _directionFor(event.logicalKey);
     if (direction != null) {
-      // 就地触发一次方向遍历：找到同一行/列或网格里的最近节点就交棒。
+      final dialog = RemoteFocusRegistry.dialogDepth > 0;
+      final content = dialog ? null : RemoteFocusRegistry.contentRect();
+      final inContent = content != null && RemoteFocusRegistry.isInContent(node);
+      final inHeader = content != null &&
+          !inContent &&
+          !node.rect.isEmpty &&
+          node.rect.top < content.top;
+      // 顶栏是单行横条：按下键直接进内容区，避免按几何遍历落到左侧的侧栏项。
+      if (inHeader && direction == TraversalDirection.down) {
+        RemoteFocusRegistry.focusContent();
+        return KeyEventResult.handled;
+      }
+      // 行优先几何：先锁定最近一行/列，再对齐次轴。默认 DirectionalFocusIntent
+      // 会把「查看全部」串成一列、跳过下方卡片行，这里优先用网格规则落点。
+      if (!dialog) {
+        final nearest = RemoteFocusRegistry.nearestInDirection(node, direction);
+        if (nearest != null) {
+          RemoteFocusRegistry._requestNode(nearest);
+          return KeyEventResult.handled;
+        }
+      }
+      // 就地触发一次方向遍历：找到同一行/列、相邻卡片或网格里的最近节点就交棒。
       final before = FocusManager.instance.primaryFocus;
       final intent = DirectionalFocusIntent(direction);
       final action = Actions.maybeFind<DirectionalFocusIntent>(
@@ -134,12 +466,34 @@ class _RemoteFocusableState extends State<RemoteFocusable> {
       if (action != null && action.isActionEnabled) {
         Actions.invoke(context, intent);
       }
-      // 同区域已经没有落点时，左/上给一个明确出口回到侧栏。弹窗打开时
-      // 由 RemoteDialogScope 抑制，免得焦点跳到遮罩背后。
-      if (FocusManager.instance.primaryFocus == before &&
-          (direction == TraversalDirection.left ||
-              direction == TraversalDirection.up)) {
-        RemoteFocusRegistry.focusSidebar();
+      if (FocusManager.instance.primaryFocus != before) {
+        return KeyEventResult.handled;
+      }
+      if (dialog) return KeyEventResult.handled;
+      // 卡片/行内部嵌套的动作按钮（如源卡片里的「⋯」）几何上完全落在父节点
+      // 矩形内，Flutter 的方向遍历会跳过；同方向没有外部目标时下沉到子节点。
+      final child = _nearestInnerFocus(node, direction);
+      if (child != null) {
+        RemoteFocusRegistry._requestNode(child);
+        return KeyEventResult.handled;
+      }
+      switch (direction) {
+        case TraversalDirection.left:
+          RemoteFocusRegistry.focusSidebar();
+          break;
+        case TraversalDirection.up:
+          if (inContent) {
+            if (!RemoteFocusRegistry.focusHeader()) {
+              RemoteFocusRegistry.focusSidebar();
+            }
+          } else if (content == null) {
+            // 独立 widget / 旧测试场景没有内容区矩形，保持原本的退回侧栏行为。
+            RemoteFocusRegistry.focusSidebar();
+          }
+          break;
+        case TraversalDirection.down:
+        case TraversalDirection.right:
+          break;
       }
       return KeyEventResult.handled;
     }
@@ -150,6 +504,38 @@ class _RemoteFocusableState extends State<RemoteFocusable> {
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
+  }
+
+  /// 同一子树内、在当前节点按压方向上的最近可聚焦子节点。
+  FocusNode? _nearestInnerFocus(
+    FocusNode node,
+    TraversalDirection direction,
+  ) {
+    final from = node.rect;
+    if (from.isEmpty) return null;
+    FocusNode? best;
+    var bestDistance = double.infinity;
+    for (final child in node.traversalDescendants) {
+      if (child == node || child.context == null || !child.canRequestFocus) {
+        continue;
+      }
+      final rect = child.rect;
+      if (rect.isEmpty) continue;
+      final dx = rect.center.dx - from.center.dx;
+      final dy = rect.center.dy - from.center.dy;
+      final double delta = switch (direction) {
+        TraversalDirection.left => -dx,
+        TraversalDirection.right => dx,
+        TraversalDirection.up => -dy,
+        TraversalDirection.down => dy,
+      };
+      if (delta <= 0.5) continue;
+      if (delta < bestDistance) {
+        bestDistance = delta;
+        best = child;
+      }
+    }
+    return best;
   }
 
   TraversalDirection? _directionFor(LogicalKeyboardKey key) {
@@ -166,16 +552,23 @@ class _RemoteFocusableState extends State<RemoteFocusable> {
       focusNode: node,
       autofocus: widget.autofocus,
       debugLabel: widget.debugLabel,
+      onFocusChange: (focused) {
+        if (focused) RemoteFocusRegistry.cancelPendingContentFocus();
+      },
       onKeyEvent: (node, event) => _onKey(context, node, event),
       child: Builder(
         builder: (context) {
-          final focused = Focus.of(context).hasFocus;
+          // hasPrimaryFocus: 卡片内嵌的动作按钮获得焦点时只画内层焦点框，
+          // 不让外层卡片同时亮起第二圈紫框。
+          final focused = Focus.of(context).hasPrimaryFocus;
           // 手机窄屏是触屏交互，点一下就留个紫框只会被当成视觉回归；焦点
           // 功能本身照常工作，只是不画框。TV/桌面是侧栏布局（>=600），
           // 那里才需要看得见焦点落在哪。
           final wide = MediaQuery.sizeOf(context).width >= 600;
           return Container(
-            decoration: focused && wide && showFocusRing(widget.showRing)
+            // foregroundDecoration 不参与布局：decoration 的 border 会把
+            // Container 撑大 2px×2，LcbRail 的紧 SizedBox 会报 BOTTOM OVERFLOW。
+            foregroundDecoration: focused && wide && showFocusRing(widget.showRing)
                 ? BoxDecoration(
                     border: Border.all(
                       color: const Color(0xFF5B4BDB),
@@ -197,6 +590,12 @@ class _RemoteFocusableState extends State<RemoteFocusable> {
 /// 弹框关闭钮、确认按钮、评论/搜索历史胶囊、设置行等大量点击区域原本用裸
 /// GestureDetector，鼠标移上去没有 click 光标。逐处补 MouseRegion 容易漏，
 /// 这里做成一个 drop-in 替身，统一在共用层补齐。
+///
+/// 只要控件带确认回调（[onTap] 或 [onActivate]），默认还会进入焦点树：TV
+/// 遥控器的方向键 / 确认键因此能覆盖设置行、卡片、搜索历史、播放器按钮等
+/// 所有原本只靠手指点击的控件。已经由外层 [RemoteFocusable] /
+/// [RemoteGestureDetector] 承担焦点的包裹层传 `focusable: false`；整屏手势
+/// 区域（播放器画面、点外部关闭遮罩）同样传 false，避免成为遍历目标。
 class ClickGestureDetector extends GestureDetector {
   ClickGestureDetector({
     super.key,
@@ -265,7 +664,26 @@ class ClickGestureDetector extends GestureDetector {
     super.trackpadScrollCausesScale,
     super.trackpadScrollToScaleFactor,
     super.supportedDevices,
+    this.focusable = true,
+    this.onActivate,
+    this.focusDebugLabel,
+    this.focusNode,
+    this.autofocus = false,
   });
+
+  /// 是否把可点区域接入遥控器焦点树；默认 true。
+  final bool focusable;
+
+  /// 遥控器确认键触发的回调；省略时使用 [onTap]。只需要响应指针
+  /// （如 onTapDown）的按钮可单独给出，或干脆不接入焦点树。
+  final VoidCallback? onActivate;
+
+  /// 进焦点树时的 debugLabel（设置页用它做返回定位）。
+  final String? focusDebugLabel;
+
+  /// 可选的外部焦点节点 / 自动聚焦标记，透传给 [RemoteFocusable]。
+  final FocusNode? focusNode;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -276,11 +694,20 @@ class ClickGestureDetector extends GestureDetector {
         onLongPress != null ||
         onDoubleTap != null;
     if (!clickable) return gesture;
-    return MouseRegion(
+    final withCursor = MouseRegion(
       cursor: SystemMouseCursors.click,
       // 让光标铺满整行/整个按钮，包括 Row 的空白区；不拦截下层手势。
       hitTestBehavior: HitTestBehavior.translucent,
       child: gesture,
+    );
+    final activate = onTap ?? onActivate;
+    if (!focusable || activate == null) return withCursor;
+    return RemoteFocusable(
+      onTap: activate,
+      debugLabel: focusDebugLabel,
+      focusNode: focusNode,
+      autofocus: autofocus,
+      child: withCursor,
     );
   }
 }

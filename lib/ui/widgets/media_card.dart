@@ -74,6 +74,8 @@ class _MoreButtonState extends State<_MoreButton> {
       onExit: (_) => setState(() => _hover = false),
       child: RemoteGestureDetector(
         onTap: widget.onTap,
+        // 阅读顺序里让位给卡片主体；方向键仍可从卡片上键回到这里。
+        debugLabel: RemoteFocusRegistry.sectionMoreLabel,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -145,6 +147,7 @@ class _LandscapeCardState extends State<LandscapeCard> {
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
         child: ClickGestureDetector(
+          focusable: false,
           onTap: widget.onTap,
           child: SizedBox(
             width: widget.width,
@@ -279,6 +282,7 @@ class _PosterCardState extends State<PosterCard> {
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
         child: ClickGestureDetector(
+          focusable: false,
           onTap: widget.onTap,
           child: SizedBox(
             width: widget.width,

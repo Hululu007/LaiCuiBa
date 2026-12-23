@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:lai_cui_ba/ui/widgets/choice_dialog.dart';
@@ -128,5 +129,31 @@ void main() {
 
     expect(picked, 'mdk');
     expect(find.byKey(LcbChoiceDialog.shellKey), findsNothing);
+  });
+
+  testWidgets('遥控器打开单选弹框：首行聚焦画描边，下键移动焦点', (tester) async {
+    await _open(tester);
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      'choice-option:MPV',
+      reason: '弹窗打开后焦点应落在第一行可操作选项',
+    );
+    final focusedBox = tester.widget<DecoratedBox>(
+      find
+          .ancestor(
+            of: find.ancestor(
+              of: find.text('MPV'),
+              matching: find.byType(InkWell),
+            ),
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    expect(focusedBox.position, DecorationPosition.foreground);
+    expect((focusedBox.decoration as BoxDecoration).border, isNotNull);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'choice-option:MDK');
   });
 }

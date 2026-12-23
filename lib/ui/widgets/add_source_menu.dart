@@ -714,7 +714,15 @@ class _AddSourceMenu extends StatelessWidget {
     // 内容超高时在这块区域里滚动，卡片本身不再撑破矮视口。
     final size = MediaQuery.sizeOf(context);
     final compact = size.width < 600;
+    // showDialog 默认 useSafeArea 会在弹窗外再包一层 SafeArea，占掉状态栏/导航栏；
+    // 计算可用高度时必须扣掉这块，否则 720p 电视上正好多出状态栏那 24px 高度而溢出。
+    // 进入弹窗后 MediaQuery 的 viewPadding 已被 SafeArea 消费归零，只能从未经
+    // removePadding 处理的 FlutterView 取物理像素再换算成逻辑像素。
+    final view = View.of(context);
+    final safeVertical = (view.padding.top + view.padding.bottom) /
+        view.devicePixelRatio;
     final available = size.height -
+        safeVertical -
         48 - // Dialog 上下各 24
         16 - // 外壳上内边距
         LcbDialogShell.titleHeight -
@@ -925,6 +933,7 @@ class _MenuRowState extends State<_MenuRow> {
       onExit: (_) => setState(() => _hover = false),
       child: RemoteGestureDetector(
         behavior: HitTestBehavior.opaque,
+        debugLabel: 'add-source-row:${widget.action.name}',
         onTap: () => Navigator.of(context).pop(widget.action),
         child: Container(
           key: ValueKey('add-source-row-${widget.action.name}'),

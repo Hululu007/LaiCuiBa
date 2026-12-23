@@ -78,63 +78,17 @@ class LcbChoiceDialog<T> extends StatelessWidget {
               for (var i = 0; i < options.length; i++) ...[
                 SizedBox(
                   height: _choiceRowHeight(options[i].hint),
-                  child: InkWell(
+                  child: _ChoiceOptionRow(
+                    label: options[i].label,
+                    hint: options[i].hint,
+                    showCheck: showCheck && isCurrent(options[i].value),
+                    danger:
+                        dangerValue != null &&
+                        dangerValue == options[i].value,
                     onTap: () {
                       Navigator.of(context).pop(options[i].value);
                       onPicked?.call(options[i].value);
                     },
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 18, right: 20),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  options[i].label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: LcbType.title,
-                                    // 1.1.9 白色选择/操作弹框的选项一律半粗体：
-                                    // 收藏卡片 ⋯ 的「移动到/取消收藏」、导出源的
-                                    // 「保存/复制」，以及外观模式等所有带勾选的
-                                    // 单选弹框。统一在共享组件里加粗，避免漏掉。
-                                    fontWeight: FontWeight.w600,
-                                    color: dangerValue != null &&
-                                            dangerValue == options[i].value
-                                        ? LcbColors.sysRed
-                                        : LcbColors.dialogTitle,
-                                  ),
-                                ),
-                                if (options[i].hint != null &&
-                                    options[i].hint!.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 2),
-                                    child: Text(
-                                      options[i].hint!,
-                                      maxLines: 2,
-                                      style: TextStyle(
-                                        fontSize: LcbType.caption,
-                                        height: 1.3,
-                                        color: LcbColors.sysGray,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          if (showCheck && isCurrent(options[i].value))
-                            Icon(
-                              Icons.check,
-                              size: 18,
-                              color: LcbColors.primaryDim,
-                            ),
-                        ],
-                      ),
-                    ),
                   ),
                 ),
                 if (i != options.length - 1)
@@ -165,6 +119,110 @@ class LcbChoiceDialog<T> extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// 单选弹框里的一行。
+///
+/// InkWell 本身可聚焦（回车/空格触发），但主题里没有可见的焦点底色，TV 遥控
+/// 器拿不准当前停在哪一项；这里用外框描边补上焦点指示，同时保留 InkWell 的
+/// 原生确认键处理。
+class _ChoiceOptionRow extends StatefulWidget {
+  const _ChoiceOptionRow({
+    required this.label,
+    required this.hint,
+    required this.showCheck,
+    required this.danger,
+    required this.onTap,
+  });
+
+  final String label;
+  final String? hint;
+  final bool showCheck;
+  final bool danger;
+  final VoidCallback onTap;
+
+  @override
+  State<_ChoiceOptionRow> createState() => _ChoiceOptionRowState();
+}
+
+class _ChoiceOptionRowState extends State<_ChoiceOptionRow> {
+  late final FocusNode _focusNode = FocusNode(
+    debugLabel: 'choice-option:${widget.label}',
+  );
+  bool _focused = false;
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: _focused
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFF5B4BDB), width: 2),
+            )
+          : const BoxDecoration(),
+      child: InkWell(
+        focusNode: _focusNode,
+        onFocusChange: (focused) {
+          if (_focused != focused) setState(() => _focused = focused);
+        },
+        focusColor: const Color(0x1A5B4BDB),
+        onTap: widget.onTap,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 18, right: 20),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: LcbType.title,
+                        // 1.1.9 白色选择/操作弹框的选项一律半粗体：
+                        // 收藏卡片 ⋯ 的「移动到/取消收藏」、导出源的
+                        // 「保存/复制」，以及外观模式等所有带勾选的
+                        // 单选弹框。统一在共享组件里加粗，避免漏掉。
+                        fontWeight: FontWeight.w600,
+                        color: widget.danger
+                            ? LcbColors.sysRed
+                            : LcbColors.dialogTitle,
+                      ),
+                    ),
+                    if (widget.hint != null && widget.hint!.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          widget.hint!,
+                          maxLines: 2,
+                          style: TextStyle(
+                            fontSize: LcbType.caption,
+                            height: 1.3,
+                            color: LcbColors.sysGray,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (widget.showCheck)
+                Icon(Icons.check, size: 18, color: LcbColors.primaryDim),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 打开与 [LcbChoiceDialog] 同一套样式的单选弹框。

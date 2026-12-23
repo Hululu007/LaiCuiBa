@@ -952,7 +952,26 @@ class _NoticeAction extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 24),
           minimumSize: const Size(88, 44),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          shape: RoundedRectangleBorder(borderRadius: LcbRadius.pill(44)),
+        ).copyWith(
+          // 首页空态「去添加」是电视遥控进入添加源流程的第一步，焦点框不能省。
+          shape: WidgetStateProperty.resolveWith((states) {
+            final focused = states.contains(WidgetState.focused);
+            return RoundedRectangleBorder(
+              borderRadius: LcbRadius.pill(44),
+              side: focused
+                  ? const BorderSide(color: Color(0xFF5B4BDB), width: 3)
+                  : BorderSide.none,
+            );
+          }),
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.pressed)) {
+              return const Color(0x33FFFFFF);
+            }
+            if (states.contains(WidgetState.focused)) {
+              return const Color(0x29FFFFFF);
+            }
+            return null;
+          }),
         ),
         child: LText(
           label,

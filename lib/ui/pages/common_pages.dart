@@ -288,6 +288,7 @@ class _GroupHeader extends StatelessWidget {
       cursor: SystemMouseCursors.click,
       child: RemoteGestureDetector(
         behavior: HitTestBehavior.opaque,
+        debugLabel: 'source-group:$label',
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(4, 6, 4, 10),
@@ -597,158 +598,166 @@ class _SourceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 主体与「⋯」是并列的两个焦点节点：源列表是竖排满宽卡片，方向键按几何
+    // 找不到内嵌的子节点；拆成左右同级后按右键就能从卡片主体移到 ⋯ 菜单。
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: RemoteGestureDetector(
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              color: LcbColors.card,
-              borderRadius: BorderRadius.circular(
-                LcbRadius.panel,
-              ),
-              border: Border.all(
-                color: selected
-                    ? const Color(0xFF6FB2FC)
-                    : const Color(0xFFE2EDF7),
-                width: 1,
-              ),
-            ),
-            child: Row(
-              children: [
-                if (selecting) ...[
-                  Container(
-                    width: 20,
-                    height: 20,
-                    decoration: BoxDecoration(
-                      color: checked ? LcbColors.primary : Colors.transparent,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: checked
-                            ? LcbColors.primary
-                            : LcbColors.controlBorder,
-                        width: 1.5,
-                      ),
-                    ),
-                    child: checked
-                        ? const Icon(
-                            CupertinoIcons.checkmark_alt,
-                            size: 12,
-                            color: Colors.white,
-                          )
-                        : null,
-                  ),
-                  const SizedBox(width: 12),
-                ],
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: LcbColors.dialogField,
-                    borderRadius: BorderRadius.circular(LcbRadius.control),
-                  ),
-                  // An applied 图标包 / 本地图标 is copied per source and wins;
-                  // then a bundled-pack pick; then the type glyph.
-                  child: source.iconPath.isNotEmpty
-                      ? Padding(
-                          padding: const EdgeInsets.all(5),
-                          child: Image.file(
-                            File(source.iconPath),
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) => Icon(
-                              source.type.sourceIcon,
-                              size: 20,
-                              color: LcbColors.dialogTitle,
-                            ),
-                          ),
-                        )
-                      : source.iconId.isEmpty
-                      ? Icon(
-                          source.type.sourceIcon,
-                          size: 20,
-                          color: LcbColors.dialogTitle,
-                        )
-                      : Padding(
-                          padding: const EdgeInsets.all(5),
-                          child: Image.asset(
-                            'assets/app_icons/${source.iconId}.webp',
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) => Icon(
-                              source.type.sourceIcon,
-                              size: 20,
-                              color: LcbColors.dialogTitle,
-                            ),
-                          ),
-                        ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+      child: Container(
+        decoration: BoxDecoration(
+          color: LcbColors.card,
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
+          border: Border.all(
+            color: selected
+                ? const Color(0xFF6FB2FC)
+                : const Color(0xFFE2EDF7),
+            width: 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: RemoteGestureDetector(
+                onTap: onTap,
+                behavior: HitTestBehavior.opaque,
+                borderRadius: LcbRadius.panel,
+                debugLabel: 'source-card:${source.id}',
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 0, 14),
+                  child: Row(
                     children: [
-                      Text(
-                        source.name,
-                        style: TextStyle(
-                          fontSize: LcbType.section,
-                          fontWeight: FontWeight.w700,
-                          color: LcbColors.text,
+                      if (selecting) ...[
+                        Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            color: checked ? LcbColors.primary : Colors.transparent,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: checked
+                                  ? LcbColors.primary
+                                  : LcbColors.controlBorder,
+                              width: 1.5,
+                            ),
+                          ),
+                          child: checked
+                              ? const Icon(
+                                  CupertinoIcons.checkmark_alt,
+                                  size: 12,
+                                  color: Colors.white,
+                                )
+                              : null,
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: LcbColors.dialogField,
+                          borderRadius: BorderRadius.circular(LcbRadius.control),
+                        ),
+                        // An applied 图标包 / 本地图标 is copied per source and wins;
+                        // then a bundled-pack pick; then the type glyph.
+                        child: source.iconPath.isNotEmpty
+                            ? Padding(
+                                padding: const EdgeInsets.all(5),
+                                child: Image.file(
+                                  File(source.iconPath),
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, _, _) => Icon(
+                                    source.type.sourceIcon,
+                                    size: 20,
+                                    color: LcbColors.dialogTitle,
+                                  ),
+                                ),
+                              )
+                            : source.iconId.isEmpty
+                            ? Icon(
+                                source.type.sourceIcon,
+                                size: 20,
+                                color: LcbColors.dialogTitle,
+                              )
+                            : Padding(
+                                padding: const EdgeInsets.all(5),
+                                child: Image.asset(
+                                  'assets/app_icons/${source.iconId}.webp',
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, _, _) => Icon(
+                                    source.type.sourceIcon,
+                                    size: 20,
+                                    color: LcbColors.dialogTitle,
+                                  ),
+                                ),
+                              ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              source.name,
+                              style: TextStyle(
+                                fontSize: LcbType.section,
+                                fontWeight: FontWeight.w700,
+                                color: LcbColors.text,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _status,
+                              style: TextStyle(
+                                fontSize: LcbType.body,
+                                color: selected
+                                    ? LcbColors.primary
+                                    : LcbColors.textTertiary,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(width: 12),
                       Text(
-                        _status,
+                        source.type.sourceTypeLabel,
                         style: TextStyle(
-                          fontSize: LcbType.body,
-                          color: selected
-                              ? LcbColors.primary
-                              : LcbColors.textTertiary,
+                          fontSize: LcbType.labelSmall,
+                          fontWeight: FontWeight.w500,
+                          color: LcbColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        _latency,
+                        style: TextStyle(
+                          fontSize: LcbType.title,
+                          fontWeight: FontWeight.w600,
+                          color: LcbColors.sysRed,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 12),
-                Text(
-                  source.type.sourceTypeLabel,
-                  style: TextStyle(
-                    fontSize: LcbType.labelSmall,
-                    fontWeight: FontWeight.w500,
-                    color: LcbColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  _latency,
-                  style: TextStyle(
-                    fontSize: LcbType.title,
-                    fontWeight: FontWeight.w600,
-                    color: LcbColors.sysRed,
-                  ),
-                ),
-                // Its own hit target, otherwise the card's onTap swallows the
-                // tap and the menu never opens. Hidden in 多选 -- a menu and a
-                // checkbox on the same row would be ambiguous to click.
-                if (onMenu != null) ...[
-                  const SizedBox(width: 8),
-                  RemoteGestureDetector(
-                    onTap: onMenu,
-                    behavior: HitTestBehavior.opaque,
-                    child: Padding(
-padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                      child: Icon(
-                        CupertinoIcons.ellipsis,
-                        size: 18,
-                        color: LcbColors.textTertiary,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
-          ),
+            // Its own hit target, otherwise the card's onTap swallows the
+            // tap and the menu never opens. Hidden in 多选 -- a menu and a
+            // checkbox on the same row would be ambiguous to click.
+            if (onMenu != null)
+              RemoteGestureDetector(
+                onTap: onMenu,
+                behavior: HitTestBehavior.opaque,
+                borderRadius: LcbRadius.panel,
+                debugLabel: 'source-menu:${source.id}',
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 14, 16, 14),
+                  child: Icon(
+                    CupertinoIcons.ellipsis,
+                    size: 18,
+                    color: LcbColors.textTertiary,
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -1378,9 +1387,30 @@ class _EmptyHint extends StatelessWidget {
                 style: FilledButton.styleFrom(
                   backgroundColor: LcbColors.primary,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: LcbRadius.pill(50),
-                  ),
+                ).copyWith(
+                  // 空资源页的「添加资源」是侧栏右键后落到的第一个焦点目标：
+                  // 原生按钮没有可见焦点态，TV 上按了右键也看不出焦点在哪。
+                  shape: WidgetStateProperty.resolveWith((states) {
+                    final focused = states.contains(WidgetState.focused);
+                    return RoundedRectangleBorder(
+                      borderRadius: LcbRadius.pill(50),
+                      side: focused
+                          ? const BorderSide(
+                              color: Color(0xFF5B4BDB),
+                              width: 3,
+                            )
+                          : BorderSide.none,
+                    );
+                  }),
+                  overlayColor: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.pressed)) {
+                      return const Color(0x33FFFFFF);
+                    }
+                    if (states.contains(WidgetState.focused)) {
+                      return const Color(0x29FFFFFF);
+                    }
+                    return null;
+                  }),
                 ),
                 child: LText(
                   actionLabel ?? '添加资源',

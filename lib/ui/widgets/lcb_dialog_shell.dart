@@ -6,6 +6,8 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey, SystemChannels;
 
 import '../../core/theme.dart';
 import 'remote_focusable.dart';
@@ -138,6 +140,7 @@ class LcbDialogShell extends StatelessWidget {
                           offset: const Offset(4, 1),
                           child: ClickGestureDetector(
                             key: closeKey,
+                            focusDebugLabel: 'dialog-close',
                             onTap: onClose ?? () => Navigator.of(context).pop(),
                             behavior: HitTestBehavior.opaque,
                             child: Container(
@@ -202,24 +205,49 @@ class LcbDialogButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = DefaultTextStyle.of(context).style;
+    final baseStyle = ElevatedButton.styleFrom(
+      backgroundColor: fill,
+      foregroundColor: foreground,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+      ),
+      textStyle: TextStyle(
+        fontFamily: base.fontFamily,
+        fontFamilyFallback: base.fontFamilyFallback,
+        fontSize: fontSize,
+        fontWeight: fontWeight,
+      ),
+    );
     return SizedBox(
       height: height,
       width: double.infinity,
       child: ElevatedButton(
         onPressed: onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: fill,
-          foregroundColor: foreground,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radius),
-          ),
-          textStyle: TextStyle(
-            fontFamily: base.fontFamily,
-            fontFamilyFallback: base.fontFamilyFallback,
-            fontSize: fontSize,
-            fontWeight: fontWeight,
-          ),
+        style: baseStyle.copyWith(
+          // TV 遥控器聚焦时给按钮画一圈与单选行一致的深紫描边，并提亮覆盖色，
+          // 否则 Material 默认焦点覆盖在紫色填充上几乎看不出来。
+          shape: WidgetStateProperty.resolveWith((states) {
+            final focused = states.contains(WidgetState.focused);
+            return RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(radius),
+              side: focused
+                  ? const BorderSide(color: Color(0xFF5B4BDB), width: 3)
+                  : BorderSide.none,
+            );
+          }),
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.pressed)) {
+              return const Color(0x33FFFFFF);
+            }
+            if (states.contains(WidgetState.focused)) {
+              return const Color(0x29FFFFFF);
+            }
+            if (states.contains(WidgetState.hovered)) {
+              return const Color(0x14FFFFFF);
+            }
+            return null;
+          }),
         ),
         child: Text(label),
       ),
@@ -232,7 +260,7 @@ class LcbDialogButton extends StatelessWidget {
 /// 底色由外层 Container 兜住：直接给 TextField 设 `filled` + `isDense` 时
 /// 真正画出来的底色只有文字那一行，量出来远不到 49px。TextField 透明叠加
 /// 在外层容器里，图标与文字还在原来的 12/40 缩进上。
-class LcbDialogField extends StatelessWidget {
+class LcbDialogField extends StatefulWidget {
   const LcbDialogField({
     super.key,
     required this.controller,
@@ -259,55 +287,194 @@ class LcbDialogField extends StatelessWidget {
   final Widget? suffix;
 
   @override
+  State<LcbDialogField> createState() => _LcbDialogFieldState();
+}
+
+class _LcbDialogFieldState extends State<LcbDialogField> {
+  late final FocusNode _focusNode = FocusNode(
+    debugLabel: 'dialog-field:${widget.hint}',
+    onKeyEvent: _handleKey,
+  );
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  /// 输入框默认把上下方向键都当成文本光标移动（单行也消费掉），遥控器一旦
+  /// 聚焦到第一个输入框就再也出不去，表单后续字段和「添加」按钮永远到不了。
+  ///
+  /// 这里在文本编辑快捷键之前截获上下键：单行输入框始终用于切换焦点；多行
+  /// 输入框只有光标已在首行/末行时才把焦点移出，其它行仍保留光标行间移动。
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.arrowDown) {
+      final direction = key == LogicalKeyboardKey.arrowUp
+          ? TraversalDirection.up
+          : TraversalDirection.down;
+      if (!_canLeaveVertically(direction)) return KeyEventResult.ignored;
+      _moveFocus(direction);
+      // 无论有没有找到目标都要消费：否则按键会继续冒泡到文本编辑快捷键，
+      // 不会移动焦点、还可能改动选区。
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.select) {
+      // 遥控器确认键：软键盘被返回键收起后，再按确认键重新唤起。
+      SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  bool _canLeaveVertically(TraversalDirection direction) {
+    if (widget.maxLines <= 1 || widget.obscureText) return true;
+    final text = widget.controller.text;
+    final selection = widget.controller.selection;
+    if (!selection.isValid) return true;
+    final offset = selection.extentOffset.clamp(0, text.length);
+    if (direction == TraversalDirection.up) {
+      return !text.substring(0, offset).contains('\n');
+    }
+    return !text.substring(offset).contains('\n');
+  }
+
+  void _moveFocus(TraversalDirection direction) {
+    // 不直接走 DirectionalFocusIntent：多行 TextField 内部自带纵向 Scrollable，
+    // Flutter 的方向策略会把候选限制在这个内部滚动区里，结果永远找不到框外的
+    // 下一个字段/按钮（单行框没有纵向 Scrollable，所以不受影响）。这里按当前
+    // 弹窗作用域里的几何位置自己找上/下最近的落点。
+    final scope = _focusNode.nearestScope;
+    if (scope == null) return;
+    final current = _focusNode.rect;
+    if (current.isEmpty) return;
+    final nodes = scope.traversalDescendants;
+    FocusNode? best;
+    var bestScore = double.infinity;
+    for (final node in nodes) {
+      if (node == _focusNode ||
+          node == scope ||
+          node is FocusScopeNode ||
+          node.parent == null ||
+          node.context == null ||
+          !node.canRequestFocus ||
+          node.skipTraversal ||
+          node.rect.isEmpty) {
+        continue;
+      }
+      final rect = node.rect;
+      final double gap;
+      if (direction == TraversalDirection.down) {
+        gap = rect.top - current.bottom;
+        if (rect.bottom <= current.top + 1) continue;
+      } else {
+        gap = current.top - rect.bottom;
+        if (rect.top >= current.bottom - 1) continue;
+      }
+      // 同行的其它列不算上下目标；完全在侧面的候选直接排除。
+      if (rect.left >= current.right || rect.right <= current.left) continue;
+      final dx = (rect.center.dx - current.center.dx).abs();
+      final score = (gap < 0 ? 0.0 : gap) + dx * 0.15;
+      if (score < bestScore) {
+        bestScore = score;
+        best = node;
+      }
+    }
+    if (best == null) return;
+    best.requestFocus();
+    final targetContext = best.context;
+    if (targetContext != null) {
+      try {
+        Scrollable.ensureVisible(
+          targetContext,
+          alignment: 0.5,
+          duration: Duration.zero,
+        );
+      } on Object {
+        // 目标不在滚动容器里时没有可滚动的视口，焦点已切换即可。
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Container(
-      height: height,
-      alignment: Alignment.centerLeft,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: LcbColors.searchFill,
-        borderRadius: BorderRadius.circular(LcbRadius.field),
-      ),
-      child: TextField(
-        controller: controller,
-        obscureText: obscureText,
-        maxLines: obscureText ? 1 : maxLines,
-        autofocus: autofocus,
-        onChanged: onChanged,
-        cursorColor: LcbColors.primary,
-        style: TextStyle(
-          fontSize: LcbType.title,
-          height: 1.3,
-          color: LcbColors.text,
-        ),
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: hint,
-          hintStyle: TextStyle(
-            fontSize: LcbType.title,
-            color: LcbColors.textTertiary,
+    return ListenableBuilder(
+      listenable: _focusNode,
+      builder: (context, _) {
+        final focused = _focusNode.hasFocus;
+        return Container(
+          height: widget.height,
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: LcbColors.searchFill,
+            borderRadius: BorderRadius.circular(LcbRadius.field),
           ),
-          prefixIcon: icon == null
-              ? null
-              : Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: Icon(icon, size: 16, color: LcbColors.textTertiary),
-                ),
-          prefixIconConstraints: const BoxConstraints(
-            minWidth: 28,
-            minHeight: 0,
+          // 焦点描边画在前景，不占用内边距：聚焦前后输入框高度与文字位置不变。
+          // 注意必须始终传入非空 foregroundDecoration：否则 Container 会在聚焦时
+          // 多包一层 DecoratedBox，子树结构变化导致 TextField 状态重建、刚打开的
+          // 输入法连接被丢弃，软键盘和遥控器输入的地址都写不进去。
+          foregroundDecoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(LcbRadius.field),
+            border: focused
+                ? Border.all(color: const Color(0xFF5B4BDB), width: 2)
+                : null,
           ),
-          suffixIcon: suffix,
-          suffixIconConstraints: suffix == null
-              ? null
-              : const BoxConstraints(minWidth: 40, minHeight: 0),
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          contentPadding: EdgeInsets.zero,
-          filled: false,
-        ),
-      ),
+          child: TextField(
+            controller: widget.controller,
+            focusNode: _focusNode,
+            obscureText: widget.obscureText,
+            maxLines: widget.obscureText ? 1 : widget.maxLines,
+            autofocus: widget.autofocus,
+            onChanged: widget.onChanged,
+            cursorColor: LcbColors.primary,
+            style: TextStyle(
+              fontSize: LcbType.title,
+              height: 1.3,
+              color: LcbColors.text,
+            ),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: widget.hint,
+              hintStyle: TextStyle(
+                fontSize: LcbType.title,
+                color: LcbColors.textTertiary,
+              ),
+              prefixIcon: widget.icon == null
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Icon(
+                        widget.icon,
+                        size: 16,
+                        color: LcbColors.textTertiary,
+                      ),
+                    ),
+              prefixIconConstraints: const BoxConstraints(
+                minWidth: 28,
+                minHeight: 0,
+              ),
+              suffixIcon: widget.suffix,
+              suffixIconConstraints: widget.suffix == null
+                  ? null
+                  : const BoxConstraints(minWidth: 40, minHeight: 0),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              contentPadding: EdgeInsets.zero,
+              filled: false,
+            ),
+          ),
+        );
+      },
     );
   }
 }

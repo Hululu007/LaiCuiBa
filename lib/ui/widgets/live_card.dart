@@ -48,6 +48,8 @@ class _LiveCardState extends State<LiveCard> {
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
         child: ClickGestureDetector(
+          // 外层 RemoteFocusable 已经承担焦点与确认键，内层只保留指针手势。
+          focusable: false,
           onTap: widget.onTap,
           child: SizedBox(
             width: widget.width,
