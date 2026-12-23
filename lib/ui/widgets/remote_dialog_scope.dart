@@ -26,6 +26,9 @@ class _RemoteDialogScopeState extends State<RemoteDialogScope> {
   void initState() {
     super.initState();
     RemoteFocusRegistry.dialogDepth++;
+    // 弹窗打开前挂起的内容自动聚焦作废：关闭弹窗后焦点应回到触发它的控件，
+    // 不能被迟到的内容区首项抢走。
+    RemoteFocusRegistry.cancelPendingContentFocus();
   }
 
   @override
@@ -45,7 +48,23 @@ class _RemoteDialogScopeState extends State<RemoteDialogScope> {
           final scope = FocusScope.of(context);
           // 已经落在弹窗内某个控件上就不抢焦点，避免覆盖弹窗自己的 autofocus。
           if (scope.focusedChild != null) return;
-          final first = FocusTraversalGroup.of(context).findFirstFocus(scope);
+          final group = FocusTraversalGroup.of(context);
+          // 关闭圆钮在弹窗右上角，按几何阅读顺序排在第一个；弹窗刚打开时
+          // 焦点应落在可操作的选项/输入框上，关闭钮只作为没有其它控件时的
+          // 兜底（仍可用方向键过去，返回键也能关）。
+          FocusNode? first;
+          for (final node in _readingOrder(scope.traversalDescendants)) {
+            if (node == scope || node.context == null || !node.canRequestFocus) {
+              continue;
+            }
+            if (node.debugLabel == 'dialog-close') {
+              first ??= node;
+              continue;
+            }
+            first = node;
+            break;
+          }
+          first ??= group.findFirstFocus(scope);
           if (first != null && first != scope && first.context != null) {
             first.requestFocus();
           }
@@ -53,6 +72,24 @@ class _RemoteDialogScopeState extends State<RemoteDialogScope> {
         return widget.child;
       },
     );
+  }
+
+  /// 按几何阅读顺序（先上后下、同行先左后右）排列可聚焦节点。
+  ///
+  /// 不直接调用 [FocusTraversalPolicy.sortDescendants]（受保护成员）：
+  /// 这里只需要稳定的视觉顺序来找弹窗的初始焦点。
+  Iterable<FocusNode> _readingOrder(Iterable<FocusNode> nodes) {
+    final list = nodes.toList();
+    list.sort((a, b) {
+      final ra = a.rect;
+      final rb = b.rect;
+      const rowTolerance = 12.0;
+      if ((ra.top - rb.top).abs() > rowTolerance) {
+        return ra.top.compareTo(rb.top);
+      }
+      return ra.left.compareTo(rb.left);
+    });
+    return list;
   }
 }
 

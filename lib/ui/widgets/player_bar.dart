@@ -796,7 +796,7 @@ class _RateButtonState extends State<_RateButton> {
       child: OverlayPortal.overlayChildLayoutBuilder(
         controller: _portal,
         overlayChildBuilder: _buildPopup,
-        child: GestureDetector(
+        child: ClickGestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _toggle,
           child: _BarButtonFace(
@@ -847,10 +847,10 @@ class _RatePopup extends StatelessWidget {
           for (var i = kPlaybackRateStops.length - 1; i >= 0; i--)
             MouseRegion(
               cursor: SystemMouseCursors.click,
-              child: GestureDetector(
-                key: ValueKey('player-rate-option-${formatRateOption(kPlaybackRateStops[i])}'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => onPick(kPlaybackRateStops[i]),
+            child: ClickGestureDetector(
+              key: ValueKey('player-rate-option-${formatRateOption(kPlaybackRateStops[i])}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => onPick(kPlaybackRateStops[i]),
                 child: SizedBox(
                   height: _rateItemHeight,
                   child: Center(
@@ -921,7 +921,7 @@ class _MoreRateItemState extends PopupMenuItemState<void, _MoreRateItem> {
               for (var i = 0; i < kPlaybackRateStops.length; i++)
                 MouseRegion(
                   cursor: SystemMouseCursors.click,
-                  child: GestureDetector(
+                  child: ClickGestureDetector(
                     key: ValueKey(
                       'player-more-rate-${formatRateOption(kPlaybackRateStops[i])}',
                     ),
@@ -1292,7 +1292,7 @@ class _VolumeButtonState extends State<_VolumeButton> {
       child: OverlayPortal.overlayChildLayoutBuilder(
         controller: _portal,
         overlayChildBuilder: _buildPopup,
-        child: GestureDetector(
+        child: ClickGestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _toggle,
           child: _BarButtonFace(

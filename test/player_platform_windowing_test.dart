@@ -92,29 +92,69 @@ void main() {
     expect(androidNext, isFalse);
   });
 
-  test('全屏旋转：Android 锁横屏/还原竖屏，桌面一次都不调', () async {
+  test('全屏旋转：Android 进全屏锁横屏、退全屏按基线恢复，桌面一次都不调', () async {
     final applied = <List<DeviceOrientation>>[];
 
     await applyPlayerOrientation(
       desktop: false,
       fullScreen: true,
+      restOrientations: const [DeviceOrientation.portraitUp],
       apply: (value) async => applied.add(value),
     );
     await applyPlayerOrientation(
       desktop: false,
       fullScreen: false,
+      restOrientations: const [DeviceOrientation.portraitUp],
+      apply: (value) async => applied.add(value),
+    );
+    await applyPlayerOrientation(
+      desktop: false,
+      fullScreen: false,
+      restOrientations: const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ],
       apply: (value) async => applied.add(value),
     );
     await applyPlayerOrientation(
       desktop: true,
       fullScreen: true,
+      restOrientations: const [DeviceOrientation.portraitUp],
       apply: (value) async => applied.add(value),
     );
 
     expect(applied, [
       [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
       [DeviceOrientation.portraitUp],
-    ], reason: '桌面不能跟着播放页转屏');
+      [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
+    ], reason: '桌面不能跟着播放页转屏；退全屏应用进入前基线，不是写死竖屏');
+  });
+
+  test('还原方向基线：竖屏进→竖屏，横屏进/电视模式→横屏', () {
+    expect(
+      playerRestOrientations(portraitWhenEntered: true, tvMode: 'auto'),
+      [DeviceOrientation.portraitUp],
+      reason: '手机竖屏进播放页，退出恢复竖屏',
+    );
+    expect(
+      playerRestOrientations(portraitWhenEntered: false, tvMode: 'auto'),
+      [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
+      reason: '横屏进入（电视盒子/横放平板）退出不能被掰成竖屏',
+    );
+    expect(
+      playerRestOrientations(portraitWhenEntered: true, tvMode: 'on'),
+      [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
+      reason: '电视模式开启：即使拉起时竖屏也按横屏恢复',
+    );
+    expect(
+      playerRestOrientations(portraitWhenEntered: false, tvMode: 'on'),
+      [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
+    );
+    expect(
+      playerRestOrientations(portraitWhenEntered: true, tvMode: 'off'),
+      [DeviceOrientation.portraitUp],
+      reason: '电视模式关闭退回方向基线',
+    );
   });
 
   test('Esc 先收面板再关播放页', () {

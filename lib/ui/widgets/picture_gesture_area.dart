@@ -176,6 +176,8 @@ class _PictureGestureAreaState extends State<PictureGestureArea> {
       onPointerUp: twoFinger ? _onPointerUp : null,
       onPointerCancel: twoFinger ? _onPointerCancel : null,
       child: ClickGestureDetector(
+        // 整屏画面手势区：方向键/确认键属于播放页自己的快捷键，不进焦点树。
+        focusable: false,
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         // 桌面双击画面切全屏；手机端由调用方传小窗还原。

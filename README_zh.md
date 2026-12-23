@@ -5,7 +5,7 @@
 **一个能指向你自己的片源、而且真的能播的媒体客户端。**
 这是从零用 Flutter 重写的「别催了」1.0.6（BieCuiLe，Windows），保留你熟悉的界面与导航，同时修复原版绕不开的播放失败问题。
 
-[![CI](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml/badge.svg)](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml) ![Flutter](https://img.shields.io/badge/Flutter-3.44.9-02569B?logo=flutter) ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android-lightgrey) ![Tests](https://img.shields.io/badge/tests-2083%20passing-brightgreen) ![Version](https://img.shields.io/badge/version-0.5.7-blue) ![License](https://img.shields.io/badge/license-GPLv3-blue)
+[![CI](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml/badge.svg)](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml) ![Flutter](https://img.shields.io/badge/Flutter-3.44.9-02569B?logo=flutter) ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android-lightgrey) ![Tests](https://img.shields.io/badge/tests-2104%20passing-brightgreen) ![Version](https://img.shields.io/badge/version-0.5.8-blue) ![License](https://img.shields.io/badge/license-GPLv3-blue)
 
 ![LaiCuiBa 首页 —— 轮播、继续观看、直播分类](docs/screenshots/home.jpg)
 
@@ -181,7 +181,7 @@ assets/fonts/  LcbSerif（SIL OFL 1.1）
 
 **某个源显示 0 个站点 / 探测失败。** 探针发起了真实的 HTTP 请求但没拿到可用响应。检查订阅地址在本机是否可达，然后重试。资源页上的数字是实测的，不是缓存占位。
 
-**检查更新失败或一直转。** 检查依次尝试 `gh-proxy.org` 代理和 GitHub API 直连，第一条线路不通会自动换第二条；全部失败才在手动检查里显示错误，启动检查则静默跳过。「下载更新」走同一加速代理，「复制官方下载地址」给的始终是 GitHub 原链接。检查过程不上传任何数据。
+**检查更新失败或一直转。** 默认用测速最快的镜像（尚未测速时先用 `gh-proxy.org`），并按内置镜像池依次回退，最后直连 GitHub API；第一条线路不通会自动换下一条，全部失败才在手动检查里显示错误，启动检查则静默跳过。可在 **设置 → 版本更新 → GitHub 下载镜像** 里测速刷新、自动选择最快镜像或填写自定义前缀；片单与配置等 raw 文件、徽章图片、内置运行时下载也走同一镜像设置。「下载更新」走同一加速代理，「复制官方下载地址」给的始终是 GitHub 原链接。检查过程不上传任何数据。
 
 **播放失败且左上角没有媒体徽章。** 这是有意为之：徽章只在播放正常时显示，失败态不画假标。先检查片源地址；播放器报错时会如实显示错误文案，不会掩盖。
 

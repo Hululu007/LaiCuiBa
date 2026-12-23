@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
 import 'package:window_manager/window_manager.dart';
 
 import '../core/detail_nav.dart';
@@ -278,10 +279,13 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     // _navFocus 依赖 _store，在 didChangeDependencies 里建（见上）。
+    // 内容视口登记给焦点注册表：侧栏右键、内容区边界与顶栏下键据此区分区域。
+    RemoteFocusRegistry.contentKey = _pageScrollKey;
   }
 
   @override
   void dispose() {
+    RemoteFocusRegistry.unregisterContent(_pageScrollKey);
     RemoteFocusRegistry.focusSidebarCallback = null;
     RemoteFocusRegistry.unregisterSidebar();
     _header.dispose();
@@ -307,6 +311,7 @@ class _ShellState extends State<Shell> {
   }
 
   void _select(LcbPage page, {String? settingsSub}) {
+    RemoteFocusRegistry.cancelPendingContentFocus();
     // 离开资源页时收起它的临时视图（搜索词、多选）：那些只对那一屏有意义。
     if (_page == LcbPage.resources && page != LcbPage.resources) {
       _resources.resetView();
@@ -336,8 +341,18 @@ class _ShellState extends State<Shell> {
     if (idx >= 0) _navFocus.focusIndex(idx);
   }
 
+  /// 内容区换页/关闭覆盖层后把焦点落在新内容的第一项；第一帧仍在加载时
+  /// 由注册表挂起，等第一个可聚焦项挂载后自动补上。
+  void _focusContentSoon() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      RemoteFocusRegistry.focusContent();
+    });
+  }
+
   /// Enters 搜索 mode and puts the caret in the field.
   void _openSearch() {
+    RemoteFocusRegistry.cancelPendingContentFocus();
     if (_search.isOpen) {
       _search.focus.requestFocus();
       return;
@@ -420,6 +435,7 @@ class _ShellState extends State<Shell> {
   }
 
   void _closeSearch() {
+    RemoteFocusRegistry.cancelPendingContentFocus();
     if (!_search.isOpen) return;
     setState(() => _search.close());
     _header.reset(_titles[_page]!, showSearch: shellPageShowsSearch(_page));
@@ -474,6 +490,7 @@ class _ShellState extends State<Shell> {
       _detailLoading = AppStore.needsDetailLookup(resolved);
     });
     _header.push(resolved.title, _closeDetail, showSearch: false);
+    _focusContentSoon();
 
     // A TVBox/jar card already carries the full detail payload: vodToItem
     // parses vod_play_url / vod_content / vod_actor straight off the home,
@@ -545,6 +562,7 @@ class _ShellState extends State<Shell> {
       _detailLoading = true;
       _detailError = null;
     });
+    _focusContentSoon();
     // 重试是「强制刷新」：绕过 15 分钟的详情缓存，直接问源站拿最新剧集。
     _store.detailReal(raw, force: true).then((full) {
       if (!mounted) return;
@@ -587,9 +605,11 @@ class _ShellState extends State<Shell> {
     if (grid != null) {
       // Came from a grid: back lands on that category, not on 首页.
       _header.push(grid.title, _closeGrid, showSearch: false);
+      _focusContentSoon();
       return;
     }
     _header.reset(_titles[_page]!, showSearch: shellPageShowsSearch(_page));
+    _focusContentSoon();
   }
 
   /// Opens one category as a paged grid, replacing the page in the content
@@ -616,6 +636,7 @@ class _ShellState extends State<Shell> {
       );
     });
     _header.push(title, _closeGrid, showSearch: false);
+    _focusContentSoon();
   }
 
   /// 「查看全部」for an IPTV group: the channels are already in the home feed,
@@ -637,6 +658,7 @@ class _ShellState extends State<Shell> {
       );
     });
     _header.push(title, _closeGrid, showSearch: false);
+    _focusContentSoon();
   }
 
   /// The ⊞ button toggles 1.1.9's inline browse row. Closing it returns to the
@@ -657,6 +679,7 @@ class _ShellState extends State<Shell> {
     if (!mounted) return;
     setState(() => _grid = null);
     _header.reset(_titles[_page]!, showSearch: shellPageShowsSearch(_page));
+    _focusContentSoon();
   }
 
   /// Plays a card that was not opened through the detail page -- the hero's
@@ -1083,6 +1106,7 @@ class _ShellState extends State<Shell> {
       _showShellNotice(unfinished);
     }
     setState(() => _player = null);
+    _focusContentSoon();
   }
 
   /// 退出播放后的提示走外层 Scaffold 的临时消息，不依赖已关闭的播放页。
@@ -1284,7 +1308,8 @@ class _ShellState extends State<Shell> {
     }
   }
 
-  /// PageUp/PageDown 只滚内容区：方向键仍归焦点导航，不在这里接。
+  /// PageUp/PageDown 只滚内容区；方向键在原生可聚焦控件（Material 按钮/输入框）
+  /// 上冒泡到这里时补上内容区边界规则。
   ///
   /// 用 Focus.onKeyEvent 而不是 CallbackShortcuts：后者一旦绑定就吞掉按键，
   /// 输入框里的 PageUp/PageDown 会失效。这里在门控不过时返回 ignored，让
@@ -1293,12 +1318,62 @@ class _ShellState extends State<Shell> {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final down = event.logicalKey == LogicalKeyboardKey.pageDown;
     final up = event.logicalKey == LogicalKeyboardKey.pageUp;
-    if (!down && !up) return KeyEventResult.ignored;
-    final context = _pageScrollKey.currentContext;
-    if (context == null || !pageScrollAllowed(blocked: _player != null)) {
+    if (down || up) {
+      final context = _pageScrollKey.currentContext;
+      if (context == null || !pageScrollAllowed(blocked: _player != null)) {
+        return KeyEventResult.ignored;
+      }
+      unawaited(scrollPageBy(context, down: down, blocked: false));
+      return KeyEventResult.handled;
+    }
+    final direction = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowUp => TraversalDirection.up,
+      LogicalKeyboardKey.arrowDown => TraversalDirection.down,
+      LogicalKeyboardKey.arrowLeft => TraversalDirection.left,
+      LogicalKeyboardKey.arrowRight => TraversalDirection.right,
+      _ => null,
+    };
+    if (direction == null) return KeyEventResult.ignored;
+    if (HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isAltPressed ||
+        HardwareKeyboard.instance.isMetaPressed) {
       return KeyEventResult.ignored;
     }
-    unawaited(scrollPageBy(context, down: down, blocked: false));
+    // 弹窗有自己的焦点作用域，不该把方向键转发到背后的内容区。
+    if (RemoteFocusRegistry.dialogDepth > 0) return KeyEventResult.ignored;
+    final focused = FocusManager.instance.primaryFocus;
+    if (focused == null || focused == node) return KeyEventResult.ignored;
+    if (!RemoteFocusRegistry.isInContent(focused)) {
+      return KeyEventResult.ignored;
+    }
+    // RemoteFocusable 包装的控件已经消费了方向键；能冒泡到这里的通常是
+    // Material 原生按钮、输入框等。先让它在内容区作用域内尝试移动，没目标
+    // 再按跨区域边界处理，避免落到全局快捷键把焦点弹回侧栏。
+    final before = focused;
+    final intent = DirectionalFocusIntent(direction);
+    final action = Actions.maybeFind<DirectionalFocusIntent>(
+      context,
+      intent: intent,
+    );
+    if (action != null && action.isActionEnabled) {
+      Actions.invoke(context, intent);
+    }
+    if (FocusManager.instance.primaryFocus != before) {
+      return KeyEventResult.handled;
+    }
+    switch (direction) {
+      case TraversalDirection.left:
+        RemoteFocusRegistry.focusSidebar();
+        break;
+      case TraversalDirection.up:
+        if (!RemoteFocusRegistry.focusHeader()) {
+          RemoteFocusRegistry.focusSidebar();
+        }
+        break;
+      case TraversalDirection.down:
+      case TraversalDirection.right:
+        break;
+    }
     return KeyEventResult.handled;
   }
 
@@ -1492,10 +1567,10 @@ class _ShellState extends State<Shell> {
                         // 遍历，不会冒泡到这里被弹回侧栏。
                         if (!compact) ...{
                           ..._navFocus.bindings,
-                          // 右键不在侧栏内循环，而是跨出侧栏进入顶栏/内容区。
-                          // 侧栏与顶栏不在同一行，方向遍历按几何找不到落点。
+                          // 右键不在侧栏内循环，而是直接进入当前页内容区的
+                          // 第一个可聚焦项（顶栏仍可从内容区按上到达）。
                           const SingleActivator(LogicalKeyboardKey.arrowRight):
-                              RemoteFocusRegistry.focusFirst,
+                              RemoteFocusRegistry.focusContent,
                         },
                       },
                       child: Focus(
@@ -1540,63 +1615,67 @@ class _ShellState extends State<Shell> {
                                       ),
                                     Expanded(
                                       key: _pageScrollKey,
-                                      child: Stack(
-                                        children: [
-                                          Positioned.fill(
-                                            child: LcbBackgroundImage(
-                                              config: _store.backgroundConfig,
-                                              slot: 'main',
-                                            ),
-                                          ),
-                                          Positioned.fill(
-                                            child: Builder(
-                                              // Detail wins over search: tapping a result
-                                              // opens the detail page while the search
-                                              // stays open, so going back returns to the
-                                              // results.
-                                              builder: (ctx) => _detail != null
-                                                  ? _body()
-                                                  : (LcbSearchScope.of(ctx).isOpen
-                                                        ? const SearchPage()
-                                                        : _body()),
-                                            ),
-                                          ),
-                                          // 手机端顶栏隐藏了 ⊞ 分类入口，改由右下角悬浮按钮
-                                          // 承担同一动作。只在首页且没有任何覆盖（详情/网格/
-                                          // 搜索/播放器）时显示，避免压住其它页面；直播源和
-                                          // 关闭该开关时同样不显示，规则与顶栏 ⊞ 一致。
-                                          if (compact &&
-                                              _page == LcbPage.home &&
-                                              _detail == null &&
-                                              _grid == null &&
-                                              !_search.isOpen &&
-                                              _player == null)
-                                            Positioned(
-                                              right: 24,
-                                              bottom: 24,
-                                              child: ListenableBuilder(
-                                                listenable:
-                                                    StoreScope.of(context),
-                                                builder: (context, _) {
-                                                  final store =
-                                                      StoreScope.of(context);
-                                                  if (store.hasLiveHome ||
-                                                      !store.settings
-                                                          .homeCategoryButton) {
-                                                    return const SizedBox
-                                                        .shrink();
-                                                  }
-                                                  return LcbOutlineGridFab(
-                                                    buttonKey: const ValueKey(
-                                                      'home-category-fab',
-                                                    ),
-                                                    onTap: _openBrowse,
-                                                    active: _homeBrowseOpen,
-                                                  );
-                                                },
+                                      child: FocusScope(
+                                        // 独立作用域：内容区方向遍历只在内容内找
+                                        // 目标，找不到再由边界规则转到顶栏/侧栏。
+                                        child: Stack(
+                                          children: [
+                                            Positioned.fill(
+                                              child: LcbBackgroundImage(
+                                                config: _store.backgroundConfig,
+                                                slot: 'main',
                                               ),
                                             ),
-                                        ],
+                                            Positioned.fill(
+                                              child: Builder(
+                                                // Detail wins over search: tapping a result
+                                                // opens the detail page while the search
+                                                // stays open, so going back returns to the
+                                                // results.
+                                                builder: (ctx) => _detail != null
+                                                    ? _body()
+                                                    : (LcbSearchScope.of(ctx).isOpen
+                                                          ? const SearchPage()
+                                                          : _body()),
+                                              ),
+                                            ),
+                                            // 手机端顶栏隐藏了 ⊞ 分类入口，改由右下角悬浮按钮
+                                            // 承担同一动作。只在首页且没有任何覆盖（详情/网格/
+                                            // 搜索/播放器）时显示，避免压住其它页面；直播源和
+                                            // 关闭该开关时同样不显示，规则与顶栏 ⊞ 一致。
+                                            if (compact &&
+                                                _page == LcbPage.home &&
+                                                _detail == null &&
+                                                _grid == null &&
+                                                !_search.isOpen &&
+                                                _player == null)
+                                              Positioned(
+                                                right: 24,
+                                                bottom: 24,
+                                                child: ListenableBuilder(
+                                                  listenable:
+                                                      StoreScope.of(context),
+                                                  builder: (context, _) {
+                                                    final store =
+                                                        StoreScope.of(context);
+                                                    if (store.hasLiveHome ||
+                                                        !store.settings
+                                                            .homeCategoryButton) {
+                                                      return const SizedBox
+                                                          .shrink();
+                                                    }
+                                                    return LcbOutlineGridFab(
+                                                      buttonKey: const ValueKey(
+                                                        'home-category-fab',
+                                                      ),
+                                                      onTap: _openBrowse,
+                                                      active: _homeBrowseOpen,
+                                                    );
+                                                  },
+                                                ),
+                                              ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -1827,6 +1906,8 @@ class _NavItemState extends State<_NavItem> {
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: ClickGestureDetector(
+        // 焦点由外层 RemoteNavFocus.wrap 的 Focus 节点负责，内层不再套一层。
+        focusable: false,
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         // Instant highlight, like every other hover surface in the shell and

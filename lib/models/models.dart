@@ -1123,6 +1123,8 @@ class AppSettings {
     this.startupNotify = true,
     this.autoCheckUpdate = true,
     this.skippedUpdateVersion = '',
+    // GitHub 下载镜像：'auto'（自动选最快）或一个前缀 URL，见 GitHubMirrors。
+    this.githubMirror = 'auto',
     this.liquidGlass = false,
     this.hideStatusBar = false,
     this.wheelchairLoading = true,
@@ -1295,6 +1297,9 @@ class AppSettings {
   final bool startupNotify;
   final bool autoCheckUpdate;
   final String skippedUpdateVersion;
+
+  /// GitHub 下载镜像：'auto' 或带尾部斜杠的镜像前缀。
+  final String githubMirror;
   final bool liquidGlass;
   final bool hideStatusBar;
 
@@ -1509,6 +1514,7 @@ class AppSettings {
     bool? startupNotify,
     bool? autoCheckUpdate,
     String? skippedUpdateVersion,
+    String? githubMirror,
     bool? liquidGlass,
     bool? hideStatusBar,
     bool? wheelchairLoading,
@@ -1616,6 +1622,7 @@ class AppSettings {
       startupNotify: startupNotify ?? this.startupNotify,
       autoCheckUpdate: autoCheckUpdate ?? this.autoCheckUpdate,
       skippedUpdateVersion: skippedUpdateVersion ?? this.skippedUpdateVersion,
+      githubMirror: githubMirror ?? this.githubMirror,
       liquidGlass: liquidGlass ?? this.liquidGlass,
       hideStatusBar: hideStatusBar ?? this.hideStatusBar,
       wheelchairLoading: wheelchairLoading ?? this.wheelchairLoading,
@@ -1722,6 +1729,7 @@ class AppSettings {
     'startupNotify': startupNotify,
     'autoCheckUpdate': autoCheckUpdate,
     'skippedUpdateVersion': skippedUpdateVersion,
+    'githubMirror': githubMirror,
     'liquidGlass': liquidGlass,
     'hideStatusBar': hideStatusBar,
     'wheelchairLoading': wheelchairLoading,
@@ -1869,6 +1877,7 @@ class AppSettings {
       startupNotify: pop('startupNotify', true),
       autoCheckUpdate: pop('autoCheckUpdate', true),
       skippedUpdateVersion: pop('skippedUpdateVersion', ''),
+      githubMirror: pop('githubMirror', 'auto'),
       liquidGlass: pop('liquidGlass', false),
       hideStatusBar: pop('hideStatusBar', false),
       wheelchairLoading: pop('wheelchairLoading', true),

@@ -7,7 +7,7 @@ A from-scratch Flutter reimplementation of BieCuiLe 1.0.6 (Windows), built to
 keep the look and navigation you know while fixing the playback failures the
 original cannot escape.
 
-[![CI](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml/badge.svg)](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml) ![Flutter](https://img.shields.io/badge/Flutter-3.44.9-02569B?logo=flutter) ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android-lightgrey) ![Tests](https://img.shields.io/badge/tests-2083%20passing-brightgreen) ![Version](https://img.shields.io/badge/version-0.5.7-blue) ![License](https://img.shields.io/badge/license-GPLv3-blue)
+[![CI](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml/badge.svg)](https://github.com/zhujinrun/LaiCuiBa/actions/workflows/ci.yml) ![Flutter](https://img.shields.io/badge/Flutter-3.44.9-02569B?logo=flutter) ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android-lightgrey) ![Tests](https://img.shields.io/badge/tests-2104%20passing-brightgreen) ![Version](https://img.shields.io/badge/version-0.5.8-blue) ![License](https://img.shields.io/badge/license-GPLv3-blue)
 
 ![LaiCuiBa home — carousel, continue watching, live categories](docs/screenshots/home.jpg)
 
@@ -245,11 +245,15 @@ request and got no usable response. Check the subscription URL is reachable
 from this machine, then retry. Numbers on the resource page are measured, not
 cached placeholders.
 
-**Update check fails / hangs.** The checker tries `gh-proxy.org` first, then
-GitHub's API directly; a blocked first route silently falls through, and a
-total failure only shows up in the manual check. **下载更新** opens the asset
-through the same proxy; **复制官方下载地址** always copies the original GitHub
-URL. Nothing is uploaded during a check.
+**Update check fails / hangs.** By default the checker leads with the
+speed-probed fastest mirror (falling back to `gh-proxy.org` before any probe)
+and works through the built-in mirror pool to GitHub's API directly; a blocked
+route silently falls through, and a total failure only shows up in the manual
+check. **设置 → 版本更新 → GitHub 下载镜像** runs a download-speed probe, picks
+the fastest mirror automatically or accepts a custom prefix, and the same route
+also covers raw config files, badge images and built-in runtime downloads.
+**下载更新** opens the asset through the same mirror; **复制官方下载地址**
+always copies the original GitHub URL. Nothing is uploaded during a check.
 
 **Playback fails with no media badges shown.** That is intentional: badges are
 only drawn when playback is actually OK. Check the source address first; if the

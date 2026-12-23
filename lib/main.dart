@@ -18,6 +18,8 @@ import 'services/data_locale.dart';
 import 'services/jar_address.dart';
 import 'services/local_script_store.dart'
     show appDataRoot, dataRootPlacementProblem;
+import 'services/github_mirrors.dart';
+import 'services/mirror_probe.dart';
 import 'services/network_settings.dart';
 import 'services/node_channel.dart';
 import 'services/script_runtime.dart';
@@ -66,6 +68,9 @@ Future<void> main() async {
   // Load persisted state before the first frame so the pages open populated.
   final store = await AppStore.load();
   NetworkSettings.apply(store.settings);
+  // 上次测速得到的最佳镜像只在 24 小时内有效；随后把用户选择交给运行时。
+  await MirrorProbe.restore();
+  GitHubMirrors.apply(store.settings.githubMirror);
   DataLocale.apply(store.settings);
   // 界面语言表在首帧前加载；切到非简体时才读资源，zh 用户零成本。
   await UiLocale.load(store.settings.uiLanguage);
@@ -375,6 +380,7 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
   void _onStoreChanged() {
     // UA / 代理 / 资料语言没有 UI 反馈，但下一次请求就该用新值，不能等重启。
     NetworkSettings.apply(widget.store.settings);
+    GitHubMirrors.apply(widget.store.settings.githubMirror);
     DataLocale.apply(widget.store.settings);
     final wantedLocale = widget.store.settings.uiLanguage;
     if (wantedLocale != UiLocale.currentCode) {

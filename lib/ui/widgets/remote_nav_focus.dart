@@ -17,6 +17,7 @@ import 'package:flutter/services.dart'
 import '../../services/player/focus_navigation.dart';
 import '../../core/theme.dart';
 import 'focus_ring.dart' show showFocusRing;
+import 'remote_focusable.dart' show RemoteFocusRegistry;
 
 class RemoteNavFocus {
   RemoteNavFocus({required this.length, required this.onActivate})
@@ -51,6 +52,7 @@ class RemoteNavFocus {
 
   void _move(FocusMove direction) {
     final next = _nav.move(direction);
+    RemoteFocusRegistry.cancelPendingContentFocus();
     nodes[next].requestFocus();
   }
 
@@ -66,6 +68,7 @@ class RemoteNavFocus {
   void focusIndex(int index) {
     if (index < 0 || index >= nodes.length) return;
     _nav.select(index);
+    RemoteFocusRegistry.cancelPendingContentFocus();
     final node = nodes[index];
     // 手机底栏节点不挂树（context 为 null），交给 Material NavigationBar。
     if (node.context != null) node.requestFocus();
@@ -88,7 +91,10 @@ class RemoteNavFocus {
     return Focus(
       focusNode: nodes[index],
       onFocusChange: (focused) {
-        if (focused) _nav.select(index);
+        if (focused) {
+          RemoteFocusRegistry.cancelPendingContentFocus();
+          _nav.select(index);
+        }
       },
       onKeyEvent: (node, event) {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
@@ -107,7 +113,8 @@ class RemoteNavFocus {
         builder: (context) {
           final focused = Focus.of(context).hasFocus;
           return Container(
-            decoration: focused && showFocusRing(showRing)
+            // foregroundDecoration 不参与布局，避免 2px 描边把行高撑大。
+            foregroundDecoration: focused && showFocusRing(showRing)
                 ? BoxDecoration(
                     border: Border.all(
                       color: focusColor ?? const Color(0xFF5B4BDB),

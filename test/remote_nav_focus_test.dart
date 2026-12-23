@@ -146,7 +146,8 @@ void main() {
         (w) => w is Focus && w.debugLabel == 'LcbNavItem0',
       ),
       matching: find.byWidgetPredicate(
-        (w) => w is Container && w.decoration is BoxDecoration,
+        (w) =>
+            w is Container && w.foregroundDecoration is BoxDecoration,
       ),
     );
     expect(decorated, findsWidgets, reason: '焦点项应画出可见焦点框');
@@ -161,8 +162,8 @@ void main() {
       matching: find.byWidgetPredicate(
         (w) =>
             w is Container &&
-            w.decoration is BoxDecoration &&
-            (w.decoration as BoxDecoration).border != null,
+            w.foregroundDecoration is BoxDecoration &&
+            (w.foregroundDecoration as BoxDecoration).border != null,
       ),
     );
     return decorated.evaluate().isNotEmpty;

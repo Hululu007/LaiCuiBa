@@ -123,14 +123,27 @@ class TitleCleanDisplay {
     return true;
   }
 
+  /// 纯数字短标签（`1` / `2` / `3`）是源站最常见的集号写法；它们没有
+  /// `第N集` / `S01E01` 这类集号 token，会通过 [looksLikeVersionList] 的
+  /// 判定，但排版上应按剧集走等宽 4 列，而不是电影的自适应宽度
+  /// （自适应最小 92px，手机一行只能排 3 个）。
+  static final RegExp _bareEpisodeNumber = RegExp(r'^\d{1,4}$');
+
+  static bool _allBareNumbers(List<String> labels) =>
+      labels.isNotEmpty &&
+      labels.every((label) => _bareEpisodeNumber.hasMatch(label.trim()));
+
   /// 选集区的排版类型，决定 chip 宽度策略（等宽 vs 自适应）。
   ///
   /// 直播优先（线路名短且点击直接播放）；电影覆盖单集正片与多版本列表
   /// （版本名长短不一，等宽会把 `BD国英双语双字` 截成 `BD国英…`）；
-  /// 其余为剧集，集号短标签适合等宽一排多个。
+  /// 其余为剧集，集号短标签适合等宽一排多个。纯数字列表虽命中版本列表
+  /// 规则，但属于集号，仍判为剧集；显示层 [looksLikeVersionList] 不受影响，
+  /// 短数字标签原样展示。
   static EpisodeKind kindOf(List<String> labels, {required bool? live}) {
     if (live == true) return EpisodeKind.live;
-    if (labels.length == 1 || looksLikeVersionList(labels)) {
+    if (labels.length == 1) return EpisodeKind.film;
+    if (looksLikeVersionList(labels) && !_allBareNumbers(labels)) {
       return EpisodeKind.film;
     }
     return EpisodeKind.series;

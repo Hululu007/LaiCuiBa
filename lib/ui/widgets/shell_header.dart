@@ -4,6 +4,7 @@ import 'package:window_manager/window_manager.dart';
 import '../../core/app_info.dart';
 import '../../core/platform_info.dart';
 import '../../core/theme.dart';
+import 'remote_focusable.dart' show ClickGestureDetector;
 
 /// `window_manager` has implementations only on desktop (Windows/macOS/Linux);
 /// on Android/iOS/Web it throws MissingPluginException. Delegate to the shared
@@ -223,7 +224,7 @@ class _WinButtonState extends State<_WinButton> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: ClickGestureDetector(
         onTap: widget.onTap,
         child: Container(
           width: 46,
