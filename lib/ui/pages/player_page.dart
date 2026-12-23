@@ -82,9 +82,13 @@ Future<void> dispatchFullScreen({
 /// Android's fullscreen button must actually rotate to landscape: hiding the
 /// status bars alone leaves a portrait screen with huge black bars. Desktop
 /// keeps its own window geometry and must never be rotation-locked.
+///
+/// [restOrientations] is what leaving fullscreen restores — see
+/// [playerRestOrientations]; it is not hardcoded portrait.
 Future<void> applyPlayerOrientation({
   required bool desktop,
   required bool fullScreen,
+  required List<DeviceOrientation> restOrientations,
   required Future<void> Function(List<DeviceOrientation>) apply,
 }) {
   if (desktop) return Future.value();
@@ -94,8 +98,35 @@ Future<void> applyPlayerOrientation({
             DeviceOrientation.landscapeLeft,
             DeviceOrientation.landscapeRight,
           ]
-        : const [DeviceOrientation.portraitUp],
+        : restOrientations,
   );
+}
+
+/// 离开播放页（dispose）与退出全屏时恢复的方向锁，按「进入播放页前」的基线
+/// 决定：进播放页前竖屏（手机默认）恢复 [DeviceOrientation.portraitUp]；进播
+/// 放页前横屏（电视盒子、横放平板）恢复横屏对。电视模式
+/// （settings.tvMode='on'）无条件按横屏恢复——盒子可能以竖屏方向拉起应用，
+/// 但电视模式的宿主不该在退出播放后被掰成竖屏。
+///
+/// 曾经这里写死 [DeviceOrientation.portraitUp]，正是「电视模式退出播放后变
+/// 竖屏」的来源。抽成顶层纯函数是为了在没有 SystemChrome 的测试环境里钉住
+/// 这条策略。
+List<DeviceOrientation> playerRestOrientations({
+  required bool portraitWhenEntered,
+  String tvMode = 'auto',
+}) {
+  if (tvMode == 'on') {
+    return const [
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ];
+  }
+  return portraitWhenEntered
+      ? const [DeviceOrientation.portraitUp]
+      : const [
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ];
 }
 
 /// Esc 在播放页的层级：面板在前、播放页在后。与 Android/TV 系统返回键
@@ -707,6 +738,14 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _fullScreen = false;
   bool _miniWindow = false;
   bool _maximized = false;
+
+  /// 进入播放页前的方向基线（true=竖屏）与电视模式，只在首次
+  /// didChangeDependencies 记录一次（MediaQuery/StoreScope 在 initState 里
+  /// 读不到）；播放页自己触发的全屏旋转不算「进入前」。离开时按它恢复，
+  /// 见 [playerRestOrientations]。
+  bool _baselineCaptured = false;
+  bool _portraitWhenEntered = true;
+  String _tvModeWhenEntered = 'auto';
   late String _decoderMode;
   double _danmakuOpacity = 0.92;
   double _danmakuFontSize = 22;
@@ -885,10 +924,22 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_baselineCaptured) {
+      _baselineCaptured = true;
+      _portraitWhenEntered =
+          MediaQuery.orientationOf(context) == Orientation.portrait;
+      _tvModeWhenEntered = StoreScope.of(context).settings.tvMode;
+    }
     if (_opened) return;
     _opened = true;
     unawaited(_open());
   }
+
+  /// 离开播放页 / 退出全屏时恢复的方向锁（见 [playerRestOrientations]）。
+  List<DeviceOrientation> _restOrientations() => playerRestOrientations(
+        portraitWhenEntered: _portraitWhenEntered,
+        tvMode: _tvModeWhenEntered,
+      );
 
   Future<void> _applyDecoder() async {
     final platform = _player.platform;
@@ -1509,6 +1560,7 @@ class _PlayerPageState extends State<PlayerPage> {
     await applyPlayerOrientation(
       desktop: playerDesktopWindowing(),
       fullScreen: next,
+      restOrientations: _restOrientations(),
       apply: SystemChrome.setPreferredOrientations,
     );
     if (mounted) setState(() => _fullScreen = next);
@@ -2121,10 +2173,12 @@ class _PlayerPageState extends State<PlayerPage> {
       }
     }
     widget.onPrefs?.call(_volume.round(), _rate);
-    // A landscape lock is scoped to this route; leaving in landscape must not
-    // pin the rest of the app sideways. Desktop is never rotation-locked.
+    // A landscape lock is scoped to this route; leaving restores the orientation
+    // baseline recorded on entry instead of forcing portrait — a hardcoded
+    // [DeviceOrientation.portraitUp] here pinned TV-mode hosts into portrait
+    // after every playback. Desktop is never rotation-locked.
     if (!playerDesktopWindowing()) {
-      SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+      SystemChrome.setPreferredOrientations(_restOrientations());
     }
     _awake.release();
     _player.dispose();
