@@ -328,7 +328,45 @@ class CatBundle {
       }
       if (inside.isEmpty && _deleteQuietly(entity)) changed++;
     }
+    changed += _sweepStaleTempDirs(rootDir);
     return changed;
+  }
+
+  /// Download temp folders (`.tmp-<millis>`) live inside each bundle folder.
+  /// A finished download deletes its own temp folder; one left behind by a
+  /// crash or an interrupted process is never cleaned up otherwise. Only
+  /// folders old enough that no download can still be writing to them are
+  /// removed, so a launch sweep cannot race a page that is downloading.
+  static int _sweepStaleTempDirs(Directory rootDir) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final maxAge = const Duration(hours: 1).inMilliseconds;
+    var removed = 0;
+
+    void sweep(Directory parent) {
+      final List<FileSystemEntity> children;
+      try {
+        children = parent.listSync(followLinks: false);
+      } on FileSystemException {
+        return;
+      }
+      for (final child in children) {
+        if (child is! Directory) continue;
+        final name = p.basename(child.path);
+        if (!name.startsWith('.tmp-')) continue;
+        // The folder name carries the millisecond it was created; a non-numeric
+        // suffix is not ours, so leave it alone.
+        final stamp = int.tryParse(name.substring('.tmp-'.length));
+        if (stamp == null) continue;
+        if (now - stamp < maxAge) continue;
+        if (_deleteQuietly(child)) removed++;
+      }
+    }
+
+    sweep(rootDir);
+    for (final entity in rootDir.listSync(followLinks: false)) {
+      if (entity is Directory) sweep(entity);
+    }
+    return removed;
   }
 
   /// Removes [dir] and reports whether it is gone; a locked file leaves it in

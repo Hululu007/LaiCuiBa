@@ -22,6 +22,7 @@ import 'services/github_mirrors.dart';
 import 'services/mirror_probe.dart';
 import 'services/network_settings.dart';
 import 'services/node_channel.dart';
+import 'services/player/playback_log_store.dart';
 import 'services/script_runtime.dart';
 import 'services/runtime_paths.dart';
 import 'services/short_drama_startup.dart';
@@ -30,6 +31,7 @@ import 'services/store.dart';
 import 'services/tvbox_controller.dart'
     show tvboxAutostartKey, tvboxController;
 import 'services/ui_locale.dart';
+import 'services/widgets/widget_center.dart';
 import 'services/widgets/widget_models.dart';
 import 'services/widgets/widget_runtime.dart';
 import 'ui/shell.dart';
@@ -175,6 +177,35 @@ Future<void> main() async {
       final moved = migrateLegacyJarCaches();
       if (moved > 0) {
         debugPrint('LcbJar: adopted $moved cached jars');
+      }
+    }),
+  );
+
+  // Playback logs used to sit in `playback-logs/` with an `lcb-` prefix.
+  // Move them into the original's `player_logs/mpv/` and rename to its
+  // timestamp_title pattern; the files themselves are not rewritten.
+  unawaited(
+    Future(() {
+      final moved = PlaybackLogStore.migrateLegacyLogs();
+      if (moved > 0) {
+        debugPrint('LcbLog: moved $moved playback logs');
+      }
+    }),
+  );
+
+  // Built-in widgets used to be saved under content-addressed names; the
+  // original keeps them as `builtin.<name>.js`. Rename the registered ones so
+  // the widgets folder reads the same way. Same launch-only reasoning as the
+  // migrations above: AppStore.load() is exercised by the test suite.
+  unawaited(
+    Future(() async {
+      try {
+        final moved = await WidgetCenter.migrateBuiltinScripts(store);
+        if (moved > 0) {
+          debugPrint('LcbWidget: adopted $moved builtin scripts');
+        }
+      } on Object catch (error) {
+        debugPrint('LcbWidget: builtin script migration skipped: $error');
       }
     }),
   );

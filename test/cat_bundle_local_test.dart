@@ -304,6 +304,27 @@ void main() {
           '// cached');
       expect(File(p.join(unrelated.path, 'dummy.txt')).existsSync(), isTrue);
     });
+
+    test('stale .tmp download folders are swept, fresh ones are kept', () {
+      final bundle = Directory(p.join(root.path, md5Id(base)))
+        ..createSync(recursive: true);
+      File(p.join(bundle.path, 'index.js')).writeAsStringSync('// cached');
+      final staleStamp = DateTime.now()
+          .subtract(const Duration(hours: 2))
+          .millisecondsSinceEpoch;
+      final stale = Directory(p.join(bundle.path, '.tmp-$staleStamp'))
+        ..createSync(recursive: true);
+      File(p.join(stale.path, 'index.js')).writeAsStringSync('// half');
+      final freshStamp = DateTime.now().millisecondsSinceEpoch;
+      final fresh = Directory(p.join(bundle.path, '.tmp-$freshStamp'))
+        ..createSync(recursive: true);
+      File(p.join(fresh.path, 'index.js')).writeAsStringSync('// in progress');
+
+      expect(CatBundle.migrateLegacyDirs(root, const []), 1);
+      expect(stale.existsSync(), isFalse);
+      expect(fresh.existsSync(), isTrue);
+      expect(File(p.join(fresh.path, 'index.js')).existsSync(), isTrue);
+    });
   });
 }
 

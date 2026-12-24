@@ -2,9 +2,12 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/core/assets.dart';
+import 'package:lai_cui_ba/services/local_script_store.dart'
+    show appDataDirectoryOverride;
 import 'package:lai_cui_ba/services/runtime_paths.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/services/widgets/widget_center.dart';
@@ -59,7 +62,16 @@ class _MetaRuntime implements WidgetRuntimeApi {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  late Directory widgetsRoot;
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    widgetsRoot = Directory.systemTemp.createTempSync('lcb-widgets-');
+    appDataDirectoryOverride = widgetsRoot;
+  });
+  tearDown(() {
+    appDataDirectoryOverride = null;
+    if (widgetsRoot.existsSync()) widgetsRoot.deleteSync(recursive: true);
+  });
 
   test('四个内置组件脚本随应用分发且 id 正确', () async {
     for (final id in WidgetCenter.builtinIds) {
@@ -77,10 +89,68 @@ void main() {
     expect(WidgetCenter.widgets(store).map((w) => w.id).toSet(),
         containsAll(WidgetCenter.builtinIds));
     expect(WidgetCenter.repos(store), hasLength(4));
+    for (final id in WidgetCenter.builtinIds) {
+      expect(
+        File(p.join(WidgetCenter.directory().path, '$id.js')).existsSync(),
+        isTrue,
+        reason: id,
+      );
+    }
+    final doubanWidget = WidgetCenter.widgets(store)
+        .firstWhere((w) => w.id == 'builtin.douban');
+    expect(p.basename(doubanWidget.scriptPath), 'builtin.douban.js');
 
     final second = await WidgetCenter.restoreBuiltins(store);
     expect(second, 0);
     expect(WidgetCenter.repos(store), hasLength(4));
+  });
+
+  test('旧的内置脚本按内容 md5 命名时迁到固定名并清理旧文件', () async {
+    final store = await AppStore.load();
+    store.widgets = _MetaRuntime();
+    await WidgetCenter.restoreBuiltins(store);
+    final dir = WidgetCenter.directory();
+    final fixed = File(p.join(dir.path, 'builtin.douban.js'));
+    final old = File(
+      p.join(dir.path, '0123456789abcdef0123456789abcdef.js'),
+    );
+    fixed.copySync(old.path);
+    fixed.deleteSync();
+
+    final widgets = WidgetCenter.widgets(store).map((w) {
+      if (w.id != 'builtin.douban') return w;
+      return w.copyWith(scriptPath: old.path);
+    }).toList();
+    final repos = WidgetCenter.repos(store).map((r) {
+      if (!r.widgetIds.contains('builtin.douban')) return r;
+      return WidgetRepo(
+        id: r.id,
+        address: r.address,
+        name: r.name,
+        localPath: old.path,
+        widgetIds: r.widgetIds,
+      );
+    }).toList();
+    await store.updateSettings(
+      store.settings.copyWith(
+        widgetRepos: [for (final r in repos) r.toJson()],
+        widgetItems: [for (final w in widgets) w.toJson()],
+      ),
+    );
+
+    expect(await WidgetCenter.migrateBuiltinScripts(store), 1);
+    expect(fixed.existsSync(), isTrue);
+    expect(old.existsSync(), isFalse);
+    final updated = WidgetCenter.widgets(store)
+        .firstWhere((w) => w.id == 'builtin.douban');
+    expect(p.basename(updated.scriptPath), 'builtin.douban.js');
+    expect(
+      WidgetCenter.repos(store)
+          .firstWhere((r) => r.widgetIds.contains('builtin.douban'))
+          .localPath,
+      fixed.path,
+    );
+    expect(await WidgetCenter.migrateBuiltinScripts(store), 0);
   });
 
   test('删除一个内置组件后只恢复它，其余不重建', () async {
