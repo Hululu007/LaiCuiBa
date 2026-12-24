@@ -618,6 +618,58 @@ void main() {
         expect(manager.phaseOf(b), NodeProjectPhase.stopped);
         expect(manager.pidOf(b), isNull);
       });
+      test('自动检测项目监听的端口：日志可见、onPortDetected 触发、停止后清空', () async {
+        File(p.join(projectDir.path, 'web.js')).writeAsStringSync(
+          "const http = require('node:http');\n"
+          "const server = http.createServer((req, res) => res.end('ok'));\n"
+          "server.listen(0, '127.0.0.1', () => "
+          "console.log('PORT=' + server.address().port));\n",
+        );
+        final id = await register('web.js');
+        final reported = <int>[];
+        manager.onPortDetected = (project, port) {
+          reported.add(port);
+          if (project.id == id) throw StateError('observer failed');
+        };
+        await manager.start(id);
+        await _waitFor(
+          () =>
+              manager.portOf(id) != null &&
+              manager.logsOf(id).any((line) => line.startsWith('PORT=')),
+        );
+        final logged = int.parse(
+          manager.logsOf(id)
+              .firstWhere((line) => line.startsWith('PORT='))
+              .substring(5),
+        );
+        expect(manager.portOf(id), logged);
+        expect(reported, [logged]);
+        expect(
+          manager.logsOf(id).any(
+            (line) => line.contains('[端口] 已检测到监听端口 $logged'),
+          ),
+          isTrue,
+        );
+        // 上报标记不留在日志里。
+        expect(
+          manager.logsOf(id).any((line) => line.contains('__LCB_NODE_PORT__')),
+          isFalse,
+        );
+
+        await manager.stop(id);
+        expect(manager.portOf(id), isNull);
+      });
+
+      test('一次性脚本没有监听端口时端口保持为空', () async {
+        File(
+          p.join(projectDir.path, 'plain.js'),
+        ).writeAsStringSync("console.log('plain');\n");
+        final id = await register('plain.js');
+        await manager.start(id);
+        await _waitFor(() => manager.phaseOf(id) == NodeProjectPhase.exited);
+        expect(manager.portOf(id), isNull);
+      });
+
       test('启动成功触发 onStarted，回调抛异常不影响进程运行', () async {
         File(p.join(projectDir.path, 'serve.js')).writeAsStringSync(
           "console.log('boot');\nsetInterval(() => {}, 1000);\n",

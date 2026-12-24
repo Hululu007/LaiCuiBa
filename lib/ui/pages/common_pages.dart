@@ -1005,6 +1005,9 @@ class _NodeProjectCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (status, color) = _status;
+    final resolvedUrl = manager.outputUrlOf(project);
+    final outputSpec = project.outputSpec;
+    final active = manager.isActive(project.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Container(
@@ -1091,15 +1094,43 @@ class _NodeProjectCard extends StatelessWidget {
                                 color: color,
                               ),
                             ),
-                            if (project.address.isNotEmpty) ...[
+                            if (resolvedUrl.isNotEmpty) ...[
                               const SizedBox(height: 2),
                               Text(
-                                project.address,
+                                resolvedUrl,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: LcbType.labelSmall,
                                   color: LcbColors.textTertiary,
+                                ),
+                              ),
+                            ] else if (outputSpec.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                active
+                                    ? '端口检测中… · $outputSpec'
+                                    : '$outputSpec · 启动后自动检测端口并生成源',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: LcbType.labelSmall,
+                                  color: LcbColors.textTertiary,
+                                ),
+                              ),
+                            ] else ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                project.address.trim().isEmpty
+                                    ? '未填输出路径 · 启动后不生成可切换的源'
+                                    : '输出路径无效 · 不会生成可切换的源',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: LcbType.labelSmall,
+                                  color: active
+                                      ? LcbColors.sysOrange
+                                      : LcbColors.textTertiary,
                                 ),
                               ),
                             ],

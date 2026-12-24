@@ -112,6 +112,27 @@ void main() {
     expect(find.text('http://127.0.0.1:1905/interface.m3u'), findsOneWidget);
   });
 
+  testWidgets('没填输出路径的卡片明确提示启动后不生成可切换的源', (tester) async {
+    final id = await register('IPTV 面板');
+    await pumpResources(tester);
+    await tester.tap(find.byKey(const ValueKey('resource-group-node')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('node-card-$id')), findsOneWidget);
+    expect(find.text('未填输出路径 · 启动后不生成可切换的源'), findsOneWidget);
+  });
+
+  testWidgets('只填输出路径时卡片提示端口自动检测，不要求填端口', (tester) async {
+    final id = await register('IPTV 面板', address: '/interface.m3u');
+    await pumpResources(tester);
+    await tester.tap(find.byKey(const ValueKey('resource-group-node')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('node-card-$id')), findsOneWidget);
+    expect(
+      find.text('/interface.m3u · 启动后自动检测端口并生成源'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('只有 Node 项目没有源时资源页展示项目而不是空态', (tester) async {
     final id = await register('IPTV 面板');
     final store = await pumpResources(tester, clearSources: true);
@@ -245,6 +266,7 @@ void main() {
     expect(form, findsOneWidget);
     expect(find.byKey(const ValueKey('node-project-pick-zip')), findsOneWidget);
     expect(find.textContaining('ZIP 项目包（必选）'), findsOneWidget);
+    expect(find.text('输出路径（必填，如 /interface.m3u）'), findsOneWidget);
     expect(find.textContaining('选择目录'), findsNothing);
 
     // 还没选包直接登记：给出明确提示，不落任何记录。

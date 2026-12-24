@@ -1983,28 +1983,33 @@ class AppStore extends ChangeNotifier {
   // -------------------------------------------------------------------------
 
   /// 装配本机 Node.js 项目管理器，并把它接到源表上：
-  /// 启动成功自动注入/更新关联的直播源，编辑同步名称地址，删除连带删源。
+  /// 启动成功或捕获到监听端口时自动注入/更新关联的直播源，编辑同步
+  /// 名称地址，删除连带删源。
   void attachNodeProjects(NodeProjectManager manager) {
     nodeProjects = manager;
     manager.onStarted = (project) {
       unawaited(syncNodeSource(project, create: true));
     };
+    manager.onPortDetected = (project, port) {
+      // 路径写法要等端口出来才能拼成地址；此刻项目已监听，直接补建/同步源。
+      unawaited(syncNodeSource(project, create: true));
+    };
     manager.onUpdated = (project) {
-      unawaited(syncNodeSource(project));
+      // 项目已在运行时补填输出路径，要立刻补建关联源；没运行时只同步已有源。
+      unawaited(syncNodeSource(project, create: manager.isActive(project.id)));
     };
     manager.onRemoved = (project) {
       unawaited(removeNodeSources(project.id));
     };
   }
 
-  /// 项目填的输出地址是否可直接当源地址用；只接受 http/https 且有主机名。
-  static String _nodeOutputUrl(NodeProject project) {
-    final raw = project.address.trim();
-    if (raw.isEmpty) return '';
-    final uri = Uri.tryParse(raw);
-    if (uri == null || uri.host.isEmpty) return '';
-    if (uri.scheme != 'http' && uri.scheme != 'https') return '';
-    return raw;
+  /// 项目当前的可用输出地址：路径写法用运行时检测到的端口拼，完整链接
+  /// 原样使用；端口未知或未填时为 null。
+  String _nodeOutputUrl(NodeProject project) {
+    final manager = nodeProjects;
+    return manager == null
+        ? project.liveOutputUrlFor(null)
+        : manager.outputUrlOf(project);
   }
 
   /// 把 Node 项目的输出地址注入成一个直播源（`type: 'live'`），按
@@ -2070,8 +2075,7 @@ class AppStore extends ChangeNotifier {
     if (manager == null) return '当前平台没有可用的 Node.js 运行时';
     final project = manager.byId(projectId);
     if (project == null) return '关联的 Node.js 项目已被删除';
-    final url = _nodeOutputUrl(project);
-    if (url.isEmpty) return 'Node.js 项目未填有效的输出地址';
+    if (project.outputSpec.isEmpty) return 'Node.js 项目未填有效的输出路径';
     if (!manager.isActive(projectId)) {
       await manager.start(projectId);
       if (!manager.isActive(projectId)) {
@@ -2084,9 +2088,13 @@ class AppStore extends ChangeNotifier {
       if (!manager.isActive(projectId)) {
         return manager.errorOf(projectId) ?? 'Node.js 项目已停止';
       }
-      if (await probe(url)) return null;
+      final url = _nodeOutputUrl(project);
+      if (url.isNotEmpty && await probe(url)) return null;
       if (!DateTime.now().isBefore(deadline)) {
         final shown = project.name.trim().isEmpty ? 'Node.js 项目' : project.name;
+        if (manager.portOf(projectId) == null && project.outputSpec.startsWith('/')) {
+          return '等待「$shown」检测监听端口超时';
+        }
         return '等待「$shown」启动超时';
       }
       await Future<void>.delayed(const Duration(milliseconds: 80));

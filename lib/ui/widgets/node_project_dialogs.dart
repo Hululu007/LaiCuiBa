@@ -172,6 +172,18 @@ class _NodeProjectFormState extends State<_NodeProjectForm> {
       setState(() => _error = '填一个入口脚本，例如 index.js');
       return;
     }
+    final rawAddress = _address.text.trim();
+    if (rawAddress.isEmpty) {
+      setState(() => _error = '填一个输出路径，例如 /interface.m3u');
+      return;
+    }
+    final address = nodeOutputSpecOf(rawAddress);
+    if (address.isEmpty) {
+      setState(
+        () => _error = '输出路径填 /interface.m3u 这样的路径，或完整 http(s) 地址',
+      );
+      return;
+    }
     final name = _name.text.trim().isEmpty
         ? directory.split(RegExp(r'[/\\]')).last
         : _name.text.trim();
@@ -189,7 +201,7 @@ class _NodeProjectFormState extends State<_NodeProjectForm> {
           name: name,
           entry: entry,
           args: args,
-          address: _address.text.trim(),
+          address: address,
         ),
       );
     } else {
@@ -201,7 +213,7 @@ class _NodeProjectFormState extends State<_NodeProjectForm> {
           directory: directory,
           entry: entry,
           args: args,
-          address: _address.text.trim(),
+          address: address,
         ),
       );
     }
@@ -257,8 +269,11 @@ class _NodeProjectFormState extends State<_NodeProjectForm> {
             const SizedBox(height: 12),
             LcbDialogField(
               controller: _address,
-              hint: '输出地址（如 http://127.0.0.1:1905/interface.m3u，可不填）',
+              hint: '输出路径（必填，如 /interface.m3u）',
               icon: CupertinoIcons.link,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
             ),
             if (error != null) ...[
               const SizedBox(height: 10),
@@ -276,10 +291,14 @@ class _NodeProjectFormState extends State<_NodeProjectForm> {
             LcbDialogNote(
               text: editing
                   ? '运行时用应用自带的 Node.js 直接跑入口脚本；不执行 npm 安装，'
-                      '依赖由项目包自带。'
+                      '依赖由项目包自带。端口启动后自动检测，不用自己填；检测到'
+                      '端口后，按输出路径（如 /interface.m3u）自动生成一个可切换'
+                      '的直播源。'
                   : 'ZIP 项目包会解压到应用数据目录，用应用自带的 Node.js 直接跑'
-                      '入口脚本；不执行 npm 安装，依赖请随包带上。删除项目时解压'
-                      '出来的文件一并清理。',
+                      '入口脚本；不执行 npm 安装，依赖请随包带上。端口启动后自动'
+                      '检测，不用自己填；检测到端口后，按输出路径（如 /interface.m3u）'
+                      '自动生成一个可切换的直播源。删除项目时解压出来的文件与自动'
+                      '生成的源一并清理。',
             ),
           ],
         ),
@@ -599,6 +618,8 @@ class _NodeProjectPanel extends StatelessWidget {
         final phase = manager.phaseOf(project.id);
         final active = manager.isActive(project.id);
         final logs = manager.logsOf(project.id);
+        final resolvedUrl = manager.outputUrlOf(project);
+        final outputSpec = project.outputSpec;
         return _sheet(
           title: project.name,
           shellKey: const ValueKey('node-project-panel'),
@@ -619,9 +640,25 @@ class _NodeProjectPanel extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: _hintStyle(),
                 ),
-                if (project.address.isNotEmpty) ...[
+                if (resolvedUrl.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  _AddressLine(address: project.address),
+                  _AddressLine(address: resolvedUrl),
+                ] else if (outputSpec.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    active
+                        ? '路径：$outputSpec · 正在检测监听端口…'
+                        : '路径：$outputSpec · 启动后自动检测端口并生成访问地址',
+                    style: _hintStyle(),
+                  ),
+                ] else ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    project.address.trim().isEmpty
+                        ? '未填输出路径：启动后不生成可切换的直播源，可在「编辑」里补上。'
+                        : '输出路径格式无效：启动后不生成直播源，可在「编辑」里改成 /interface.m3u 这样的路径。',
+                    style: _hintStyle().copyWith(color: LcbColors.sysOrange),
+                  ),
                 ],
                 const SizedBox(height: 14),
                 Row(

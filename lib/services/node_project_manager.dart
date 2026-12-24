@@ -16,6 +16,7 @@ typedef NodeProcessStarter =
       String executable,
       List<String> arguments, {
       String? workingDirectory,
+      Map<String, String>? environment,
     });
 
 /// 一个 Node.js 项目的运行阶段。
@@ -88,10 +89,12 @@ class NodeProjectManager extends ChangeNotifier {
     String executable,
     List<String> arguments, {
     String? workingDirectory,
+    Map<String, String>? environment,
   }) => Process.start(
     executable,
     arguments,
     workingDirectory: workingDirectory,
+    environment: environment,
   );
 
   /// 项目数据的落盘目录（应用数据根）。
@@ -102,9 +105,13 @@ class NodeProjectManager extends ChangeNotifier {
 
   final NodeProcessStarter _starter;
 
-  /// 项目启动成功（进程已拉起）时回调。`main` 用它把输出地址自动注入成
-  /// 一个直播源；测试里也可以挂自己的观察者。
+  /// 项目启动成功（进程已拉起）时回调。地址是完整链接时可立即注入直播源；
+  /// 只填路径时要等 [onPortDetected] 才有端口可拼。
   void Function(NodeProject project)? onStarted;
+
+  /// 运行时从项目进程捕获到监听端口时回调（每个进程只报第一次）。
+  /// `node_projects.json` 里的路径与端口拼成完整地址后由宿主同步成直播源。
+  void Function(NodeProject project, int port)? onPortDetected;
 
   /// 项目记录被编辑保存后回调：已有关联源时同步名称/地址，不新建源。
   void Function(NodeProject project)? onUpdated;
@@ -114,6 +121,31 @@ class NodeProjectManager extends ChangeNotifier {
 
   /// 每个项目保留的内存日志行数上限。
   static const int maxLogLines = 300;
+
+  /// 通过 `NODE_OPTIONS=--require` 预加载进项目 Node 进程的脚本：拦截
+  /// `net.Server` 的 listening 事件，把实际监听端口写一行标记到 stdout。
+  /// 宿主从日志流里摘出标记并记下端口，项目无需自己声明或固定端口。
+  static const String portMonitorSource = r"""'use strict';
+// Preloaded via NODE_OPTIONS=--require: reports the first listening port of
+// this process to the host through stdout.
+const net = require('node:net');
+const originalEmit = net.Server.prototype.emit;
+net.Server.prototype.emit = function (name, ...args) {
+  if (name === 'listening') {
+    try {
+      const address = this.address();
+      if (address && typeof address === 'object' && address.port > 0) {
+        process.stdout.write('__LCB_NODE_PORT__:' + address.port + '\n');
+      }
+    } catch (_) {}
+  }
+  return Reflect.apply(originalEmit, this, [name, ...args]);
+};
+""";
+
+  static const String _portMarker = '__LCB_NODE_PORT__:';
+  static final RegExp _portMarkerPattern = RegExp(r'__LCB_NODE_PORT__:(\d+)');
+  static const String _monitorFileName = '.project-monitor.cjs';
 
   static const String _fileName = 'node_projects.json';
 
@@ -140,6 +172,18 @@ class NodeProjectManager extends ChangeNotifier {
 
   /// 导入的项目包统一解压到这里；删除登记时只清理这棵目录树里的目录。
   String get projectsRoot => p.join(dataRoot, _projectsDirName);
+
+  /// 端口上报脚本的落盘路径（放在项目托管目录根下，不参与项目解压）。
+  String get monitorScriptPath => p.join(projectsRoot, _monitorFileName);
+
+  String _ensurePortMonitor() {
+    final file = File(monitorScriptPath);
+    file.parent.createSync(recursive: true);
+    if (!file.existsSync() || file.readAsStringSync() != portMonitorSource) {
+      file.writeAsStringSync(portMonitorSource, flush: true);
+    }
+    return file.path;
+  }
 
   /// 目录是否由本管理器托管（在 [projectsRoot] 下面，不是根本身）。
   bool isManagedDirectory(String directory) {
@@ -383,6 +427,13 @@ class NodeProjectManager extends ChangeNotifier {
 
   int? pidOf(String id) => _runs[id]?.process?.pid;
 
+  /// 当前这次运行检测到的监听端口；未运行或项目还没开始监听时为 null。
+  int? portOf(String id) => _runs[id]?.port;
+
+  /// 项目当前的访问地址：路径写法需要已检测到端口，完整链接直接可用。
+  String outputUrlOf(NodeProject project) =>
+      project.liveOutputUrlFor(portOf(project.id));
+
   int? exitCodeOf(String id) => _runs[id]?.exitCode;
 
   String? errorOf(String id) => _runs[id]?.error;
@@ -434,13 +485,24 @@ class NodeProjectManager extends ChangeNotifier {
       ..error = null
       ..exitCode = null
       ..stopping = false
+      ..port = null
       ..lines.clear();
     _notify();
     try {
+      // 预加载端口上报脚本：沿用宿主已有 NODE_OPTIONS，路径转正斜杠并加引号，
+      // 数据目录含空格时 Node 也能正确解析 --require。
+      final monitor = _ensurePortMonitor().replaceAll('\\', '/');
+      final environment = Map<String, String>.from(Platform.environment);
+      final require = '--require="$monitor"';
+      final carried = environment['NODE_OPTIONS']?.trim() ?? '';
+      environment['NODE_OPTIONS'] = carried.isEmpty
+          ? require
+          : '$require $carried';
       final process = await _starter(
         nodePath,
         [entryPath, ...project.args],
         workingDirectory: directory,
+        environment: environment,
       );
       if (_disposed || !identical(_runs[id], run) || run.stopping) {
         // 启动途中被停掉或删除：新进程不接管，直接清掉。
@@ -451,8 +513,8 @@ class NodeProjectManager extends ChangeNotifier {
       run.phase = NodeProjectPhase.running;
       final suffix = project.args.isEmpty ? '' : ' ${project.args.join(' ')}';
       _appendLog(run, '> node ${p.basename(entryPath)}$suffix');
-      _pump(run, process.stdout);
-      _pump(run, process.stderr);
+      _pump(id, run, process.stdout, watchPort: true);
+      _pump(id, run, process.stderr);
       unawaited(
         process.exitCode.then((code) {
           _onExit(id, run, code);
@@ -474,7 +536,8 @@ class NodeProjectManager extends ChangeNotifier {
         run
           ..phase = NodeProjectPhase.stopped
           ..exitCode = null
-          ..error = null;
+          ..error = null
+          ..port = null;
         _notify();
       }
       return;
@@ -496,6 +559,7 @@ class NodeProjectManager extends ChangeNotifier {
         ..phase = NodeProjectPhase.stopped
         ..exitCode = null
         ..error = null
+        ..port = null
         ..stopping = false;
       _notify();
     }
@@ -524,15 +588,55 @@ class NodeProjectManager extends ChangeNotifier {
     await Future.wait([for (final id in active) stop(id)]);
   }
 
-  void _pump(_Run run, Stream<List<int>> stream) {
+  void _pump(
+    String id,
+    _Run run,
+    Stream<List<int>> stream, {
+    bool watchPort = false,
+  }) {
     stream
         .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter())
         .listen(
-          (line) => _appendLog(run, line),
+          (line) =>
+              watchPort ? _onStdoutLine(id, run, line) : _appendLog(run, line),
           onError: (Object _) {},
           cancelOnError: false,
         );
+  }
+
+  /// 项目 stdout 的一行：摘出端口标记并记录监听端口，其余原样进日志。
+  void _onStdoutLine(String id, _Run run, String line) {
+    if (!line.contains(_portMarker)) {
+      _appendLog(run, line);
+      return;
+    }
+    var found = false;
+    for (final match in _portMarkerPattern.allMatches(line)) {
+      final port = int.tryParse(match.group(1) ?? '');
+      if (port == null || port <= 0 || port > 65535) continue;
+      found = true;
+      _recordPort(id, run, port);
+      break;
+    }
+    final rest = found ? line.replaceAll(_portMarkerPattern, '').trim() : line;
+    if (rest.isNotEmpty) _appendLog(run, rest);
+  }
+
+  void _recordPort(String id, _Run run, int port) {
+    // 只认本次进程第一次报告的端口；进程已退出或正在停止时不记。
+    if (_disposed ||
+        !identical(_runs[id], run) ||
+        run.process == null ||
+        run.stopping ||
+        run.port != null) {
+      return;
+    }
+    run.port = port;
+    _appendLog(run, '[端口] 已检测到监听端口 $port');
+    _notify();
+    final project = byId(id);
+    if (project != null) _emitPort(project, port);
   }
 
   void _appendLog(_Run run, String line) {
@@ -550,6 +654,7 @@ class NodeProjectManager extends ChangeNotifier {
   void _onExit(String id, _Run run, int code) {
     if (!identical(_runs[id], run) || _disposed) return;
     run.process = null;
+    run.port = null;
     final wasStopping = run.stopping;
     run.stopping = false;
     if (wasStopping) {
@@ -577,6 +682,7 @@ class NodeProjectManager extends ChangeNotifier {
       ..phase = NodeProjectPhase.failed
       ..error = message
       ..exitCode = null
+      ..port = null
       ..stopping = false;
     _notify();
   }
@@ -616,6 +722,16 @@ class NodeProjectManager extends ChangeNotifier {
     }
   }
 
+  void _emitPort(NodeProject project, int port) {
+    final callback = onPortDetected;
+    if (callback == null) return;
+    try {
+      callback(project, port);
+    } on Object catch (error) {
+      debugPrint('LcbNodeProject: port callback failed: $error');
+    }
+  }
+
   @override
   void dispose() {
     _disposed = true;
@@ -633,6 +749,7 @@ class _Run {
   NodeProjectPhase phase = NodeProjectPhase.stopped;
   Process? process;
   int? exitCode;
+  int? port;
   String? error;
   bool stopping = false;
   final List<String> lines = <String>[];
