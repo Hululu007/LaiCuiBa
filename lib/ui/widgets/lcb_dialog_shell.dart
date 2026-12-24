@@ -10,6 +10,7 @@ import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey, SystemChannels;
 
 import '../../core/theme.dart';
+import 'field_optics.dart';
 import 'remote_focusable.dart';
 import 'shell_bottom_nav.dart';
 
@@ -428,50 +429,59 @@ class _LcbDialogFieldState extends State<LcbDialogField> {
                 ? Border.all(color: const Color(0xFF5B4BDB), width: 2)
                 : null,
           ),
-          child: TextField(
-            controller: widget.controller,
-            focusNode: _focusNode,
-            obscureText: widget.obscureText,
-            maxLines: widget.obscureText ? 1 : widget.maxLines,
-            autofocus: widget.autofocus,
-            onChanged: widget.onChanged,
-            cursorColor: LcbColors.primary,
-            style: TextStyle(
-              fontSize: LcbType.title,
-              height: 1.3,
-              color: LcbColors.text,
-            ),
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: widget.hint,
-              hintStyle: TextStyle(
+          // Windows 桌面端带前缀图标的输入行（输入区与图标按基线对齐）
+          // 汉字偏上 3px（见 LcbFieldOptics），只对文字区（含提示、光标）做
+          // 绘制位移；不带图标的多行框和 Android 都不位移。
+          child: LcbFieldOptics.nudgeText(
+            TextField(
+              controller: widget.controller,
+              focusNode: _focusNode,
+              obscureText: widget.obscureText,
+              maxLines: widget.obscureText ? 1 : widget.maxLines,
+              autofocus: widget.autofocus,
+              onChanged: widget.onChanged,
+              cursorColor: LcbColors.primary,
+              style: TextStyle(
                 fontSize: LcbType.title,
-                color: LcbColors.textTertiary,
+                height: 1.3,
+                color: LcbColors.text,
               ),
-              prefixIcon: widget.icon == null
-                  ? null
-                  : Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: Icon(
-                        widget.icon,
-                        size: 16,
-                        color: LcbColors.textTertiary,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: widget.hint,
+                hintStyle: TextStyle(
+                  fontSize: LcbType.title,
+                  color: LcbColors.textTertiary,
+                ),
+                prefixIcon: widget.icon == null
+                    ? null
+                    : Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: LcbFieldOptics.keepIcon(
+                          Icon(
+                            widget.icon,
+                            size: 16,
+                            color: LcbColors.textTertiary,
+                          ),
+                          shift: 3,
+                        ),
                       ),
-                    ),
-              prefixIconConstraints: const BoxConstraints(
-                minWidth: 28,
-                minHeight: 0,
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 28,
+                  minHeight: 0,
+                ),
+                suffixIcon: widget.suffix,
+                suffixIconConstraints: widget.suffix == null
+                    ? null
+                    : const BoxConstraints(minWidth: 40, minHeight: 0),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                filled: false,
               ),
-              suffixIcon: widget.suffix,
-              suffixIconConstraints: widget.suffix == null
-                  ? null
-                  : const BoxConstraints(minWidth: 40, minHeight: 0),
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              contentPadding: EdgeInsets.zero,
-              filled: false,
             ),
+            shift: widget.icon == null ? 0 : 3,
           ),
         );
       },
