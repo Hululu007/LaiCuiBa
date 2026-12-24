@@ -29,8 +29,10 @@ import 'local_script_store.dart'
         legacyLocalScriptDirectory,
         liveLocalDirectory,
         localScriptDirectory,
+        sourcePacksDirectory,
         stageLiveList,
         stageLocalScript;
+import 'source_pack_store.dart' show adoptImportedPackage;
 import 'site_parser.dart' show LiveEntry;
 import 'source_catalogue.dart';
 import 'source_probe.dart';
@@ -271,6 +273,15 @@ class AppStore extends ChangeNotifier {
   /// markers are already set on installed devices and would skip it.
   static const _kLocalScriptDirMigrated = 'localScriptDirMigrated';
 
+  /// Set once the imported ZIP packages have been moved out of `imported/`
+  /// into the original's `source_packs/<md5>/` layout.
+  ///
+  /// A one-time move: the new directory name is the md5 of a `bundle.zip`
+  /// packed from the extracted files, which cannot be derived from the old
+  /// package name, and once every record points at the new path there is
+  /// nothing left to redo.
+  static const _kSourcePackDirMigrated = 'sourcePackDirMigrated';
+
   /// Set once the channel count of the stored live lists has been recounted.
   ///
   /// The count on the card used to come from a different rule than the one
@@ -430,6 +441,10 @@ class AppStore extends ChangeNotifier {
     // Move the local py/js copies into the content-addressed `py_local/`
     // directory the original uses, and repoint the records at them.
     final scriptDirs = await _migrateLocalScriptDirectory(sources, prefs);
+    // Move ZIP packages imported before `source_packs/` existed into the
+    // original's layout, archive kept beside the extracted files, and repoint
+    // the records at the new directory.
+    final sourcePacks = await _migrateImportedSourcePacks(sources, prefs);
     // Settle the channel count of the live lists kept on disk, so the card
     // and the home page agree without the user having to re-check the source.
     final liveCounts = await _refreshLocalLiveCounts(sources, prefs);
@@ -507,6 +522,7 @@ class AppStore extends ChangeNotifier {
         scriptsStaged ||
         localSchemes ||
         scriptDirs ||
+        sourcePacks ||
         liveCounts ||
         liveGroupsFixed) {
       await prefs.setString(
@@ -4040,16 +4056,18 @@ static String relocateDataRootPath(
     }
     var removed = 0;
     // `py_local/` holds one directory per copy, `live_local/` one file per
-    // list, `imported/` one directory per package. An entry survives when any
-    // file inside it is still referenced.
+    // list, `imported/` one directory per legacy package, `source_packs/` one
+    // directory per zip package. An entry survives when any file inside it is
+    // still referenced.
     // The sweep only touches entries named the way this app names them: a
-    // content hash under `py_local/` and `live_local/`, any package directory
-    // under `imported/`. Anything else in those folders was put there by
-    // somebody else and is left alone.
+    // content hash under `py_local/`, `live_local/` and `source_packs/`, any
+    // package directory under `imported/`. Anything else in those folders was
+    // put there by somebody else and is left alone.
     final swept = <({Directory dir, bool sweepFiles, RegExp name})>[
       (dir: localScriptDirectory(), sweepFiles: false, name: _contentHashName),
       (dir: liveLocalDirectory(), sweepFiles: true, name: _contentHashName),
       (dir: importedDirectory(), sweepFiles: false, name: _anyName),
+      (dir: sourcePacksDirectory(), sweepFiles: false, name: _contentHashName),
     ];
     for (final target in swept) {
       final dir = target.dir;
@@ -4223,6 +4241,167 @@ static String relocateDataRootPath(
     await prefs.setBool(_kLocalScriptDirMigrated, true);
     return changed;
   }
+
+  /// Moves packages imported under `imported/<name>/` into the original's
+  /// `source_packs/<md5>/` layout and repoints every record that referenced
+  /// them.
+  ///
+  /// Only packages some source still points into are touched, so a run with
+  /// no imported sources (a fresh install, or tests with their own sources)
+  /// does nothing. The marker is set only once every package moved: a pack
+  /// that failed to write stays where it is and the next launch retries it.
+  static Future<bool> _migrateImportedSourcePacks(
+    List<SourceInfo> sources,
+    SharedPreferences prefs,
+  ) async {
+    if (prefs.getBool(_kSourcePackDirMigrated) ?? false) return false;
+    final importedRoot = p.normalize(importedDirectory().path);
+    if (!Directory(importedRoot).existsSync()) {
+      await prefs.setBool(_kSourcePackDirMigrated, true);
+      return false;
+    }
+    final packages = <String>{};
+    for (final source in sources) {
+      for (final address in _relocatableAddresses(source)) {
+        final path = _localPathOf(address);
+        if (path == null) continue;
+        final normalized = p.normalize(path);
+        if (!p.isWithin(importedRoot, normalized)) continue;
+        final rest = normalized.substring(importedRoot.length);
+        final segments = rest
+            .split(RegExp(r'[\\/]+'))
+            .where((segment) => segment.isNotEmpty);
+        if (segments.isEmpty) continue;
+        final packageDir = p.join(importedRoot, segments.first);
+        if (Directory(packageDir).existsSync()) packages.add(packageDir);
+      }
+    }
+    var changed = false;
+    var failed = false;
+    final packsRoot = sourcePacksDirectory();
+    for (final packageDir in packages) {
+      final Directory moved;
+      try {
+        moved = await adoptImportedPackage(
+          Directory(packageDir),
+          packsRoot: packsRoot,
+        );
+      } on Object {
+        failed = true;
+        continue;
+      }
+      final oldRoot = p.normalize(packageDir);
+      final newRoot = p.normalize(moved.path);
+      for (var index = 0; index < sources.length; index++) {
+        final relocated = _relocateSource(sources[index], oldRoot, newRoot);
+        if (relocated == null) continue;
+        sources[index] = relocated;
+        changed = true;
+      }
+    }
+    // A pack that could not move leaves the marker unset so the next launch
+    // tries again; packs already moved are only touched when they still exist,
+    // so the retry is harmless.
+    if (failed) return changed;
+    _removeIfEmpty(importedRoot);
+    await prefs.setBool(_kSourcePackDirMigrated, true);
+    return changed;
+  }
+
+  /// Every field of [source] that can hold a local file address.
+  static Iterable<String> _relocatableAddresses(SourceInfo source) sync* {
+    yield source.url;
+    yield source.spider;
+    yield source.iconPath;
+    for (final site in source.sites) {
+      yield site.api;
+      yield site.ext;
+    }
+  }
+
+  /// [source] with every address inside [oldDir] repointed into [newDir], or
+  /// null when the source mentions the old directory nowhere.
+  static SourceInfo? _relocateSource(
+    SourceInfo source,
+    String oldDir,
+    String newDir,
+  ) {
+    var changed = false;
+    String move(String address) {
+      final replaced = _replaceDirPrefix(address, oldDir, newDir);
+      if (replaced == null) return address;
+      changed = true;
+      return replaced;
+    }
+
+    final url = move(source.url);
+    final spider = move(source.spider);
+    final iconPath = move(source.iconPath);
+    final sites = [
+      for (final site in source.sites)
+        site.copyWith(api: move(site.api), ext: move(site.ext)),
+    ];
+    if (!changed) return null;
+    return source.copyWith(
+      url: url,
+      spider: spider,
+      iconPath: iconPath,
+      sites: sites,
+    );
+  }
+
+  /// Rewrites [address] when it points inside [oldDir], replacing that prefix
+  /// with [newDir]; null when it does not.
+  ///
+  /// The same directory is spelled several ways across the stored fields: a
+  /// plain path with backslashes (`configfile:` addresses, bare site paths),
+  /// one with forward slashes, and the percent-encoded form a `file://` URI
+  /// carries non-ASCII names in (a cat bundle's address). Each spelling is
+  /// tried, and only a whole-segment match counts, so a sibling directory
+  /// whose name merely starts with the same text is never touched.
+  static String? _replaceDirPrefix(
+    String address,
+    String oldDir,
+    String newDir,
+  ) {
+    if (address.trim().isEmpty) return null;
+    for (final (oldForm, newForm) in _dirSpellings(oldDir, newDir)) {
+      if (oldForm.isEmpty) continue;
+      final start = address.indexOf(oldForm);
+      if (start < 0) continue;
+      final end = start + oldForm.length;
+      if (end < address.length) {
+        final next = address[end];
+        if (next != '/' && next != r'\' && next != '?' && next != '#') {
+          continue;
+        }
+      }
+      if (start > 0) {
+        final before = address[start - 1];
+        if (before != ':' && before != '/' && before != r'\') continue;
+      }
+      return address.replaceRange(start, end, newForm);
+    }
+    return null;
+  }
+
+  static List<(String, String)> _dirSpellings(String oldDir, String newDir) {
+    final oldNorm = p.normalize(oldDir);
+    final newNorm = p.normalize(newDir);
+    final pairs = <(String, String)>[
+      (oldNorm, newNorm),
+      (oldNorm.replaceAll(r'\', '/'), newNorm.replaceAll(r'\', '/')),
+    ];
+    final oldUri = Uri.file(oldNorm).path;
+    final newUri = Uri.file(newNorm).path;
+    pairs.add((oldUri, newUri));
+    if (_driveSlashRe.hasMatch(oldUri)) {
+      pairs.add((oldUri.substring(1), newUri.substring(1)));
+    }
+    return pairs;
+  }
+
+  static final RegExp _driveSlashRe = RegExp(r'^/[A-Za-z]:/');
 
   /// True when [path] sits inside [root].
   static bool _isUnder(String path, String root) {

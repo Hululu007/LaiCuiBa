@@ -215,6 +215,15 @@ Directory legacyLocalScriptDirectory() =>
 Directory importedDirectory() =>
     Directory('${appDataRoot()}${Platform.pathSeparator}imported');
 
+/// 导入的源包目录，对齐原版的 `source_packs/`。
+///
+/// 每个 ZIP 包按 `bundle.zip` 的内容 md5 落一个目录：`source_packs/<md5>/`，
+/// 目录里**同时**留原样压缩包（`bundle.zip`）与解包结果，配置和依赖地址都
+/// 指向这个目录里的文件。旧版本只留解包结果、放在 `imported/<包名>/` 下，
+/// 由启动迁移搬到这里。
+Directory sourcePacksDirectory() =>
+    Directory('${appDataRoot()}${Platform.pathSeparator}source_packs');
+
 /// 本地直播列表副本的存放目录。
 ///
 /// 对齐原版 BieCuiLe 的 `live_local/`：导入一个 M3U / TXT 列表时把内容复制

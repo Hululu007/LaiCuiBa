@@ -12,7 +12,8 @@ import 'live_catalogue.dart' show countLiveChannels;
 import 'live_split.dart';
 import 'local_file_scheme.dart';
 import 'local_script_store.dart'
-    show importedDirectory, stageLiveList, stageLocalScript;
+    show importedDirectory, sourcePacksDirectory, stageLiveList, stageLocalScript;
+import 'source_pack_store.dart' show md5OfFile;
 
 // 其余服务历史上都从本文件取 appDataDirectory；转发到唯一定义处，避免改动
 // 十几个 import 点，也保证不会再出现第二套目录定义。
@@ -237,7 +238,9 @@ Future<ImportOutcome> importZip(
 ///
 /// [packageName] becomes the group name so the resource page shows one chip
 /// per imported zip (原版「小虎斑 1」). [unpackTo] injects the extraction
-/// directory in tests; production uses `imported/<package>` under app data.
+/// directory in tests; production puts the package in the original's
+/// `source_packs/<md5 of the zip>/` layout, with the archive kept beside the
+/// extracted files as `bundle.zip`.
 Future<ImportOutcome> importZipConfigs(
   String zipPath,
   Iterable<String> selectedPaths, {
@@ -250,12 +253,17 @@ Future<ImportOutcome> importZipConfigs(
     outcome.skipped.add('压缩包不存在：$zipPath');
     return outcome;
   }
-  final target =
-      unpackTo ??
-      Directory(
-        '${importedDirectory().path}${Platform.pathSeparator}'
-        '${sanitizeImportSegment(packageName)}',
-      );
+  final Directory target;
+  if (unpackTo != null) {
+    target = unpackTo;
+  } else {
+    // Named after the archive's bytes, the way the original names it: the
+    // same zip maps to the same folder, so its files are reused on re-import.
+    final digest = await md5OfFile(file);
+    target = Directory(
+      '${sourcePacksDirectory().path}${Platform.pathSeparator}$digest',
+    );
+  }
   // Validate before touching the disk: a truncated download or an HTML error
   // page saved as `.zip` used to reach `deleteSync` first, taking the package
   // already imported under the same name down with it.
@@ -297,6 +305,18 @@ Future<ImportOutcome> importZipConfigs(
       return outcome;
     }
     input.close();
+
+    // Keep the archive itself beside the extracted files, under the name the
+    // original uses. Written after the swap above so re-importing the same
+    // zip does not lose it. Skipped when the zip already lives there.
+    if (unpackTo == null) {
+      final bundle = File(
+        '${target.path}${Platform.pathSeparator}bundle.zip',
+      );
+      if (!p.equals(bundle.path, file.path)) {
+        await file.copy(bundle.path);
+      }
+    }
 
     // Deduplicated: an archive can offer the same entry twice, and importing
     // it twice would leave two sources pointing at one file.
