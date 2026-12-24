@@ -4,12 +4,23 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import 'local_file_scheme.dart';
+
 String _trimTrailingSlash(String path) {
   final normalized = path.replaceAll(r'\', '/');
   return normalized.length > 1 && normalized.endsWith('/')
       ? normalized.substring(0, normalized.length - 1)
       : normalized;
 }
+
+/// 测试注入：把应用数据目录整体换成别的目录。
+///
+/// `live_local/` 与 `pysrc/local/` 都挂在应用数据目录下，导入一个源就会往里
+/// 落副本。测试若走生产默认值，副本会落进用户真实的 `%APPDATA%`——测试不该
+/// 在用户目录留垃圾。置 null 即恢复生产行为。
+///
+/// 生产代码不读它；只有测试在 setup 里把它指向临时目录。
+Directory? appDataDirectoryOverride;
 
 /// 全应用唯一的数据目录定义。
 ///
@@ -22,18 +33,22 @@ String _trimTrailingSlash(String path) {
 /// py/js 本地副本、cat bundle 和上面那批用户数据都收敛到这里；[appDataRoot]
 /// 是它的字符串视图，供运行时拼接路径用。两套定义漂移正是上次 py 源丢失的
 /// 根因，这里只留一份。
-Directory appDataDirectory() => Directory(
-      resolveDataDirectory(
-        isAndroid: Platform.isAndroid,
-        isWindows: Platform.isWindows,
-        currentDirectory: Directory.current.path,
-        appData: Platform.environment['APPDATA'],
-        xdgConfigHome: Platform.environment['XDG_CONFIG_HOME'],
-        home: Platform.environment['HOME'],
-        systemTemp: Directory.systemTemp.path,
-        separator: Platform.pathSeparator,
-      ),
-    );
+Directory appDataDirectory() {
+  final override = appDataDirectoryOverride;
+  if (override != null) return override;
+  return Directory(
+    resolveDataDirectory(
+      isAndroid: Platform.isAndroid,
+      isWindows: Platform.isWindows,
+      currentDirectory: Directory.current.path,
+      appData: Platform.environment['APPDATA'],
+      xdgConfigHome: Platform.environment['XDG_CONFIG_HOME'],
+      home: Platform.environment['HOME'],
+      systemTemp: Directory.systemTemp.path,
+      separator: Platform.pathSeparator,
+    ),
+  );
+}
 
 /// Android 上应用私有 `files` 目录：`appDataDirectory` 与启动自检的**唯一**来源。
 ///
@@ -182,6 +197,55 @@ Directory localScriptDirectory() =>
     Directory('${appDataRoot()}${Platform.pathSeparator}pysrc'
         '${Platform.pathSeparator}local');
 
+/// 本地直播列表副本的存放目录。
+///
+/// 对齐原版 BieCuiLe 的 `live_local/`：导入一个 M3U / TXT 列表时把内容复制
+/// 一份进来，源地址改指这份副本。原文件被移动或删除都不再影响源——这正是
+/// 「导入时存的是桌面路径、读取端只认 http/https」那条断链的另一半修复。
+Directory liveLocalDirectory() =>
+    Directory('${appDataRoot()}${Platform.pathSeparator}live_local');
+
+/// 把一个本地直播列表复制进 `live_local/`，返回应用应写入配置的地址。
+///
+/// 副本名是**内容 md5**加原扩展名（如 `<32位md5>.txt`），与原版一致：实测原版
+/// `live_local/` 下文件的文件名都恰等于自身内容的 md5。内容寻址带来两个好处
+/// ——同一份列表导入两次是同一个文件（幂等，不堆积副本），内容不同的两份列表
+/// 也各占各的名（不会互相覆盖）。
+///
+/// 扩展名保留原样：`.txt` 仍是 `.txt`，`.m3u8` 仍是 `.m3u8`，读取端与播放器
+/// 都按扩展名判断列表类型。
+///
+/// [directory] 只给测试注入临时目录，生产走 [liveLocalDirectory]。
+Future<StagedScript> stageLiveList(
+  String sourcePath, {
+  Directory? directory,
+}) async {
+  final address = sourcePath.trim();
+  final source = File(address);
+  if (!source.existsSync()) {
+    return StagedScript(address, false);
+  }
+  final bytes = await source.readAsBytes();
+  final contentHash = md5.convert(bytes).toString();
+  final ext = p.extension(address);
+  final target = File(
+    p.join((directory ?? liveLocalDirectory()).path, '$contentHash$ext'),
+  );
+  if (target.existsSync() && target.lengthSync() == bytes.length) {
+    // 同名即同内容（文件名是内容 md5），大小一致说明文件完整。
+    return StagedScript(
+      LocalFileScheme.address(LocalFileScheme.live, target.path),
+      false,
+    );
+  }
+  await target.parent.create(recursive: true);
+  await target.writeAsBytes(bytes, flush: true);
+  return StagedScript(
+    LocalFileScheme.address(LocalFileScheme.live, target.path),
+    true,
+  );
+}
+
 /// 是否是需要落一份副本到本地的脚本路径。
 ///
 /// 必须是本地文件（不是 http 订阅地址）且文件确实存在——远程 `.py` 由
@@ -212,7 +276,7 @@ class StagedScript {
 ///
 /// 目标是「源在桌面，删了就没了」的反面：导入后 App 有自己的副本，配置指向
 /// 副本，桌面原文件不再被运行时读取。副本名由**源路径** hash 加原文件名构成
-/// （`影探4K_a1b2c3d4.py`）：同一路径无论内容怎么改都落到同一个文件，重新导入
+/// （`<原文件名>_<路径hash前8位>.py`）：同一路径无论内容怎么改都落到同一个文件，重新导入
 /// 即更新那一份；不同目录的同名文件也不会互相覆盖。可读性来自 basename，
 /// 唯一性来自路径 hash。
 ///
