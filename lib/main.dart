@@ -69,6 +69,15 @@ Future<void> main() async {
 
   // Load persisted state before the first frame so the pages open populated.
   final store = await AppStore.load();
+  // 首页片单缓存从 SharedPreferences 的 `homeFeedCache` 大字段搬进原版的
+  // `home_cache/<md5>.json`。冷启动先读目录铺第一帧，旧字段一次性拆成文件。
+  // 放在启动入口而不是 AppStore.load()，理由同下面的迁移：load() 被单测
+  // 大量调用，不能在那里读写磁盘。
+  try {
+    await store.homeFeed.restore();
+  } on Object catch (error) {
+    debugPrint('LcbHome: home cache restore skipped: $error');
+  }
   // Sweep the local copies no source points at any more (a deleted source, or
   // the previous copy of a source that was imported again after its file
   // changed). This runs here rather than inside AppStore.load() on purpose:
