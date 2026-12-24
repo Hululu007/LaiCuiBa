@@ -83,7 +83,7 @@ void main() {
 
       // 3) 安装结果完整。
       expect(paths.isInstalled, isTrue, reason: '关键运行时文件应齐全');
-      expect(File(paths.versionFile).existsSync(), isTrue);
+      expect(File(paths.manifestFile).existsSync(), isTrue);
       expect(
         host.token(),
         matches(RegExp(r'^[a-f0-9]{64}$')),

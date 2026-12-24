@@ -30,6 +30,7 @@ import 'services/spider_session.dart';
 import 'services/store.dart';
 import 'services/tvbox_controller.dart'
     show tvboxAutostartKey, tvboxController;
+import 'services/tvbox_engine_layout.dart' show migrateLegacyEngineLayout;
 import 'services/ui_locale.dart';
 import 'services/widgets/widget_center.dart';
 import 'services/widgets/widget_models.dart';
@@ -77,6 +78,13 @@ Future<void> main() async {
     await store.homeFeed.restore();
   } on Object catch (error) {
     debugPrint('LcbHome: home cache restore skipped: $error');
+  }
+  // TVBox 环境插件旧布局是固定 `tvbox-android/engine/`，原版是按版本建
+  // `engine-<ts>/` 并用 `active.json` 指过去。启动时先把旧目录收编成版本
+  // 目录（只改名，不碰 AVD 用户数据）；之后升级只切指针、不原地覆盖。
+  final engineMoved = migrateLegacyEngineLayout();
+  if (engineMoved > 0) {
+    debugPrint('LcbTvBox: adopted legacy engine folder');
   }
   // Sweep the local copies no source points at any more (a deleted source, or
   // the previous copy of a source that was imported again after its file

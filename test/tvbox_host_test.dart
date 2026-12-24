@@ -9,6 +9,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lai_cui_ba/services/tvbox_host.dart';
 import 'package:lai_cui_ba/services/remote_jar_host.dart';
+import 'package:lai_cui_ba/services/tvbox_engine_layout.dart';
 import 'package:path/path.dart' as p;
 
 /// 测试专用路径：引擎与用户数据都落在同一个临时根下，便于统一清理，
@@ -248,7 +249,7 @@ void main() {
 
     test('关键部件齐全时为已安装并读取版本', () {
       _createFakeInstall(paths);
-      File(paths.versionFile).writeAsStringSync('{"version":"9.9"}');
+      File(paths.manifestFile).writeAsStringSync('{"version":"9.9"}');
       final host = TvBoxHost(paths: paths);
       final s = host.probeInstalled();
       expect(s.phase, TvBoxPhase.installed);
@@ -1025,36 +1026,6 @@ void main() {
   });
 
   group('插件升级 / 用户数据保留', () {
-    /// 造一个最小合法插件 ZIP：清单 tvbox-runtime.json + 引擎骨架 + AVD 模板。
-    /// 每个文件 hash 都算准，能走完 installFromZip 的校验链路。
-    String makePluginZip(Directory root, String name, String version) {
-      final files = <String, List<int>>{
-        'sdk/emulator/emulator.exe': utf8.encode('emu-$version'),
-        'sdk/platform-tools/adb.exe': utf8.encode('adb-$version'),
-        'sdk/platforms/.keep': const <int>[],
-        'avd-template/TVBox_Host.avd/config.ini': utf8.encode('target=android-34\n'),
-        'avd-template/TVBox_Host.avd/userdata-qemu.img': utf8.encode('base-$version'),
-      };
-      final archive = Archive();
-      final records = <Map<String, Object>>[];
-      files.forEach((path, bytes) {
-        archive.addFile(ArchiveFile(path, bytes.length, bytes));
-        records.add({
-          'path': path,
-          'bytes': bytes.length,
-          'sha256': sha256.convert(bytes).toString(),
-        });
-      });
-      final manifest = utf8.encode(jsonEncode({
-        'version': version,
-        'files': records,
-      }));
-      archive.addFile(ArchiveFile('tvbox-runtime.json', manifest.length, manifest));
-      final zipPath = '${root.path}/$name.zip';
-      File(zipPath).writeAsBytesSync(ZipEncoder().encode(archive));
-      return zipPath;
-    }
-
     test('升级插件只换引擎，AVD 用户数据与 token 原地保留', () async {
       final root = Directory.systemTemp.createTempSync('tvbox_upgrade_');
       addTearDown(() {
@@ -1068,7 +1039,7 @@ void main() {
         ..writeAsStringSync('client-apk');
 
       // 首次安装：AVD 应从 avd-template 复制到用户数据目录。
-      final v1 = makePluginZip(root, 'plugin-v1', '1.0');
+      final v1 = _makePluginZip(root, 'plugin-v1', '1.0');
       final host1 = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
       await host1.installFromZip(v1);
       expect(host1.status.phase, TvBoxPhase.installed);
@@ -1089,12 +1060,12 @@ void main() {
       sourceDb.writeAsStringSync('my sources');
 
       // 升级到 v2：引擎内容变了（emu-2.0），AVD 模板内容也变了。
-      final v2 = makePluginZip(root, 'plugin-v2', '2.0');
+      final v2 = _makePluginZip(root, 'plugin-v2', '2.0');
       final host2 = TvBoxHost(paths: paths, randomSource: () => 'f' * 64);
       await host2.installFromZip(v2);
 
-      // 引擎已换。
-      expect(File(paths.versionFile).readAsStringSync(), contains('2.0'));
+      // 引擎已换（版本从引擎清单读，不再另写 version.json）。
+      expect(File(paths.manifestFile).readAsStringSync(), contains('2.0'));
       expect(File(paths.emulatorExe).readAsStringSync(), 'emu-2.0');
       // 客户端的宿主 apk 一个字节都没动。
       expect(bundledApk.readAsStringSync(), 'client-apk');
@@ -1114,7 +1085,7 @@ void main() {
         if (root.existsSync()) root.deleteSync(recursive: true);
       });
       final paths = _testPaths(root);
-      final zip = makePluginZip(root, 'plugin', '1.0');
+      final zip = _makePluginZip(root, 'plugin', '1.0');
       final host = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
       await host.installFromZip(zip);
 
@@ -1335,6 +1306,238 @@ void main() {
       expect(Directory(paths.stagingDir).existsSync(), isFalse);
     });
   });
+
+  group('引擎版本化布局（对齐原版 engine-<ts> + active.json）', () {
+    late Directory root;
+    late Directory pluginRoot;
+    late TvBoxPaths paths;
+
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('tvbox_versioned_');
+      pluginRoot = Directory(
+        p.join(root.path, 'environment_plugins', 'tvbox-android'),
+      );
+      paths = TvBoxPaths(
+        pluginRootOverride: pluginRoot,
+        dataRootOverride: Directory(p.join(root.path, 'data')),
+        bundleRootOverride: Directory(p.join(root.path, 'bundle')),
+      );
+    });
+
+    tearDown(() {
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+
+    test('安装落成 engine-<ts>/ 并写 active.json，不再另写 version.json', () async {
+      final zip = _makePluginZip(root, 'plugin', '1.0');
+      final host = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
+      await host.installFromZip(zip);
+
+      final folder = activeEngineFolder(pluginRoot);
+      expect(folder, isNotNull);
+      expect(engineVersionFolder.hasMatch(folder!), isTrue);
+      expect(p.basename(paths.engineRoot.path), folder);
+      expect(
+        File(p.join(pluginRoot.path, 'active.json')).readAsStringSync(),
+        jsonEncode({'folder': folder}),
+      );
+      expect(File(paths.manifestFile).existsSync(), isTrue);
+      expect(
+        File(p.join(paths.engineRoot.path, 'version.json')).existsSync(),
+        isFalse,
+      );
+      expect(File(paths.emulatorExe).readAsStringSync(), 'emu-1.0');
+      expect(paths.isInstalled, isTrue);
+      expect(host.status.version, '1.0');
+      expect(Directory(paths.stagingDir).existsSync(), isFalse);
+    });
+
+    test('升级换新版本目录并切指针，旧版本目录被清掉，用户数据保留', () async {
+      final host1 = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
+      await host1.installFromZip(_makePluginZip(root, 'v1', '1.0'));
+      final first = activeEngineFolder(pluginRoot)!;
+      final userdata = File(
+        '${paths.avdDir}/${paths.avdName}.avd/userdata-qemu.img.qcow2',
+      )..writeAsStringSync('keep-me');
+
+      final host2 = TvBoxHost(paths: paths, randomSource: () => 'f' * 64);
+      await host2.installFromZip(_makePluginZip(root, 'v2', '2.0'));
+
+      final second = activeEngineFolder(pluginRoot)!;
+      expect(second, isNot(first));
+      expect(p.basename(paths.engineRoot.path), second);
+      expect(Directory(p.join(pluginRoot.path, first)).existsSync(), isFalse);
+      expect(File(paths.manifestFile).readAsStringSync(), contains('2.0'));
+      expect(File(paths.emulatorExe).readAsStringSync(), 'emu-2.0');
+      expect(host2.status.version, '2.0');
+      expect(userdata.readAsStringSync(), 'keep-me');
+    });
+
+    test('取消安装不留下版本目录与 active 指针', () async {
+      final zip = _makeChunkyPluginZip(root, 'chunky', 60);
+      var cancel = false;
+      final host = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
+      await expectLater(
+        host.installFromZip(
+          zip,
+          onProgress: (done, total) {
+            if (done >= 8) cancel = true;
+          },
+          isCancelled: () => cancel,
+        ),
+        throwsA(isA<TvBoxInstallCancelled>()),
+      );
+
+      expect(activeEngineFolder(pluginRoot), isNull);
+      expect(Directory(paths.stagingDir).existsSync(), isFalse);
+      expect(
+        pluginRoot.existsSync()
+            ? pluginRoot
+                .listSync()
+                .whereType<Directory>()
+                .where((d) => engineVersionFolder.hasMatch(p.basename(d.path)))
+                .toList()
+            : const <Directory>[],
+        isEmpty,
+      );
+      expect(paths.isInstalled, isFalse);
+    });
+
+    test('卸载清掉 active.json 与全部版本目录，保留 AVD 用户数据', () async {
+      final host = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
+      await host.installFromZip(_makePluginZip(root, 'plugin', '1.0'));
+      final userdata = File(
+        '${paths.avdDir}/${paths.avdName}.avd/userdata-qemu.img.qcow2',
+      )..writeAsStringSync('keep-me');
+
+      host.uninstall();
+
+      expect(File(p.join(pluginRoot.path, 'active.json')).existsSync(), isFalse);
+      expect(activeEngineFolder(pluginRoot), isNull);
+      expect(paths.engineRoot.existsSync(), isFalse);
+      expect(userdata.readAsStringSync(), 'keep-me');
+      expect(host.status.phase, TvBoxPhase.notInstalled);
+    });
+
+    test('active.json 损坏或越界时回退旧 engine/，不认越界目录', () {
+      final legacy = Directory(p.join(pluginRoot.path, 'engine'));
+      File(
+        p.join(legacy.path, 'sdk', 'emulator', 'emulator.exe'),
+      ).createSync(recursive: true);
+      File(
+        p.join(legacy.path, 'sdk', 'platform-tools', 'adb.exe'),
+      ).createSync(recursive: true);
+      Directory(
+        p.join(paths.avdDir, '${paths.avdName}.avd'),
+      ).createSync(recursive: true);
+      File(p.join(pluginRoot.path, 'active.json'))
+          .writeAsStringSync('{"folder":"../escape"}');
+
+      expect(activeEngineFolder(pluginRoot), isNull);
+      expect(paths.engineRoot.path, legacy.path);
+      expect(paths.isInstalled, isTrue);
+    });
+
+    test('启动迁移：旧 engine/ 收编为 engine-<ts>/ 并写 active.json，幂等', () {
+      final legacy = Directory(p.join(pluginRoot.path, 'engine'));
+      File(
+        p.join(legacy.path, 'sdk', 'emulator', 'emulator.exe'),
+      ).createSync(recursive: true);
+      File(p.join(legacy.path, 'tvbox-runtime.json'))
+          .writeAsStringSync('{"version":"1.0","files":[]}');
+      File(p.join(legacy.path, 'version.json'))
+          .writeAsStringSync('{"version":"1.0"}');
+
+      expect(migrateLegacyEngineLayout(pluginRoot: pluginRoot), 1);
+      expect(legacy.existsSync(), isFalse);
+      final folder = activeEngineFolder(pluginRoot);
+      expect(folder, isNotNull);
+      expect(
+        File(p.join(pluginRoot.path, folder!, 'tvbox-runtime.json'))
+            .existsSync(),
+        isTrue,
+      );
+      expect(
+        File(p.join(pluginRoot.path, folder, 'version.json')).existsSync(),
+        isFalse,
+      );
+      expect(p.basename(paths.engineRoot.path), folder);
+      // 再次执行没有旧目录，什么都不做。
+      expect(migrateLegacyEngineLayout(pluginRoot: pluginRoot), 0);
+    });
+
+    test('已有合法 active 指针时，残留的旧 engine/ 被清掉且指针不变', () {
+      final activeDir = Directory(p.join(pluginRoot.path, 'engine-123456'));
+      File(
+        p.join(activeDir.path, 'sdk', 'emulator', 'emulator.exe'),
+      ).createSync(recursive: true);
+      File(p.join(pluginRoot.path, 'active.json'))
+          .writeAsStringSync('{"folder":"engine-123456"}');
+      final legacy = Directory(p.join(pluginRoot.path, 'engine'));
+      File(p.join(legacy.path, 'stale.txt')).createSync(recursive: true);
+
+      expect(migrateLegacyEngineLayout(pluginRoot: pluginRoot), 1);
+      expect(legacy.existsSync(), isFalse);
+      expect(activeEngineFolder(pluginRoot), 'engine-123456');
+      expect(activeDir.existsSync(), isTrue);
+    });
+
+    test('没有旧目录时迁移什么都不做', () {
+      expect(migrateLegacyEngineLayout(pluginRoot: pluginRoot), 0);
+      expect(pluginRoot.existsSync(), isFalse);
+    });
+  });
+}
+
+/// 造一个最小合法插件 ZIP：清单 tvbox-runtime.json + 引擎骨架 + AVD 模板。
+/// 每个文件 hash 都算准，能走完 installFromZip 的校验链路。
+String _makePluginZip(Directory root, String name, String version) {
+  final files = <String, List<int>>{
+    'sdk/emulator/emulator.exe': utf8.encode('emu-$version'),
+    'sdk/platform-tools/adb.exe': utf8.encode('adb-$version'),
+    'sdk/platforms/.keep': const <int>[],
+    'avd-template/TVBox_Host.avd/config.ini': utf8.encode('target=android-34\n'),
+    'avd-template/TVBox_Host.avd/userdata-qemu.img': utf8.encode('base-$version'),
+  };
+  final archive = Archive();
+  final records = <Map<String, Object>>[];
+  files.forEach((path, bytes) {
+    archive.addFile(ArchiveFile(path, bytes.length, bytes));
+    records.add({
+      'path': path,
+      'bytes': bytes.length,
+      'sha256': sha256.convert(bytes).toString(),
+    });
+  });
+  final manifest = utf8.encode(jsonEncode({
+    'version': version,
+    'files': records,
+  }));
+  archive.addFile(ArchiveFile('tvbox-runtime.json', manifest.length, manifest));
+  final zipPath = '${root.path}/$name.zip';
+  File(zipPath).writeAsBytesSync(ZipEncoder().encode(archive));
+  return zipPath;
+}
+
+/// 多文件插件 ZIP，给取消测试留出至少一次进度回调。
+String _makeChunkyPluginZip(Directory root, String name, int count) {
+  final archive = Archive();
+  final records = <Map<String, Object>>[];
+  for (var i = 0; i < count; i++) {
+    final bytes = utf8.encode('chunk-$i');
+    archive.addFile(ArchiveFile('sdk/data/f$i.bin', bytes.length, bytes));
+    records.add({
+      'path': 'sdk/data/f$i.bin',
+      'bytes': bytes.length,
+      'sha256': sha256.convert(bytes).toString(),
+    });
+  }
+  final manifest =
+      utf8.encode(jsonEncode({'version': '1.0', 'files': records}));
+  archive.addFile(ArchiveFile('tvbox-runtime.json', manifest.length, manifest));
+  final zipPath = '${root.path}/$name.zip';
+  File(zipPath).writeAsBytesSync(ZipEncoder().encode(archive));
+  return zipPath;
 }
 
 /// 造一个「已安装」的假目录：可执行文件存在即可，内容不重要（编排被 mock）。
