@@ -196,7 +196,7 @@ object JarBridge {
         return Array(array.length()) { idx -> array.opt(idx) }
     }
 
-    /** md5(jar) is the loader cache key, matching Path.jar(name)'s file name. */
+    /** md5(jar address) is the key of the loader cache. */
     private fun loaderKey(jar: String): String = Crypto.md5(jar)
 
     /**
@@ -244,6 +244,26 @@ object JarBridge {
     }
 
     /**
+     * Moves a jar cached by an older build (`cacheDir/jar/<md5(address)>.jar`)
+     * to its new name so an upgrade does not download it again. Only a file
+     * whose bytes match a known digest is moved; with no digest declared the
+     * move is safe as well, the freshness check still reads the file's mtime.
+     * Best effort: any failure leaves the normal download path to run.
+     */
+    private fun adoptLegacyCache(address: String, expected: String, target: File) {
+        if (target.exists()) return
+        val legacy = File(Path.jar(), Crypto.md5(address) + ".jar")
+        if (!legacy.exists() || legacy.length() == 0L) return
+        if (expected.isNotEmpty() && !Crypto.equals(legacy, expected)) return
+        try {
+            target.parentFile?.mkdirs()
+            Path.move(legacy, target)
+        } catch (_: Exception) {
+            // Fall through to a fresh download.
+        }
+    }
+
+    /**
      * Resolve a jar address to a local file and dex it. The address shapes
      * (`url;md5;checksum`, a checksum URL, plain http(s), `file://`, bare
      * absolute path) are parsed by [JarAddress], shared with Dart's
@@ -254,8 +274,10 @@ object JarBridge {
      * Remote jars follow [JarCachePolicy], the same contract as Dart's
      * `JarStager`: a declared digest hits only while the cached bytes match
      * (no age expiry); without one the cached file is reused for 24 hours.
-     * Downloads go to `Path.jar()` exactly as TV's JarLoader does, and the
-     * DexClassLoader's parent is the catvod spider classloader so
+     * Downloads land in the same folder and under the same names the desktop
+     * cache uses ([JarCacheFile]), so the source card sees the same files;
+     * `Path.jar()` stays the scratch area for dex output and read-only copies.
+     * The DexClassLoader's parent is the catvod spider classloader so
      * `com.github.catvod.crawler.Spider` is the *same* class on both sides.
      */
     private fun loader(jar: String): DexClassLoader {
@@ -282,7 +304,10 @@ object JarBridge {
                 // is already literal -- no URI decoding needed.
                 address.startsWith("/") -> Path.local(address)
                 parsed.isRemote -> {
-                    val target = Path.jar(address)
+                    // Only a digest written in the config itself takes part in
+                    // the name; a checksum document needs the network first.
+                    val target = JarCacheFile.file(ctx.filesDir, Crypto.md5(address), parsed.md5)
+                    adoptLegacyCache(address, expected, target)
                     val exists = Path.exists(target)
                     val hasDigest = expected.isNotEmpty()
                     val matches = hasDigest && exists && Crypto.equals(target, expected)
@@ -306,6 +331,7 @@ object JarBridge {
                         // "Download size limit exceeded" rather than "null".
                         // The old cap was 32 MB, which rejected legitimate
                         // jars; 128 MB leaves room without being open-ended.
+                        target.parentFile?.mkdirs()
                         Download.create(address, target).maxBytes(MAX_JAR_BYTES).get()
                     }
                 }
