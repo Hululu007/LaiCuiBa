@@ -946,7 +946,7 @@ Future<bool?> showDeleteNodeProjectsConfirm(
     barrierColor: const Color(0x78000000),
     builder: (_) => _NodeDeleteConfirm(
       title: title,
-      message: '正在运行的项目会先停止进程；导入时解压出的项目文件也会一并删除。',
+      message: '正在运行的项目会先停止进程；导入时解压出的项目文件与自动生成的直播源会一并删除。',
     ),
   );
 }

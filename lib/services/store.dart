@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/nav.dart' show lcbNavEntryHideKey;
 import '../core/search_state.dart';
 import '../models/models.dart';
+import '../models/node_project.dart';
 import 'background_images.dart';
 import 'cms_source.dart';
 import 'config_fetcher.dart';
@@ -172,6 +173,15 @@ class AppStore extends ChangeNotifier {
   /// answer is the only way to cover the live source's home rails.
   @visibleForTesting
   LiveTextFetcher? liveTextStub;
+
+  /// Test seam: 关联 Node.js 项目的输出地址是否已经可访问。默认开 TCP 连接；
+  /// widget 测试的 HttpClient 被 mock，必须换成一个立即可用的替身。
+  @visibleForTesting
+  Future<bool> Function(String url)? nodeProjectReachProbe;
+
+  /// 等待关联项目端口就绪的最长时限；测试可改短。
+  @visibleForTesting
+  Duration nodeProjectReadyTimeout = const Duration(seconds: 15);
 
   /// Test seam: when set, [cmsCatalogue] gets its rails from here instead of
   /// opening HTTP sockets. A CMS source can be exercised end-to-end in a
@@ -1957,10 +1967,147 @@ class AppStore extends ChangeNotifier {
   }
 
   /// The active live list's channel rails, or null for any other source type.
+  ///
+  /// 关联了本机 Node.js 项目的源先确保项目在运行并等到端口可连，再拉列表；
+  /// 项目起不来时把原因交给首页的失败提示，而不是等超时报网络错误。
   Future<CatalogueFeed?> liveCatalogue() async {
     final source = currentSource;
     if (source == null || !hasLiveHome) return null;
+    final blocked = await _ensureNodeProjectForSource(source);
+    if (blocked != null) return CatalogueFeed.failure(blocked);
     return LiveCatalogue(fetch: liveTextStub).load(source);
+  }
+
+  // -------------------------------------------------------------------------
+  // 本机 Node.js 项目 ↔ 源
+  // -------------------------------------------------------------------------
+
+  /// 装配本机 Node.js 项目管理器，并把它接到源表上：
+  /// 启动成功自动注入/更新关联的直播源，编辑同步名称地址，删除连带删源。
+  void attachNodeProjects(NodeProjectManager manager) {
+    nodeProjects = manager;
+    manager.onStarted = (project) {
+      unawaited(syncNodeSource(project, create: true));
+    };
+    manager.onUpdated = (project) {
+      unawaited(syncNodeSource(project));
+    };
+    manager.onRemoved = (project) {
+      unawaited(removeNodeSources(project.id));
+    };
+  }
+
+  /// 项目填的输出地址是否可直接当源地址用；只接受 http/https 且有主机名。
+  static String _nodeOutputUrl(NodeProject project) {
+    final raw = project.address.trim();
+    if (raw.isEmpty) return '';
+    final uri = Uri.tryParse(raw);
+    if (uri == null || uri.host.isEmpty) return '';
+    if (uri.scheme != 'http' && uri.scheme != 'https') return '';
+    return raw;
+  }
+
+  /// 把 Node 项目的输出地址注入成一个直播源（`type: 'live'`），按
+  /// [SourceInfo.nodeProjectId] 关联：同一项目只有一张源卡片，重复启动或
+  /// 改地址都只是更新它。
+  ///
+  /// [create] 为 true（启动成功）时没有关联源就新建；编辑表单只传 false，
+  /// 只同步已有源，不会因为改个名字就凭空多出一张源卡片。
+  Future<void> syncNodeSource(NodeProject project, {bool create = false}) async {
+    final address = _nodeOutputUrl(project);
+    final name = project.name.trim().isEmpty
+        ? 'Node.js 项目'
+        : project.name.trim();
+    final index = _sources.indexWhere(
+      (source) => source.nodeProjectId == project.id,
+    );
+    if (index < 0) {
+      if (!create || address.isEmpty) return;
+      await addSource(
+        SourceInfo(
+          id: 'node_${project.id}',
+          type: 'live',
+          name: name,
+          url: address,
+          nodeProjectId: project.id,
+        ),
+      );
+      return;
+    }
+    final existing = _sources[index];
+    final nextUrl = address.isEmpty ? existing.url : address;
+    if (existing.type == 'live' &&
+        existing.name == name &&
+        existing.url == nextUrl) {
+      return;
+    }
+    _sources[index] = existing.copyWith(
+      type: 'live',
+      name: name,
+      url: nextUrl,
+    );
+    detailCache.drop(existing.id);
+    await _persistSources();
+    notifyListeners();
+  }
+
+  /// 删除某个 Node 项目自动注入的关联源（删除项目时调用）。
+  Future<void> removeNodeSources(String projectId) async {
+    final ids = [
+      for (final source in _sources)
+        if (source.nodeProjectId == projectId) source.id,
+    ];
+    if (ids.isEmpty) return;
+    await removeSources(ids);
+  }
+
+  /// 当前源若关联了本机 Node 项目，确保它正在运行且输出地址可连。
+  /// 返回 null 表示无需处理或已就绪；否则是要展示给用户的失败原因。
+  Future<String?> _ensureNodeProjectForSource(SourceInfo source) async {
+    final projectId = source.nodeProjectId;
+    if (projectId.isEmpty) return null;
+    final manager = nodeProjects;
+    if (manager == null) return '当前平台没有可用的 Node.js 运行时';
+    final project = manager.byId(projectId);
+    if (project == null) return '关联的 Node.js 项目已被删除';
+    final url = _nodeOutputUrl(project);
+    if (url.isEmpty) return 'Node.js 项目未填有效的输出地址';
+    if (!manager.isActive(projectId)) {
+      await manager.start(projectId);
+      if (!manager.isActive(projectId)) {
+        return manager.errorOf(projectId) ?? 'Node.js 项目未启动';
+      }
+    }
+    final probe = nodeProjectReachProbe ?? _probeNodeHttp;
+    final deadline = DateTime.now().add(nodeProjectReadyTimeout);
+    while (true) {
+      if (!manager.isActive(projectId)) {
+        return manager.errorOf(projectId) ?? 'Node.js 项目已停止';
+      }
+      if (await probe(url)) return null;
+      if (!DateTime.now().isBefore(deadline)) {
+        final shown = project.name.trim().isEmpty ? 'Node.js 项目' : project.name;
+        return '等待「$shown」启动超时';
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    }
+  }
+
+  static Future<bool> _probeNodeHttp(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) return false;
+    final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+    try {
+      final socket = await Socket.connect(
+        uri.host,
+        port,
+        timeout: const Duration(milliseconds: 300),
+      );
+      socket.destroy();
+      return true;
+    } on Object {
+      return false;
+    }
   }
 
   /// True when the active source can run in the cat host, i.e. the home page
@@ -3527,6 +3674,10 @@ class AppStore extends ChangeNotifier {
   /// (what the card prints) rather than on the title counts, and an empty list
   /// is a failure with the reason spelled out instead of a quiet zero.
   Future<ProbeReport> probeLiveSource(SourceInfo source) async {
+    if (source.type == 'live' && source.nodeProjectId.isNotEmpty) {
+      final blocked = await _ensureNodeProjectForSource(source);
+      if (blocked != null) return ProbeReport.failure(blocked);
+    }
     final result = await fetchPlainText(source.url);
     final channels = result.error == null && result.text != null
         ? countLiveChannels(result.text!)

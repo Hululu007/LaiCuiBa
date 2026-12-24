@@ -318,9 +318,11 @@ Future<void> main() async {
   // node.exe 直接托管登记过的项目，不跑 npm 安装，入口与依赖由项目自带。
   // Android 首版不装配，资源页不出现入口与卡片；后续由原生 runner 接入。
   if (!Platform.isAndroid) {
-    store.nodeProjects = NodeProjectManager(
-      dataRoot: dataRoot,
-      nodePath: runtime?.node ?? '',
+    store.attachNodeProjects(
+      NodeProjectManager(
+        dataRoot: dataRoot,
+        nodePath: runtime?.node ?? '',
+      ),
     );
     unawaited(store.nodeProjects!.load());
   }

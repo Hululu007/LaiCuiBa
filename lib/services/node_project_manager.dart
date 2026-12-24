@@ -102,6 +102,16 @@ class NodeProjectManager extends ChangeNotifier {
 
   final NodeProcessStarter _starter;
 
+  /// 项目启动成功（进程已拉起）时回调。`main` 用它把输出地址自动注入成
+  /// 一个直播源；测试里也可以挂自己的观察者。
+  void Function(NodeProject project)? onStarted;
+
+  /// 项目记录被编辑保存后回调：已有关联源时同步名称/地址，不新建源。
+  void Function(NodeProject project)? onUpdated;
+
+  /// 项目登记被删除后回调：把自动注入的关联源一并清掉。
+  void Function(NodeProject project)? onRemoved;
+
   /// 每个项目保留的内存日志行数上限。
   static const int maxLogLines = 300;
 
@@ -325,6 +335,7 @@ class NodeProjectManager extends ChangeNotifier {
       unawaited(stop(project.id));
     }
     _notify();
+    _emit(onUpdated, _projects[index]);
   }
 
   /// 删除一条登记。运行中的进程先停掉，再删记录与托管目录——直接删记录会把
@@ -333,13 +344,15 @@ class NodeProjectManager extends ChangeNotifier {
   Future<void> remove(String id) async {
     await stop(id);
     _runs.remove(id);
-    final directory = byId(id)?.directory ?? '';
+    final gone = byId(id);
+    final directory = gone?.directory ?? '';
     final before = _projects.length;
     _projects.removeWhere((item) => item.id == id);
     if (_projects.length == before) return;
     discardProjectDirectory(directory);
     _persist();
     _notify();
+    if (gone != null) _emit(onRemoved, gone);
   }
 
   void _persist() {
@@ -446,6 +459,7 @@ class NodeProjectManager extends ChangeNotifier {
         }),
       );
       _notify();
+      _emit(onStarted, project);
     } on Object catch (error) {
       _fail(run, '启动失败：$error');
     }
@@ -590,6 +604,16 @@ class NodeProjectManager extends ChangeNotifier {
   void _notify() {
     if (_disposed) return;
     notifyListeners();
+  }
+
+  /// 回调异常留在管理器内部：一个监听者写盘失败不能让启动流程失败。
+  void _emit(void Function(NodeProject project)? callback, NodeProject project) {
+    if (callback == null) return;
+    try {
+      callback(project);
+    } on Object catch (error) {
+      debugPrint('LcbNodeProject: callback failed: $error');
+    }
   }
 
   @override

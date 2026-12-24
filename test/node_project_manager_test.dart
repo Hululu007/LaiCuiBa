@@ -192,6 +192,62 @@ void main() {
     });
   });
 
+  group('回调通知', () {
+    late Directory root;
+    late NodeProjectManager manager;
+
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('lcb-node-callback-');
+      manager = NodeProjectManager(dataRoot: root.path, nodePath: '');
+    });
+
+    tearDown(() {
+      manager.dispose();
+      try {
+        root.deleteSync(recursive: true);
+      } on Object {
+        // 临时目录清理是尽力而为。
+      }
+    });
+
+    test('update/remove 触发 onUpdated / onRemoved；无运行时启动失败不触发 onStarted', () async {
+      final events = <String>[];
+      var started = false;
+      manager.onStarted = (_) {
+        started = true;
+      };
+      manager.onUpdated = (project) {
+        events.add('upd:${project.name}');
+      };
+      manager.onRemoved = (project) {
+        events.add('rm:${project.id}');
+      };
+      final id = await manager.add(
+        const NodeProject(
+          id: '',
+          name: 'Old',
+          directory: 'C:/demo-panel',
+          entry: 'index.js',
+          address: 'http://127.0.0.1:1905/interface.m3u',
+        ),
+      );
+      await manager.start(id);
+      expect(manager.phaseOf(id), NodeProjectPhase.failed);
+      expect(started, isFalse);
+
+      await manager.update(
+        NodeProject(
+          id: id,
+          name: 'Renamed',
+          directory: 'C:/demo-panel',
+          entry: 'index.js',
+        ),
+      );
+      await manager.remove(id);
+      expect(events, ['upd:Renamed', 'rm:$id']);
+    });
+  });
+
   group('ZIP 项目包导入', () {
     late Directory root;
     late NodeProjectManager manager;
@@ -561,6 +617,21 @@ void main() {
         await manager.shutdown();
         expect(manager.phaseOf(b), NodeProjectPhase.stopped);
         expect(manager.pidOf(b), isNull);
+      });
+      test('启动成功触发 onStarted，回调抛异常不影响进程运行', () async {
+        File(p.join(projectDir.path, 'serve.js')).writeAsStringSync(
+          "console.log('boot');\nsetInterval(() => {}, 1000);\n",
+        );
+        final started = <String>[];
+        manager.onStarted = (project) {
+          started.add(project.id);
+          throw StateError('observer failed');
+        };
+        final id = await register('serve.js');
+        await manager.start(id);
+        expect(manager.phaseOf(id), NodeProjectPhase.running);
+        expect(started, [id]);
+        await manager.stop(id);
       });
     },
     skip: ready ? null : '缺少 node.exe（先跑 tool/sync_runtime.sh）',

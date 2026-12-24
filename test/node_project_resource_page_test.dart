@@ -181,7 +181,7 @@ void main() {
     final confirm = find.byKey(const ValueKey('node-delete-confirm'));
     expect(confirm, findsOneWidget);
     expect(find.text('删除选中的 1 个 Node.js 项目？'), findsOneWidget);
-    expect(find.textContaining('导入时解压出的项目文件也会一并删除'), findsOneWidget);
+    expect(find.textContaining('项目文件与自动生成的直播源会一并删除'), findsOneWidget);
 
     await tester.tap(
       find.descendant(of: confirm, matching: find.text('删除')),
