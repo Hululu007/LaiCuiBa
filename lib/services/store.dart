@@ -19,11 +19,13 @@ import 'demo_data.dart' as demo;
 import 'emby_client.dart';
 import 'live_catalogue.dart';
 import 'live_split.dart';
+import 'local_file_scheme.dart';
 import 'local_script_store.dart'
     show
         androidDataRootFromSystemTemp,
         appDataDirectory,
         legacyAndroidDataRootFromSystemTemp,
+        stageLiveList,
         stageLocalScript;
 import 'site_parser.dart' show LiveEntry;
 import 'source_catalogue.dart';
@@ -248,6 +250,15 @@ class AppStore extends ChangeNotifier {
   /// marker the copy would be re-attempted on every launch.
   static const _kLocalScriptsStaged = 'localScriptsStaged';
 
+  /// Set once the local-file scheme migration has run.
+  ///
+  /// Before the scheme existed, a local source's address was a bare absolute
+  /// path, so the reading side could not tell a local file from a subscription
+  /// without opening the file first -- and the live list, whose reader only
+  /// accepted http/https, never loaded at all. This flag makes the conversion
+  /// of the stored records a one-time event.
+  static const _kLocalFileSchemeMigrated = 'localFileSchemeMigrated';
+
   /// 数据根迁移标记。上一版把数据放到了 `files/lcb_data`，并且已经置位过
   /// `androidDataRootMigrated`；这次统一到 appDataDirectory() 必须换新 key，
   /// 否则那些设备不会再迁一次，py/js 源会留在没人读的中间目录。
@@ -276,6 +287,12 @@ class AppStore extends ChangeNotifier {
   /// tests never write into the real user data root.
   @visibleForTesting
   static Directory? localScriptDirOverride;
+
+  /// Test seam for where a live list is copied during the scheme migration.
+  /// Null in the app (the data directory); tests point it at a temp folder so
+  /// migration tests never write into the real user data root.
+  @visibleForTesting
+  static Directory? liveLocalDirOverride;
 
   /// Test-only seam: seed one neutral source so source-backed pages can be
   /// exercised. Always false in the app -- shipping a source is exactly what
@@ -385,6 +402,11 @@ class AppStore extends ChangeNotifier {
     // synthesised a site. Copy such files into the data directory once and
     // write the site back; 检测/search/detail then read the same source record.
     final scriptsStaged = await _migrateLocalScripts(sources, prefs);
+    // Give every local address its scheme (`livefile:` / `pyfile:` /
+    // `configfile:`), so the reading side can tell a local file from a
+    // subscription without guessing. A live list is copied into `live_local/`
+    // here, which is also what makes it survive the original file's removal.
+    final localSchemes = await _migrateLocalFileScheme(sources, prefs);
     // Live cards from a config used the config file name (tvbox) as their
     // group instead of the package name (小虎斑). Repair stored rows so they
     // join the same group as the VOD source without a re-import.
@@ -457,6 +479,7 @@ class AppStore extends ChangeNotifier {
         typesFixed ||
         androidRootMigrated ||
         scriptsStaged ||
+        localSchemes ||
         liveGroupsFixed) {
       await prefs.setString(
         _kSources,
@@ -3716,23 +3739,32 @@ class AppStore extends ChangeNotifier {
     return changed;
   }
 
-  /// Rewrite a stored absolute path from the old Android data root to the
-  /// persistent one. Desktop originals, remote URLs and plain site keys are
-  /// returned untouched.
-  @visibleForTesting
-  static String relocateDataRootPath(
-    String value,
-    String legacyRoot,
-    String newRoot,
-  ) {
-    if (value.isEmpty || legacyRoot == newRoot) return value;
-    final normalized = value.replaceAll('\\', '/');
-    final oldRoot = legacyRoot.replaceAll('\\', '/');
-    final targetRoot = newRoot.replaceAll('\\', '/');
-    final prefix = oldRoot.endsWith('/') ? oldRoot : '$oldRoot/';
-    if (!normalized.startsWith(prefix)) return value;
-    return '$targetRoot/${normalized.substring(prefix.length)}';
-  }
+/// Rewrite a stored absolute path from the old Android data root to the
+/// persistent one. Desktop originals, remote URLs and plain site keys are
+/// returned untouched.
+///
+/// A local-file address keeps its scheme: the path part moves to the new root,
+/// the prefix (`livefile:` / `pyfile:` / …) stays where it was, so the record
+/// still reads as the same kind of local file afterwards.
+@visibleForTesting
+static String relocateDataRootPath(
+  String value,
+  String legacyRoot,
+  String newRoot,
+) {
+  if (value.isEmpty || legacyRoot == newRoot) return value;
+  final scheme = LocalFileScheme.schemeOf(value);
+  final prefix = scheme == null ? '' : '$scheme:';
+  final body = scheme == null
+      ? value
+      : value.substring(value.indexOf(':') + 1);
+  final normalized = body.replaceAll('\\', '/');
+  final oldRoot = legacyRoot.replaceAll('\\', '/');
+  final targetRoot = newRoot.replaceAll('\\', '/');
+  final rootPrefix = oldRoot.endsWith('/') ? oldRoot : '$oldRoot/';
+  if (!normalized.startsWith(rootPrefix)) return value;
+  return '$prefix$targetRoot/${normalized.substring(rootPrefix.length)}';
+}
 
   /// Copies [from] into [to], skipping names that already exist there.
   ///
@@ -3916,6 +3948,78 @@ class AppStore extends ChangeNotifier {
     }
     await prefs.setBool(_kLocalScriptsStaged, true);
     return changed;
+  }
+
+  /// One-time conversion of stored local addresses to the scheme form.
+  ///
+  /// Three kinds of record are touched, each in the way the original stores it:
+  ///
+  ///   * a **live list** is copied into `live_local/` and addressed with
+  ///     `livefile:` — the copy is what makes the source survive the file it
+  ///     was imported from being moved or deleted;
+  ///   * a **py / js spider** gets `pyfile:` / `jsfile:` on the path it
+  ///     already points at (the copy was made by [_migrateLocalScripts]);
+  ///   * a **local config** gets `configfile:`.
+  ///
+  /// A record that already carries a scheme is left alone, so running this
+  /// twice — or after a fresh import — changes nothing.
+  static Future<bool> _migrateLocalFileScheme(
+    List<SourceInfo> sources,
+    SharedPreferences prefs,
+  ) async {
+    if (prefs.getBool(_kLocalFileSchemeMigrated) ?? false) return false;
+    var changed = false;
+    for (var index = 0; index < sources.length; index++) {
+      final source = sources[index];
+      final migrated = await _migrateOneLocalAddress(source);
+      if (migrated == null) continue;
+      sources[index] = migrated;
+      changed = true;
+    }
+    await prefs.setBool(_kLocalFileSchemeMigrated, true);
+    return changed;
+  }
+
+  /// The migrated form of one source, or null when it needs no change.
+  static Future<SourceInfo?> _migrateOneLocalAddress(SourceInfo source) async {
+    final url = source.url.trim();
+    if (url.isEmpty) return null;
+    // Already addressed by scheme: nothing to do.
+    if (LocalFileScheme.schemeOf(url) != null) return null;
+    final lower = url.toLowerCase();
+    if (lower.startsWith('http://') || lower.startsWith('https://')) return null;
+
+    if (source.type == 'live') {
+      // The live list is the one case that needs a copy: the address points
+      // at a file the user imported, and the source must outlive it.
+      if (!File(url).existsSync()) return null;
+      final staged = await stageLiveList(url, directory: liveLocalDirOverride);
+      if (!staged.copied) return null;
+      return source.copyWith(url: staged.path);
+    }
+
+    if (source.type == 'py' || source.type == 'js') {
+      if (!File(url).existsSync()) return null;
+      final address = LocalFileScheme.address(
+        source.type == 'py' ? LocalFileScheme.py : LocalFileScheme.js,
+        url,
+      );
+      final sites = source.sites.isEmpty
+          ? [SiteInfo(key: source.id, name: source.name, api: address)]
+          : [
+              for (final site in source.sites)
+                site.copyWith(api: site.api == url ? address : site.api),
+            ];
+      return source.copyWith(url: address, sites: sites);
+    }
+
+    if (source.type == 'tvbox' || source.type == 'cms') {
+      if (!File(url).existsSync()) return null;
+      final address = LocalFileScheme.address(LocalFileScheme.config, url);
+      return source.copyWith(url: address);
+    }
+
+    return null;
   }
 
   // Test-only fixture rows: they exercise 历史/收藏 pages without a real
