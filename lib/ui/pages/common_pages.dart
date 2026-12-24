@@ -9,6 +9,8 @@ import '../../core/resources_state.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
+import '../../services/jar_cache_status.dart';
+import '../../services/script_runtime.dart' show isCspApi;
 import '../../services/store.dart';
 import 'follow_calendar_page.dart';
 import '../widgets/add_source_menu.dart' show showAddSourceMenu;
@@ -59,6 +61,10 @@ class ResourcesPage extends StatelessWidget {
         }
 
         final current = store.currentSourceId;
+        // One directory read for the whole page: every card asks the same
+        // question ("is this source's jar in the cache?"), and the answer is
+        // the same for all of them.
+        final jarIndex = JarCacheIndex.read();
         final query = state.query.trim().toLowerCase();
         final visible = <SourceInfo>[
           for (final source in all)
@@ -111,7 +117,7 @@ class ResourcesPage extends StatelessWidget {
                   ReorderableDelayedDragStartListener(
                     key: ValueKey('resource-drag-${source.id}'),
                     index: index,
-                    child: _card(context, source, current),
+                    child: _card(context, source, current, jarIndex),
                   ),
               ],
             ),
@@ -122,9 +128,10 @@ class ResourcesPage extends StatelessWidget {
             if (visible.isEmpty)
               _NoMatchHint(query: state.query)
             else if (state.grouped)
-              ..._grouped(context, visible, current)
+              ..._grouped(context, visible, current, jarIndex)
             else
-              for (final source in visible) _card(context, source, current),
+              for (final source in visible)
+                _card(context, source, current, jarIndex),
           ];
           list = ScrollConfiguration(
             behavior: ScrollConfiguration.of(
@@ -145,11 +152,17 @@ class ResourcesPage extends StatelessWidget {
 
   /// One card, wired to whichever mode the page is in: switching the active
   /// source normally, ticking a checkbox while 多选 is on.
-  Widget _card(BuildContext context, SourceInfo source, String? current) =>
+  Widget _card(
+    BuildContext context,
+    SourceInfo source,
+    String? current,
+    JarCacheIndex jarIndex,
+  ) =>
       _SourceCard(
         key: ValueKey('resource-card-${source.id}'),
         source: source,
         selected: source.id == current,
+        jarIndex: jarIndex,
         selecting: state.selecting,
         checked: state.selected.contains(source.id),
         onTap: state.selecting
@@ -193,6 +206,7 @@ class ResourcesPage extends StatelessWidget {
     BuildContext context,
     List<SourceInfo> visible,
     String? current,
+    JarCacheIndex jarIndex,
   ) {
     final groups = <String, List<SourceInfo>>{};
     for (final source in visible) {
@@ -221,7 +235,7 @@ class ResourcesPage extends StatelessWidget {
       );
       if (!collapsed) {
         for (final source in items) {
-          rows.add(_card(context, source, current));
+          rows.add(_card(context, source, current, jarIndex));
         }
       }
       first = false;
@@ -492,11 +506,18 @@ class _SourceCard extends StatelessWidget {
     required this.selected,
     required this.onTap,
     required this.onMenu,
+    this.jarIndex,
     this.selecting = false,
     this.checked = false,
   });
 
   final SourceInfo source;
+
+  /// The cache snapshot the page read once, shared by every card.
+  ///
+  /// Null when the page did not read one (tests, or a caller that does not
+  /// care about the jar line); the card then reads the directory itself.
+  final JarCacheIndex? jarIndex;
   final bool selected;
   final VoidCallback onTap;
 
@@ -574,6 +595,47 @@ class _SourceCard extends StatelessWidget {
 
   /// A subscription address can be booted; a local file cannot (yet).
   bool get _remote => source.url.trimLeft().toLowerCase().startsWith('http');
+
+  /// The jar runtime state of this source, or null when it has no jar.
+  ///
+  /// A TVBox config's `spider` field points at the jar that holds its `csp_*`
+  /// sites. Whether that jar is a file shipped inside the package, already in
+  /// the local cache, or still to be fetched is the difference between "this
+  /// source works" and "this source needs the compat environment running
+  /// before it does anything" -- so it is worth saying on the card.
+  ///
+  /// Only configs that actually declare a jar get a line. A pure-CMS config
+  /// has no `spider` field and would only add noise.
+  JarRuntimeInfo? get _jar {
+    if (source.type != 'tvbox') return null;
+    // A jar is only worth talking about when some site actually needs it.
+    // A config that declares a `spider` but has no `csp_*` site never loads
+    // the jar, so saying "jar 未下载" about it would be noise.
+    final usesJar = source.sites.any((site) => isCspApi(site.api));
+    if (!usesJar) return null;
+    final info = jarIndex == null
+        ? jarRuntimeInfoOf(source.spider)
+        : jarRuntimeInfoWith(source.spider, jarIndex!);
+    return info.state == JarRuntimeState.none ? null : info;
+  }
+
+  /// The jar line's text and colour.
+  ///
+  /// `cached` is the good state and reads green; `remote` is a thing still to
+  /// do and reads amber; `local` is neutral because nothing has to happen.
+  (String, Color) get _jarLine {
+    final info = _jar!;
+    switch (info.state) {
+      case JarRuntimeState.local:
+        return ('本地 jar · 随包携带', LcbColors.quietLabel);
+      case JarRuntimeState.cached:
+        return ('jar 已缓存 · 离线可用', LcbColors.sysGreen);
+      case JarRuntimeState.remote:
+        return ('jar 未下载 · 需兼容环境', LcbColors.sysOrange);
+      case JarRuntimeState.none:
+        return ('', LcbColors.textTertiary);
+    }
+  }
 
   /// Site count for the runnable spider types (猫源 / py / js): only sites that
   /// are switched on, i.e. the ones that take part in search and categories.
@@ -713,6 +775,20 @@ class _SourceCard extends StatelessWidget {
                                     : LcbColors.textTertiary,
                               ),
                             ),
+                            // The jar line sits under the status line: how many
+                            // sites a source has and whether its runtime is
+                            // ready are two different facts, and merging them
+                            // into one sentence loses both.
+                            if (_jar != null) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                _jarLine.$1,
+                                style: TextStyle(
+                                  fontSize: LcbType.labelSmall,
+                                  color: _jarLine.$2,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),

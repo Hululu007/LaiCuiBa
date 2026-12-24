@@ -12,7 +12,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:path/path.dart' as p;
 
 import 'jar_address.dart';
-import 'source_import.dart' show appDataDirectory;
+import 'jar_cache_status.dart' show jarCacheDirectory, jarCacheFileName;
 
 /// Runs one `adb` command and returns its stdout.
 ///
@@ -308,8 +308,7 @@ class JarStager {
     if (wantMd5 == null && md5Url != null) {
       wantMd5 = await _fetchDeclaredMd5(md5Url);
     }
-    final dir = _cacheDir ??
-        Directory(p.join(appDataDirectory().path, 'tvbox', 'jars'));
+    final dir = _cacheDir ?? jarCacheDirectory();
     await dir.create(recursive: true);
     final urlHash = md5.convert(utf8.encode(url)).toString();
     final name = _cacheName(urlHash, wantMd5);
@@ -436,10 +435,8 @@ class JarStager {
   /// from a checksum URL) is part of the name, so a changed digest is a
   /// different file even when the URL is unchanged; a hit is then verified
   /// against the bytes by [_download].
-  static String _cacheName(String urlHash, String? wantMd5) {
-    if (wantMd5 == null) return 'remote_$urlHash.jar';
-    return 'remote_${urlHash}_$wantMd5.jar';
-  }
+  static String _cacheName(String urlHash, String? wantMd5) =>
+      jarCacheFileName(urlHash, wantMd5);
 
   /// Hex md5 of [file]'s current bytes, streamed so a large jar is not read
   /// into memory in one piece.
