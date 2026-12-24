@@ -198,6 +198,38 @@ void main() {
     });
   });
 
+  test('本地直播列表的频道数按新口径重算一次', () async {
+    // 卡片上的频道数是持久化的值，用的是旧口径（#EXTINF 行数 360）。
+    // 列表是内容寻址的副本，文件不会再变，所以启动时重数一次就对上了。
+    appDataDirectoryOverride = temp;
+    final listFile = File(
+      '${temp.path}${Platform.pathSeparator}列表.txt',
+    )..writeAsStringSync(
+      '#EXTM3U\n'
+      '#EXTINF:-1 group-title="央视频道",CCTV1\n'
+      'https://cdn.example/a.m3u8\n'
+      '#EXTINF:-1 group-title="央视频道",CCTV1\n'
+      'https://cdn.example/b.m3u8\n'
+      '#EXTINF:-1 group-title="境外",境外台\n'
+      'rtmp://cdn.example/live/stream\n',
+    );
+
+    await seed([
+      SourceInfo(
+        id: 'live-count',
+        type: 'live',
+        name: '列表',
+        url: LocalFileScheme.address(LocalFileScheme.live, listFile.path),
+        channelCount: 3,
+      ),
+    ]);
+
+    final source = (await AppStore.load()).sources.single;
+
+    // 三行 EXTINF，但同组同名折成一条频道：两个频道。
+    expect(source.channelCount, 2);
+  });
+
   // Records written before the scheme existed hold a bare path. They have to
   // be rewritten in place, otherwise the reader keeps refusing them.
   group('存量裸路径改写为前缀地址', () {

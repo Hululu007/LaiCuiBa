@@ -271,6 +271,14 @@ class AppStore extends ChangeNotifier {
   /// markers are already set on installed devices and would skip it.
   static const _kLocalScriptDirMigrated = 'localScriptDirMigrated';
 
+  /// Set once the channel count of the stored live lists has been recounted.
+  ///
+  /// The count on the card used to come from a different rule than the one
+  /// the home page parses with, so a card could say 360 channels above 309
+  /// cards. The lists are content-addressed copies now, so the file behind a
+  /// `livefile:` address never changes and the count can be settled once.
+  static const _kLocalLiveCountsRefreshed = 'localLiveCountsRefreshed';
+
   /// 数据根迁移标记。上一版把数据放到了 `files/lcb_data`，并且已经置位过
   /// `androidDataRootMigrated`；这次统一到 appDataDirectory() 必须换新 key，
   /// 否则那些设备不会再迁一次，py/js 源会留在没人读的中间目录。
@@ -422,6 +430,9 @@ class AppStore extends ChangeNotifier {
     // Move the local py/js copies into the content-addressed `py_local/`
     // directory the original uses, and repoint the records at them.
     final scriptDirs = await _migrateLocalScriptDirectory(sources, prefs);
+    // Settle the channel count of the live lists kept on disk, so the card
+    // and the home page agree without the user having to re-check the source.
+    final liveCounts = await _refreshLocalLiveCounts(sources, prefs);
     // Live cards from a config used the config file name (tvbox) as their
     // group instead of the package name (小虎斑). Repair stored rows so they
     // join the same group as the VOD source without a re-import.
@@ -496,6 +507,7 @@ class AppStore extends ChangeNotifier {
         scriptsStaged ||
         localSchemes ||
         scriptDirs ||
+        liveCounts ||
         liveGroupsFixed) {
       await prefs.setString(
         _kSources,
@@ -4073,6 +4085,33 @@ static String relocateDataRootPath(
       }
     }
     return removed;
+  }
+
+  /// Recounts the channels of the live lists stored on disk.
+  ///
+  /// Only the lists kept on disk are recounted: a remote list would have to
+  /// be fetched, and a count that needs the network is not worth a startup
+  /// round trip -- the 检测 button settles those.
+  static Future<bool> _refreshLocalLiveCounts(
+    List<SourceInfo> sources,
+    SharedPreferences prefs,
+  ) async {
+    if (prefs.getBool(_kLocalLiveCountsRefreshed) ?? false) return false;
+    var changed = false;
+    for (var index = 0; index < sources.length; index++) {
+      final source = sources[index];
+      if (source.type != 'live') continue;
+      final path = LocalFileScheme.pathOf(source.url.trim());
+      if (path == null) continue;
+      final text = await LocalFileScheme.readText(path);
+      if (text == null) continue;
+      final count = countLiveChannels(text);
+      if (count == source.channelCount) continue;
+      sources[index] = source.copyWith(channelCount: count);
+      changed = true;
+    }
+    await prefs.setBool(_kLocalLiveCountsRefreshed, true);
+    return changed;
   }
 
   /// Deletes the local copies this app's own sources no longer point at.
