@@ -19,6 +19,7 @@ import 'services/jar_cache_migration.dart';
 import 'services/local_script_store.dart'
     show appDataRoot, dataRootPlacementProblem;
 import 'services/github_mirrors.dart';
+import 'services/image_disk_cache.dart' show migrateLegacyImageCache;
 import 'services/mirror_probe.dart';
 import 'services/network_settings.dart';
 import 'services/node_channel.dart';
@@ -85,6 +86,12 @@ Future<void> main() async {
   final engineMoved = migrateLegacyEngineLayout();
   if (engineMoved > 0) {
     debugPrint('LcbTvBox: adopted legacy engine folder');
+  }
+  // 旧版网络海报缓存在数据根 `image_cache/<md5>.img`；对齐原版后数据根只留
+  // `libCachedImageData.json` / `tmdbImages.json` 两份索引，实体放到系统临时
+  // 目录。旧 .img 没有反推 URL 的信息，启动时直接清掉旧目录。
+  if (migrateLegacyImageCache()) {
+    debugPrint('LcbImageCache: removed legacy image_cache folder');
   }
   // Sweep the local copies no source points at any more (a deleted source, or
   // the previous copy of a source that was imported again after its file
@@ -297,6 +304,8 @@ Future<void> main() async {
       nodePath: runtime.node,
       hostScript: runtime.widgetHost,
       tmdbApiKey: store.settings.tmdbApiKey,
+      // 组件自己的键值存储，与原版同名的数据根文件。
+      storagePath: '$dataRoot${sep}widget_storage.json',
     );
     await store.widgets!.applyProxy(
       WidgetProxy.fromJson(store.settings.widgetProxy),
