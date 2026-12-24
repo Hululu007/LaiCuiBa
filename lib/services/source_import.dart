@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../models/models.dart';
 import 'cat_bundle.dart' show parseCatSites;
 import 'jar_address.dart';
+import 'live_catalogue.dart' show countLiveChannels;
 import 'live_split.dart';
 import 'local_file_scheme.dart';
 import 'local_script_store.dart'
@@ -16,6 +17,8 @@ import 'local_script_store.dart'
 // 其余服务历史上都从本文件取 appDataDirectory；转发到唯一定义处，避免改动
 // 十几个 import 点，也保证不会再出现第二套目录定义。
 export 'local_script_store.dart' show appDataDirectory;
+// 直播频道的计数口径只有一套，放在解析器旁边；这里转出去，历史调用点不动。
+export 'live_catalogue.dart' show countLiveChannels;
 import 'site_parser.dart';
 import 'source_package.dart';
 import 'uz_video_split.dart';
@@ -432,25 +435,6 @@ String _catSourceDisplayName(
     return parts[parts.length - 2];
   }
   return fallback.trim().isEmpty ? _configDisplayName(archivePath) : fallback.trim();
-}
-
-/// Counts channels in an M3U / TXT live list.
-///
-/// `#EXTINF` wins when present (each one is a channel); otherwise bare URLs are
-/// counted, which is the shape a plain TXT list uses.
-int countLiveChannels(String text) {
-  var tagged = 0;
-  var urls = 0;
-  for (final line in const LineSplitter().convert(text)) {
-    final trimmed = line.trim();
-    if (trimmed.isEmpty) continue;
-    if (trimmed.startsWith('#')) {
-      if (trimmed.toUpperCase().startsWith('#EXTINF')) tagged++;
-      continue;
-    }
-    if (trimmed.contains('://')) urls++;
-  }
-  return tagged > 0 ? tagged : urls;
 }
 
 Future<void> _importOne(

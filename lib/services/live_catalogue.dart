@@ -146,7 +146,11 @@ List<LiveChannel> parseLiveChannels(String text) {
   // group+name -> index, so two streams for 「央视频道/CCTV1」 land on one card
   // while a same-named channel in a different group stays separate.
   final byKey = <String, int>{};
-  final urlPattern = RegExp(r'https?://[^\s,]+');
+  // `rtmp:` is recognised alongside http(s): the original accepts it and the
+  // player (media_kit/libmpv) can play it. A list mixing rtmp with http used
+  // to lose every rtmp row right here, which is one reason the number on the
+  // source card and the number of cards on the home page disagreed.
+  final urlPattern = RegExp(r'(?:https?://|rtmp:)[^\s,]+');
   final quotedGroup = RegExp(r'group-title="([^"]*)"', caseSensitive: false);
   final bareGroup = RegExp(r'group-title=([^,]+)', caseSensitive: false);
   final quotedLogo = RegExp(r'tvg-logo="([^"]*)"', caseSensitive: false);
@@ -185,7 +189,8 @@ List<LiveChannel> parseLiveChannels(String text) {
     final match = urlPattern.firstMatch(line);
     if (match == null) continue;
     final url = match.group(0)!.replaceAll('"', '').replaceAll("'", '');
-    var name = pendingName;
+    final declared = pendingName;
+    var name = declared;
     if (name == null || name.isEmpty) {
       final prefix = line
           .substring(0, match.start)
@@ -193,7 +198,15 @@ List<LiveChannel> parseLiveChannels(String text) {
           .trim();
       name = prefix.isEmpty ? _hostOf(url) : prefix;
     }
-    final key = '${pendingGroup ?? ''}\u0000$name';
+    // A row without a declared name has no identity of its own -- its name is
+    // only the host it happens to point at. Two such rows on the same host are
+    // two different streams, so they are keyed by their address: folding them
+    // by host would silently merge them and lose a channel from the count.
+    // A row that *does* declare a name keeps the original's identity, which
+    // is group + name.
+    final key = declared != null && declared.isNotEmpty
+        ? '${pendingGroup ?? ''}\u0000$name'
+        : '${pendingGroup ?? ''}\u0000$url';
     final existing = byKey[key];
     if (existing != null) {
       // Same channel, another stream. Keep the first logo if a later row
@@ -223,5 +236,17 @@ List<LiveChannel> parseLiveChannels(String text) {
   }
   return channels;
 }
+
+/// How many channels a live list holds.
+///
+/// This is [parseLiveChannels]'s length on purpose: the number on the source
+/// card and the number of cards on the home page have to be the same number,
+/// and two separate counting rules are exactly how they drifted apart -- the
+/// card counted `#EXTINF` rows while the home page counted parsed channels,
+/// so a 360-row list showed 360 on the card above 309 cards.
+///
+/// The original's rule is the same one: a channel is identified by group +
+/// name, so repeated rows for one channel collapse into its several lines.
+int countLiveChannels(String text) => parseLiveChannels(text).length;
 
 String _hostOf(String url) => Uri.tryParse(url)?.host ?? url;

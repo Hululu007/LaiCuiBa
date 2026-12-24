@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:lai_cui_ba/models/models.dart';
+import 'package:lai_cui_ba/services/config_fetcher.dart';
 import 'package:lai_cui_ba/services/local_file_scheme.dart';
 import 'package:lai_cui_ba/services/local_script_store.dart' show appDataDirectoryOverride;
 import 'package:lai_cui_ba/services/source_import.dart';
@@ -211,6 +212,29 @@ void main() {
     expect(outcome.sources.single.type, 'live');
     expect(outcome.sources.single.channelCount, 2);
     expect(outcome.sources.single.url, startsWith('${LocalFileScheme.live}:'));
+  });
+
+  test('导入时数的频道数和首页读出来数的是同一个', () async {
+    // 两套计数规则曾经各说各话：卡片数 #EXTINF 行（360），首页数解析出的
+    // 频道（309）。两个数字必须是同一个，否则卡片和首页永远对不上。
+    final file = write(
+      '混合列表.m3u',
+      '#EXTM3U\n'
+      '#EXTINF:-1 group-title="央视频道",CCTV1\n'
+      'https://cdn.example/a.m3u8\n'
+      '#EXTINF:-1 group-title="央视频道",CCTV1\n'
+      'https://cdn.example/b.m3u8\n'
+      '#EXTINF:-1 group-title="境外",境外台\n'
+      'rtmp://cdn.example/live/stream\n',
+    );
+
+    final outcome = await importPaths([file.path]);
+    final source = outcome.sources.single;
+
+    final read = await fetchPlainText(source.url);
+    expect(read.error, isNull);
+    expect(source.channelCount, countLiveChannels(read.text!));
+    expect(source.channelCount, 2);
   });
 
   test('a spider file is copied into the data dir and becomes one site',
