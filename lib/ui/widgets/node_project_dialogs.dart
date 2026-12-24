@@ -1,0 +1,935 @@
+import 'dart:async';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+
+import '../../core/store_scope.dart';
+import '../../core/theme.dart';
+import '../../models/node_project.dart';
+import '../../services/node_project_manager.dart';
+import '../../services/node_project_probe.dart';
+import '../../services/system_browser.dart';
+import 'lcb_dialog_shell.dart';
+import 'remote_dialog_scope.dart';
+import 'remote_focusable.dart';
+
+/// 资源页里 Node.js 项目卡片与弹窗的共用宽度，和资源页其它弹窗一致。
+const double _sheetWidth = 558;
+
+Widget _sheet({
+  required String title,
+  required Widget child,
+  EdgeInsetsGeometry? padding,
+  Key? shellKey,
+}) {
+  return LcbDialogShell(
+    title: title,
+    width: _sheetWidth,
+    shellKey: shellKey,
+    bottomPadding: 0,
+    child: Padding(
+      padding:
+          padding ?? const EdgeInsets.fromLTRB(4, LcbDialogShell.titleGap, 4, 18),
+      child: child,
+    ),
+  );
+}
+
+TextStyle _hintStyle() => TextStyle(
+  fontSize: LcbType.label,
+  height: 1.5,
+  color: LcbColors.textTertiary,
+);
+
+// ---------------------------------------------------------------------------
+// 登记 / 编辑表单
+// ---------------------------------------------------------------------------
+
+/// 添加或编辑一个 Node.js 项目。已经是桌面运行时才会显示入口，这里只做
+/// 表单校验与落盘；真正拉起进程由资源页卡片/面板控制。
+Future<void> showNodeProjectDialog(
+  BuildContext context, {
+  NodeProject? project,
+}) {
+  return showRemoteDialog<void>(
+    context: context,
+    barrierColor: const Color(0x78000000),
+    builder: (_) => _NodeProjectForm(project: project),
+  );
+}
+
+class _NodeProjectForm extends StatefulWidget {
+  const _NodeProjectForm({this.project});
+
+  final NodeProject? project;
+
+  @override
+  State<_NodeProjectForm> createState() => _NodeProjectFormState();
+}
+
+class _NodeProjectFormState extends State<_NodeProjectForm> {
+  late final TextEditingController _name;
+  late final TextEditingController _directory;
+  late final TextEditingController _entry;
+  late final TextEditingController _args;
+  late final TextEditingController _address;
+  String? _error;
+  bool _saving = false;
+
+  bool get _editing => widget.project != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final project = widget.project;
+    _name = TextEditingController(text: project?.name ?? '');
+    _directory = TextEditingController(text: project?.directory ?? '');
+    _entry = TextEditingController(text: project?.entry ?? '');
+    _args = TextEditingController(text: project?.args.join(' ') ?? '');
+    _address = TextEditingController(text: project?.address ?? '');
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _directory.dispose();
+    _entry.dispose();
+    _args.dispose();
+    _address.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDirectory() async {
+    final picked = await getDirectoryPath(confirmButtonText: '选择项目目录');
+    if (picked == null || !mounted) return;
+    _directory.text = picked;
+    final probe = await probeNodeProject(picked);
+    if (!mounted) return;
+    setState(() {
+      // 只填空字段：用户已经改过的名称/入口不被探测结果覆盖。
+      if (_name.text.trim().isEmpty) _name.text = probe.name;
+      if (_entry.text.trim().isEmpty) _entry.text = probe.entry;
+      _error = null;
+    });
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final manager = StoreScope.of(context).nodeProjects;
+    if (manager == null) {
+      setState(() => _error = '当前平台不支持本机 Node.js 项目');
+      return;
+    }
+    final directory = _directory.text.trim();
+    final entry = _entry.text.trim();
+    if (directory.isEmpty) {
+      setState(() => _error = '先选择项目目录');
+      return;
+    }
+    if (entry.isEmpty) {
+      setState(() => _error = '填一个入口脚本，例如 index.js');
+      return;
+    }
+    final name = _name.text.trim().isEmpty
+        ? directory.split(RegExp(r'[/\\]')).last
+        : _name.text.trim();
+    final args = [
+      for (final part in _args.text.trim().split(RegExp(r'\s+')))
+        if (part.isNotEmpty) part,
+    ];
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final existing = widget.project;
+    if (existing != null) {
+      await manager.update(
+        existing.copyWith(
+          name: name,
+          directory: directory,
+          entry: entry,
+          args: args,
+          address: _address.text.trim(),
+        ),
+      );
+    } else {
+      await manager.add(
+        NodeProject(
+          id: '',
+          name: name,
+          directory: directory,
+          entry: entry,
+          args: args,
+          address: _address.text.trim(),
+        ),
+      );
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final error = _error;
+    return _sheet(
+      title: _editing ? '编辑 Node.js 项目' : '添加 Node.js 项目',
+      shellKey: const ValueKey('node-project-form'),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _DirectoryField(
+              directory: _directory.text,
+              onPick: _pickDirectory,
+            ),
+            const SizedBox(height: 12),
+            LcbDialogField(
+              controller: _name,
+              hint: '名称（如：IPTV 面板）',
+              icon: CupertinoIcons.tag,
+            ),
+            const SizedBox(height: 12),
+            LcbDialogField(
+              controller: _entry,
+              hint: '入口脚本（相对项目目录，如 index.js）',
+              icon: CupertinoIcons.doc_text,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+            ),
+            const SizedBox(height: 12),
+            LcbDialogField(
+              controller: _args,
+              hint: '启动参数（空格分隔，可不填）',
+              icon: CupertinoIcons.chevron_left_slash_chevron_right,
+            ),
+            const SizedBox(height: 12),
+            LcbDialogField(
+              controller: _address,
+              hint: '输出地址（如 http://127.0.0.1:1905/interface.m3u，可不填）',
+              icon: CupertinoIcons.link,
+            ),
+            if (error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                error,
+                style: TextStyle(fontSize: LcbType.caption, color: LcbColors.sysRed),
+              ),
+            ],
+            const SizedBox(height: 14),
+            LcbDialogButton(
+              label: _editing ? '保存' : '登记项目',
+              onPressed: _saving ? null : _save,
+            ),
+            const SizedBox(height: 10),
+            const LcbDialogNote(
+              text: '运行时用应用自带的 Node.js 直接跑入口脚本；不执行 npm 安装，'
+                  '依赖由项目自己带。启动后在项目面板里看日志。',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 目录选择行：灰底 49 高，右侧一个「选择目录」按钮。选择器是原生的，
+/// 这里不管权限；用户取消时保持原值。
+class _DirectoryField extends StatelessWidget {
+  const _DirectoryField({required this.directory, required this.onPick});
+
+  final String directory;
+  final VoidCallback onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 49,
+      decoration: BoxDecoration(
+        color: LcbColors.searchFill,
+        borderRadius: BorderRadius.circular(LcbRadius.field),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 38,
+            child: Icon(
+              CupertinoIcons.folder,
+              size: 17,
+              color: LcbColors.dialogQuiet,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              directory.isEmpty ? '项目目录（必选）' : directory,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: LcbType.title,
+                color: directory.isEmpty
+                    ? LcbColors.fieldHint
+                    : LcbColors.text,
+              ),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('node-project-pick-dir'),
+            onPressed: onPick,
+            child: Text(
+              '选择目录',
+              style: TextStyle(fontSize: LcbType.body, color: LcbColors.primary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 卡片 ⋯ 菜单
+// ---------------------------------------------------------------------------
+
+enum _NodeAction { start, stop, restart, logs, edit, delete }
+
+Future<void> showNodeProjectMenu(
+  BuildContext context,
+  NodeProject project,
+) async {
+  final manager = StoreScope.of(context).nodeProjects;
+  if (manager == null) return;
+  final active = manager.isActive(project.id);
+  final action = await showRemoteDialog<_NodeAction>(
+    context: context,
+    barrierColor: const Color(0x78000000),
+    builder: (_) => _NodeProjectMenu(project: project, active: active),
+  );
+  if (action == null || !context.mounted) return;
+  switch (action) {
+    case _NodeAction.start:
+      await manager.start(project.id);
+    case _NodeAction.stop:
+      await manager.stop(project.id);
+    case _NodeAction.restart:
+      await manager.restart(project.id);
+    case _NodeAction.logs:
+      if (context.mounted) await showNodeProjectPanel(context, project.id);
+    case _NodeAction.edit:
+      final current = manager.byId(project.id);
+      if (current != null && context.mounted) {
+        await showNodeProjectDialog(context, project: current);
+      }
+    case _NodeAction.delete:
+      if (!context.mounted) return;
+      final ok = await showDeleteNodeProjectsConfirm(context, 1);
+      if (ok != true) return;
+      await manager.remove(project.id);
+  }
+}
+
+class _NodeProjectMenu extends StatelessWidget {
+  const _NodeProjectMenu({required this.project, required this.active});
+
+  final NodeProject project;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return _sheet(
+      title: project.name,
+      padding: const EdgeInsets.fromLTRB(6, LcbDialogShell.titleGap, 0, 18),
+      child: Container(
+        decoration: BoxDecoration(
+          color: LcbColors.card,
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _NodeMenuRow(
+              label: active ? '停止' : '启动',
+              onTap: () => Navigator.of(context).pop(
+                active ? _NodeAction.stop : _NodeAction.start,
+              ),
+            ),
+            if (active)
+              _NodeMenuRow(
+                label: '重新启动',
+                onTap: () => Navigator.of(context).pop(_NodeAction.restart),
+              ),
+            _NodeMenuRow(
+              label: '查看日志',
+              onTap: () => Navigator.of(context).pop(_NodeAction.logs),
+            ),
+            _NodeMenuRow(
+              label: '编辑',
+              onTap: () => Navigator.of(context).pop(_NodeAction.edit),
+            ),
+            _NodeMenuRow(
+              label: '删除',
+              danger: true,
+              showDivider: false,
+              onTap: () => Navigator.of(context).pop(_NodeAction.delete),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 与资源卡片 ⋯ 菜单同一套行样式：50 高、左 16、分隔线内缩进。
+class _NodeMenuRow extends StatefulWidget {
+  const _NodeMenuRow({
+    required this.label,
+    required this.onTap,
+    this.danger = false,
+    this.showDivider = true,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final bool danger;
+  final bool showDivider;
+
+  @override
+  State<_NodeMenuRow> createState() => _NodeMenuRowState();
+}
+
+class _NodeMenuRowState extends State<_NodeMenuRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: RemoteGestureDetector(
+            onTap: widget.onTap,
+            behavior: HitTestBehavior.opaque,
+            child: Container(
+              color: _hovered ? LcbColors.searchFill : Colors.transparent,
+              padding: const EdgeInsets.only(left: 16),
+              child: SizedBox(
+                height: 50,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    widget.label,
+                    style: TextStyle(
+                      fontSize: LcbType.subtitle,
+                      fontWeight: FontWeight.w600,
+                      color: widget.danger ? LcbColors.sysRed : LcbColors.text,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (widget.showDivider)
+          const Divider(height: 1, thickness: 0.5, color: Color(0xFFEDEDF0)),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 运行面板（状态 + 启停 + 日志）
+// ---------------------------------------------------------------------------
+
+Future<void> showNodeProjectPanel(BuildContext context, String id) {
+  return showRemoteDialog<void>(
+    context: context,
+    barrierColor: const Color(0x78000000),
+    builder: (_) => _NodeProjectPanel(projectId: id),
+  );
+}
+
+class _NodeProjectPanel extends StatelessWidget {
+  const _NodeProjectPanel({required this.projectId});
+
+  final String projectId;
+
+  @override
+  Widget build(BuildContext context) {
+    final manager = StoreScope.of(context).nodeProjects;
+    if (manager == null) {
+      return _sheet(
+        title: 'Node.js 项目',
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Center(
+            child: Text('当前平台不支持本机 Node.js 项目', style: _hintStyle()),
+          ),
+        ),
+      );
+    }
+    return ListenableBuilder(
+      listenable: manager,
+      builder: (context, _) {
+        final project = manager.byId(projectId);
+        if (project == null) {
+          return _sheet(
+            title: 'Node.js 项目',
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Center(child: Text('项目已被删除', style: _hintStyle())),
+            ),
+          );
+        }
+        final phase = manager.phaseOf(project.id);
+        final active = manager.isActive(project.id);
+        final logs = manager.logsOf(project.id);
+        return _sheet(
+          title: project.name,
+          shellKey: const ValueKey('node-project-panel'),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _StatusLine(
+                  project: project,
+                  manager: manager,
+                  phase: phase,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '入口：${project.entry} · 目录：${project.directory}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: _hintStyle(),
+                ),
+                if (project.address.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  _AddressLine(address: project.address),
+                ],
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: LcbDialogButton(
+                        label: active ? '停止' : '启动',
+                        onPressed: () async {
+                          if (active) {
+                            await manager.stop(project.id);
+                          } else {
+                            await manager.start(project.id);
+                          }
+                        },
+                      ),
+                    ),
+                    if (active) ...[
+                      const SizedBox(width: 10),
+                      SizedBox(
+                        width: 112,
+                        child: LcbDialogButton(
+                          label: '重启',
+                          fill: LcbColors.searchFill,
+                          foreground: LcbColors.text,
+                          onPressed: () => manager.restart(project.id),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Text(
+                      '日志',
+                      style: TextStyle(
+                        fontSize: LcbType.bodyLarge,
+                        fontWeight: FontWeight.w600,
+                        color: LcbColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '最近 ${NodeProjectManager.maxLogLines} 行',
+                      style: TextStyle(
+                        fontSize: LcbType.label,
+                        color: LcbColors.textTertiary,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: logs.isEmpty
+                          ? null
+                          : () => manager.clearLogs(project.id),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        '清空',
+                        style: TextStyle(
+                          fontSize: LcbType.body,
+                          color: logs.isEmpty
+                              ? LcbColors.textTertiary
+                              : LcbColors.primary,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => showNodeProjectDialog(
+                        context,
+                        project: project,
+                      ),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        '编辑',
+                        style: TextStyle(
+                          fontSize: LcbType.body,
+                          color: LcbColors.primary,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        final ok = await showDeleteNodeProjectsConfirm(
+                          context,
+                          1,
+                        );
+                        if (ok != true || !context.mounted) return;
+                        await manager.remove(project.id);
+                        if (context.mounted) Navigator.of(context).pop();
+                      },
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        '删除',
+                        style: TextStyle(
+                          fontSize: LcbType.body,
+                          color: LcbColors.sysRed,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                _NodeLogView(lines: logs),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _StatusLine extends StatelessWidget {
+  const _StatusLine({
+    required this.project,
+    required this.manager,
+    required this.phase,
+  });
+
+  final NodeProject project;
+  final NodeProjectManager manager;
+  final NodeProjectPhase phase;
+
+  String get _text {
+    switch (phase) {
+      case NodeProjectPhase.starting:
+        return '启动中…';
+      case NodeProjectPhase.running:
+        final pid = manager.pidOf(project.id);
+        return pid == null ? '运行中' : '运行中 · PID $pid';
+      case NodeProjectPhase.exited:
+        return '已结束（退出码 0）';
+      case NodeProjectPhase.failed:
+        return manager.errorOf(project.id) ?? '启动失败';
+      case NodeProjectPhase.stopped:
+        return '已停止';
+    }
+  }
+
+  Color get _color {
+    switch (phase) {
+      case NodeProjectPhase.running:
+      case NodeProjectPhase.starting:
+        return LcbColors.sysGreen;
+      case NodeProjectPhase.failed:
+        return LcbColors.sysRed;
+      case NodeProjectPhase.exited:
+      case NodeProjectPhase.stopped:
+        return LcbColors.textSecondary;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(CupertinoIcons.circle_fill, size: 8, color: _color),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            _text,
+            style: TextStyle(
+              fontSize: LcbType.bodyLarge,
+              fontWeight: FontWeight.w600,
+              color: _color,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AddressLine extends StatelessWidget {
+  const _AddressLine({required this.address});
+
+  final String address;
+
+  Future<void> _open(BuildContext context) async {
+    final uri = Uri.tryParse(address.trim());
+    if (uri == null || !uri.hasScheme) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('输出地址不是有效的网址')),
+      );
+      return;
+    }
+    await openInSystemBrowser(uri);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(CupertinoIcons.link, size: 14, color: LcbColors.primary),
+        const SizedBox(width: 6),
+        Expanded(
+          child: RemoteGestureDetector(
+            onTap: () => _open(context),
+            debugLabel: 'node-address',
+            child: Text(
+              address,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: LcbType.body,
+                color: LcbColors.primary,
+                decoration: TextDecoration.underline,
+                decorationColor: LcbColors.primary,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 面板里的日志区：等宽小字、灰底圆角、自动滚到底，翻看旧行时暂停跟随。
+class _NodeLogView extends StatefulWidget {
+  const _NodeLogView({required this.lines});
+
+  final List<String> lines;
+
+  @override
+  State<_NodeLogView> createState() => _NodeLogViewState();
+}
+
+class _NodeLogViewState extends State<_NodeLogView> {
+  final ScrollController _scroll = ScrollController();
+  bool _follow = true;
+
+  @override
+  void didUpdateWidget(covariant _NodeLogView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.lines.length != oldWidget.lines.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToEnd());
+    }
+  }
+
+  void _jumpToEnd() {
+    if (!mounted || !_follow || !_scroll.hasClients) return;
+    _scroll.jumpTo(_scroll.position.maxScrollExtent);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = widget.lines;
+    return Container(
+      key: const ValueKey('node-log-view'),
+      height: 240,
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: LcbColors.searchFill,
+        borderRadius: BorderRadius.circular(LcbRadius.control),
+      ),
+      child: lines.isEmpty
+          ? Center(
+              child: Text('启动后输出会显示在这里', style: _hintStyle()),
+            )
+          : NotificationListener<ScrollNotification>(
+              onNotification: (notification) {
+                if (notification is ScrollUpdateNotification ||
+                    notification is ScrollEndNotification) {
+                  // 用户自己往上翻旧日志时不再强行拉回底部。
+                  _follow = notification.metrics.extentAfter < 24;
+                }
+                return false;
+              },
+              child: SingleChildScrollView(
+                controller: _scroll,
+                child: SelectableText(
+                  lines.join('\n'),
+                  style: TextStyle(
+                    fontSize: LcbType.label,
+                    height: 1.5,
+                    fontFamily: 'monospace',
+                    fontFamilyFallback: const ['Consolas', 'Courier New'],
+                    color: LcbColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 删除确认
+// ---------------------------------------------------------------------------
+
+/// 删除 Node.js 项目前的确认。多选混着普通资源一起删时把总数一起说清楚，
+/// 并明确「项目目录里的文件不会被删」。
+Future<bool?> showDeleteNodeProjectsConfirm(
+  BuildContext context,
+  int projectCount, {
+  int sourceCount = 0,
+}) {
+  final total = projectCount + sourceCount;
+  final title = sourceCount > 0
+      ? '删除选中的 $total 个资源？'
+      : '删除选中的 $projectCount 个 Node.js 项目？';
+  return showRemoteDialog<bool>(
+    context: context,
+    barrierColor: const Color(0x78000000),
+    builder: (_) => _NodeDeleteConfirm(
+      title: title,
+      message: '正在运行的项目会先停止进程；项目目录里的文件不会被删除。',
+    ),
+  );
+}
+
+class _NodeDeleteConfirm extends StatelessWidget {
+  const _NodeDeleteConfirm({required this.title, required this.message});
+
+  final String title;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return _sheet(
+      title: title,
+      shellKey: const ValueKey('node-delete-confirm'),
+      padding: const EdgeInsets.fromLTRB(2, LcbDialogShell.titleGap, 0, 18),
+      child: SizedBox(
+        height: 95,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              message,
+              style: TextStyle(
+                fontSize: LcbType.bodyLarge,
+                height: 1.5,
+                color: LcbColors.settingsQuiet,
+              ),
+            ),
+            const Spacer(),
+            Row(
+              children: [
+                Expanded(
+                  child: _ConfirmButton(
+                    label: '取消',
+                    fill: LcbColors.cancelFill,
+                    foreground: LcbColors.text,
+                    onTap: () => Navigator.of(context).pop(false),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _ConfirmButton(
+                    label: '删除',
+                    fill: LcbColors.sysRed,
+                    foreground: Colors.white,
+                    onTap: () => Navigator.of(context).pop(true),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ConfirmButton extends StatelessWidget {
+  const _ConfirmButton({
+    required this.label,
+    required this.fill,
+    required this.foreground,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color fill;
+  final Color foreground;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return RemoteGestureDetector(
+      debugLabel: label,
+      onTap: onTap,
+      child: Container(
+        height: 50,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(LcbRadius.control),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: LcbType.title,
+            fontWeight: FontWeight.w600,
+            color: foreground,
+          ),
+        ),
+      ),
+    );
+  }
+}

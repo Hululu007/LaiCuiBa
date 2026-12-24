@@ -40,6 +40,7 @@ import 'site_probe.dart';
 import 'detail_cache.dart';
 import 'home_feed_cache.dart';
 import 'media_mount.dart';
+import 'node_project_manager.dart';
 import 'picture.dart';
 import 'play_target.dart';
 import 'short_drama_follow.dart';
@@ -149,6 +150,10 @@ class AppStore extends ChangeNotifier {
   /// CapyPlayer / Forward 组件宿主。跟 spider/scripts 一样懒装配，缺 node.exe
   /// 时为 null，组件数据源会明说运行环境没起来。
   WidgetRuntimeApi? widgets;
+
+  /// 本机 Node.js 项目（如 IPTV 面板）的托管。桌面由入口点装配，Android
+  /// 首版不装配；为 null 时资源页不显示项目区与「添加 Node.js 项目」入口。
+  NodeProjectManager? nodeProjects;
 
   /// Test seam: when set, [searchRealStream] answers from here instead of the
   /// cat host. The search page is worth exercising without node.exe, and a stub

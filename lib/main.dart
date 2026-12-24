@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +24,7 @@ import 'services/image_disk_cache.dart' show migrateLegacyImageCache;
 import 'services/mirror_probe.dart';
 import 'services/network_settings.dart';
 import 'services/node_channel.dart';
+import 'services/node_project_manager.dart';
 import 'services/player/playback_log_store.dart';
 import 'services/script_runtime.dart';
 import 'services/runtime_paths.dart';
@@ -312,6 +314,17 @@ Future<void> main() async {
     );
   }
 
+  // 本机 Node.js 项目（IPTV 面板、导出 M3U 的本地服务）：桌面用自带
+  // node.exe 直接托管登记过的项目，不跑 npm 安装，入口与依赖由项目自带。
+  // Android 首版不装配，资源页不出现入口与卡片；后续由原生 runner 接入。
+  if (!Platform.isAndroid) {
+    store.nodeProjects = NodeProjectManager(
+      dataRoot: dataRoot,
+      nodePath: runtime?.node ?? '',
+    );
+    unawaited(store.nodeProjects!.load());
+  }
+
   const options = WindowOptions(
     size: Size(1360, 860),
     minimumSize: Size(1040, 640),
@@ -416,6 +429,14 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     widget.store.removeListener(_onStoreChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// 关闭窗口/退出应用前先停掉本机 Node.js 项目：子进程不会自动跟着父进程
+  /// 退出，留着会占住端口和项目目录。
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    await widget.store.nodeProjects?.shutdown();
+    return AppExitResponse.exit;
   }
 
   /// 「跟随系统」模式必须响应系统深浅色变化，否则切换系统主题后界面不更新。

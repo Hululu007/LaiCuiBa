@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
@@ -15,6 +16,7 @@ import '../../services/source_import.dart';
 import '../../services/zip_package.dart'
     show scanZipConfigs, zipPackageName;
 import 'lcb_dialog_shell.dart';
+import 'node_project_dialogs.dart';
 import 'source_dialogs.dart';
 import 'zip_import_dialog.dart'
     show showZipImportDialog;
@@ -30,6 +32,7 @@ enum AddSourceAction {
   webdav,
   tvboxUrl,
   liveUrl,
+  nodeProject,
   pasteText,
   importFiles,
   importLive,
@@ -105,6 +108,8 @@ void _run(BuildContext context, AddSourceAction action) {
       );
     case AddSourceAction.importFiles:
       unawaited(_importFiles(context));
+    case AddSourceAction.nodeProject:
+      unawaited(showNodeProjectDialog(context));
     case AddSourceAction.importLive:
       unawaited(_importLiveFiles(context));
     case AddSourceAction.importFolder:
@@ -801,6 +806,16 @@ class _AddSourceMenu extends StatelessWidget {
                           subtitle: '配置里的一个或几个站点（{"key":"...","api":"..."}，含 .js 源），或整份配置 JSON',
                           action: AddSourceAction.pasteText,
                         ),
+                        // 首版只有桌面自带 node.exe 托管本机项目；Android 由
+                        // 原生 runner 接入后再出现这个入口。
+                        if (!Platform.isAndroid)
+                          _MenuRow(
+                            icon: CupertinoIcons.chevron_left_slash_chevron_right,
+                            color: LcbColors.sysGreen,
+                            title: 'Node.js 项目',
+                            subtitle: '本机运行 Node.js 项目（如 IPTV 面板），登记后可启停、看日志',
+                            action: AddSourceAction.nodeProject,
+                          ),
                       ],
                     ),
                     const SizedBox(height: 16),

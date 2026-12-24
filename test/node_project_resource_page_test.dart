@@ -1,0 +1,227 @@
+import 'dart:io';
+
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:lai_cui_ba/main.dart';
+import 'package:lai_cui_ba/models/node_project.dart';
+import 'package:lai_cui_ba/services/node_project_manager.dart';
+import 'package:lai_cui_ba/services/runtime_paths.dart';
+import 'package:lai_cui_ba/services/store.dart';
+
+/// 资源页里 Node.js 项目的卡片、分组、搜索与多选删除。
+void main() {
+  late Directory root;
+  late Directory projectDir;
+  late NodeProjectManager manager;
+
+  setUpAll(() => AppStore.seedSampleSource = true);
+  tearDownAll(() => AppStore.seedSampleSource = false);
+
+  setUp(() {
+    root = Directory.systemTemp.createTempSync('lcb-node-page-');
+    projectDir = Directory(p.join(root.path, 'panel'))
+      ..createSync(recursive: true);
+    File(p.join(projectDir.path, 'index.js')).writeAsStringSync(
+      "console.log('up');\nsetInterval(() => {}, 1000);\n",
+    );
+    manager = NodeProjectManager(dataRoot: root.path, nodePath: '');
+  });
+
+  tearDown(() async {
+    await manager.shutdown();
+    manager.dispose();
+    try {
+      root.deleteSync(recursive: true);
+    } on Object {
+      // 临时目录清理是尽力而为。
+    }
+  });
+
+  Future<AppStore> pumpResources(
+    WidgetTester tester, {
+    bool clearSources = false,
+  }) async {
+    tester.view.physicalSize = const Size(1920, 1040);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    if (clearSources) {
+      await store.removeSources([
+        for (final source in store.sources) source.id,
+      ]);
+    }
+    store.nodeProjects = manager;
+    await manager.load();
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.tap(find.text('资源').last);
+    await tester.pumpAndSettle();
+    return store;
+  }
+
+  Future<String> register(
+    String name, {
+    String address = '',
+    String dirName = 'panel',
+  }) {
+    // 每个项目用独立目录：同目录同入口再次登记是「更新已有条目」。
+    final dir = Directory(p.join(root.path, dirName))
+      ..createSync(recursive: true);
+    final entry = File(p.join(dir.path, 'index.js'));
+    if (!entry.existsSync()) {
+      entry.writeAsStringSync(
+        "console.log('up');\nsetInterval(() => {}, 1000);\n",
+      );
+    }
+    return manager.add(
+      NodeProject(
+        id: '',
+        name: name,
+        directory: dir.path,
+        entry: 'index.js',
+        address: address,
+      ),
+    );
+  }
+
+  testWidgets('分组视图里 Node.js 卡片带状态行与输出地址', (tester) async {
+    final id = await register(
+      'IPTV 面板',
+      address: 'http://127.0.0.1:1905/interface.m3u',
+    );
+    await pumpResources(tester);
+    expect(find.text('还没有资源'), findsNothing);
+
+    // Node.js 组排在源分组之后，按「默认打开第一个分组」先折叠。
+    final header = find.byKey(const ValueKey('resource-group-node'));
+    expect(header, findsOneWidget);
+    expect(find.byKey(ValueKey('node-card-$id')), findsNothing);
+    await tester.tap(header);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(ValueKey('node-card-$id')), findsOneWidget);
+    expect(find.text('IPTV 面板'), findsOneWidget);
+    expect(find.text('已停止'), findsOneWidget);
+    expect(find.text('http://127.0.0.1:1905/interface.m3u'), findsOneWidget);
+  });
+
+  testWidgets('只有 Node 项目没有源时资源页展示项目而不是空态', (tester) async {
+    final id = await register('IPTV 面板');
+    final store = await pumpResources(tester, clearSources: true);
+    expect(store.sources, isEmpty);
+    expect(find.text('还没有资源'), findsNothing);
+    // 页面上唯一的一组是第一组，默认展开。
+    expect(find.byKey(const ValueKey('resource-group-node')), findsOneWidget);
+    expect(find.byKey(ValueKey('node-card-$id')), findsOneWidget);
+  });
+
+  testWidgets('平铺 + 搜索按名称/地址过滤 Node 项目（卡片在列表尾部）', (tester) async {
+    final iptv = await register(
+      'IPTV 面板',
+      address: 'http://127.0.0.1:1905/interface.m3u',
+      dirName: 'panel-a',
+    );
+    final tool = await register('字幕工具', dirName: 'panel-b');
+    await pumpResources(tester);
+
+    // 三条滑块横线切平铺：Node 项目固定在源卡片之后、不参与拖拽排序。
+    await tester.tap(find.byIcon(CupertinoIcons.slider_horizontal_3).first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('node-card-$iptv')), findsOneWidget);
+    expect(find.byKey(ValueKey('node-card-$tool')), findsOneWidget);
+
+    await tester.tap(find.byIcon(CupertinoIcons.search).first);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('resource-search-field')),
+      'IPTV',
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('node-card-$iptv')), findsOneWidget);
+    expect(find.byKey(ValueKey('node-card-$tool')), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('resource-search-field')),
+      '不存在的项目',
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('node-card-$iptv')), findsNothing);
+    expect(find.textContaining('没有名字、地址或站点含'), findsOneWidget);
+  });
+
+  testWidgets('多选删除 Node 项目走单独确认并移除记录', (tester) async {
+    final id = await register('IPTV 面板');
+    await pumpResources(tester);
+    await tester.tap(find.byKey(const ValueKey('resource-group-node')));
+    await tester.pumpAndSettle();
+
+    // 对勾圆圈进入多选，点卡片勾选。
+    await tester.tap(find.byIcon(CupertinoIcons.checkmark_circle).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('node-card-$id')));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1 个'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('resource-select-footer')),
+        matching: find.text('删除'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Node 项目有自己的确认弹窗与文案（不会说「0 个资源」）。
+    final confirm = find.byKey(const ValueKey('node-delete-confirm'));
+    expect(confirm, findsOneWidget);
+    expect(find.text('删除选中的 1 个 Node.js 项目？'), findsOneWidget);
+    expect(find.textContaining('项目目录里的文件不会被删除'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(of: confirm, matching: find.text('删除')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(manager.projects, isEmpty);
+    expect(find.byKey(ValueKey('node-card-$id')), findsNothing);
+  });
+
+  testWidgets(
+    '运行中的 Node 项目状态行随管理器刷新为「运行中」和 PID',
+    (tester) async {
+      final runtime = RuntimePaths.resolve();
+      if (runtime == null || !File(runtime.node).existsSync()) return;
+      // 换成一个带真实 node 的管理器；tearDown 跟着清理它的进程。
+      manager.dispose();
+      manager = NodeProjectManager(
+        dataRoot: root.path,
+        nodePath: runtime.node,
+      );
+      final live = manager;
+      final id = await register('IPTV 面板');
+      await pumpResources(tester);
+      await tester.tap(find.byKey(const ValueKey('resource-group-node')));
+      await tester.pumpAndSettle();
+
+      // 真进程启停是异步 IO，widget 测试里要放进 runAsync 才会推进。
+      await tester.runAsync(() async {
+        await live.start(id);
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      });
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(find.textContaining('运行中 · PID'), findsOneWidget);
+
+      await tester.runAsync(() async {
+        await live.stop(id);
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      });
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(find.text('已停止'), findsOneWidget);
+    },
+  );
+}
