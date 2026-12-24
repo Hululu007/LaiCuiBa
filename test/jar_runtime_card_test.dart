@@ -23,7 +23,7 @@ void main() {
     // directory has to move -- otherwise the test would look at the user's
     // real cache and pass or fail for the wrong reason.
     appDataDirectoryOverride = temp;
-    cache = Directory(p.join(temp.path, 'tvbox', 'jars'))
+    cache = Directory(p.join(temp.path, 'jars'))
       ..createSync(recursive: true);
   });
 

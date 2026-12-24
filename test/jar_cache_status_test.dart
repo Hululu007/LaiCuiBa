@@ -86,7 +86,8 @@ void main() {
 
     test('md5 是远程校验文档时按 URL 哈希找同源文件', () {
       const url = 'https://cdn.example/spider.jar';
-      write(jarCacheFileName(jarCacheUrlHash(url), 'b' * 32));
+      // 校验文档要联网才知道 digest，离线只能按地址派生的文件名判断。
+      write(jarCacheFileName(jarCacheUrlHash(url), null));
 
       final info = jarRuntimeInfoWith(
         '$url;md5;https://cdn.example/spider.md5',
@@ -94,6 +95,22 @@ void main() {
       );
 
       expect(info.state, JarRuntimeState.cached);
+      expect(info.cacheFile, 'url_${jarCacheUrlHash(url)}.jar');
+    });
+
+    test('两个地址声明同一个 md5 时共用一份缓存', () {
+      const first = 'https://a.example/spider.jar';
+      const second = 'https://b.example/mirror/spider.jar';
+      const digest = 'cccccccccccccccccccccccccccccccc';
+      write(jarCacheFileName(jarCacheUrlHash(first), digest));
+
+      final info = jarRuntimeInfoWith(
+        '$second;md5;$digest',
+        JarCacheIndex.read(cacheDir: cache),
+      );
+
+      expect(info.state, JarRuntimeState.cached);
+      expect(info.cacheFile, '$digest.jar');
     });
 
     test('别的地址的缓存不算命中', () {
@@ -119,13 +136,16 @@ void main() {
     test('缓存文件名与 JarStager 的命名规则一致', () {
       // JarStager._cacheName 现在直接委托给 jarCacheFileName，两边不可能
       // 再漂移；这里锁住规则本身，免得将来有人只改一边。
+      //
+      // 直接声明了 md5 的按内容寻址命名，与原版一致；没声明的只能由地址
+      // 派生，否则离线时卡片和运行时都算不出这个名字。
       expect(
         jarCacheFileName('abc', null),
-        'remote_abc.jar',
+        'url_abc.jar',
       );
       expect(
         jarCacheFileName('abc', 'd' * 32),
-        'remote_abc_dddddddddddddddddddddddddddddddd.jar',
+        '${'d' * 32}.jar',
       );
     });
 

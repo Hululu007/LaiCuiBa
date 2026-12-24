@@ -531,14 +531,16 @@ void main() {
 
       expect(hits, 2);
       expect(adb.fs[guest]!.size, payload.length);
-      // Only the current version stays in the cache directory.
+      // The new version lands under its own content address. The old file is
+      // left alone: another address may pin that same digest.
       final jars = cache
           .listSync()
           .whereType<File>()
           .where((f) => f.path.endsWith('.jar'))
+          .map((f) => p.basename(f.path))
           .toList();
-      expect(jars, hasLength(1));
-      expect(p.basename(jars.single.path), contains(newHash));
+      expect(jars, contains('$newHash.jar'));
+      expect(jars, contains('$oldHash.jar'));
     });
 
     test('a declared md5 that does not match is refused', () async {
@@ -600,12 +602,11 @@ void main() {
       expect(md5.convert(await cached.readAsBytes()).toString(), hash);
     });
 
-    test('a checksum URL resolves to the same content-addressed cache',
-        () async {
+    test('a checksum URL caches under the address-derived name', () async {
       final adb = _FakeAdb();
       final cache = Directory(p.join(temp.path, 'cache'));
       final base = 'http://127.0.0.1:${server.port}/spider.jar';
-      final hash = md5.convert(payload).toString();
+      final urlHash = md5.convert(utf8.encode(base)).toString();
 
       final guest = await stagerFor(adb, cache: cache).stage(
         '$base;md5;http://127.0.0.1:${server.port}/spider.md5',
@@ -618,7 +619,7 @@ void main() {
           .where((f) => f.path.endsWith('.jar'))
           .toList();
       expect(jars, hasLength(1));
-      expect(p.basename(jars.single.path), contains(hash));
+      expect(p.basename(jars.single.path), 'url_$urlHash.jar');
     });
 
     test('a malformed declared md5 is refused before any download', () async {
@@ -643,7 +644,7 @@ void main() {
       final adb = _FakeAdb();
       final cache = Directory(p.join(temp.path, 'cache'));
       final base = 'http://127.0.0.1:${server.port}/spider.jar';
-      final hash = md5.convert(payload).toString();
+      final urlHash = md5.convert(utf8.encode(base)).toString();
 
       final guest = await stagerFor(adb, cache: cache).stage(
         '$base;md5;http://127.0.0.1:${server.port}/spider.md5sum',
@@ -654,7 +655,7 @@ void main() {
           .listSync()
           .whereType<File>()
           .singleWhere((f) => f.path.endsWith('.jar'));
-      expect(p.basename(cached.path), contains(hash));
+      expect(p.basename(cached.path), 'url_$urlHash.jar');
     });
 
     test('a future-dated cached copy is re-downloaded instead of trusted',
@@ -676,34 +677,33 @@ void main() {
       expect(hits, 2, reason: '未来 mtime 与 Android 一样按过期处理');
     });
 
-    test('a fresh download removes old cache files and abandoned .part files',
+    test('a fresh download replaces a leftover .part and leaves other caches alone',
         () async {
       final adb = _FakeAdb();
       final cache = Directory(p.join(temp.path, 'cache'));
       await cache.create(recursive: true);
       final url = 'http://127.0.0.1:${server.port}/spider.jar';
       final urlHash = md5.convert(utf8.encode(url)).toString();
-      final legacy = File(p.join(cache.path, 'remote_$urlHash.jar'));
-      final abandonedPart = File(
-        p.join(
-          cache.path,
-          'remote_${urlHash}_00000000000000000000000000000000.jar.part',
-        ),
+      // A download interrupted mid-way leaves its temp file behind.
+      final stalePart = File(p.join(cache.path, 'url_$urlHash.jar.part'));
+      await stalePart.writeAsBytes(const [1, 2, 3]);
+      // Another source's content-addressed cache must survive untouched.
+      final other = File(
+        p.join(cache.path, '${md5.convert(utf8.encode('other')).toString()}.jar'),
       );
-      await legacy.writeAsBytes(const [1, 2, 3]);
-      await abandonedPart.writeAsBytes(const [4, 5, 6]);
+      await other.writeAsBytes(const [9, 9, 9]);
 
-      final hash = md5.convert(payload).toString();
-      await stagerFor(adb, cache: cache).stage('$url;md5;$hash');
+      await stagerFor(adb, cache: cache).stage(url);
 
-      expect(legacy.existsSync(), isFalse);
-      expect(abandonedPart.existsSync(), isFalse);
+      expect(stalePart.existsSync(), isFalse);
+      expect(other.existsSync(), isTrue);
       final jars = cache
           .listSync()
           .whereType<File>()
           .where((f) => f.path.endsWith('.jar'))
+          .map((f) => p.basename(f.path))
           .toList();
-      expect(jars, hasLength(1));
+      expect(jars, containsAll(['url_$urlHash.jar', p.basename(other.path)]));
     });
 
     test('a stalled download times out and cleans up its .part file',

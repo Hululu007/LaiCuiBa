@@ -15,6 +15,7 @@ import 'services/config_fetcher.dart';
 import 'services/custom_fonts.dart';
 import 'services/data_locale.dart';
 import 'services/jar_address.dart';
+import 'services/jar_cache_migration.dart';
 import 'services/local_script_store.dart'
     show appDataRoot, dataRootPlacementProblem;
 import 'services/github_mirrors.dart';
@@ -160,6 +161,20 @@ Future<void> main() async {
       final moved = CatBundle.migrateLegacyDirs(catRoot, catAddresses);
       if (moved > 0) {
         debugPrint('LcbCat: adopted $moved legacy bundle folders');
+      }
+    }),
+  );
+
+  // Cached jars used to live under `tvbox/jars/` with an address-derived name.
+  // Adopt them into the original's `jars/` layout (content-addressed when the
+  // config pins a digest) by renaming only, so nothing is downloaded again.
+  // Same reasoning as above: this belongs to the app entry point, not to
+  // AppStore.load().
+  unawaited(
+    Future(() {
+      final moved = migrateLegacyJarCaches();
+      if (moved > 0) {
+        debugPrint('LcbJar: adopted $moved cached jars');
       }
     }),
   );

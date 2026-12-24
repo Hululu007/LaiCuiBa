@@ -298,6 +298,12 @@ class JarStager {
   ///   falls back to a 24-hour TTL: re-fetching a multi-megabyte jar on every
   ///   source load would make switching sites feel broken, while keeping it
   ///   forever would pin a spider the author has since updated.
+  ///
+  /// Older cached versions are not pruned after a fresh download: a
+  /// content-addressed `<md5>.jar` is shared by every address that pins that
+  /// digest, and its name no longer says which URL it came from. A leftover
+  /// `.part` from an interrupted download is truncated and renamed by the
+  /// next download of the same name.
   Future<File> _download(JarAddress jar) async {
     final url = jar.location;
     // A declared digest may point at a checksum document instead of spelling
@@ -311,7 +317,10 @@ class JarStager {
     final dir = _cacheDir ?? jarCacheDirectory();
     await dir.create(recursive: true);
     final urlHash = md5.convert(utf8.encode(url)).toString();
-    final name = _cacheName(urlHash, wantMd5);
+    // Only a digest written in the config itself takes part in the name: a
+    // checksum document needs the network before its digest is known, and the
+    // card has to be able to name the same file offline.
+    final name = _cacheName(urlHash, jar.md5);
     final file = File(p.join(dir.path, name));
 
     if (await file.exists()) {
@@ -366,7 +375,6 @@ class JarStager {
       // Rename, not copy: a half-written `.part` must never be mistaken for a
       // cached jar by the next call.
       await temp.rename(file.path);
-      await _pruneOldCaches(dir, urlHash, name);
       return file;
     } on JarStagerException {
       rethrow;
@@ -431,49 +439,18 @@ class JarStager {
     }
   }
 
-  /// Cache file name for a remote jar. A declared md5 (directly or resolved
-  /// from a checksum URL) is part of the name, so a changed digest is a
-  /// different file even when the URL is unchanged; a hit is then verified
-  /// against the bytes by [_download].
-  static String _cacheName(String urlHash, String? wantMd5) =>
-      jarCacheFileName(urlHash, wantMd5);
+  /// Cache file name for a remote jar, shared with the status index so the
+  /// card and the runtime can never disagree. [declaredMd5] is the digest
+  /// written in the config itself (not one resolved from a checksum document):
+  /// only that one names the file by content, as `<md5>.jar`. Everything else
+  /// is named from the address: `url_<urlHash>.jar`.
+  static String _cacheName(String urlHash, String? declaredMd5) =>
+      jarCacheFileName(urlHash, declaredMd5);
 
   /// Hex md5 of [file]'s current bytes, streamed so a large jar is not read
   /// into memory in one piece.
   Future<String> _md5Of(File file) async =>
       (await md5.bind(file.openRead()).first).toString();
-
-  /// Best-effort removal of older cached versions (and abandoned `.part`
-  /// files) of the same URL after a fresh download. Failures are ignored: an
-  /// old cache file only costs disk.
-  Future<void> _pruneOldCaches(
-    Directory dir,
-    String urlHash,
-    String keepName,
-  ) async {
-    final prefix = 'remote_$urlHash';
-    try {
-      await for (final entity in dir.list()) {
-        if (entity is! File) continue;
-        final name = p.basename(entity.path);
-        if (name == keepName) continue;
-        final isJar = name.endsWith('.jar');
-        final isPart = name.endsWith('.jar.part');
-        if (!isJar && !isPart) continue;
-        if (!name.startsWith(prefix) || name.length <= prefix.length) continue;
-        final next = name[prefix.length];
-        if (next != '_' && next != '.') continue;
-        if (_writingParts.contains(entity.path)) continue;
-        try {
-          await entity.delete();
-        } on Object {
-          // Another process may still have it open; try again next time.
-        }
-      }
-    } on Object {
-      // Listing the cache dir is best-effort.
-    }
-  }
 
   Future<String> _keyFor(File file) async {
     final stat = await file.stat();
