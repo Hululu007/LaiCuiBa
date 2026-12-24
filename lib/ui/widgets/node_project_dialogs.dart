@@ -8,7 +8,6 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/node_project.dart';
 import '../../services/node_project_manager.dart';
-import '../../services/node_project_probe.dart';
 import '../../services/system_browser.dart';
 import 'lcb_dialog_shell.dart';
 import 'remote_dialog_scope.dart';
@@ -46,8 +45,8 @@ TextStyle _hintStyle() => TextStyle(
 // 登记 / 编辑表单
 // ---------------------------------------------------------------------------
 
-/// 添加或编辑一个 Node.js 项目。已经是桌面运行时才会显示入口，这里只做
-/// 表单校验与落盘；真正拉起进程由资源页卡片/面板控制。
+/// 添加或编辑一个 Node.js 项目。添加入口上传 ZIP 项目包，由管理器解压到
+/// 应用数据目录后再登记；编辑只改名称/入口/参数/地址，目录不再换。
 Future<void> showNodeProjectDialog(
   BuildContext context, {
   NodeProject? project,
@@ -70,12 +69,20 @@ class _NodeProjectForm extends StatefulWidget {
 
 class _NodeProjectFormState extends State<_NodeProjectForm> {
   late final TextEditingController _name;
-  late final TextEditingController _directory;
   late final TextEditingController _entry;
   late final TextEditingController _args;
   late final TextEditingController _address;
   String? _error;
   bool _saving = false;
+
+  /// 添加模式：已解压但尚未登记的项目目录（由管理器托管）。
+  String? _packageDir;
+  int _packageFiles = 0;
+  bool _extracting = false;
+
+  /// 解压后的项目已登记（或正在保存），dispose 时不再清理目录。
+  bool _adopted = false;
+  NodeProjectManager? _manager;
 
   bool get _editing => widget.project != null;
 
@@ -84,47 +91,81 @@ class _NodeProjectFormState extends State<_NodeProjectForm> {
     super.initState();
     final project = widget.project;
     _name = TextEditingController(text: project?.name ?? '');
-    _directory = TextEditingController(text: project?.directory ?? '');
     _entry = TextEditingController(text: project?.entry ?? '');
     _args = TextEditingController(text: project?.args.join(' ') ?? '');
     _address = TextEditingController(text: project?.address ?? '');
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _manager ??= StoreScope.of(context).nodeProjects;
+  }
+
+  @override
   void dispose() {
+    // 选了包又直接关掉表单：解压出来的文件不留在数据目录里。
+    final staged = _packageDir;
+    if (staged != null && !_adopted) {
+      _manager?.discardProjectDirectory(staged);
+    }
     _name.dispose();
-    _directory.dispose();
     _entry.dispose();
     _args.dispose();
     _address.dispose();
     super.dispose();
   }
 
-  Future<void> _pickDirectory() async {
-    final picked = await getDirectoryPath(confirmButtonText: '选择项目目录');
-    if (picked == null || !mounted) return;
-    _directory.text = picked;
-    final probe = await probeNodeProject(picked);
-    if (!mounted) return;
-    setState(() {
-      // 只填空字段：用户已经改过的名称/入口不被探测结果覆盖。
-      if (_name.text.trim().isEmpty) _name.text = probe.name;
-      if (_entry.text.trim().isEmpty) _entry.text = probe.entry;
-      _error = null;
-    });
-  }
-
-  Future<void> _save() async {
-    if (_saving) return;
+  Future<void> _pickPackage() async {
+    if (_extracting || _saving) return;
+    const group = XTypeGroup(label: 'ZIP 项目包', extensions: ['zip']);
+    final file = await openFile(acceptedTypeGroups: const [group]);
+    if (file == null || !mounted) return;
     final manager = StoreScope.of(context).nodeProjects;
     if (manager == null) {
       setState(() => _error = '当前平台不支持本机 Node.js 项目');
       return;
     }
-    final directory = _directory.text.trim();
+    _manager = manager;
+    setState(() {
+      _extracting = true;
+      _error = null;
+    });
+    final result = await manager.importZip(file.path);
+    if (!mounted) {
+      if (result.ok) manager.discardProjectDirectory(result.directory);
+      return;
+    }
+    setState(() {
+      _extracting = false;
+      if (!result.ok) {
+        _error = result.error;
+        return;
+      }
+      final previous = _packageDir;
+      if (previous != null && previous != result.directory) {
+        manager.discardProjectDirectory(previous);
+      }
+      _packageDir = result.directory;
+      _packageFiles = result.fileCount;
+      // 只填空字段：用户已经改过的名称/入口不被探测结果覆盖。
+      if (_name.text.trim().isEmpty) _name.text = result.name;
+      if (_entry.text.trim().isEmpty) _entry.text = result.entry;
+    });
+  }
+
+  Future<void> _save() async {
+    if (_saving || _extracting) return;
+    final manager = StoreScope.of(context).nodeProjects;
+    if (manager == null) {
+      setState(() => _error = '当前平台不支持本机 Node.js 项目');
+      return;
+    }
+    final existing = widget.project;
+    final directory = existing?.directory ?? _packageDir ?? '';
     final entry = _entry.text.trim();
     if (directory.isEmpty) {
-      setState(() => _error = '先选择项目目录');
+      setState(() => _error = '先选择 ZIP 项目包');
       return;
     }
     if (entry.isEmpty) {
@@ -142,18 +183,17 @@ class _NodeProjectFormState extends State<_NodeProjectForm> {
       _saving = true;
       _error = null;
     });
-    final existing = widget.project;
     if (existing != null) {
       await manager.update(
         existing.copyWith(
           name: name,
-          directory: directory,
           entry: entry,
           args: args,
           address: _address.text.trim(),
         ),
       );
     } else {
+      _adopted = true;
       await manager.add(
         NodeProject(
           id: '',
@@ -172,18 +212,27 @@ class _NodeProjectFormState extends State<_NodeProjectForm> {
   @override
   Widget build(BuildContext context) {
     final error = _error;
+    final editing = _editing;
     return _sheet(
-      title: _editing ? '编辑 Node.js 项目' : '添加 Node.js 项目',
+      title: editing ? '编辑 Node.js 项目' : '添加 Node.js 项目',
       shellKey: const ValueKey('node-project-form'),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _DirectoryField(
-              directory: _directory.text,
-              onPick: _pickDirectory,
-            ),
+            if (editing)
+              _LibraryField(
+                text: widget.project!.directory,
+                hint: '项目目录（由应用管理）',
+              )
+            else
+              _ZipPackageField(
+                extracting: _extracting,
+                directory: _packageDir,
+                fileCount: _packageFiles,
+                onPick: _pickPackage,
+              ),
             const SizedBox(height: 12),
             LcbDialogField(
               controller: _name,
@@ -220,13 +269,17 @@ class _NodeProjectFormState extends State<_NodeProjectForm> {
             ],
             const SizedBox(height: 14),
             LcbDialogButton(
-              label: _editing ? '保存' : '登记项目',
-              onPressed: _saving ? null : _save,
+              label: editing ? '保存' : '登记项目',
+              onPressed: _saving || _extracting ? null : _save,
             ),
             const SizedBox(height: 10),
-            const LcbDialogNote(
-              text: '运行时用应用自带的 Node.js 直接跑入口脚本；不执行 npm 安装，'
-                  '依赖由项目自己带。启动后在项目面板里看日志。',
+            LcbDialogNote(
+              text: editing
+                  ? '运行时用应用自带的 Node.js 直接跑入口脚本；不执行 npm 安装，'
+                      '依赖由项目包自带。'
+                  : 'ZIP 项目包会解压到应用数据目录，用应用自带的 Node.js 直接跑'
+                      '入口脚本；不执行 npm 安装，依赖请随包带上。删除项目时解压'
+                      '出来的文件一并清理。',
             ),
           ],
         ),
@@ -235,13 +288,78 @@ class _NodeProjectFormState extends State<_NodeProjectForm> {
   }
 }
 
-/// 目录选择行：灰底 49 高，右侧一个「选择目录」按钮。选择器是原生的，
-/// 这里不管权限；用户取消时保持原值。
-class _DirectoryField extends StatelessWidget {
-  const _DirectoryField({required this.directory, required this.onPick});
+/// 添加模式的 ZIP 选择行：灰底 49 高，右侧「选择 ZIP」按钮。
+class _ZipPackageField extends StatelessWidget {
+  const _ZipPackageField({
+    required this.extracting,
+    required this.directory,
+    required this.fileCount,
+    required this.onPick,
+  });
 
-  final String directory;
+  final bool extracting;
+  final String? directory;
+  final int fileCount;
   final VoidCallback onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final chosen = directory != null;
+    final String label;
+    if (extracting) {
+      label = '正在解压项目包…';
+    } else if (chosen) {
+      label = '已解压 · $fileCount 个文件';
+    } else {
+      label = 'ZIP 项目包（必选）';
+    }
+    return Container(
+      height: 49,
+      decoration: BoxDecoration(
+        color: LcbColors.searchFill,
+        borderRadius: BorderRadius.circular(LcbRadius.field),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 38,
+            child: Icon(
+              chosen ? CupertinoIcons.folder : CupertinoIcons.archivebox,
+              size: 17,
+              color: chosen ? LcbColors.primary : LcbColors.dialogQuiet,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: LcbType.title,
+                color: chosen ? LcbColors.text : LcbColors.fieldHint,
+              ),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('node-project-pick-zip'),
+            onPressed: extracting ? null : onPick,
+            child: Text(
+              extracting ? '解压中…' : (chosen ? '重选 ZIP' : '选择 ZIP'),
+              style: TextStyle(fontSize: LcbType.body, color: LcbColors.primary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 编辑模式的只读目录行：目录由导入时决定，不再让用户改路径。
+class _LibraryField extends StatelessWidget {
+  const _LibraryField({required this.text, required this.hint});
+
+  final String text;
+  final String hint;
 
   @override
   Widget build(BuildContext context) {
@@ -263,25 +381,16 @@ class _DirectoryField extends StatelessWidget {
           ),
           Expanded(
             child: Text(
-              directory.isEmpty ? '项目目录（必选）' : directory,
+              text.isEmpty ? hint : text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: LcbType.title,
-                color: directory.isEmpty
-                    ? LcbColors.fieldHint
-                    : LcbColors.text,
+                color: text.isEmpty ? LcbColors.fieldHint : LcbColors.text,
               ),
             ),
           ),
-          TextButton(
-            key: const ValueKey('node-project-pick-dir'),
-            onPressed: onPick,
-            child: Text(
-              '选择目录',
-              style: TextStyle(fontSize: LcbType.body, color: LcbColors.primary),
-            ),
-          ),
+          const SizedBox(width: 12),
         ],
       ),
     );
@@ -837,7 +946,7 @@ Future<bool?> showDeleteNodeProjectsConfirm(
     barrierColor: const Color(0x78000000),
     builder: (_) => _NodeDeleteConfirm(
       title: title,
-      message: '正在运行的项目会先停止进程；项目目录里的文件不会被删除。',
+      message: '正在运行的项目会先停止进程；导入时解压出的项目文件也会一并删除。',
     ),
   );
 }

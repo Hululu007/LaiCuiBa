@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -188,6 +189,196 @@ void main() {
       final probe = await probeNodeProject(dir.path);
       expect(probe.name, 'broken');
       expect(probe.entry, '');
+    });
+  });
+
+  group('ZIP 项目包导入', () {
+    late Directory root;
+    late NodeProjectManager manager;
+
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('lcb-node-zip-');
+      manager = NodeProjectManager(dataRoot: root.path, nodePath: '');
+    });
+
+    tearDown(() {
+      manager.dispose();
+      try {
+        root.deleteSync(recursive: true);
+      } on Object {
+        // 临时目录清理是尽力而为。
+      }
+    });
+
+    String writeZip(String name, Map<String, String> files) {
+      final archive = Archive();
+      files.forEach((path, content) {
+        final bytes = utf8.encode(content);
+        archive.addFile(ArchiveFile(path, bytes.length, bytes));
+      });
+      final zip = File(p.join(root.path, name))
+        ..writeAsBytesSync(ZipEncoder().encode(archive).toList());
+      return zip.path;
+    }
+
+    test('解压到托管目录、剥掉顶层文件夹并探测 package.json', () async {
+      final zip = writeZip('panel.zip', {
+        'iptv-panel/package.json':
+            jsonEncode({'name': 'kore-panel', 'main': './app-main.js'}),
+        'iptv-panel/app-main.js': "console.log('up');\n",
+        'iptv-panel/lib/helper.js': 'module.exports = 1;\n',
+        'iptv-panel/node_modules/dep/index.js': 'module.exports = 2;\n',
+      });
+
+      final result = await manager.importZip(zip);
+      expect(result.ok, isTrue, reason: result.error);
+      expect(result.fileCount, 4);
+      expect(result.name, 'kore-panel');
+      expect(result.entry, 'app-main.js');
+      expect(manager.isManagedDirectory(result.directory), isTrue);
+      expect(p.isWithin(manager.projectsRoot, result.directory), isTrue);
+
+      // 顶层壳目录被剥掉：项目根直接是 package.json 所在层。
+      final dir = Directory(result.directory);
+      expect(File(p.join(dir.path, 'package.json')).existsSync(), isTrue);
+      expect(File(p.join(dir.path, 'app-main.js')).existsSync(), isTrue);
+      expect(
+        File(p.join(dir.path, 'node_modules', 'dep', 'index.js')).existsSync(),
+        isTrue,
+      );
+      expect(Directory(p.join(dir.path, 'iptv-panel')).existsSync(), isFalse);
+
+      // 解压用的临时目录不残留在 projectsRoot 里。
+      final leftovers = Directory(manager.projectsRoot)
+          .listSync()
+          .where((entity) => p.basename(entity.path).startsWith('.import-'));
+      expect(leftovers, isEmpty);
+
+      // 登记后启动能找到入口（这里没有运行时，停在明确失败信息上）。
+      final id = await manager.add(
+        NodeProject(
+          id: '',
+          name: result.name,
+          directory: result.directory,
+          entry: result.entry,
+        ),
+      );
+      await manager.start(id);
+      expect(manager.phaseOf(id), NodeProjectPhase.failed);
+      expect(manager.errorOf(id), contains('Node.js 运行时'));
+    });
+
+    test('越界条目被拒绝，已解压内容和临时目录都清掉', () async {
+      final zip = writeZip('evil.zip', {
+        'panel/index.js': "console.log('x');\n",
+        '../evil.js': "console.log('bad');\n",
+      });
+
+      final result = await manager.importZip(zip);
+      expect(result.ok, isFalse);
+      expect(result.error, contains('不安全的路径'));
+      expect(File(p.join(root.path, 'evil.js')).existsSync(), isFalse);
+      final managed = Directory(manager.projectsRoot);
+      if (managed.existsSync()) {
+        final leftovers = managed.listSync();
+        expect(leftovers, isEmpty);
+      }
+    });
+
+    test('非 ZIP、空 ZIP、不存在的文件都给出明确失败信息', () async {
+      final notZip = File(p.join(root.path, 'fake.zip'))
+        ..writeAsStringSync('not a zip');
+      final bad = await manager.importZip(notZip.path);
+      expect(bad.ok, isFalse);
+      expect(bad.error, contains('不是有效的 ZIP'));
+
+      final emptyZip = writeZip('empty.zip', {});
+      final empty = await manager.importZip(emptyZip);
+      expect(empty.ok, isFalse);
+      expect(empty.error, contains('没有任何文件'));
+
+      final missing = await manager.importZip(p.join(root.path, 'nope.zip'));
+      expect(missing.ok, isFalse);
+      expect(missing.error, contains('不存在'));
+    });
+
+    test('根目录直接是项目时不再剥目录', () async {
+      final zip = writeZip('flat.zip', {
+        'package.json': jsonEncode({'name': 'flat-tool'}),
+        'index.js': "console.log('flat');\n",
+      });
+
+      final result = await manager.importZip(zip);
+      expect(result.ok, isTrue, reason: result.error);
+      expect(result.name, 'flat-tool');
+      expect(result.entry, 'index.js');
+      expect(File(p.join(result.directory, 'index.js')).existsSync(), isTrue);
+    });
+
+    test('顶层夹着说明文件时下钻到唯一含 package.json 的子目录', () async {
+      final zip = writeZip('mixed.zip', {
+        'README.txt': 'how to run',
+        'iptv/package.json': jsonEncode({'name': 'iptv'}),
+        'iptv/dsp-start.js': "console.log('up');\n",
+        'iptv/node_modules/dep/package.json': jsonEncode({'name': 'dep'}),
+      });
+      final result = await manager.importZip(zip);
+      expect(result.ok, isTrue, reason: result.error);
+      expect(result.name, 'iptv');
+      expect(File(p.join(result.directory, 'dsp-start.js')).existsSync(), isTrue);
+      expect(File(p.join(result.directory, 'README.txt')).existsSync(), isFalse);
+    });
+
+    test('删除登记会清掉托管目录，但不碰外部目录', () async {
+      final zip = writeZip('panel.zip', {
+        'panel/package.json': jsonEncode({'name': 'panel', 'main': 'index.js'}),
+        'panel/index.js': "console.log('up');\n",
+      });
+      final imported = await manager.importZip(zip);
+      expect(imported.ok, isTrue, reason: imported.error);
+      final id = await manager.add(
+        NodeProject(
+          id: '',
+          name: 'Panel',
+          directory: imported.directory,
+          entry: 'index.js',
+        ),
+      );
+      await manager.remove(id);
+      expect(manager.byId(id), isNull);
+      expect(Directory(imported.directory).existsSync(), isFalse);
+
+      final outside = Directory(p.join(root.path, 'mine'))..createSync();
+      final keep = File(p.join(outside.path, 'index.js'))
+        ..writeAsStringSync("console.log('keep');\n");
+      final externalId = await manager.add(
+        NodeProject(
+          id: '',
+          name: 'External',
+          directory: outside.path,
+          entry: 'index.js',
+        ),
+      );
+      await manager.remove(externalId);
+      expect(manager.byId(externalId), isNull);
+      expect(keep.existsSync(), isTrue);
+    });
+
+    test('取消表单时的 discard 只删托管目录，外部目录拒绝', () async {
+      final zip = writeZip('panel.zip', {
+        'package.json': jsonEncode({'name': 'panel'}),
+        'index.js': "console.log('up');\n",
+      });
+      final imported = await manager.importZip(zip);
+      expect(imported.ok, isTrue, reason: imported.error);
+      manager.discardProjectDirectory(imported.directory);
+      expect(Directory(imported.directory).existsSync(), isFalse);
+
+      final outside = Directory(p.join(root.path, 'precious'))..createSync();
+      final file = File(p.join(outside.path, 'keep.txt'))
+        ..writeAsStringSync('keep');
+      manager.discardProjectDirectory(outside.path);
+      expect(file.existsSync(), isTrue);
     });
   });
 

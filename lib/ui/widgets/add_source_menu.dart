@@ -813,7 +813,7 @@ class _AddSourceMenu extends StatelessWidget {
                             icon: CupertinoIcons.chevron_left_slash_chevron_right,
                             color: LcbColors.sysGreen,
                             title: 'Node.js 项目',
-                            subtitle: '本机运行 Node.js 项目（如 IPTV 面板），登记后可启停、看日志',
+                            subtitle: '上传 ZIP 项目包（如 IPTV 面板），解压到本机后可启停、看日志',
                             action: AddSourceAction.nodeProject,
                           ),
                       ],

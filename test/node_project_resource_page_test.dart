@@ -71,7 +71,8 @@ void main() {
     String dirName = 'panel',
   }) {
     // 每个项目用独立目录：同目录同入口再次登记是「更新已有条目」。
-    final dir = Directory(p.join(root.path, dirName))
+    // 放在管理器托管目录下，和真实导入后的布局一致。
+    final dir = Directory(p.join(manager.projectsRoot, dirName))
       ..createSync(recursive: true);
     final entry = File(p.join(dir.path, 'index.js'));
     if (!entry.existsSync()) {
@@ -180,7 +181,7 @@ void main() {
     final confirm = find.byKey(const ValueKey('node-delete-confirm'));
     expect(confirm, findsOneWidget);
     expect(find.text('删除选中的 1 个 Node.js 项目？'), findsOneWidget);
-    expect(find.textContaining('项目目录里的文件不会被删除'), findsOneWidget);
+    expect(find.textContaining('导入时解压出的项目文件也会一并删除'), findsOneWidget);
 
     await tester.tap(
       find.descendant(of: confirm, matching: find.text('删除')),
@@ -189,6 +190,11 @@ void main() {
 
     expect(manager.projects, isEmpty);
     expect(find.byKey(ValueKey('node-card-$id')), findsNothing);
+    // 托管目录下解压出来的项目文件随登记一起清掉。
+    expect(
+      Directory(p.join(manager.projectsRoot, 'panel')).existsSync(),
+      isFalse,
+    );
   });
 
   testWidgets(
@@ -224,4 +230,27 @@ void main() {
       expect(find.text('已停止'), findsOneWidget);
     },
   );
+
+  testWidgets('添加资源 → Node.js 项目：表单是上传 ZIP，不选目录', (tester) async {
+    await pumpResources(tester, clearSources: true);
+    expect(find.text('还没有资源'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, '添加资源'));
+    await tester.pumpAndSettle();
+    expect(find.text('Node.js 项目'), findsOneWidget);
+    await tester.tap(find.text('Node.js 项目'));
+    await tester.pumpAndSettle();
+
+    final form = find.byKey(const ValueKey('node-project-form'));
+    expect(form, findsOneWidget);
+    expect(find.byKey(const ValueKey('node-project-pick-zip')), findsOneWidget);
+    expect(find.textContaining('ZIP 项目包（必选）'), findsOneWidget);
+    expect(find.textContaining('选择目录'), findsNothing);
+
+    // 还没选包直接登记：给出明确提示，不落任何记录。
+    await tester.tap(find.text('登记项目'));
+    await tester.pumpAndSettle();
+    expect(find.text('先选择 ZIP 项目包'), findsOneWidget);
+    expect(manager.projects, isEmpty);
+  });
 }
