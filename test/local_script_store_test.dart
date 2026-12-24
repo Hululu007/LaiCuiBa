@@ -27,15 +27,17 @@ void main() {
           .writeAsBytes(utf8.encode(body));
 
   group('stageLocalScript', () {
-    test('copies a local .py into the data dir with a readable staged name',
+    test('copies a local .py into the data dir under its content hash',
         () async {
       final original = await writeScript('本地源.py', 'def home(): pass\n');
       final result = await stageLocalScript(original.path, directory: scripts);
 
       expect(result.copied, isTrue);
       expect(result.path, contains('stored'));
-      expect(p.basename(result.path), startsWith('本地源_'));
-      expect(p.extension(result.path), '.py');
+      // 内容寻址：目录名是内容 md5，里面是一份固定名的 spider.py。
+      expect(p.basename(result.path), 'spider.py');
+      expect(p.basename(p.dirname(result.path)),
+          matches(RegExp(r'^[0-9a-f]{32}$')));
       expect(File(result.path).existsSync(), isTrue);
       expect(File(result.path).readAsStringSync(), 'def home(): pass\n');
     });
@@ -60,18 +62,22 @@ void main() {
       expect(second.path, first.path);
     });
 
-    test('edited script overwrites the same staged file', () async {
+    test('edited script lands in its own directory', () async {
       final original = await writeScript('edit.py', 'v = 1\n');
       final first = await stageLocalScript(original.path, directory: scripts);
       await original.writeAsString('v = 2\n');
       final second = await stageLocalScript(original.path, directory: scripts);
 
+      // 内容寻址：内容变了就是另一个文件，与原版的 py_local/<md5>/ 一致。
       expect(second.copied, isTrue);
-      expect(second.path, first.path);
+      expect(second.path, isNot(first.path));
       expect(File(second.path).readAsStringSync(), 'v = 2\n');
+      // 旧的那份还在——那份内容仍然对应着一次导入。
+      expect(File(first.path).readAsStringSync(), 'v = 1\n');
     });
 
-    test('same basename from another folder gets a hash suffix', () async {
+    test('same basename from another folder gets its own directory',
+        () async {
       final one = await writeScript('main.py', 'ONE\n');
       final other = Directory('${temp.path}${Platform.pathSeparator}other')
         ..createSync(recursive: true);

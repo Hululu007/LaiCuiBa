@@ -25,6 +25,7 @@ import 'local_script_store.dart'
         androidDataRootFromSystemTemp,
         appDataDirectory,
         legacyAndroidDataRootFromSystemTemp,
+        legacyLocalScriptDirectory,
         stageLiveList,
         stageLocalScript;
 import 'site_parser.dart' show LiveEntry;
@@ -258,6 +259,15 @@ class AppStore extends ChangeNotifier {
   /// of the stored records a one-time event.
   static const _kLocalFileSchemeMigrated = 'localFileSchemeMigrated';
 
+  /// Set once the local script copies have been moved into the new directory.
+  ///
+  /// The copies used to live in `pysrc/local/`, named after the path they came
+  /// from. They are content-addressed under `py_local/` now, the way the
+  /// original stores them. The old names cannot be derived from the new ones,
+  /// so the move is a one-time event with its own marker -- the two earlier
+  /// markers are already set on installed devices and would skip it.
+  static const _kLocalScriptDirMigrated = 'localScriptDirMigrated';
+
   /// 数据根迁移标记。上一版把数据放到了 `files/lcb_data`，并且已经置位过
   /// `androidDataRootMigrated`；这次统一到 appDataDirectory() 必须换新 key，
   /// 否则那些设备不会再迁一次，py/js 源会留在没人读的中间目录。
@@ -406,6 +416,9 @@ class AppStore extends ChangeNotifier {
     // subscription without guessing. A live list is copied into `live_local/`
     // here, which is also what makes it survive the original file's removal.
     final localSchemes = await _migrateLocalFileScheme(sources, prefs);
+    // Move the local py/js copies into the content-addressed `py_local/`
+    // directory the original uses, and repoint the records at them.
+    final scriptDirs = await _migrateLocalScriptDirectory(sources, prefs);
     // Live cards from a config used the config file name (tvbox) as their
     // group instead of the package name (小虎斑). Repair stored rows so they
     // join the same group as the VOD source without a re-import.
@@ -479,6 +492,7 @@ class AppStore extends ChangeNotifier {
         androidRootMigrated ||
         scriptsStaged ||
         localSchemes ||
+        scriptDirs ||
         liveGroupsFixed) {
       await prefs.setString(
         _kSources,
@@ -3977,6 +3991,95 @@ static String relocateDataRootPath(
     }
     await prefs.setBool(_kLocalFileSchemeMigrated, true);
     return changed;
+  }
+
+  /// Moves the local py/js copies into the content-addressed directory.
+  ///
+  /// The copies used to sit in `pysrc/local/`, named after the path they were
+  /// imported from. They live under `py_local/<content-md5>/spider.py` now,
+  /// the way the original stores them. The old names cannot be derived from
+  /// the new ones, so the move is done once, here.
+  ///
+  /// A copy nobody points at any more is deleted afterwards: leaving it would
+  /// keep the old rule's files around in the data directory forever.
+  static Future<bool> _migrateLocalScriptDirectory(
+    List<SourceInfo> sources,
+    SharedPreferences prefs,
+  ) async {
+    if (prefs.getBool(_kLocalScriptDirMigrated) ?? false) return false;
+    final legacyRoot = legacyLocalScriptDirectory().path;
+    var changed = false;
+    final movedFrom = <String>{};
+
+    for (var index = 0; index < sources.length; index++) {
+      final source = sources[index];
+      if (source.type != 'py' && source.type != 'js') continue;
+      final url = source.url.trim();
+      final localPath = LocalFileScheme.pathOf(url) ?? url;
+      if (!_isUnder(localPath, legacyRoot)) continue;
+      if (!File(localPath).existsSync()) continue;
+
+      final staged = await stageLocalScript(
+        localPath,
+        directory: localScriptDirOverride,
+      );
+      if (staged.path == localPath) continue;
+
+      final address = LocalFileScheme.address(
+        source.type == 'py' ? LocalFileScheme.py : LocalFileScheme.js,
+        staged.path,
+      );
+      sources[index] = source.copyWith(
+        url: address,
+        sites: source.sites.isEmpty
+            ? [SiteInfo(key: source.id, name: source.name, api: address)]
+            : [
+                for (final site in source.sites)
+                  site.api == url ? site.copyWith(api: address) : site,
+              ],
+      );
+      movedFrom.add(localPath);
+      changed = true;
+    }
+
+    if (movedFrom.isNotEmpty) {
+      final stillUsed = <String>{
+        for (final source in sources)
+          LocalFileScheme.pathOf(source.url.trim()) ?? source.url.trim(),
+      };
+      for (final path in movedFrom) {
+        if (stillUsed.contains(path)) continue;
+        try {
+          File(path).deleteSync();
+        } on Object {
+          // A copy that will not delete only costs disk space; it is not read
+          // by anything any more.
+        }
+      }
+      _removeIfEmpty(legacyRoot);
+    }
+
+    await prefs.setBool(_kLocalScriptDirMigrated, true);
+    return changed;
+  }
+
+  /// True when [path] sits inside [root].
+  static bool _isUnder(String path, String root) {
+    try {
+      return p.isWithin(p.normalize(root), p.normalize(path));
+    } on Object {
+      return false;
+    }
+  }
+
+  /// Removes [dirPath] when nothing is left in it.
+  static void _removeIfEmpty(String dirPath) {
+    try {
+      final dir = Directory(dirPath);
+      if (dir.existsSync() && dir.listSync().isEmpty) dir.deleteSync();
+    } on Object {
+      // An empty leftover directory costs nothing.
+    }
   }
 
   /// The migrated form of one source, or null when it needs no change.

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -190,10 +189,22 @@ String legacyAndroidDataRootFromSystemTemp(String systemTempPath) =>
 
 /// 本地脚本副本的存放目录。
 ///
-/// 用 `pysrc/local` 而不是 `pysrc` 根：后者是 `ScriptRuntime` 给**远程**源
-/// 按 URL md5 命名的下载缓存（见 `script_runtime.dart`），本地副本混进去既
-/// 容易撞名，也会让「哪些是用户导入的文件」说不清。
+/// 对齐原版 BieCuiLe 的 `py_local/`：目录名是**内容 md5**，里面放一份
+/// `spider.py` / `spider.js`。内容寻址带来两个好处——同一份源导入两次是同一
+/// 个文件（幂等），内容不同的两份源各占各的目录（不会互相覆盖，哪怕同名）。
+///
+/// 不再放在 `pysrc/` 根下：那里是 `ScriptRuntime` 给**远程**源按 URL md5 命名的
+/// 下载缓存（见 `script_runtime.dart`），本地副本混进去既容易撞名，也会让
+/// 「哪些是用户导入的文件」说不清。
 Directory localScriptDirectory() =>
+    Directory('${appDataRoot()}${Platform.pathSeparator}py_local');
+
+/// 上一版放本地脚本副本的目录，只用于把存量副本搬走。
+///
+/// [localScriptDirectory] 改用内容寻址的 `py_local/` 之后，指向这里的存量
+/// 记录需要在迁移里搬一次（见 `AppStore` 的目录迁移）。老目录名按**路径**
+/// hash 命名，与新规则无法互相推导，只能靠「文件还在不在」来判断。
+Directory legacyLocalScriptDirectory() =>
     Directory('${appDataRoot()}${Platform.pathSeparator}pysrc'
         '${Platform.pathSeparator}local');
 
@@ -275,12 +286,12 @@ class StagedScript {
 /// 把一个本地 `.py` / `.js` 文件复制进数据目录，返回应用应写入配置的路径。
 ///
 /// 目标是「源在桌面，删了就没了」的反面：导入后 App 有自己的副本，配置指向
-/// 副本，桌面原文件不再被运行时读取。副本名由**源路径** hash 加原文件名构成
-/// （`<原文件名>_<路径hash前8位>.py`）：同一路径无论内容怎么改都落到同一个文件，重新导入
-/// 即更新那一份；不同目录的同名文件也不会互相覆盖。可读性来自 basename，
-/// 唯一性来自路径 hash。
+/// 副本，桌面原文件不再被运行时读取。副本按**内容**寻址，放在
+/// `py_local/<内容md5>/spider.py`（与原版同形）：同一份源导入两次是同一个
+/// 文件；内容不同的两份源各占各的目录，同名也不会互相覆盖。
 ///
-/// 反复导入是幂等的：内容一致时不重写、不算变化；内容变了才覆盖。
+/// 反复导入是幂等的：内容一致时不重写、不算变化；内容变了则另起一个目录，
+/// 旧目录留着不动（那份内容仍对应着某个导入过的源）。
 /// [directory] 只给测试注入临时目录，生产走 [localScriptDirectory]。
 Future<StagedScript> stageLocalScript(
   String sourcePath, {
@@ -294,13 +305,16 @@ Future<StagedScript> stageLocalScript(
   final bytes = await source.readAsBytes();
   final contentHash = md5.convert(bytes).toString();
 
-  final base = p.basename(address);
-  final stem = p.basenameWithoutExtension(base);
-  final ext = p.extension(base);
-  final pathHash = md5.convert(utf8.encode(address)).toString();
+  final ext = p.extension(address).toLowerCase();
+  // 副本按内容寻址：`<目录>/<内容md5>/spider<ext>`，与原版的
+  // `py_local/<md5>/spider.py` 同形。同一份源导入两次落在同一个目录，
+  // 内容改了才会另起一个新目录。
   final target = File(
-    p.join((directory ?? localScriptDirectory()).path,
-        '${stem}_${pathHash.substring(0, 8)}$ext'),
+    p.join(
+      (directory ?? localScriptDirectory()).path,
+      contentHash,
+      'spider$ext',
+    ),
   );
   if (target.existsSync() &&
       md5.convert(await target.readAsBytes()).toString() == contentHash) {

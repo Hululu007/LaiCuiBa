@@ -32,7 +32,7 @@ void main() {
       // of the refactor (two drifting definitions caused the lost py sources).
       expect(appDataRoot(), appDataDirectory().path);
       expect(localScriptDirectory().path,
-          p.join(appDataDirectory().path, 'pysrc', 'local'));
+          p.join(appDataDirectory().path, 'py_local'));
     });
   });
 
@@ -231,8 +231,8 @@ void main() {
     test('rewrites staged script paths', () {
       expect(
         AppStore.relocateDataRootPath(
-            '$oldRoot/pysrc/local/剧迷_64fa514b.py', oldRoot, newRoot),
-        '$newRoot/pysrc/local/剧迷_64fa514b.py',
+            '$oldRoot/pysrc/local/本地源_64fa514b.py', oldRoot, newRoot),
+        '$newRoot/pysrc/local/本地源_64fa514b.py',
       );
     });
 
@@ -300,17 +300,17 @@ void main() {
     SourceInfo sourceFor(String url, [String? api]) => SourceInfo(
           id: 'ju-mi',
           type: 'py',
-          name: '剧迷',
+          name: '本地源',
           url: url,
           sites: [
-            SiteInfo(key: 'ju-mi', name: '剧迷', api: api ?? url),
+            SiteInfo(key: 'ju-mi', name: '本地源', api: api ?? url),
           ],
         );
 
     test('rescues a code_cache root and rewrites source and site paths',
         () async {
       final script =
-          await seedScript(codeCacheRoot, '剧迷_64fa514b.py', '# spider\n');
+          await seedScript(codeCacheRoot, '本地源_64fa514b.py', '# spider\n');
       final sources = [sourceFor(script.path)];
       final prefs = await SharedPreferences.getInstance();
 
@@ -323,7 +323,7 @@ void main() {
 
       expect(changed, isTrue);
       final migrated =
-          File(p.join(newRoot, 'pysrc', 'local', '剧迷_64fa514b.py'));
+          File(p.join(newRoot, 'pysrc', 'local', '本地源_64fa514b.py'));
       expect(migrated.existsSync(), isTrue);
       expect(migrated.readAsStringSync(), '# spider\n');
       expect(sources.single.url, contains('.config'));

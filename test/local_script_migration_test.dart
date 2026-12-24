@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/local_file_scheme.dart';
+import 'package:lai_cui_ba/services/local_script_store.dart'
+    show appDataDirectoryOverride;
 import 'package:lai_cui_ba/services/store.dart';
 
 void main() {
@@ -23,6 +25,7 @@ void main() {
   });
 
   tearDown(() {
+    appDataDirectoryOverride = null;
     AppStore.localScriptDirOverride = null;
     AppStore.liveLocalDirOverride = null;
     AppStore.seedSampleUserData = true;
@@ -133,6 +136,66 @@ void main() {
     expect(sources.first.url, 'https://example.com/main.py');
     expect(sources.first.sites, isEmpty);
     expect(sources.last.url, 'https://example.com/cfg.json');
+  });
+
+  // The copies used to live in `pysrc/local/`, named after the path they came
+  // from. They are content-addressed under `py_local/` now, so the stored
+  // records have to be moved with them -- the old names cannot be derived
+  // from the new ones.
+  group('存量副本搬到 py_local', () {
+    test('副本按内容寻址重新落位，记录改指新地址，旧副本清掉', () async {
+      appDataDirectoryOverride = temp;
+      // 用生产目录规则（不再注入 stored/），才能验证搬到 py_local/。
+      AppStore.localScriptDirOverride = null;
+
+      final legacyDir = Directory(
+        '${temp.path}${Platform.pathSeparator}pysrc'
+        '${Platform.pathSeparator}local',
+      )..createSync(recursive: true);
+      final legacyFile = File(
+        '${legacyDir.path}${Platform.pathSeparator}旧源_a1b2c3d4.py',
+      )..writeAsStringSync('x = 1\n');
+
+      await seed([
+        SourceInfo(
+          id: 'py-move',
+          type: 'py',
+          name: '旧源',
+          url: 'pyfile:${legacyFile.path}',
+        ),
+      ]);
+
+      final source = (await AppStore.load()).sources.single;
+
+      expect(source.url, startsWith('${LocalFileScheme.py}:'));
+      final moved = LocalFileScheme.pathOf(source.url)!;
+      expect(moved, contains('py_local'));
+      expect(moved, endsWith('spider.py'));
+      expect(File(moved).existsSync(), isTrue);
+      expect(File(moved).readAsStringSync(), 'x = 1\n');
+      expect(source.sites.single.api, source.url);
+
+      // 旧副本没人引用了，随旧目录一起清掉。
+      expect(legacyFile.existsSync(), isFalse);
+      expect(legacyDir.existsSync(), isFalse);
+    });
+
+    test('不在旧目录里的记录不动', () async {
+      appDataDirectoryOverride = temp;
+      final desktop = await onDesktop('桌面源.py', 'y = 1\n');
+      await seed([
+        SourceInfo(
+          id: 'py-outside',
+          type: 'py',
+          name: '桌面源',
+          url: 'pyfile:${desktop.path}',
+        ),
+      ]);
+
+      final source = (await AppStore.load()).sources.single;
+
+      expect(LocalFileScheme.pathOf(source.url), desktop.path);
+    });
   });
 
   // Records written before the scheme existed hold a bare path. They have to
