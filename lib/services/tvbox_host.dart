@@ -1193,7 +1193,13 @@ class TvBoxHost {
 
   /// 卸载：只删引擎与暂存；[TvBoxPaths.dataRoot] 里的 AVD 是用户数据，
   /// 故意保留——重新导入插件后源配置与登录信息仍在。
-  void uninstall() {
+  ///
+  /// 先关掉 adb server 再删目录：这个后台进程不在 emulator 进程树里，
+  /// 停止流程异常或历史上没关掉时会活到这里，锁着 `adb.exe` 让目录删不掉。
+  Future<void> uninstall() async {
+    // 必须在删 active.json / 引擎目录之前执行：paths.adbExe 依赖当前
+    // active 指针定位插件目录里的 adb.exe。
+    await _shutdownAdbServer();
     if (paths.isVersionedLayout) {
       // 版本化布局：删除 active.json 与插件根下所有 engine / engine-<ts>/。
       try {
@@ -1210,14 +1216,13 @@ class TvBoxHost {
           if (name != 'engine' && !engineVersionFolder.hasMatch(name)) {
             continue;
           }
-          if (entity.existsSync()) entity.deleteSync(recursive: true);
+          await _deleteDirWithRetry(entity);
         }
       }
     } else if (paths.engineRoot.existsSync()) {
-      paths.engineRoot.deleteSync(recursive: true);
+      await _deleteDirWithRetry(paths.engineRoot);
     }
-    final staging = Directory(paths.stagingDir);
-    if (staging.existsSync()) staging.deleteSync(recursive: true);
+    await _deleteDirWithRetry(Directory(paths.stagingDir));
     _emit(const TvBoxStatus(phase: TvBoxPhase.notInstalled));
   }
 
@@ -1907,7 +1912,47 @@ class TvBoxHost {
     } on Object {
       // 环境已退出 / 没有遗留实例，ignore。
     }
+    // 撤 forward 与 emu kill 都依赖 adb server，所以最后再关它。
+    //
+    // adb server 是 adb 客户端首次调用时 fork 出来的常驻后台进程，不在
+    // emulator 的进程树里（客户端早已退出），emulator/qemu 被杀后它仍活着，
+    // 并持续独占插件目录里的 adb.exe / AdbWinApi.dll。Windows 上被进程打开
+    // 的文件删不掉，插件目录就一直处于「被 adb.exe 占用」的状态，卸载、清理
+    // 旧引擎、目录迁移都会失败，只能去任务管理器手动结束。kill-server 是 adb
+    // 官方的关停方式；杀掉后其它安卓工具下次调用 adb 会自动重新拉起 server。
+    await _shutdownAdbServer();
     _emit(TvBoxStatus(phase: TvBoxPhase.installed, version: _readVersion()));
+  }
+
+  /// 关掉本机 adb server，释放它占着的插件目录文件句柄。失败不抛：server
+  /// 可能本来就没在跑（`kill-server` 返回非 0 或 adb.exe 不存在），也可能
+  /// 被别的进程拦住，都不该阻断停止/卸载流程。
+  Future<void> _shutdownAdbServer() async {
+    try {
+      // 与 [_restartAdbServer] 一致：kill-server 作用于本机 server 进程，
+      // 与具体设备无关，固定带上的 `-s` 会被忽略。
+      await _runAdb(const <String>['kill-server']);
+    } on Object catch (e) {
+      debugPrint('TvBox: adb kill-server failed (non-fatal): $e');
+    }
+  }
+
+  /// 删目录，遇到文件占用时短暂重试。
+  ///
+  /// adb server 收到 kill-server 后退出、系统释放文件句柄有一个很短的异步
+  /// 窗口；立刻删会偶发 `FileSystemException`。重试几次比把失败抛给用户、
+  /// 留一个删不干净的引擎目录更稳。重试用尽仍失败才向上抛。
+  Future<void> _deleteDirWithRetry(Directory dir) async {
+    if (!dir.existsSync()) return;
+    for (var attempt = 0; ; attempt++) {
+      try {
+        dir.deleteSync(recursive: true);
+        return;
+      } on FileSystemException {
+        if (attempt >= 4) rethrow;
+        await _sleep(const Duration(milliseconds: 200));
+      }
+    }
   }
 }
 

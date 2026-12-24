@@ -251,7 +251,7 @@ class _TvBoxEnvRowsState extends State<TvBoxEnvRows> {
     }
   }
 
-  void _uninstall() {
+  Future<void> _uninstall() async {
     final phase = _c.current.phase;
     if (phase == TvBoxPhase.running ||
         phase == TvBoxPhase.starting ||
@@ -259,8 +259,14 @@ class _TvBoxEnvRowsState extends State<TvBoxEnvRows> {
       widget.onMessage('请先停止 TVBox 兼容环境，再卸载插件');
       return;
     }
-    _c.uninstall();
-    widget.onMessage('TVBox 环境插件已卸载，源配置与登录信息已保留');
+    try {
+      await _c.uninstall();
+      if (mounted) {
+        widget.onMessage('TVBox 环境插件已卸载，源配置与登录信息已保留');
+      }
+    } on Object catch (e) {
+      if (mounted) widget.onMessage('卸载 TVBox 环境插件失败：$e');
+    }
   }
 
   @override

@@ -1086,12 +1086,16 @@ void main() {
       });
       final paths = _testPaths(root);
       final zip = _makePluginZip(root, 'plugin', '1.0');
-      final host = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
+      final host = TvBoxHost(
+        paths: paths,
+        randomSource: () => 'a' * 64,
+        adbRunner: (args, {environment}) async => 'ok',
+      );
       await host.installFromZip(zip);
 
       final userdata = File('${paths.avdDir}/${paths.avdName}.avd/userdata-qemu.img.qcow2');
       userdata.writeAsStringSync('keep-me');
-      host.uninstall();
+      await host.uninstall();
 
       expect(paths.engineRoot.existsSync(), isFalse);
       expect(userdata.readAsStringSync(), 'keep-me');
@@ -1206,6 +1210,66 @@ void main() {
       );
       await host.stop();
       expect(killed, isEmpty);
+    });
+
+    test('停止时先结束 emulator 再关掉 adb server，释放插件目录占用', () async {
+      final root = Directory.systemTemp.createTempSync('tvbox_stop_adb_');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      final paths = _testPaths(root);
+      _createFakeInstall(paths);
+      final adbCalls = <String>[];
+      final host = TvBoxHost(
+        paths: paths,
+        adbRunner: (args, {environment}) async {
+          adbCalls.add(args.join(' '));
+          if (args.contains('devices')) {
+            return 'List of devices attached\nemulator-5568\tdevice';
+          }
+          if (args.contains('getprop')) return '1';
+          return 'ok';
+        },
+        processStarter: (exe, args, {workingDirectory, environment}) async =>
+            _FakeProcess(),
+        outputCapture: (process, logPath, label) async {},
+        processTreeKiller: (pid) async {},
+        portProbe: (_) async => true,
+        sleeper: (_) async {},
+        randomSource: () => 'e' * 64,
+      );
+      await host.start();
+      adbCalls.clear();
+
+      await host.stop();
+
+      expect(adbCalls, contains('kill-server'),
+          reason: 'adb server 是独立常驻进程，不关会一直占用插件目录里的 adb.exe');
+      expect(
+        adbCalls.indexOf('kill-server'),
+        greaterThan(adbCalls.indexOf('emu kill')),
+        reason: 'emu kill 依赖 adb server，必须先结束模拟器再关 server',
+      );
+    });
+
+    test('adb server 本来就关着时，kill-server 失败也不影响停止', () async {
+      final root = Directory.systemTemp.createTempSync('tvbox_stop_adbfail_');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      final paths = _testPaths(root);
+      _createFakeInstall(paths);
+      final host = TvBoxHost(
+        paths: paths,
+        adbRunner: (args, {environment}) async {
+          if (args.contains('kill-server')) {
+            throw const TvBoxHostException('server not running');
+          }
+          return 'ok';
+        },
+      );
+      await host.stop();
+      expect(host.status.phase, TvBoxPhase.installed);
     });
   });
 
@@ -1404,18 +1468,49 @@ void main() {
     });
 
     test('卸载清掉 active.json 与全部版本目录，保留 AVD 用户数据', () async {
-      final host = TvBoxHost(paths: paths, randomSource: () => 'a' * 64);
+      final host = TvBoxHost(
+        paths: paths,
+        randomSource: () => 'a' * 64,
+        adbRunner: (args, {environment}) async => 'ok',
+      );
       await host.installFromZip(_makePluginZip(root, 'plugin', '1.0'));
       final userdata = File(
         '${paths.avdDir}/${paths.avdName}.avd/userdata-qemu.img.qcow2',
       )..writeAsStringSync('keep-me');
 
-      host.uninstall();
+      await host.uninstall();
 
       expect(File(p.join(pluginRoot.path, 'active.json')).existsSync(), isFalse);
       expect(activeEngineFolder(pluginRoot), isNull);
       expect(paths.engineRoot.existsSync(), isFalse);
       expect(userdata.readAsStringSync(), 'keep-me');
+      expect(host.status.phase, TvBoxPhase.notInstalled);
+    });
+
+    test('卸载先关 adb server 再删引擎目录，避免 adb.exe 占用删不掉', () async {
+      var enginePresentAtKill = false;
+      final adbCalls = <String>[];
+      final host = TvBoxHost(
+        paths: paths,
+        randomSource: () => 'a' * 64,
+        sleeper: (_) async {},
+        adbRunner: (args, {environment}) async {
+          adbCalls.add(args.join(' '));
+          if (args.contains('kill-server')) {
+            enginePresentAtKill = paths.engineRoot.existsSync();
+          }
+          return 'ok';
+        },
+      );
+      await host.installFromZip(_makePluginZip(root, 'plugin', '1.0'));
+      expect(paths.engineRoot.existsSync(), isTrue);
+
+      await host.uninstall();
+
+      expect(adbCalls, contains('kill-server'));
+      expect(enginePresentAtKill, isTrue,
+          reason: 'kill-server 必须在 active 指针与引擎目录被删除之前执行');
+      expect(paths.engineRoot.existsSync(), isFalse);
       expect(host.status.phase, TvBoxPhase.notInstalled);
     });
 
