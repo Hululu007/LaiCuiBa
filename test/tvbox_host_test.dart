@@ -363,6 +363,23 @@ void main() {
       expect(statuses.last.phase, TvBoxPhase.running);
     });
 
+    test('启动时持久化关闭 guest 蓝牙，避免蓝牙 HAL 崩溃弹窗', () async {
+      final host = makeHost();
+      await host.start();
+
+      final flat = adbCalls.map((c) => c.join(' ')).toList();
+      expect(flat, contains('shell settings put global bluetooth_on 0'));
+      expect(flat, contains('shell cmd bluetooth_manager disable'));
+    });
+
+    test('关闭蓝牙的命令失败不影响启动', () async {
+      // adbThrow 对所有含 bluetooth 的调用抛异常：设置与停服务都会失败，
+      // 但蓝牙只是兼容环境的可选系统服务，启动仍应走到 running。
+      final host = makeHost(adbThrow: (call) => call.contains('bluetooth'));
+      await host.start();
+      expect(host.status.phase, TvBoxPhase.running);
+    });
+
     test('启动还没结束时再点一次，不会起第二个 emulator', () async {
       final gate = Completer<void>();
       final host = makeHost(gate: gate.future);

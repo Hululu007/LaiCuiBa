@@ -1525,12 +1525,20 @@ class TvBoxHost {
       onStage?.call('正在等待环境就绪…');
       await _waitForBoot(timeout: bootTimeout);
 
+      // 2.4) 兼容环境用不到蓝牙，尽早把系统蓝牙的持久化开关写 0：模拟器
+      // 镜像会在开机后自动启用蓝牙，蓝牙 HCI 通道握手失败时系统进程
+      // 会循环崩溃弹窗（详见 [_disableBluetoothSetting]）。放在 adb root
+      // 之前做，缩短与蓝牙自动启用之间的竞态窗口；下次冷启动也不会再自启。
+      await _disableBluetoothSetting();
+
       // 2.5) adbd 提权到 root：jar 投递要 chown/chmod 400/读宿主应用私有
       // 目录的 uid，这些在 shell（uid 2000）下全部 Permission denied，而宿主
       // 包不可调试、run-as 也不可用，所以唯一的通道就是 root adbd。boot 后
       // 立刻做，让后面装 apk、am start、forward 以及后续 JarStager 全程都在
       // root 下跑。
       await _ensureAdbdRoot();
+      // 本次启动里蓝牙可能已被自动拉起；提权后才能可靠地关掉该服务。
+      await _disableBluetoothRuntime();
 
       // 3) 宿主 apk：客户端带来的 apk 没变、且 guest 里确实装着，就跳过
       // 重装。双条件缺一不可——只看本地指纹会踩原版的坑（标记在、包被清掉）。
@@ -1815,6 +1823,43 @@ class TvBoxHost {
       }
     } on Object catch (e) {
       debugPrint('TvBox: legacy token purge failed (non-fatal): $e');
+    }
+  }
+
+  /// 兼容环境用不到蓝牙，把系统蓝牙的持久化开关写 0。
+  ///
+  /// Android 14 模拟器镜像开机后 BluetoothManagerService 会自动启用蓝牙；
+  /// guest 的 `bt_vhci_forwarder` 若没连上宿主 netsimd 的 HCI 通道
+  /// （`hci0: command 0x1001 tx timeout`、`virtio-console to vhci failed`），
+  /// 蓝牙系统进程 `com.google.android.bluetooth` 会反复 abort，scrcpy 画面
+  /// 上弹出系统对话框「Bluetooth keeps stopping」，盖住宿主界面。TVBox
+  /// 兼容环境不使用蓝牙，关掉后既不再崩溃也省一份常驻进程内存。
+  ///
+  /// 只写设置不需要 root（shell 即可），且设置会持久化到 AVD 数据里，
+  /// 下次冷启动不再自动启用。失败只记日志，绝不能阻断启动链路。
+  Future<void> _disableBluetoothSetting() async {
+    try {
+      await _runAdb(const <String>[
+        'shell', 'settings', 'put', 'global', 'bluetooth_on', '0',
+      ]);
+    } on Object catch (e) {
+      debugPrint('TvBox: persist bluetooth off failed (non-fatal): $e');
+    }
+  }
+
+  /// 把本次启动中已经拉起的蓝牙服务关掉（adbd 提权到 root 之后调用）。
+  ///
+  /// 只写 `bluetooth_on=0` 不会立刻停掉当次已启用的蓝牙：开机阶段
+  /// BluetoothManagerService 已经把蓝牙进程拉起，若不停止，这次启动仍
+  /// 会崩溃弹窗。`cmd bluetooth_manager disable` 会正常停掉它并把开关
+  /// 置回 OFF。失败只记日志。
+  Future<void> _disableBluetoothRuntime() async {
+    try {
+      await _runAdb(const <String>[
+        'shell', 'cmd', 'bluetooth_manager', 'disable',
+      ]);
+    } on Object catch (e) {
+      debugPrint('TvBox: disable running bluetooth failed (non-fatal): $e');
     }
   }
 
