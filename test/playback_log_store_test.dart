@@ -31,6 +31,47 @@ void main() {
     expect(PlaybackLogStore.sanitizeUrl('/local/file.mkv'), '<非网络地址>');
   });
 
+  test('日志文件名与原版一致：日期_时间_毫秒_标题.log', () async {
+    final w = await PlaybackLogStore.start(title: '示例剧集 第01集');
+    expect(
+      p.basename(w.path),
+      matches(RegExp(r'^\d{8}_\d{6}_\d{3}_示例剧集_第01集\.log$')),
+    );
+  });
+
+  test('旧 playback-logs 目录与 lcb- 文件名迁进 player_logs/mpv', () async {
+    final legacy = Directory(p.join(dir.path, 'playback-logs'))..createSync();
+    final target = Directory(p.join(dir.path, 'player_logs', 'mpv'));
+    File(p.join(legacy.path, 'lcb-20261220-151916-示例剧集.log'))
+        .writeAsStringSync('title: 示例剧集\ntick 1\n');
+    final exports = Directory(p.join(legacy.path, 'exports'))..createSync();
+    File(p.join(exports.path, 'one.zip')).writeAsBytesSync(const [1, 2]);
+
+    expect(
+      PlaybackLogStore.migrateLegacyLogs(
+        legacyDir: legacy,
+        targetDir: target,
+      ),
+      1,
+    );
+    final moved = File(p.join(target.path, '20261220_151916_000_示例剧集.log'));
+    expect(moved.existsSync(), isTrue);
+    expect(moved.readAsStringSync(), contains('tick 1'));
+    expect(
+      File(p.join(target.path, 'exports', 'one.zip')).existsSync(),
+      isTrue,
+    );
+    expect(legacy.existsSync(), isFalse);
+    // 幂等：再跑一次没有可搬的东西。
+    expect(
+      PlaybackLogStore.migrateLegacyLogs(
+        legacyDir: legacy,
+        targetDir: target,
+      ),
+      0,
+    );
+  });
+
   test('每次播放单独文件，逐行追加并脱敏', () async {
     final w = await PlaybackLogStore.start(title: '测试/剧集', url: 'https://a.b/x?k=1');
     await PlaybackLogStore.append(w, 'tick pos=1');

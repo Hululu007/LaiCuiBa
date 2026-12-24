@@ -21,9 +21,11 @@ import 'services/jar_cache_migration.dart';
 import 'services/local_script_store.dart'
     show appDataRoot, dataRootPlacementProblem;
 import 'services/github_mirrors.dart';
+import 'services/image_disk_cache.dart' show migrateLegacyImageCache;
 import 'services/mirror_probe.dart';
 import 'services/network_settings.dart';
 import 'services/node_channel.dart';
+import 'services/player/playback_log_store.dart';
 import 'services/script_runtime.dart';
 import 'services/runtime_paths.dart';
 import 'services/short_drama_startup.dart';
@@ -31,7 +33,9 @@ import 'services/spider_session.dart';
 import 'services/store.dart';
 import 'services/tvbox_controller.dart'
     show tvboxAutostartKey, tvboxController;
+import 'services/tvbox_engine_layout.dart' show migrateLegacyEngineLayout;
 import 'services/ui_locale.dart';
+import 'services/widgets/widget_center.dart';
 import 'services/widgets/widget_models.dart';
 import 'services/widgets/widget_runtime.dart';
 import 'ui/shell.dart';
@@ -69,6 +73,28 @@ Future<void> main() async {
 
   // Load persisted state before the first frame so the pages open populated.
   final store = await AppStore.load();
+  // 首页片单缓存从 SharedPreferences 的 `homeFeedCache` 大字段搬进原版的
+  // `home_cache/<md5>.json`。冷启动先读目录铺第一帧，旧字段一次性拆成文件。
+  // 放在启动入口而不是 AppStore.load()，理由同下面的迁移：load() 被单测
+  // 大量调用，不能在那里读写磁盘。
+  try {
+    await store.homeFeed.restore();
+  } on Object catch (error) {
+    debugPrint('LcbHome: home cache restore skipped: $error');
+  }
+  // TVBox 环境插件旧布局是固定 `tvbox-android/engine/`，原版是按版本建
+  // `engine-<ts>/` 并用 `active.json` 指过去。启动时先把旧目录收编成版本
+  // 目录（只改名，不碰 AVD 用户数据）；之后升级只切指针、不原地覆盖。
+  final engineMoved = migrateLegacyEngineLayout();
+  if (engineMoved > 0) {
+    debugPrint('LcbTvBox: adopted legacy engine folder');
+  }
+  // 旧版网络海报缓存在数据根 `image_cache/<md5>.img`；对齐原版后数据根只留
+  // `libCachedImageData.json` / `tmdbImages.json` 两份索引，实体放到系统临时
+  // 目录。旧 .img 没有反推 URL 的信息，启动时直接清掉旧目录。
+  if (migrateLegacyImageCache()) {
+    debugPrint('LcbImageCache: removed legacy image_cache folder');
+  }
   // Sweep the local copies no source points at any more (a deleted source, or
   // the previous copy of a source that was imported again after its file
   // changed). This runs here rather than inside AppStore.load() on purpose:
@@ -181,6 +207,35 @@ Future<void> main() async {
     }),
   );
 
+  // Playback logs used to sit in `playback-logs/` with an `lcb-` prefix.
+  // Move them into the original's `player_logs/mpv/` and rename to its
+  // timestamp_title pattern; the files themselves are not rewritten.
+  unawaited(
+    Future(() {
+      final moved = PlaybackLogStore.migrateLegacyLogs();
+      if (moved > 0) {
+        debugPrint('LcbLog: moved $moved playback logs');
+      }
+    }),
+  );
+
+  // Built-in widgets used to be saved under content-addressed names; the
+  // original keeps them as `builtin.<name>.js`. Rename the registered ones so
+  // the widgets folder reads the same way. Same launch-only reasoning as the
+  // migrations above: AppStore.load() is exercised by the test suite.
+  unawaited(
+    Future(() async {
+      try {
+        final moved = await WidgetCenter.migrateBuiltinScripts(store);
+        if (moved > 0) {
+          debugPrint('LcbWidget: adopted $moved builtin scripts');
+        }
+      } on Object catch (error) {
+        debugPrint('LcbWidget: builtin script migration skipped: $error');
+      }
+    }),
+  );
+
   // The TVBox script runtimes: CPython serves `.py` sites, Node (desktop) or
   // the bundled GPLv3 QuickJS runtime (Android) serves `.js` sites. Either can
   // be missing without disabling the other. Sources pulled from a config are
@@ -265,6 +320,8 @@ Future<void> main() async {
       nodePath: runtime.node,
       hostScript: runtime.widgetHost,
       tmdbApiKey: store.settings.tmdbApiKey,
+      // 组件自己的键值存储，与原版同名的数据根文件。
+      storagePath: '$dataRoot${sep}widget_storage.json',
     );
     await store.widgets!.applyProxy(
       WidgetProxy.fromJson(store.settings.widgetProxy),

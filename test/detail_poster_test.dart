@@ -15,12 +15,14 @@ import 'package:lai_cui_ba/ui/widgets/poster_art.dart';
 void main() {
   setUp(() {
     ImageDiskCache.testFetcher = (_, _) async => null;
-    ImageDiskCache.testDirectory = null;
+    ImageDiskCache.testDataRoot = null;
+    ImageDiskCache.testTempRoot = null;
     ImageDiskCache.resetForTesting();
   });
   tearDown(() {
     ImageDiskCache.testFetcher = null;
-    ImageDiskCache.testDirectory = null;
+    ImageDiskCache.testDataRoot = null;
+    ImageDiskCache.testTempRoot = null;
     ImageDiskCache.resetForTesting();
   });
 

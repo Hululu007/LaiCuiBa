@@ -7,6 +7,7 @@ import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/core/theme.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/ui/widgets/search_field.dart';
 import 'package:lai_cui_ba/ui/widgets/source_switch_dialog.dart';
 
 Future<AppStore> _store() async {
@@ -180,6 +181,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsOneWidget);
+    // 弹框搜索框复用全局统一搜索框（49 高），不另起一套紧凑样式。
+    expect(find.byType(LcbSearchField), findsOneWidget);
+    expect(tester.getSize(find.byType(LcbSearchField)).height, 49);
 
     await tester.enterText(find.byType(TextField), '豆瓣');
     await tester.pumpAndSettle();

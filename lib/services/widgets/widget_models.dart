@@ -380,10 +380,10 @@ class WidgetInfo {
 
   String get displayName => title.trim().isEmpty ? '未命名组件' : title.trim();
 
-  WidgetInfo copyWith({String? group}) => WidgetInfo(
+  WidgetInfo copyWith({String? group, String? scriptPath}) => WidgetInfo(
     id: id,
     repoId: repoId,
-    scriptPath: scriptPath,
+    scriptPath: scriptPath ?? this.scriptPath,
     title: title,
     description: description,
     version: version,

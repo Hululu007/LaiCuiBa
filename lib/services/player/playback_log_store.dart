@@ -30,7 +30,9 @@ class PlaybackLogStore {
   PlaybackLogStore._();
 
   static const _appFolder = 'LaiCuiBa';
-  static const _logFolder = 'playback-logs';
+  static const _logFolder = 'player_logs';
+  static const _mpvFolder = 'mpv';
+  static const _legacyLogFolder = 'playback-logs';
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxFiles = 20;
   static const maxTotalBytes = 50 * 1024 * 1024;
@@ -38,22 +40,23 @@ class PlaybackLogStore {
   /// 测试缝：指向临时目录，绝不写用户真实日志目录。
   static Directory? overrideDirectory;
 
+  static String _basePath() {
+    final sep = Platform.pathSeparator;
+    final env = Platform.environment;
+    if (Platform.isWindows) {
+      return '${env['APPDATA'] ?? Directory.current.path}$sep$_appFolder'
+          '$sep$_appFolder';
+    }
+    final config =
+        env['XDG_CONFIG_HOME'] ??
+        '${env['HOME'] ?? Directory.current.path}$sep.config';
+    return '$config${sep}lai_cui_ba';
+  }
+
   static Directory directory() {
     final override = overrideDirectory;
     if (override != null) return override;
-    final sep = Platform.pathSeparator;
-    final env = Platform.environment;
-    final String base;
-    if (Platform.isWindows) {
-      base = '${env['APPDATA'] ?? Directory.current.path}$sep$_appFolder'
-          '$sep$_appFolder';
-    } else {
-      final config =
-          env['XDG_CONFIG_HOME'] ??
-          '${env['HOME'] ?? Directory.current.path}$sep.config';
-      base = '$config${sep}lai_cui_ba';
-    }
-    return Directory('$base$sep$_logFolder');
+    return Directory(p.join(_basePath(), _logFolder, _mpvFolder));
   }
 
   /// 地址脱敏：只留 scheme/host/path，query（token / 签名）一律丢掉。
@@ -82,10 +85,10 @@ class PlaybackLogStore {
     final now = DateTime.now();
     final stamp = _stamp(now);
     final safeTitle = _safeName(title);
-    var file = File(p.join(dir.path, 'lcb-$stamp-$safeTitle.log'));
+    var file = File(p.join(dir.path, '${stamp}_$safeTitle.log'));
     var attempt = 2;
     while (file.existsSync()) {
-      file = File(p.join(dir.path, 'lcb-$stamp-$safeTitle-$attempt.log'));
+      file = File(p.join(dir.path, '${stamp}_${safeTitle}_$attempt.log'));
       attempt++;
     }
     final header = <String>[
@@ -111,7 +114,7 @@ class PlaybackLogStore {
         .whereType<File>()
         .where((f) => p.extension(f.path) == '.log')
         .toList()
-      ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+      ..sort(_newestFirst);
     var count = 0;
     var total = 0;
     for (final file in files) {
@@ -149,7 +152,7 @@ class PlaybackLogStore {
         .whereType<File>()
         .where((f) => p.extension(f.path) == '.log')
         .toList()
-      ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+      ..sort(_newestFirst);
     return [
       for (final f in files)
         PlaybackLogFile(
@@ -199,13 +202,114 @@ class PlaybackLogStore {
     return targetPath;
   }
 
+  /// 修改时间新的在前；同一时刻的（文件系统时间精度有限）按文件名倒序，
+  /// 文件名以时间戳开头，新的那份始终排在前面，不会被清理误删。
+  static int _newestFirst(File a, File b) {
+    final byTime =
+        b.lastModifiedSync().compareTo(a.lastModifiedSync());
+    if (byTime != 0) return byTime;
+    return p.basename(b.path).compareTo(p.basename(a.path));
+  }
+
   static String _stamp(DateTime t) =>
       '${t.year.toString().padLeft(4, '0')}'
       '${t.month.toString().padLeft(2, '0')}'
-      '${t.day.toString().padLeft(2, '0')}-'
+      '${t.day.toString().padLeft(2, '0')}_'
       '${t.hour.toString().padLeft(2, '0')}'
       '${t.minute.toString().padLeft(2, '0')}'
-      '${t.second.toString().padLeft(2, '0')}';
+      '${t.second.toString().padLeft(2, '0')}_'
+      '${t.millisecond.toString().padLeft(3, '0')}';
+
+  static final RegExp _legacyLogName =
+      RegExp(r'^lcb-(\d{8})-(\d{6})-(.+)\.log$');
+
+  /// 把旧版 `playback-logs/` 里的日志搬到 `player_logs/mpv/`，旧文件名
+  /// `lcb-YYYYMMDD-HHMMSS-<标题>.log` 改名为原版格式
+  /// `YYYYMMDD_HHMMSS_000_<标题>.log`。只改名，不重写内容；导出目录一并
+  /// 搬到新日志目录下；幂等。
+  static int migrateLegacyLogs({Directory? legacyDir, Directory? targetDir}) {
+    final from = legacyDir ??
+        Directory(p.join(_basePath(), _legacyLogFolder));
+    final to = targetDir ?? directory();
+    if (!from.existsSync()) return 0;
+    if (!to.existsSync()) to.createSync(recursive: true);
+    var moved = 0;
+    for (final entity in from.listSync()) {
+      if (entity is File && p.extension(entity.path) == '.log') {
+        final oldName = p.basename(entity.path);
+        final match = _legacyLogName.firstMatch(oldName);
+        final newName = match == null
+            ? oldName
+            : '${match.group(1)}_${match.group(2)}_000_${match.group(3)}.log';
+        final target = File(p.join(to.path, newName));
+        if (target.existsSync()) {
+          // 目标已有同名日志：内容一致才清掉旧文件，避免覆盖/丢日志。
+          try {
+            if (target.lengthSync() == entity.lengthSync() &&
+                _sameBytes(target, entity)) {
+              entity.deleteSync();
+            }
+          } on FileSystemException {
+            // 留着旧文件，下次再处理。
+          }
+          continue;
+        }
+        try {
+          entity.renameSync(target.path);
+          moved++;
+        } on FileSystemException {
+          // 改名失败就留在原处，不影响本次播放。
+        }
+        continue;
+      }
+      if (entity is Directory && p.basename(entity.path) == 'exports') {
+        final exportsDir = Directory(p.join(to.path, 'exports'));
+        if (!exportsDir.existsSync()) exportsDir.createSync(recursive: true);
+        for (final item in entity.listSync()) {
+          if (item is! File) continue;
+          final target = File(p.join(exportsDir.path, p.basename(item.path)));
+          if (target.existsSync()) continue;
+          try {
+            item.renameSync(target.path);
+          } on FileSystemException {
+            // 导出文件搬不动不算失败。
+          }
+        }
+        try {
+          if (entity.listSync().isEmpty) entity.deleteSync();
+        } on FileSystemException {
+          // 还有文件没搬走就留着旧导出目录。
+        }
+      }
+    }
+    try {
+      from.deleteSync();
+    } on FileSystemException {
+      // 目录里还有搬不走的东西就留着。
+    }
+    return moved;
+  }
+
+  static bool _sameBytes(File a, File b) {
+    final ra = a.openSync();
+    final rb = b.openSync();
+    try {
+      if (ra.lengthSync() != rb.lengthSync()) return false;
+      const chunk = 64 * 1024;
+      while (true) {
+        final ba = ra.readSync(chunk);
+        final bb = rb.readSync(chunk);
+        if (ba.length != bb.length) return false;
+        if (ba.isEmpty) return true;
+        for (var i = 0; i < ba.length; i++) {
+          if (ba[i] != bb[i]) return false;
+        }
+      }
+    } finally {
+      ra.closeSync();
+      rb.closeSync();
+    }
+  }
 
   static String _safeName(String title) {
     final cleaned = title.replaceAll(RegExp(r'[\\/:*?"<>|\s]+'), '_').trim();

@@ -20,6 +20,7 @@ import '../../services/widgets/widget_center.dart';
 import 'lcb_dialog_shell.dart';
 import 'remote_dialog_scope.dart';
 import 'remote_focusable.dart';
+import 'search_field.dart';
 
 /// 首页入口打开哪一页：换源按钮给 [SourceSwitchTab.source]，平台按钮给
 /// [SourceSwitchTab.platform]。打开后仍可用标题栏 ↔ 自由切换。
@@ -51,26 +52,16 @@ class _SourceSwitchDialogState extends State<SourceSwitchDialog> {
   bool _grid = false;
   bool _searching = false;
   bool _customExpanded = false;
-  final _search = TextEditingController();
   String _query = '';
   // 定位圆钮的锚点：平台页里当前勾选的站点 / 自定义组件行。用 GlobalKey
   // 而不是遍历列表，确保搜索过滤、列表/网格切换、折叠之后仍能找到那一行。
   final _siteLocateKey = GlobalKey();
   final _pageLocateKey = GlobalKey();
 
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
-
   void _toggleSearch() {
     setState(() {
       _searching = !_searching;
-      if (!_searching) {
-        _search.clear();
-        _query = '';
-      }
+      if (!_searching) _query = '';
     });
   }
 
@@ -81,7 +72,6 @@ class _SourceSwitchDialogState extends State<SourceSwitchDialog> {
     setState(() {
       if (_searching) {
         _searching = false;
-        _search.clear();
         _query = '';
       }
       _grid = false;
@@ -159,9 +149,10 @@ class _SourceSwitchDialogState extends State<SourceSwitchDialog> {
             // child 首部加这个间距，这里补上，避免贴在一起。
             const SizedBox(height: LcbDialogShell.titleGap),
             if (_searching) ...[
-              _SearchField(
-                controller: _search,
-                hint: isSource ? '搜索资源名称' : '搜索平台名称',
+              // 与设置搜索、资源页筛选、收藏搜索共用同一只 1.1.9 搜索框。
+              LcbSearchField(
+                query: _query,
+                hintText: isSource ? '搜索资源名称' : '搜索平台名称',
                 onChanged: (value) => setState(() => _query = value),
               ),
               const SizedBox(height: 12),
@@ -238,57 +229,6 @@ class _RoundAction extends StatelessWidget {
             color: active ? Colors.white : LcbColors.primaryDim,
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _SearchField extends StatelessWidget {
-  const _SearchField({
-    required this.controller,
-    required this.hint,
-    required this.onChanged,
-  });
-
-  final TextEditingController controller;
-  final String hint;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: LcbColors.searchFill,
-        borderRadius: BorderRadius.circular(LcbRadius.control),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            CupertinoIcons.search,
-            size: 14,
-            color: LcbColors.textTertiary,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              onChanged: onChanged,
-              style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.text),
-              cursorHeight: 15,
-              decoration: InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                hintText: hint,
-                hintStyle: TextStyle(
-                  fontSize: LcbType.bodyLarge,
-                  color: LcbColors.textTertiary,
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

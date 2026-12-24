@@ -13,6 +13,7 @@ import '../core/resources_state.dart';
 import '../core/search_state.dart';
 import '../core/store_scope.dart';
 import '../core/theme.dart';
+import 'widgets/field_optics.dart';
 import '../models/models.dart';
 import '../services/awake.dart';
 import '../services/player/boss_key.dart';
@@ -3227,28 +3228,33 @@ class _SearchField extends StatelessWidget {
           ),
           SizedBox(width: compact ? 6 : 8),
           Expanded(
-            child: TextField(
-              controller: search.text,
-              focusNode: search.focus,
-              onChanged: search.setQuery,
-              onSubmitted: (_) => search.submit(),
-              cursorColor: LcbColors.primary,
-              cursorWidth: 1.5,
-              style: TextStyle(
-                fontSize: LcbType.section,
-                height: 1.2,
-                color: LcbColors.text,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                hintText: '全网搜索影视',
-                hintStyle: TextStyle(
+            child: LcbFieldOptics.nudgeText(
+              TextField(
+                controller: search.text,
+                focusNode: search.focus,
+                onChanged: search.setQuery,
+                onSubmitted: (_) => search.submit(),
+                cursorColor: LcbColors.primary,
+                cursorWidth: 1.5,
+                style: TextStyle(
                   fontSize: LcbType.section,
                   height: 1.2,
-                  color: LcbColors.textSecondary,
+                  color: LcbColors.text,
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: InputBorder.none,
+                  hintText: '全网搜索影视',
+                  hintStyle: TextStyle(
+                    fontSize: LcbType.section,
+                    height: 1.2,
+                    color: LcbColors.textSecondary,
+                  ),
                 ),
               ),
+              // 16px 且显式 height: 1.2 的全局搜索框在 Windows 上墨迹比框
+              // 中线低 1.5px（见 LcbFieldOptics），只上移文字区。
+              shift: -1.5,
             ),
           ),
           if (search.query.isNotEmpty)

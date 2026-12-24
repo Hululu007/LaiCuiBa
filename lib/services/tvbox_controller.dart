@@ -132,7 +132,8 @@ class TvBoxController {
   }
 
   /// 卸载插件：只删引擎，保留 AVD 与 token 中的源配置和登录信息。
-  void uninstall() => host.uninstall();
+  /// 卸载会先关掉插件自带的 adb server 再删目录，因此是异步的。
+  Future<void> uninstall() => host.uninstall();
 
   /// 应用启动后的静默自动启动：按偏好决定是否拉起环境。
   ///

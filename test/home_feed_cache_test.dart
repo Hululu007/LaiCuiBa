@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/models/models.dart';
@@ -10,8 +14,20 @@ void main() {
     items: [MediaItem(id: title, title: title)],
   );
 
+  late Directory temp;
+  late Directory cacheDir;
+
+  setUp(() {
+    temp = Directory.systemTemp.createTempSync('lcb_home_cache_');
+    cacheDir = Directory(p.join(temp.path, 'home_cache'));
+  });
+
+  tearDown(() {
+    if (temp.existsSync()) temp.deleteSync(recursive: true);
+  });
+
   test('按「源 + 站点」分开存：同源换站点是另一份片单', () {
-    final cache = HomeFeedCache();
+    final cache = HomeFeedCache(directory: cacheDir);
     final a = HomeFeedCache.keyOf('src-1', 'jianpian');
     final b = HomeFeedCache.keyOf('src-1', 'emu');
 
@@ -24,7 +40,7 @@ void main() {
   });
 
   test('空答案也算答案，会缓存；失败不能写进来', () {
-    final cache = HomeFeedCache();
+    final cache = HomeFeedCache(directory: cacheDir);
     final key = HomeFeedCache.keyOf('src-1', null);
 
     // 「今天没有片单」是源说过的话，缓存它＝下次先用空态，再后台问一次。
@@ -37,7 +53,7 @@ void main() {
   });
 
   test('删源时把它名下的每一份都清掉，别的源不受影响', () {
-    final cache = HomeFeedCache();
+    final cache = HomeFeedCache(directory: cacheDir);
     cache.put(HomeFeedCache.keyOf('gone', 'a'), sections: [section('要删的')]);
     cache.put(HomeFeedCache.keyOf('gone', 'b'), sections: [section('也要删')]);
     cache.put(HomeFeedCache.keyOf('keep', 'a'), sections: [section('留着的')]);
@@ -99,12 +115,10 @@ void main() {
     expect(item.playLines.single.episodes.single.url, 'https://e/1');
   });
 
-  test('冷启动：新实例 bind 同一份 prefs 能恢复上次真实片单', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-
-    final first = HomeFeedCache()..bind(prefs);
+  test('冷启动：新实例从 home_cache/<md5>.json 恢复上次真实片单', () async {
     final key = HomeFeedCache.keyOf('src-1', 'jianpian');
+    final first = HomeFeedCache(directory: cacheDir);
+    await first.restore();
     first.put(
       key,
       sections: [
@@ -115,22 +129,130 @@ void main() {
       ],
       siteName: '荐片',
     );
-    await prefs.reload();
+    await first.flush();
 
-    // 模拟进程重启：内存是全新的，只有 prefs 还在。
-    final cold = HomeFeedCache()..bind(prefs);
+    // 一个「源 + 站点」一份文件，文件名是缓存键的 md5，外形沿用原版。
+    final file = File(
+      p.join(cacheDir.path, HomeFeedCache.fileNameOf(key)),
+    );
+    expect(file.existsSync(), isTrue);
+    final json = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    expect(json['t'], isA<int>());
+    final d = json['d'] as Map<String, dynamic>;
+    expect(d['sourceId'], 'src-1');
+    expect(d['siteKey'], 'jianpian');
+    expect(d['siteName'], '荐片');
+
+    // 模拟进程重启：内存是全新的，只有目录还在。
+    final cold = HomeFeedCache(directory: cacheDir);
+    await cold.restore();
     expect(cold.sectionsOf(key)?.single.title, '昨天的片单');
     expect(cold.sectionsOf(key)?.single.items.single.title, '昨天那部');
     expect(cold.siteNameOf(key), '荐片');
   });
 
-  test('冷启动恢复遇到损坏的缓存不会崩，只是空着', () async {
+  test('旧版 prefs 大字段一次性拆成文件，迁完清掉旧键，重复启动无变化', () async {
+    final key = HomeFeedCache.keyOf('src-2', 'emu');
+    final legacy = {
+      key: {
+        'siteName': '乙站',
+        'sections': [
+          const HomeSection(
+            title: '旧缓存片单',
+            items: [MediaItem(id: 'v-1', title: '旧片')],
+          ).toJson(),
+        ],
+      },
+    };
+    SharedPreferences.setMockInitialValues({
+      HomeFeedCache.storageKey: jsonEncode(legacy),
+    });
+    final prefs = await SharedPreferences.getInstance();
+
+    final cache = HomeFeedCache(directory: cacheDir)..bind(prefs);
+    await cache.restore();
+
+    expect(cache.sectionsOf(key)?.single.title, '旧缓存片单');
+    expect(cache.siteNameOf(key), '乙站');
+    expect(
+      File(p.join(cacheDir.path, HomeFeedCache.fileNameOf(key))).existsSync(),
+      isTrue,
+    );
+    expect(prefs.getString(HomeFeedCache.storageKey), isNull);
+
+    // 第二次冷启动只读目录，结果一致；旧键已没了也不会再迁。
+    final cold = HomeFeedCache(directory: cacheDir)..bind(prefs);
+    await cold.restore();
+    expect(cold.sectionsOf(key)?.single.title, '旧缓存片单');
+  });
+
+  test('损坏的缓存文件与外来文件被跳过，其他文件照常恢复', () async {
+    final goodKey = HomeFeedCache.keyOf('src-1', 'a');
+    cacheDir.createSync(recursive: true);
+    final good = HomeFeedCache(directory: cacheDir);
+    await good.restore();
+    good.put(goodKey, sections: [section('好的')], siteName: '甲');
+    await good.flush();
+
+    File(p.join(cacheDir.path, '${'f' * 32}.json'))
+        .writeAsStringSync('{ not json');
+    File(p.join(cacheDir.path, 'notes.txt')).writeAsStringSync('不认识的');
+    Directory(p.join(cacheDir.path, '${'a' * 32}.json')).createSync();
+
+    final cache = HomeFeedCache(directory: cacheDir);
+    await cache.restore();
+    expect(cache.length, 1);
+    expect(cache.sectionsOf(goodKey)?.single.title, '好的');
+  });
+
+  test('损坏的旧版 prefs 缓存不会崩，旧键被清掉', () async {
     SharedPreferences.setMockInitialValues({
       HomeFeedCache.storageKey: '{ not json',
     });
     final prefs = await SharedPreferences.getInstance();
 
-    final cache = HomeFeedCache()..bind(prefs);
+    final cache = HomeFeedCache(directory: cacheDir)..bind(prefs);
+    await cache.restore();
     expect(cache.length, 0);
+    expect(prefs.getString(HomeFeedCache.storageKey), isNull);
+  });
+
+  test('删源同时删掉 home_cache 里对应的文件', () async {
+    final gone = HomeFeedCache.keyOf('gone', 'a');
+    final keep = HomeFeedCache.keyOf('keep', 'a');
+    final cache = HomeFeedCache(directory: cacheDir);
+    await cache.restore();
+    cache.put(gone, sections: [section('要删的')]);
+    cache.put(keep, sections: [section('留着的')]);
+    await cache.flush();
+
+    cache.drop('gone');
+    await cache.flush();
+
+    expect(
+      File(p.join(cacheDir.path, HomeFeedCache.fileNameOf(gone))).existsSync(),
+      isFalse,
+    );
+    expect(
+      File(p.join(cacheDir.path, HomeFeedCache.fileNameOf(keep))).existsSync(),
+      isTrue,
+    );
+  });
+
+  test('没有 home_cache 目录时恢复为空且不创建目录', () async {
+    final cache = HomeFeedCache(directory: cacheDir);
+    await cache.restore();
+    expect(cache.length, 0);
+    expect(cacheDir.existsSync(), isFalse);
+  });
+
+  test('未 restore 时只存内存，不碰磁盘（单测调 AppStore.load 不污染真实目录）', () async {
+    final cache = HomeFeedCache(directory: cacheDir);
+    final key = HomeFeedCache.keyOf('src-1', 'a');
+    cache.put(key, sections: [section('只在内存')]);
+    await cache.flush();
+
+    expect(cache.sectionsOf(key)?.single.title, '只在内存');
+    expect(cacheDir.existsSync(), isFalse);
   });
 }

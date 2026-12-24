@@ -24,12 +24,14 @@ import 'support/fake_py_host.dart';
 void main() {
   setUp(() {
     ImageDiskCache.testFetcher = (_, _) async => null;
-    ImageDiskCache.testDirectory = null;
+    ImageDiskCache.testDataRoot = null;
+    ImageDiskCache.testTempRoot = null;
     ImageDiskCache.resetForTesting();
   });
   tearDown(() {
     ImageDiskCache.testFetcher = null;
-    ImageDiskCache.testDirectory = null;
+    ImageDiskCache.testDataRoot = null;
+    ImageDiskCache.testTempRoot = null;
     ImageDiskCache.resetForTesting();
   });
 

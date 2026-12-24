@@ -148,7 +148,18 @@ class WidgetCenter {
     final digest = md5.convert(sourceBytes).toString();
     final saved = File(p.join(directory().path, '$digest.js'));
     await saved.writeAsBytes(sourceBytes, flush: true);
+    return _registerScript(store, saved: saved, address: input, name: name);
+  }
 
+  /// Reads a script's metadata and records it as a repo with one widget.
+  /// Shared by address/file import (content-addressed copy) and built-in
+  /// restore (fixed `builtin.<name>.js` file).
+  static Future<WidgetRepo> _registerScript(
+    AppStore store, {
+    required File saved,
+    required String address,
+    String? name,
+  }) async {
     WidgetMeta meta;
     try {
       meta = await store.widgets!.meta(saved.path);
@@ -165,7 +176,7 @@ class WidgetCenter {
     final repoId = 'repo-${DateTime.now().microsecondsSinceEpoch}';
     final repo = WidgetRepo(
       id: repoId,
-      address: input,
+      address: address,
       name: (name ?? '').trim().isEmpty ? meta.title : name!.trim(),
       localPath: saved.path,
       widgetIds: [meta.id],
@@ -191,7 +202,8 @@ class WidgetCenter {
       ],
     );
 
-    final allRepos = repos(store)..removeWhere((r) => r.address == input);
+    final allRepos = repos(store)
+      ..removeWhere((r) => r.address == address || r.widgetIds.contains(widget.id));
     final allWidgets = widgets(store)..removeWhere((w) => w.id == widget.id);
     allRepos.add(repo);
     allWidgets.add(widget);
@@ -256,8 +268,8 @@ class WidgetCenter {
   /// 恢复随应用分发的内置组件库，返回新导入的组件数。
   ///
   /// 已存在的组件（按 id 判定）原样跳过，所以用户删掉某个内置组件后只需
-  /// 恢复它，不会覆盖本地已有的新版。脚本从应用资产读出来写到本机 widgets
-  /// 目录，再走普通导入流程，元数据与仓库结构和手动导入的完全一致。
+  /// 恢复它，不会覆盖本地已有的新版。内置脚本按原版固定名落到 widgets
+  /// 目录（`builtin.<name>.js`），第三方导入的脚本仍是内容 md5 命名。
   static Future<int> restoreBuiltins(AppStore store) async {
     if (store.widgets == null) {
       throw const FormatException('组件运行环境没有启动起来');
@@ -273,21 +285,99 @@ class WidgetCenter {
           data.lengthInBytes,
         ),
       );
-      // 经临时文件中转：importAddress 会按内容 md5 落到 widgets 目录，直接
-      // 写那里会留一份删不掉的副本。这里不传 name，让仓库显示脚本自己的标题。
-      final temp = File(p.join(
-        directory().path,
-        'restore-${id.split('.').last}-${DateTime.now().microsecondsSinceEpoch}.js',
-      ));
-      await temp.writeAsBytes(bytes, flush: true);
-      try {
-        await importAddress(store, temp.path);
-      } finally {
-        if (temp.existsSync()) await temp.delete();
-      }
+      final saved = File(p.join(directory().path, '$id.js'));
+      await saved.writeAsBytes(bytes, flush: true);
+      // 不传 name，让仓库显示脚本自己的标题。
+      await _registerScript(store, saved: saved, address: asset);
       restored++;
     }
     return restored;
+  }
+
+  /// 旧版本内置脚本按内容 md5（更早是 `builtin-<名>.js`）存放在 widgets 目录，
+  /// 原版用的是固定名 `builtin.<名>.js`。把已登记的内置脚本复制到固定名、
+  /// 同步记录里的路径，并清掉不再被引用的旧脚本文件；不重建仓库，也不改
+  /// 组件的标题/模块等元数据。幂等。
+  static Future<int> migrateBuiltinScripts(AppStore store) async {
+    final dir = directory();
+    final allWidgets = widgets(store);
+    final allRepos = repos(store);
+    final stale = <String>{};
+    var moved = 0;
+    var changed = false;
+    for (var i = 0; i < allWidgets.length; i++) {
+      final widget = allWidgets[i];
+      if (!builtinIds.contains(widget.id)) continue;
+      final target = File(p.join(dir.path, '${widget.id}.js'));
+      final oldPath = widget.scriptPath;
+      final old = File(oldPath);
+      if (p.normalize(oldPath) == p.normalize(target.path)) {
+        if (target.existsSync()) continue;
+      } else if (old.existsSync()) {
+        if (!target.existsSync()) {
+          try {
+            old.copySync(target.path);
+            moved++;
+          } on FileSystemException {
+            continue;
+          }
+        }
+        stale.add(oldPath);
+      } else if (!target.existsSync()) {
+        try {
+          final asset = LcbAssets.widgetScript(widget.id.split('.').last);
+          final data = await rootBundle.load(asset);
+          target.writeAsBytesSync(
+            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+            flush: true,
+          );
+          moved++;
+        } on Object {
+          continue;
+        }
+      } else {
+        continue;
+      }
+      allWidgets[i] = widget.copyWith(scriptPath: target.path);
+      for (var j = 0; j < allRepos.length; j++) {
+        final repo = allRepos[j];
+        if (repo.id != widget.repoId && !repo.widgetIds.contains(widget.id)) {
+          continue;
+        }
+        allRepos[j] = WidgetRepo(
+          id: repo.id,
+          address: repo.address,
+          name: repo.name,
+          localPath: target.path,
+          widgetIds: repo.widgetIds,
+        );
+      }
+      changed = true;
+    }
+    // 旧脚本文件只在没有任何记录再引用它时才删：内容寻址的文件可能被
+    // 别的组件共用，不能因为搬走一个内置项就删掉。
+    if (stale.isNotEmpty) {
+      final referenced = <String>{
+        for (final widget in allWidgets) p.normalize(widget.scriptPath),
+        for (final repo in allRepos)
+          if (repo.localPath.isNotEmpty) p.normalize(repo.localPath),
+      };
+      for (final path in stale) {
+        if (referenced.contains(p.normalize(path))) continue;
+        final file = File(path);
+        if (!file.existsSync()) continue;
+        if (p.normalize(p.dirname(path)) != p.normalize(dir.path)) continue;
+        try {
+          file.deleteSync();
+        } on FileSystemException {
+          // 留着旧文件只是多占一点磁盘。
+        }
+      }
+    }
+    if (changed) {
+      await _write(store, repos: allRepos, widgetItems: allWidgets);
+    }
+    return moved;
   }
 
   static Future<void> deleteRepo(AppStore store, String id) async {

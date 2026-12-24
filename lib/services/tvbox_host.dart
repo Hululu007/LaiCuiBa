@@ -52,6 +52,7 @@ import 'port_probe.dart';
 import 'source_host.dart';
 import 'remote_jar_host.dart';
 import 'jar_stager.dart';
+import 'tvbox_engine_layout.dart';
 
 // ---------------------------------------------------------------------------
 // 公开状态模型
@@ -182,21 +183,28 @@ class TvBoxManifest {
 // 路径约定
 // ---------------------------------------------------------------------------
 
-/// 路径解析。[engineRoot] 是可随插件升级替换的引擎目录，[dataRoot] 是
-/// 独立持久的用户数据目录（AVD），两者绝不混在一起。
-/// 可注入 [rootOverride] / [dataRootOverride] 以便测试。
+/// 路径解析。[engineRoot] 是可随插件升级替换的引擎目录（版本化后由
+/// `active.json` 指向具体的 `engine-<ts>/`），[dataRoot] 是独立持久的
+/// 用户数据目录（AVD），两者绝不混在一起。
+///
+/// 版本化布局对齐原版：`environment_plugins/tvbox-android/active.json`
+/// 指向 `engine-<ts>/`。测试可注入 [rootOverride]（固定引擎目录，不读
+/// active.json）或 [pluginRootOverride]（走版本化布局的临时插件根）。
 class TvBoxPaths {
   TvBoxPaths({
     Directory? rootOverride,
+    Directory? pluginRootOverride,
     Directory? dataRootOverride,
     Directory? bundleRootOverride,
-  })  : engineRoot = rootOverride ?? Directory(_defaultEngineRoot()),
+  })  : _engineOverride = rootOverride,
+        pluginRoot = pluginRootOverride ?? defaultTvBoxPluginRoot(),
         dataRoot = dataRootOverride ?? Directory(_defaultDataRoot()),
         bundleRoot = bundleRootOverride ?? Directory(_defaultBundleRoot());
 
-  /// 引擎目录：插件 ZIP 解压所得，升级时整体替换。
-  /// 对齐原版 environment_plugins/tvbox-android/engine 的语义。
-  final Directory engineRoot;
+  final Directory? _engineOverride;
+
+  /// 插件根目录：版本目录与 active.json 都在其下。
+  final Directory pluginRoot;
 
   /// 用户数据目录：AVD 所在，插件升级时绝不触碰。
   /// 对齐原版 tvbox-runtime/avd 的语义。
@@ -205,36 +213,46 @@ class TvBoxPaths {
   /// Windows 应用包根（exe 所在目录）。宿主 apk 跟着它走，见 [apkPath]。
   final Directory bundleRoot;
 
+  /// 是否使用版本化布局：注入固定 [rootOverride] 时沿用旧的单目录语义
+  /// （测试直接往注入目录里造引擎），生产与 pluginRootOverride 走版本化。
+  bool get isVersionedLayout => _engineOverride == null;
+
+  /// 引擎目录：版本化布局下是 active.json 指向的 `engine-<ts>/`；没有合法
+  /// 指针时回退旧布局 `engine/`（启动迁移完成前的临时状态）。
+  Directory get engineRoot {
+    final override = _engineOverride;
+    if (override != null) return override;
+    final folder = activeEngineFolder(pluginRoot);
+    if (folder != null) return Directory(p.join(pluginRoot.path, folder));
+    return Directory(p.join(pluginRoot.path, 'engine'));
+  }
+
   /// 兼容旧调用方：root 仍指向引擎目录。
   Directory get root => engineRoot;
 
-  static String _appDataRoot() {
-    if (Platform.isWindows) {
-      final appData = Platform.environment['APPDATA'];
-      if (appData != null && appData.isNotEmpty) {
-        return p.join(appData, 'LaiCuiBa', 'LaiCuiBa');
-      }
+  /// active.json 路径。
+  String get activeFile => p.join(pluginRoot.path, tvboxActiveFileName);
+
+  /// 为下一次安装生成新的版本目录名 `engine-<微秒时间戳>`；目录已存在时
+  /// 顺延微秒，保证不会覆盖现有版本。
+  String nextEngineFolderName() {
+    var micros = DateTime.now().microsecondsSinceEpoch;
+    while (Directory(p.join(pluginRoot.path, 'engine-$micros')).existsSync()) {
+      micros++;
     }
-    return Directory.current.path;
+    return 'engine-$micros';
   }
 
-  /// Windows 应用包根：安装目录（exe 所在）。原版把宿主 apk 放在其 data/ 下，
-  /// 我们照此解析，见 [TvBoxPaths.apkPath]。
+  /// 引擎清单路径：对齐原版，tvbox-runtime.json 就在引擎目录内。
+  String get manifestFile => p.join(engineRoot.path, _manifestName);
+
   static String _defaultBundleRoot() => p.dirname(Platform.resolvedExecutable);
 
-  static String _defaultEngineRoot() {
-    final base = _appDataRoot();
-    if (base == Directory.current.path) return p.join(base, '.tvbox-engine');
-    return p.join(base, 'environment_plugins', 'tvbox-android', 'engine');
-  }
-
   static String _defaultDataRoot() {
-    final base = _appDataRoot();
+    final base = tvboxDataBase();
     if (base == Directory.current.path) return p.join(base, '.tvbox-runtime');
     return p.join(base, 'tvbox-runtime');
   }
-
-  String get versionFile => p.join(engineRoot.path, 'version.json');
 
   /// SDK root 就是 ZIP 里的 sdk/，emulator 与 system-images 都在其下。
   String get sdkDir => p.join(engineRoot.path, 'sdk');
@@ -282,8 +300,11 @@ class TvBoxPaths {
   /// 升级不删——升级后新 apk 指纹会变，从而触发重装宿主；否则可跳过。
   String get hostStampFile => p.join(dataRoot.path, 'host-apk-stamp.txt');
 
-  /// 安装暂存目录：必须在 engineRoot 之外，否则落成时删 root 会连 staging 一起删。
-  String get stagingDir => '${engineRoot.path}__staging';
+  /// 安装暂存目录：必须在引擎目录之外（版本化布局下在插件根内），否则落成
+  /// 时切指针/删旧引擎会连 staging 一起删。
+  String get stagingDir => _engineOverride != null
+      ? '${_engineOverride.path}__staging'
+      : p.join(pluginRoot.path, '.staging');
 
   /// 所有关键部件是否齐全（判定「已安装」）。
   /// AVD 必须在 dataRoot 下就位；只装了引擎不算可用。
@@ -492,10 +513,16 @@ Future<void> _tvboxInstallWorker(Map<String, Object?> job) async {
   final zipPath = job['zipPath'] as String;
   final stagingDir = job['stagingDir'] as String;
   final engineRoot = job['engineRoot'] as String;
-  final versionFile = job['versionFile'] as String;
+  final versioned = job['versioned'] == true;
+  final folderName = (job['folderName'] as String?) ?? '';
+  final pluginRootPath = job['pluginRoot'] as String?;
+  final activeFile = job['activeFile'] as String?;
   final manifestName = job['manifestName'] as String;
   final avdTarget = job['avdTarget'] as String?;
   final avdTemplate = job['avdTemplate'] as String?;
+  // 版本化布局下新引擎目录落成但 active.json 尚未切过去：中途失败必须清掉
+  // 这个半成品，否则会留一个无人引用的 4GB 目录。
+  Directory? unpublishedEngine;
 
   final staging = Directory(stagingDir);
   InputFileStream? input;
@@ -600,15 +627,37 @@ Future<void> _tvboxInstallWorker(Map<String, Object?> job) async {
       return;
     }
 
-    // 落成：只删「引擎」目录并替换。用户数据目录绝不参与删除。
+    // 落成：只碰「引擎」目录，用户数据目录绝不参与删除。
     final engine = Directory(engineRoot);
-    if (engine.existsSync()) engine.deleteSync(recursive: true);
-    engine.createSync(recursive: true);
-    for (final entity in staging.listSync(recursive: false)) {
-      entity.renameSync(p.join(engineRoot, p.basename(entity.path)));
+    if (versioned) {
+      // 新版本落到独立目录，再原子切换 active.json；切指针之前旧引擎原样
+      // 可用，切完再清旧版本（旧引擎每个 4GB 级，不能长期两份并存）。
+      if (engine.existsSync()) engine.deleteSync(recursive: true);
+      engine.createSync(recursive: true);
+      unpublishedEngine = engine;
+      for (final entity in staging.listSync(recursive: false)) {
+        entity.renameSync(p.join(engineRoot, p.basename(entity.path)));
+      }
+      staging.deleteSync(recursive: true);
+      final active = activeFile;
+      if (active == null) throw const TvBoxHostException('缺少 active.json 路径');
+      final tmp = File('$active.tmp');
+      tmp.parent.createSync(recursive: true);
+      tmp.writeAsStringSync(jsonEncode({'folder': folderName}));
+      tmp.renameSync(active);
+      unpublishedEngine = null;
+      final rootPath = pluginRootPath;
+      if (rootPath != null) {
+        pruneOtherEngineVersions(Directory(rootPath), keep: folderName);
+      }
+    } else {
+      if (engine.existsSync()) engine.deleteSync(recursive: true);
+      engine.createSync(recursive: true);
+      for (final entity in staging.listSync(recursive: false)) {
+        entity.renameSync(p.join(engineRoot, p.basename(entity.path)));
+      }
+      staging.deleteSync(recursive: true);
     }
-    staging.deleteSync(recursive: true);
-    File(versionFile).writeAsStringSync(jsonEncode({'version': version}));
 
     // 首次安装才复制 AVD 模板：已存在就是用户数据（源配置/登录态），不动。
     if (avdTarget != null &&
@@ -629,9 +678,13 @@ Future<void> _tvboxInstallWorker(Map<String, Object?> job) async {
     // 免得页面把它当成一次失败。
     _closeQuietly(input);
     _deleteTreeQuietly(staging);
+    final pending = unpublishedEngine;
+    if (pending != null) _deleteTreeQuietly(pending);
     send.send(<String, Object?>{'ok': false, 'cancelled': true});
   } on Object catch (e) {
     _deleteTreeQuietly(staging);
+    final pending = unpublishedEngine;
+    if (pending != null) _deleteTreeQuietly(pending);
     _closeQuietly(input);
     send.send(<String, Object?>{'ok': false, 'error': '解压插件失败：$e'});
   } finally {
@@ -865,15 +918,25 @@ class TvBoxHost {
     return _status;
   }
 
+  /// 版本从引擎清单读（原版就是把 version 写在 tvbox-runtime.json 里）；
+  /// 兼容早期自打包的 manifest.json 与更早落盘的 version.json。
   String? _readVersion() {
-    try {
-      final file = File(paths.versionFile);
-      if (!file.existsSync()) return null;
-      final j = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
-      return '${j['version'] ?? ''}';
-    } on Object {
-      return null;
+    for (final name in const <String>[
+      _manifestName,
+      'manifest.json',
+      'version.json',
+    ]) {
+      try {
+        final file = File(p.join(paths.engineRoot.path, name));
+        if (!file.existsSync()) continue;
+        final j = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+        final version = '${j['version'] ?? ''}';
+        if (version.isNotEmpty) return version;
+      } on Object {
+        // 这份读不出来就试下一份。
+      }
     }
+    return null;
   }
 
   // -------------------------------------------------------------------------
@@ -944,14 +1007,25 @@ class TvBoxHost {
     }
     if (isCancelled?.call() == true) throw const TvBoxInstallCancelled();
     final avd = Directory(p.join(paths.avdDir, '${paths.avdName}.avd'));
+    // 版本化布局：新引擎落到新的 engine-<ts>/，校验通过才切 active.json；
+    // 固定 rootOverride（测试）沿用单目录原地替换。
+    final versioned = paths.isVersionedLayout;
+    final folderName = versioned ? paths.nextEngineFolderName() : '';
+    final targetEngine = versioned
+        ? Directory(p.join(paths.pluginRoot.path, folderName))
+        : paths.engineRoot;
     final job = <String, Object?>{
       'zipPath': zipPath,
       'stagingDir': paths.stagingDir,
-      'engineRoot': paths.engineRoot.path,
-      'versionFile': paths.versionFile,
+      'engineRoot': targetEngine.path,
+      'versioned': versioned,
+      'folderName': folderName,
+      'pluginRoot': paths.pluginRoot.path,
+      'activeFile': paths.activeFile,
       'manifestName': _manifestName,
       'avdTemplate': p.join(
-        paths.avdTemplateDir,
+        targetEngine.path,
+        'avd-template',
         '${paths.avdTemplateName}.avd',
       ),
       // 已经存在就不复制：那是用户数据（源配置/登录态），一个字节都不能动。
@@ -1119,12 +1193,36 @@ class TvBoxHost {
 
   /// 卸载：只删引擎与暂存；[TvBoxPaths.dataRoot] 里的 AVD 是用户数据，
   /// 故意保留——重新导入插件后源配置与登录信息仍在。
-  void uninstall() {
-    if (paths.engineRoot.existsSync()) {
-      paths.engineRoot.deleteSync(recursive: true);
+  ///
+  /// 先关掉 adb server 再删目录：这个后台进程不在 emulator 进程树里，
+  /// 停止流程异常或历史上没关掉时会活到这里，锁着 `adb.exe` 让目录删不掉。
+  Future<void> uninstall() async {
+    // 必须在删 active.json / 引擎目录之前执行：paths.adbExe 依赖当前
+    // active 指针定位插件目录里的 adb.exe。
+    await _shutdownAdbServer();
+    if (paths.isVersionedLayout) {
+      // 版本化布局：删除 active.json 与插件根下所有 engine / engine-<ts>/。
+      try {
+        final active = File(paths.activeFile);
+        if (active.existsSync()) active.deleteSync();
+      } on Object {
+        // 指针删不掉也不影响「未安装」判定。
+      }
+      final root = paths.pluginRoot;
+      if (root.existsSync()) {
+        for (final entity in root.listSync()) {
+          if (entity is! Directory) continue;
+          final name = p.basename(entity.path);
+          if (name != 'engine' && !engineVersionFolder.hasMatch(name)) {
+            continue;
+          }
+          await _deleteDirWithRetry(entity);
+        }
+      }
+    } else if (paths.engineRoot.existsSync()) {
+      await _deleteDirWithRetry(paths.engineRoot);
     }
-    final staging = Directory(paths.stagingDir);
-    if (staging.existsSync()) staging.deleteSync(recursive: true);
+    await _deleteDirWithRetry(Directory(paths.stagingDir));
     _emit(const TvBoxStatus(phase: TvBoxPhase.notInstalled));
   }
 
@@ -1427,12 +1525,20 @@ class TvBoxHost {
       onStage?.call('正在等待环境就绪…');
       await _waitForBoot(timeout: bootTimeout);
 
+      // 2.4) 兼容环境用不到蓝牙，尽早把系统蓝牙的持久化开关写 0：模拟器
+      // 镜像会在开机后自动启用蓝牙，蓝牙 HCI 通道握手失败时系统进程
+      // 会循环崩溃弹窗（详见 [_disableBluetoothSetting]）。放在 adb root
+      // 之前做，缩短与蓝牙自动启用之间的竞态窗口；下次冷启动也不会再自启。
+      await _disableBluetoothSetting();
+
       // 2.5) adbd 提权到 root：jar 投递要 chown/chmod 400/读宿主应用私有
       // 目录的 uid，这些在 shell（uid 2000）下全部 Permission denied，而宿主
       // 包不可调试、run-as 也不可用，所以唯一的通道就是 root adbd。boot 后
       // 立刻做，让后面装 apk、am start、forward 以及后续 JarStager 全程都在
       // root 下跑。
       await _ensureAdbdRoot();
+      // 本次启动里蓝牙可能已被自动拉起；提权后才能可靠地关掉该服务。
+      await _disableBluetoothRuntime();
 
       // 3) 宿主 apk：客户端带来的 apk 没变、且 guest 里确实装着，就跳过
       // 重装。双条件缺一不可——只看本地指纹会踩原版的坑（标记在、包被清掉）。
@@ -1720,6 +1826,43 @@ class TvBoxHost {
     }
   }
 
+  /// 兼容环境用不到蓝牙，把系统蓝牙的持久化开关写 0。
+  ///
+  /// Android 14 模拟器镜像开机后 BluetoothManagerService 会自动启用蓝牙；
+  /// guest 的 `bt_vhci_forwarder` 若没连上宿主 netsimd 的 HCI 通道
+  /// （`hci0: command 0x1001 tx timeout`、`virtio-console to vhci failed`），
+  /// 蓝牙系统进程 `com.google.android.bluetooth` 会反复 abort，scrcpy 画面
+  /// 上弹出系统对话框「Bluetooth keeps stopping」，盖住宿主界面。TVBox
+  /// 兼容环境不使用蓝牙，关掉后既不再崩溃也省一份常驻进程内存。
+  ///
+  /// 只写设置不需要 root（shell 即可），且设置会持久化到 AVD 数据里，
+  /// 下次冷启动不再自动启用。失败只记日志，绝不能阻断启动链路。
+  Future<void> _disableBluetoothSetting() async {
+    try {
+      await _runAdb(const <String>[
+        'shell', 'settings', 'put', 'global', 'bluetooth_on', '0',
+      ]);
+    } on Object catch (e) {
+      debugPrint('TvBox: persist bluetooth off failed (non-fatal): $e');
+    }
+  }
+
+  /// 把本次启动中已经拉起的蓝牙服务关掉（adbd 提权到 root 之后调用）。
+  ///
+  /// 只写 `bluetooth_on=0` 不会立刻停掉当次已启用的蓝牙：开机阶段
+  /// BluetoothManagerService 已经把蓝牙进程拉起，若不停止，这次启动仍
+  /// 会崩溃弹窗。`cmd bluetooth_manager disable` 会正常停掉它并把开关
+  /// 置回 OFF。失败只记日志。
+  Future<void> _disableBluetoothRuntime() async {
+    try {
+      await _runAdb(const <String>[
+        'shell', 'cmd', 'bluetooth_manager', 'disable',
+      ]);
+    } on Object catch (e) {
+      debugPrint('TvBox: disable running bluetooth failed (non-fatal): $e');
+    }
+  }
+
   /// 把 guest 的 adbd 提权到 root，供 jar 投递（chown/chmod 400/读 uid）用。
   ///
   /// `adb root` 会重启 adbd，成功与否看返回文本；失败不是致命的（部分
@@ -1814,7 +1957,47 @@ class TvBoxHost {
     } on Object {
       // 环境已退出 / 没有遗留实例，ignore。
     }
+    // 撤 forward 与 emu kill 都依赖 adb server，所以最后再关它。
+    //
+    // adb server 是 adb 客户端首次调用时 fork 出来的常驻后台进程，不在
+    // emulator 的进程树里（客户端早已退出），emulator/qemu 被杀后它仍活着，
+    // 并持续独占插件目录里的 adb.exe / AdbWinApi.dll。Windows 上被进程打开
+    // 的文件删不掉，插件目录就一直处于「被 adb.exe 占用」的状态，卸载、清理
+    // 旧引擎、目录迁移都会失败，只能去任务管理器手动结束。kill-server 是 adb
+    // 官方的关停方式；杀掉后其它安卓工具下次调用 adb 会自动重新拉起 server。
+    await _shutdownAdbServer();
     _emit(TvBoxStatus(phase: TvBoxPhase.installed, version: _readVersion()));
+  }
+
+  /// 关掉本机 adb server，释放它占着的插件目录文件句柄。失败不抛：server
+  /// 可能本来就没在跑（`kill-server` 返回非 0 或 adb.exe 不存在），也可能
+  /// 被别的进程拦住，都不该阻断停止/卸载流程。
+  Future<void> _shutdownAdbServer() async {
+    try {
+      // 与 [_restartAdbServer] 一致：kill-server 作用于本机 server 进程，
+      // 与具体设备无关，固定带上的 `-s` 会被忽略。
+      await _runAdb(const <String>['kill-server']);
+    } on Object catch (e) {
+      debugPrint('TvBox: adb kill-server failed (non-fatal): $e');
+    }
+  }
+
+  /// 删目录，遇到文件占用时短暂重试。
+  ///
+  /// adb server 收到 kill-server 后退出、系统释放文件句柄有一个很短的异步
+  /// 窗口；立刻删会偶发 `FileSystemException`。重试几次比把失败抛给用户、
+  /// 留一个删不干净的引擎目录更稳。重试用尽仍失败才向上抛。
+  Future<void> _deleteDirWithRetry(Directory dir) async {
+    if (!dir.existsSync()) return;
+    for (var attempt = 0; ; attempt++) {
+      try {
+        dir.deleteSync(recursive: true);
+        return;
+      } on FileSystemException {
+        if (attempt >= 4) rethrow;
+        await _sleep(const Duration(milliseconds: 200));
+      }
+    }
   }
 }
 

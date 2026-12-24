@@ -108,12 +108,19 @@ $work = {
   #     新版会复用同一台实例，然后一直报「播放代理 9978 未就绪」。更新前
   #     先让 emulator-5568 退出、再收掉插件目录下的进程（只限本插件路径，
   #     不碰用户其他安卓工具），新版启动时就是干净的冷启动。
-  $TvBoxRoot = Join-Path $env:APPDATA 'LaiCuiBa\LaiCuiBa\environment_plugins\tvbox-android\engine'
+  #     引擎按版本放在 engine-<ts>/ 子目录（旧布局是 engine/），逐个找 adb。
+  $TvBoxRoot = Join-Path $env:APPDATA 'LaiCuiBa\LaiCuiBa\environment_plugins\tvbox-android'
   try {
-    $TvBoxAdb = Join-Path $TvBoxRoot 'sdk\platform-tools\adb.exe'
-    if (Test-Path -LiteralPath $TvBoxAdb) {
-      & $TvBoxAdb -s emulator-5568 emu kill *> $null
-      Write-UpdaterLog 'tvbox emulator kill issued'
+    if (Test-Path -LiteralPath $TvBoxRoot) {
+      Get-ChildItem -LiteralPath $TvBoxRoot -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -eq 'engine' -or $_.Name -like 'engine-*' } |
+        ForEach-Object {
+          $TvBoxAdb = Join-Path $_.FullName 'sdk\platform-tools\adb.exe'
+          if (Test-Path -LiteralPath $TvBoxAdb) {
+            & $TvBoxAdb -s emulator-5568 emu kill *> $null
+            Write-UpdaterLog 'tvbox emulator kill issued'
+          }
+        }
     }
   } catch {
     Write-UpdaterLog "tvbox emulator cleanup failed: $($_.Exception.Message)"

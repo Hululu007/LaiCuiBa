@@ -201,6 +201,45 @@ try {
 const documents = new Map();
 let documentId = 0;
 
+// ---------------------------------------------------------------------------
+// Widget.storage —— 组件自己的键值存储。落在数据根的 widget_storage.json
+// （JSON 对象，键是组件写入的名字），跨进程、跨重启保留；没配路径时退回
+// 纯内存，跟旧行为一致。
+// ---------------------------------------------------------------------------
+
+const storageFile = process.env.LCB_WIDGET_STORAGE || '';
+const storageValues = new Map();
+
+function readStorage() {
+  if (!storageFile) return;
+  try {
+    if (!fs.existsSync(storageFile)) {
+      writeStorage();
+      return;
+    }
+    const raw = JSON.parse(fs.readFileSync(storageFile, 'utf8'));
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      for (const key of Object.keys(raw)) storageValues.set(key, raw[key]);
+    }
+  } catch (_) {
+    /* 损坏的存储文件按空处理，下次写入时重建 */
+  }
+}
+
+function writeStorage() {
+  if (!storageFile) return;
+  try {
+    const payload = JSON.stringify(Object.fromEntries(storageValues));
+    const tmp = storageFile + '.tmp-' + process.pid;
+    fs.writeFileSync(tmp, payload, 'utf8');
+    fs.renameSync(tmp, storageFile);
+  } catch (_) {
+    /* 磁盘写失败不能打断组件加载，这次改动留在内存里 */
+  }
+}
+
+readStorage();
+
 const Widget = {
   http: {
     get: (url, options) => request('GET', url, options),
@@ -208,18 +247,20 @@ const Widget = {
     request: (options) => request(options.method || 'GET', options.url, options),
   },
   storage: {
-    values: new Map(),
     get(key, fallback) {
-      return this.values.has(String(key)) ? this.values.get(String(key)) : fallback;
+      const name = String(key);
+      return storageValues.has(name) ? storageValues.get(name) : fallback;
     },
     async getAsync(key, fallback) {
       return this.get(key, fallback);
     },
     set(key, value) {
-      this.values.set(String(key), value);
+      storageValues.set(String(key), value);
+      writeStorage();
     },
     remove(key) {
-      this.values.delete(String(key));
+      storageValues.delete(String(key));
+      writeStorage();
     },
   },
   // TMDB 是应用代办的 API Key：Key 只在这个宿主进程的环境变量里，脚本 vm
