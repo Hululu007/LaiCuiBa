@@ -15,6 +15,7 @@ import '../../services/source_import.dart';
 import '../../services/zip_package.dart'
     show scanZipConfigs, zipPackageName;
 import 'lcb_dialog_shell.dart';
+import 'node_project_dialogs.dart';
 import 'source_dialogs.dart';
 import 'zip_import_dialog.dart'
     show showZipImportDialog;
@@ -30,6 +31,7 @@ enum AddSourceAction {
   webdav,
   tvboxUrl,
   liveUrl,
+  nodeProject,
   pasteText,
   importFiles,
   importLive,
@@ -105,6 +107,8 @@ void _run(BuildContext context, AddSourceAction action) {
       );
     case AddSourceAction.importFiles:
       unawaited(_importFiles(context));
+    case AddSourceAction.nodeProject:
+      unawaited(showNodeProjectDialog(context));
     case AddSourceAction.importLive:
       unawaited(_importLiveFiles(context));
     case AddSourceAction.importFolder:
@@ -800,6 +804,13 @@ class _AddSourceMenu extends StatelessWidget {
                           title: '粘贴站点 / 配置文本',
                           subtitle: '配置里的一个或几个站点（{"key":"...","api":"..."}，含 .js 源），或整份配置 JSON',
                           action: AddSourceAction.pasteText,
+                        ),
+                        _MenuRow(
+                          icon: CupertinoIcons.chevron_left_slash_chevron_right,
+                          color: LcbColors.sysGreen,
+                          title: 'Node.js 项目',
+                          subtitle: '上传 ZIP 项目包（如 IPTV 面板），解压到本机后可启停、看日志',
+                          action: AddSourceAction.nodeProject,
                         ),
                       ],
                     ),

@@ -186,6 +186,32 @@ object NodeRuntime {
         "error" to exited,
     )
 
+    /**
+     * 给 Node.js 项目管理器用的运行时快照：是否已安装、当前 ABI 是否有对应
+     * 版本，以及安装好的 libnode.so 路径。项目以独立进程启动，不共享上面
+     * 的 in-process cat host。
+     */
+    internal data class ProjectRuntimeInfo(
+        val installed: Boolean,
+        val supported: Boolean,
+        val abi: String,
+        val version: String,
+        val library: File?,
+    )
+
+    internal fun projectRuntimeInfo(context: Context): ProjectRuntimeInfo {
+        val currentAbi = abi()
+        val lib = library(context)
+        val isInstalled = lib.isFile
+        return ProjectRuntimeInfo(
+            installed = isInstalled,
+            supported = LIB_HASHES.containsKey(currentAbi),
+            abi = currentAbi,
+            version = NODE_VERSION,
+            library = if (isInstalled) lib else null,
+        )
+    }
+
     @Synchronized
     private fun ensureStarted(context: Context) {
         if (started && exited == null) return

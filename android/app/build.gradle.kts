@@ -106,7 +106,20 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Staged libnode_runner.so 让项目以独立进程运行（见 CMakeLists.txt）。
+            externalNativeBuild {
+                cmake {
+                    arguments += "-DNODE_RUNNER_STAGE=${layout.buildDirectory.dir("generated/node-runner/debug").get().asFile.absolutePath.replace('\\', '/')}"
+                }
+            }
+        }
         release {
+            externalNativeBuild {
+                cmake {
+                    arguments += "-DNODE_RUNNER_STAGE=${layout.buildDirectory.dir("generated/node-runner/release").get().asFile.absolutePath.replace('\\', '/')}"
+                }
+            }
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {
@@ -120,6 +133,23 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+        }
+    }
+
+    sourceSets {
+        getByName("debug").jniLibs.srcDir(
+            layout.buildDirectory.dir("generated/node-runner/debug").get().asFile,
+        )
+        getByName("release").jniLibs.srcDir(
+            layout.buildDirectory.dir("generated/node-runner/release").get().asFile,
+        )
+    }
+
+    // libnode_runner.so 必须以可执行文件落盘（Android 10+ 禁止从可写目录
+    // exec，只能执行 nativeLibraryDir 里的文件），因此保留解压安装原生库。
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 }
