@@ -168,9 +168,11 @@ Future<({String line, bool ok})> probeSourceQuietly(
     if (source.url.trim().isEmpty) {
       return (line: '${source.name}：没有直播列表地址', ok: false);
     }
-    if (!source.url.trimLeft().toLowerCase().startsWith('http')) {
-      return (line: '${source.name}：本地列表已在导入时数过频道', ok: true);
-    }
+    // A local list is read from disk, not fetched: the reading side resolves
+    // the `livefile:` address (or the bare path an older build wrote) to the
+    // file and counts its channels there. This is why there is no separate
+    // "already counted at import" answer any more -- that shortcut reported
+    // success for a list the home screen then failed to load.
     final report = await store.probeLiveSource(source);
     final detail = report.ok
         ? '${report.showCount} 个频道，${report.latencyMs} ms'
