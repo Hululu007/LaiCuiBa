@@ -208,6 +208,13 @@ Directory legacyLocalScriptDirectory() =>
     Directory('${appDataRoot()}${Platform.pathSeparator}pysrc'
         '${Platform.pathSeparator}local');
 
+/// 导入的源包解包后的存放目录。
+///
+/// 一个包一个目录，目录名是包名（可读），下面按包里的原样放配置文件、蜘蛛
+/// 脚本和 jar。原版把这里叫 `source_packs/`，并按内容 md5 寻址。
+Directory importedDirectory() =>
+    Directory('${appDataRoot()}${Platform.pathSeparator}imported');
+
 /// 本地直播列表副本的存放目录。
 ///
 /// 对齐原版 BieCuiLe 的 `live_local/`：导入一个 M3U / TXT 列表时把内容复制

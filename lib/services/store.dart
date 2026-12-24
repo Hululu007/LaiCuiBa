@@ -24,8 +24,11 @@ import 'local_script_store.dart'
     show
         androidDataRootFromSystemTemp,
         appDataDirectory,
+        importedDirectory,
         legacyAndroidDataRootFromSystemTemp,
         legacyLocalScriptDirectory,
+        liveLocalDirectory,
+        localScriptDirectory,
         stageLiveList,
         stageLocalScript;
 import 'site_parser.dart' show LiveEntry;
@@ -3991,6 +3994,125 @@ static String relocateDataRootPath(
     }
     await prefs.setBool(_kLocalFileSchemeMigrated, true);
     return changed;
+  }
+
+  /// Deletes the local copies no source points at any more.
+  ///
+  /// A copy ends up unreferenced in two ways: the source it belonged to was
+  /// deleted, or the same source was imported again after its file changed --
+  /// the new content lands in a new directory and the old one is left over.
+  /// Nothing reads those, so they only take up space.
+  ///
+  /// Only the directories the app fills itself are swept, and only entries no
+  /// source record mentions. The user's own files are never touched: they
+  /// live outside the data directory. The runtime's download cache for remote
+  /// sources is left alone too -- it has its own freshness rule.
+  ///
+  /// Returns how many entries were removed.
+  @visibleForTesting
+  static Future<int> pruneUnreferencedLocalCopiesIn(
+    List<SourceInfo> sources,
+  ) async {
+    final referenced = <String>{};
+    for (final source in sources) {
+      final addresses = <String>[
+        source.url,
+        source.spider,
+        source.iconPath,
+        for (final site in source.sites) ...[site.api, site.ext],
+      ];
+      for (final address in addresses) {
+        final path = _localPathOf(address);
+        if (path != null) referenced.add(p.normalize(path));
+      }
+    }
+    var removed = 0;
+    // `py_local/` holds one directory per copy, `live_local/` one file per
+    // list, `imported/` one directory per package. An entry survives when any
+    // file inside it is still referenced.
+    // The sweep only touches entries named the way this app names them: a
+    // content hash under `py_local/` and `live_local/`, any package directory
+    // under `imported/`. Anything else in those folders was put there by
+    // somebody else and is left alone.
+    final swept = <({Directory dir, bool sweepFiles, RegExp name})>[
+      (dir: localScriptDirectory(), sweepFiles: false, name: _contentHashName),
+      (dir: liveLocalDirectory(), sweepFiles: true, name: _contentHashName),
+      (dir: importedDirectory(), sweepFiles: false, name: _anyName),
+    ];
+    for (final target in swept) {
+      final dir = target.dir;
+      if (!dir.existsSync()) continue;
+      for (final entry in dir.listSync()) {
+        if (entry is File) {
+          // `live_local/` holds one file per list, named after the content.
+          if (!target.sweepFiles) continue;
+          if (!target.name.hasMatch(p.basenameWithoutExtension(entry.path))) {
+            continue;
+          }
+          if (referenced.contains(p.normalize(entry.path))) continue;
+          try {
+            entry.deleteSync();
+            removed++;
+          } on Object {
+            // A file that will not delete is only taking up space.
+          }
+          continue;
+        }
+        if (!target.name.hasMatch(p.basename(entry.path))) continue;
+        final files =
+            (entry as Directory).listSync(recursive: true).whereType<File>();
+        if (files.any((file) => referenced.contains(p.normalize(file.path)))) {
+          continue;
+        }
+        try {
+          entry.deleteSync(recursive: true);
+          removed++;
+        } on Object {
+          // Same: a leftover directory costs disk space only.
+        }
+      }
+    }
+    return removed;
+  }
+
+  /// Deletes the local copies this app's own sources no longer point at.
+  ///
+  /// @see pruneUnreferencedLocalCopiesIn
+  Future<int> pruneUnreferencedLocalCopies() =>
+      AppStore.pruneUnreferencedLocalCopiesIn(_sources);
+
+  /// The name this app gives a content-addressed copy: 32 hex digits.
+  static final RegExp _contentHashName = RegExp(r'^[0-9a-f]{32}$');
+
+  /// Any name -- the packages under `imported/` are named after the package.
+  static final RegExp _anyName = RegExp(r'^.*$');
+
+  /// The file a local address points at, or null when it points somewhere
+  /// remote.
+  ///
+  /// Recognises the `livefile:` / `pyfile:` / `configfile:` / `jsfile:`
+  /// schemes, the `file://` URL a cat bundle uses, and the bare absolute path
+  /// an older build wrote (only when the file is really there).
+  static String? _localPathOf(String address) {
+    final trimmed = address.trim();
+    if (trimmed.isEmpty) return null;
+    final schemePath = LocalFileScheme.pathOf(trimmed);
+    if (schemePath != null) return schemePath;
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('file:')) {
+      try {
+        return Uri.parse(trimmed).toFilePath();
+      } on Object {
+        return null;
+      }
+    }
+    if (LocalFileScheme.isLegacyLocalPath(
+      trimmed,
+      exists: (path) => File(path).existsSync(),
+    )) {
+      return trimmed;
+    }
+    return null;
   }
 
   /// Moves the local py/js copies into the content-addressed directory.

@@ -65,6 +65,12 @@ Future<void> main() async {
 
   // Load persisted state before the first frame so the pages open populated.
   final store = await AppStore.load();
+  // Sweep the local copies no source points at any more (a deleted source, or
+  // the previous copy of a source that was imported again after its file
+  // changed). This runs here rather than inside AppStore.load() on purpose:
+  // load() is called by the test suite, and deleting files from the real
+  // data directory would be the test suite's business, not the app's.
+  unawaited(store.pruneUnreferencedLocalCopies());
   NetworkSettings.apply(store.settings);
   // 上次测速得到的最佳镜像只在 24 小时内有效；随后把用户选择交给运行时。
   await MirrorProbe.restore();

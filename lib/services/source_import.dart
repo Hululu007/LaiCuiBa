@@ -12,7 +12,7 @@ import 'live_catalogue.dart' show countLiveChannels;
 import 'live_split.dart';
 import 'local_file_scheme.dart';
 import 'local_script_store.dart'
-    show appDataDirectory, stageLiveList, stageLocalScript;
+    show importedDirectory, stageLiveList, stageLocalScript;
 
 // 其余服务历史上都从本文件取 appDataDirectory；转发到唯一定义处，避免改动
 // 十几个 import 点，也保证不会再出现第二套目录定义。
@@ -179,8 +179,8 @@ Future<ImportOutcome> importZip(
   final target =
       unpackTo ??
       Directory(
-        '${appDataDirectory().path}${Platform.pathSeparator}imported'
-        '${Platform.pathSeparator}${sanitizeImportSegment(stem)}',
+        '${importedDirectory().path}${Platform.pathSeparator}'
+        '${sanitizeImportSegment(stem)}',
       );
 
   // Validate before touching the disk: a truncated download or an HTML error
@@ -253,8 +253,8 @@ Future<ImportOutcome> importZipConfigs(
   final target =
       unpackTo ??
       Directory(
-        '${appDataDirectory().path}${Platform.pathSeparator}imported'
-        '${Platform.pathSeparator}${sanitizeImportSegment(packageName)}',
+        '${importedDirectory().path}${Platform.pathSeparator}'
+        '${sanitizeImportSegment(packageName)}',
       );
   // Validate before touching the disk: a truncated download or an HTML error
   // page saved as `.zip` used to reach `deleteSync` first, taking the package
