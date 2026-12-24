@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/cupertino.dart';
@@ -225,6 +226,9 @@ class _NodeProjectFormState extends State<_NodeProjectForm> {
   Widget build(BuildContext context) {
     final error = _error;
     final editing = _editing;
+    final runtimeLabel = Platform.isAndroid
+        ? '设置里安装的 Node.js 运行环境'
+        : '应用自带的 Node.js';
     return _sheet(
       title: editing ? '编辑 Node.js 项目' : '添加 Node.js 项目',
       shellKey: const ValueKey('node-project-form'),
@@ -290,11 +294,11 @@ class _NodeProjectFormState extends State<_NodeProjectForm> {
             const SizedBox(height: 10),
             LcbDialogNote(
               text: editing
-                  ? '运行时用应用自带的 Node.js 直接跑入口脚本；不执行 npm 安装，'
+                  ? '运行时用$runtimeLabel直接跑入口脚本；不执行 npm 安装，'
                       '依赖由项目包自带。端口启动后自动检测，不用自己填；检测到'
                       '端口后，按输出路径（如 /interface.m3u）自动生成一个可切换'
                       '的直播源。'
-                  : 'ZIP 项目包会解压到应用数据目录，用应用自带的 Node.js 直接跑'
+                  : 'ZIP 项目包会解压到应用数据目录，用$runtimeLabel直接跑'
                       '入口脚本；不执行 npm 安装，依赖请随包带上。端口启动后自动'
                       '检测，不用自己填；检测到端口后，按输出路径（如 /interface.m3u）'
                       '自动生成一个可切换的直播源。删除项目时解压出来的文件与自动'

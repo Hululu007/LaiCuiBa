@@ -24,6 +24,7 @@ import 'services/image_disk_cache.dart' show migrateLegacyImageCache;
 import 'services/mirror_probe.dart';
 import 'services/network_settings.dart';
 import 'services/node_channel.dart';
+import 'services/node_project_android.dart';
 import 'services/node_project_manager.dart';
 import 'services/player/playback_log_store.dart';
 import 'services/script_runtime.dart';
@@ -315,17 +316,25 @@ Future<void> main() async {
   }
 
   // 本机 Node.js 项目（IPTV 面板、导出 M3U 的本地服务）：桌面用自带
-  // node.exe 直接托管登记过的项目，不跑 npm 安装，入口与依赖由项目自带。
-  // Android 首版不装配，资源页不出现入口与卡片；后续由原生 runner 接入。
-  if (!Platform.isAndroid) {
+  // node.exe 直接托管登记过的项目，不跑 npm 安装，入口与依赖由项目自带；
+  // Android 由原生 runner（libnode_runner.so）以独立进程运行，复用设置页
+  // 安装的 nodejs-mobile 运行环境。
+  if (Platform.isAndroid) {
+    store.attachNodeProjects(
+      NodeProjectManager(
+        dataRoot: dataRoot,
+        backend: AndroidNodeProjectBackend(),
+      ),
+    );
+  } else {
     store.attachNodeProjects(
       NodeProjectManager(
         dataRoot: dataRoot,
         nodePath: runtime?.node ?? '',
       ),
     );
-    unawaited(store.nodeProjects!.load());
   }
+  unawaited(store.nodeProjects!.load());
 
   const options = WindowOptions(
     size: Size(1360, 860),

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
@@ -806,16 +805,13 @@ class _AddSourceMenu extends StatelessWidget {
                           subtitle: '配置里的一个或几个站点（{"key":"...","api":"..."}，含 .js 源），或整份配置 JSON',
                           action: AddSourceAction.pasteText,
                         ),
-                        // 首版只有桌面自带 node.exe 托管本机项目；Android 由
-                        // 原生 runner 接入后再出现这个入口。
-                        if (!Platform.isAndroid)
-                          _MenuRow(
-                            icon: CupertinoIcons.chevron_left_slash_chevron_right,
-                            color: LcbColors.sysGreen,
-                            title: 'Node.js 项目',
-                            subtitle: '上传 ZIP 项目包（如 IPTV 面板），解压到本机后可启停、看日志',
-                            action: AddSourceAction.nodeProject,
-                          ),
+                        _MenuRow(
+                          icon: CupertinoIcons.chevron_left_slash_chevron_right,
+                          color: LcbColors.sysGreen,
+                          title: 'Node.js 项目',
+                          subtitle: '上传 ZIP 项目包（如 IPTV 面板），解压到本机后可启停、看日志',
+                          action: AddSourceAction.nodeProject,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 16),

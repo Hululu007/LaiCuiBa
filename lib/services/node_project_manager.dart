@@ -8,16 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/node_project.dart';
+import 'node_project_backend.dart';
 import 'node_project_probe.dart';
-
-/// 启动一个子进程的方式。默认就是 [Process.start]；测试可注入替身。
-typedef NodeProcessStarter =
-    Future<Process> Function(
-      String executable,
-      List<String> arguments, {
-      String? workingDirectory,
-      Map<String, String>? environment,
-    });
 
 /// 一个 Node.js 项目的运行阶段。
 enum NodeProjectPhase {
@@ -81,29 +73,17 @@ class NodeProjectImportResult {
 class NodeProjectManager extends ChangeNotifier {
   NodeProjectManager({
     required this.dataRoot,
-    required this.nodePath,
-    NodeProcessStarter? starter,
-  }) : _starter = starter ?? _defaultStarter;
-
-  static Future<Process> _defaultStarter(
-    String executable,
-    List<String> arguments, {
-    String? workingDirectory,
-    Map<String, String>? environment,
-  }) => Process.start(
-    executable,
-    arguments,
-    workingDirectory: workingDirectory,
-    environment: environment,
-  );
+    this.nodePath = '',
+    NodeProjectBackend? backend,
+  }) : _backend = backend ?? DesktopNodeProjectBackend(nodePath: nodePath);
 
   /// 项目数据的落盘目录（应用数据根）。
   final String dataRoot;
 
-  /// Node 可执行文件的绝对路径；空串表示本机没有可用运行时。
+  /// 桌面端 Node 可执行文件的绝对路径；Android 由原生 runner 启动，留空。
   final String nodePath;
 
-  final NodeProcessStarter _starter;
+  final NodeProjectBackend _backend;
 
   /// 项目启动成功（进程已拉起）时回调。地址是完整链接时可立即注入直播源；
   /// 只填路径时要等 [onPortDetected] 才有端口可拼。
@@ -158,7 +138,6 @@ net.Server.prototype.emit = function (name, ...args) {
   List<NodeProject> get projects => List.unmodifiable(_projects);
 
   bool get supported => nodePath.isNotEmpty && File(nodePath).existsSync();
-
   NodeProject? byId(String id) {
     for (final project in _projects) {
       if (project.id == id) return project;
@@ -462,24 +441,6 @@ net.Server.prototype.emit = function (name, ...args) {
         run.phase == NodeProjectPhase.running) {
       return;
     }
-    if (nodePath.isEmpty || !File(nodePath).existsSync()) {
-      _fail(run, '没有可用的 Node.js 运行时');
-      return;
-    }
-    final directory = project.directory.trim();
-    if (!Directory(directory).existsSync()) {
-      _fail(run, '项目目录不存在');
-      return;
-    }
-    final entryPath = entryPathOf(project);
-    if (entryPath == null) {
-      _fail(run, '入口脚本不在项目目录内');
-      return;
-    }
-    if (!File(entryPath).existsSync()) {
-      _fail(run, '入口脚本不存在：${project.entry}');
-      return;
-    }
     run
       ..phase = NodeProjectPhase.starting
       ..error = null
@@ -489,24 +450,36 @@ net.Server.prototype.emit = function (name, ...args) {
       ..lines.clear();
     _notify();
     try {
-      // 预加载端口上报脚本：沿用宿主已有 NODE_OPTIONS，路径转正斜杠并加引号，
-      // 数据目录含空格时 Node 也能正确解析 --require。
-      final monitor = _ensurePortMonitor().replaceAll('\\', '/');
-      final environment = Map<String, String>.from(Platform.environment);
-      final require = '--require="$monitor"';
-      final carried = environment['NODE_OPTIONS']?.trim() ?? '';
-      environment['NODE_OPTIONS'] = carried.isEmpty
-          ? require
-          : '$require $carried';
-      final process = await _starter(
-        nodePath,
-        [entryPath, ...project.args],
+      final unavailable = await _backend.checkAvailable();
+      if (_disposed || !identical(_runs[id], run) || run.stopping) return;
+      if (unavailable != null) {
+        _fail(run, unavailable);
+        return;
+      }
+      final directory = project.directory.trim();
+      if (!Directory(directory).existsSync()) {
+        _fail(run, '项目目录不存在');
+        return;
+      }
+      final entryPath = entryPathOf(project);
+      if (entryPath == null) {
+        _fail(run, '入口脚本不在项目目录内');
+        return;
+      }
+      if (!File(entryPath).existsSync()) {
+        _fail(run, '入口脚本不存在：${project.entry}');
+        return;
+      }
+      final process = await _backend.launch(
+        id: id,
+        project: project,
+        entryPath: entryPath,
+        monitorPath: _ensurePortMonitor(),
         workingDirectory: directory,
-        environment: environment,
       );
       if (_disposed || !identical(_runs[id], run) || run.stopping) {
         // 启动途中被停掉或删除：新进程不接管，直接清掉。
-        await _killTree(process);
+        await process.terminate();
         return;
       }
       run.process = process;
@@ -544,9 +517,9 @@ net.Server.prototype.emit = function (name, ...args) {
     }
     run.stopping = true;
     try {
-      await _killTree(process);
+      await process.terminate();
     } on Object {
-      process.kill();
+      // 终止请求失败也要继续等退出事件，下面的超时兜底会落定状态。
     }
     try {
       await process.exitCode.timeout(const Duration(seconds: 5));
@@ -586,6 +559,7 @@ net.Server.prototype.emit = function (name, ...args) {
         if (entry.value.process != null) entry.key,
     ];
     await Future.wait([for (final id in active) stop(id)]);
+    await _backend.shutdown();
   }
 
   void _pump(
@@ -687,22 +661,6 @@ net.Server.prototype.emit = function (name, ...args) {
     _notify();
   }
 
-  Future<void> _killTree(Process process) async {
-    if (Platform.isWindows) {
-      // Node 项目常会自己再起子进程（守护外壳、ffmpeg 等）；只杀壳会把它们
-      // 留成孤儿，端口和目录都被占住。taskkill /T 连整棵树一起收掉。
-      final result = await Process.run('taskkill', [
-        '/PID',
-        '${process.pid}',
-        '/T',
-        '/F',
-      ]);
-      if (result.exitCode != 0) process.kill();
-    } else {
-      process.kill(ProcessSignal.sigterm);
-    }
-  }
-
   String _newId() =>
       'node-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}'
       '-${(_seq++).toRadixString(36)}';
@@ -739,7 +697,7 @@ net.Server.prototype.emit = function (name, ...args) {
     _logTimer = null;
     for (final run in _runs.values) {
       final process = run.process;
-      if (process != null) unawaited(_killTree(process));
+      if (process != null) unawaited(process.terminate());
     }
     super.dispose();
   }
@@ -747,7 +705,7 @@ net.Server.prototype.emit = function (name, ...args) {
 
 class _Run {
   NodeProjectPhase phase = NodeProjectPhase.stopped;
-  Process? process;
+  NodeProjectProcess? process;
   int? exitCode;
   int? port;
   String? error;
