@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:lai_cui_ba/services/local_file_scheme.dart';
 import 'package:lai_cui_ba/services/local_script_store.dart';
 import 'package:lai_cui_ba/services/source_import.dart';
 
@@ -28,12 +29,12 @@ void main() {
   group('stageLocalScript', () {
     test('copies a local .py into the data dir with a readable staged name',
         () async {
-      final original = await writeScript('影探4K.py', 'def home(): pass\n');
+      final original = await writeScript('本地源.py', 'def home(): pass\n');
       final result = await stageLocalScript(original.path, directory: scripts);
 
       expect(result.copied, isTrue);
       expect(result.path, contains('stored'));
-      expect(p.basename(result.path), startsWith('影探4K_'));
+      expect(p.basename(result.path), startsWith('本地源_'));
       expect(p.extension(result.path), '.py');
       expect(File(result.path).existsSync(), isTrue);
       expect(File(result.path).readAsStringSync(), 'def home(): pass\n');
@@ -101,17 +102,20 @@ void main() {
 
   group('importPaths local python', () {
     test('import writes a site whose api points at the staged copy', () async {
-      final original = await writeScript('影探4K.py', '# spider\n');
+      final original = await writeScript('本地源.py', '# spider\n');
       final outcome = await importPaths([original.path], scriptDir: scripts);
 
       expect(outcome.count, 1);
       final source = outcome.sources.single;
       expect(source.type, 'py');
+      // The address carries the `pyfile:` scheme; the reading side strips it
+      // before handing the host a plain file path.
+      expect(source.url, startsWith('${LocalFileScheme.py}:'));
       expect(source.url, contains('stored'));
       expect(source.sites, hasLength(1));
       expect(source.sites.single.key, source.id);
       expect(source.sites.single.api, source.url);
-      expect(File(source.url).existsSync(), isTrue);
+      expect(File(LocalFileScheme.pathOf(source.url)!).existsSync(), isTrue);
     });
   });
 }
