@@ -164,4 +164,156 @@ void main() {
       'nodejs_a',
     );
   });
+
+  test('a bundle directory is named after its index.js URL, not its bytes',
+      () async {
+    // Same rule as the original app: `cat/<md5(base + '/index.js')>/`.
+    const js = 'var a={meta:{key:"a",name:"A",type:3},api:"x"};';
+    final jsBytes = utf8.encode(js);
+    final md5 = crypto.md5.convert(jsBytes).toString();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) async {
+      if (req.uri.path.endsWith('.md5')) {
+        req.response.write(md5);
+      } else {
+        req.response.add(jsBytes);
+      }
+      await req.response.close();
+    });
+    addTearDown(() async => server.close());
+
+    final base = 'http://127.0.0.1:${server.port}/douer';
+    final result = await CatBundle(rootDir: root).ensure('$base/index.js.md5');
+
+    expect(result.ok, isTrue, reason: result.error);
+    final wantId = crypto.md5.convert(utf8.encode('$base/index.js')).toString();
+    expect(p.basename(result.dir), wantId);
+    expect(wantId, matches(RegExp(r'^[0-9a-f]{32}$')));
+    expect(File(p.join(result.dir, 'index.js.md5')).readAsStringSync().trim(),
+        md5);
+  });
+
+  test('a pre-md5 cache directory is renamed instead of downloaded again',
+      () async {
+    const js = 'var a={meta:{key:"a",name:"A",type:3},api:"x"};';
+    final jsBytes = utf8.encode(js);
+    final md5 = crypto.md5.convert(jsBytes).toString();
+    var jsHits = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) async {
+      if (req.uri.path.endsWith('.md5')) {
+        req.response.write(md5);
+      } else if (req.uri.path.endsWith('/index.js')) {
+        jsHits++;
+        req.response.add(jsBytes);
+      } else {
+        req.response.statusCode = 404;
+      }
+      await req.response.close();
+    });
+    addTearDown(() async => server.close());
+
+    final base = 'http://127.0.0.1:${server.port}/douer';
+    // The 8-hex FNV folder the previous version wrote.
+    final legacyId = _fnv1a(base);
+    final legacy = Directory(p.join(root.path, legacyId))
+      ..createSync(recursive: true);
+    File(p.join(legacy.path, 'index.js')).writeAsBytesSync(jsBytes);
+
+    final result = await CatBundle(rootDir: root).ensure('$base/index.js.md5');
+
+    expect(result.ok, isTrue, reason: result.error);
+    expect(jsHits, 0, reason: 'a renamed cache copy needs no download');
+    expect(p.basename(result.dir),
+        crypto.md5.convert(utf8.encode('$base/index.js')).toString());
+    expect(legacy.existsSync(), isFalse);
+  });
+
+  group('cat bundle cache migration at launch', () {
+    const base = 'https://example.invalid/douer';
+    String md5Id(String b) => crypto.md5.convert(utf8.encode('$b/index.js')).toString();
+
+    test('a legacy folder is adopted before its source is ever opened', () {
+      final legacy = Directory(p.join(root.path, _fnv1a(base)))
+        ..createSync(recursive: true);
+      File(p.join(legacy.path, 'index.js')).writeAsStringSync('// cached');
+      File(p.join(legacy.path, 'index.config.js')).writeAsStringSync('({})');
+      Directory(p.join(legacy.path, 'data')).createSync();
+      File(p.join(legacy.path, 'data', 'keep.txt')).writeAsStringSync('x');
+
+      final moved = CatBundle.migrateLegacyDirs(root, ['$base/index.js.md5']);
+
+      expect(moved, 1);
+      final current = Directory(p.join(root.path, md5Id(base)));
+      expect(current.existsSync(), isTrue);
+      expect(File(p.join(current.path, 'index.js')).readAsStringSync(),
+          '// cached');
+      expect(File(p.join(current.path, 'data', 'keep.txt')).existsSync(),
+          isTrue);
+      expect(legacy.existsSync(), isFalse);
+    });
+
+    test('both address shapes point at the same folder and repeat runs no-op',
+        () {
+      final legacy = Directory(p.join(root.path, _fnv1a(base)))
+        ..createSync(recursive: true);
+      File(p.join(legacy.path, 'index.js')).writeAsStringSync('// cached');
+      const addresses = ['$base/index.js.md5', '$base/index.js'];
+
+      expect(CatBundle.migrateLegacyDirs(root, addresses), 1);
+      expect(CatBundle.migrateLegacyDirs(root, addresses), 0);
+      expect(Directory(p.join(root.path, md5Id(base))).existsSync(), isTrue);
+    });
+
+    test('a legacy folder superseded by a current one is removed', () {
+      final current = Directory(p.join(root.path, md5Id(base)))
+        ..createSync(recursive: true);
+      File(p.join(current.path, 'index.js')).writeAsStringSync('// new');
+      final legacy = Directory(p.join(root.path, _fnv1a(base)))
+        ..createSync(recursive: true);
+      File(p.join(legacy.path, 'index.js')).writeAsStringSync('// old');
+
+      expect(CatBundle.migrateLegacyDirs(root, ['$base/index.js']), 1);
+      expect(current.existsSync(), isTrue);
+      expect(legacy.existsSync(), isFalse);
+      expect(File(p.join(current.path, 'index.js')).readAsStringSync(), '// new');
+    });
+
+    test('an empty legacy folder goes, an unmatched non-empty one stays', () {
+      final empty = Directory(p.join(root.path, _fnv1a('$base/empty')))
+        ..createSync(recursive: true);
+      final orphan = Directory(p.join(root.path, _fnv1a('$base/orphan')))
+        ..createSync(recursive: true);
+      File(p.join(orphan.path, 'index.js')).writeAsStringSync('// still here');
+
+      expect(CatBundle.migrateLegacyDirs(root, const []), 1);
+      expect(empty.existsSync(), isFalse);
+      expect(orphan.existsSync(), isTrue);
+    });
+
+    test('current folders and unrelated entries are left alone', () {
+      final current = Directory(p.join(root.path, md5Id(base)))
+        ..createSync(recursive: true);
+      File(p.join(current.path, 'index.js')).writeAsStringSync('// cached');
+      final unrelated = Directory(p.join(root.path, 'native_crashes'))
+        ..createSync(recursive: true);
+      File(p.join(unrelated.path, 'dummy.txt')).writeAsStringSync('x');
+
+      expect(CatBundle.migrateLegacyDirs(root, ['$base/index.js.md5']), 0);
+      expect(File(p.join(current.path, 'index.js')).readAsStringSync(),
+          '// cached');
+      expect(File(p.join(unrelated.path, 'dummy.txt')).existsSync(), isTrue);
+    });
+  });
+}
+
+/// The pre-md5 directory hash, kept here so the migration can be tested
+/// without exposing it from production code.
+String _fnv1a(String value) {
+  var hash = 0x811c9dc5;
+  for (final b in utf8.encode(value)) {
+    hash ^= b;
+    hash = (hash * 0x01000193) & 0xFFFFFFFF;
+  }
+  return hash.toRadixString(16).padLeft(8, '0');
 }

@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/models/models.dart';
+import 'package:lai_cui_ba/services/local_file_scheme.dart';
 import 'package:lai_cui_ba/services/script_runtime.dart';
 import 'package:lai_cui_ba/services/runtime_paths.dart';
 import 'package:lai_cui_ba/services/store.dart';
@@ -56,6 +57,24 @@ void main() {
         expect(client, isNotNull, reason: runtime.lastError);
         expect(runtime.isRunning, isTrue);
         expect(runtime.port, greaterThan(0));
+
+        final classes = await client!.home();
+        expect(classes.map((c) => c.name).toList(), ['电影', '剧集']);
+      });
+
+      test('pyfile: 前缀地址和裸路径一样能起得来', () async {
+        // The importer writes `pyfile:<path>`; the runtime has to strip the
+        // prefix and hand the host a plain file path, exactly as it does for
+        // the bare path an older build left behind.
+        final client = await runtime.sourceFor(
+          source: source,
+          site: SiteInfo(
+            key: site.key,
+            name: site.name,
+            api: LocalFileScheme.address(LocalFileScheme.py, fixture.path),
+          ),
+        );
+        expect(client, isNotNull, reason: runtime.lastError);
 
         final classes = await client!.home();
         expect(classes.map((c) => c.name).toList(), ['电影', '剧集']);

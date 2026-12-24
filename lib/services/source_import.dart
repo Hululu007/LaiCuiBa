@@ -8,12 +8,18 @@ import 'package:path/path.dart' as p;
 import '../models/models.dart';
 import 'cat_bundle.dart' show parseCatSites;
 import 'jar_address.dart';
+import 'live_catalogue.dart' show countLiveChannels;
 import 'live_split.dart';
-import 'local_script_store.dart' show appDataDirectory, stageLocalScript;
+import 'local_file_scheme.dart';
+import 'local_script_store.dart'
+    show importedDirectory, sourcePacksDirectory, stageLiveList, stageLocalScript;
+import 'source_pack_store.dart' show md5OfFile;
 
 // 其余服务历史上都从本文件取 appDataDirectory；转发到唯一定义处，避免改动
 // 十几个 import 点，也保证不会再出现第二套目录定义。
 export 'local_script_store.dart' show appDataDirectory;
+// 直播频道的计数口径只有一套，放在解析器旁边；这里转出去，历史调用点不动。
+export 'live_catalogue.dart' show countLiveChannels;
 import 'site_parser.dart';
 import 'source_package.dart';
 import 'uz_video_split.dart';
@@ -77,10 +83,12 @@ const importableExtensions = [
 /// Imports each path independently and collects what worked.
 ///
 /// [scriptDir] only injects the copy destination in tests; production uses
-/// `localScriptDirectory()` inside [stageLocalScript].
+/// `localScriptDirectory()` inside [stageLocalScript]. [liveDir] does the same
+/// for a live list, which lands in `live_local/`.
 Future<ImportOutcome> importPaths(
   Iterable<String> paths, {
   Directory? scriptDir,
+  Directory? liveDir,
 
   /// Internal seam: importDirectory stages cat bundles first, then hands the
   /// same outcome to the ordinary file importer so ids stay unique.
@@ -88,7 +96,7 @@ Future<ImportOutcome> importPaths(
 }) async {
   final outcome = targetOutcome ?? ImportOutcome();
   for (final path in paths) {
-    await _importOne(path, outcome, scriptDir: scriptDir);
+    await _importOne(path, outcome, scriptDir: scriptDir, liveDir: liveDir);
   }
   return outcome;
 }
@@ -101,6 +109,7 @@ Future<ImportOutcome> importDirectory(
   String dir, {
   int limit = 400,
   Directory? scriptDir,
+  Directory? liveDir,
 }) async {
   final directory = Directory(dir);
   if (!directory.existsSync()) {
@@ -144,7 +153,7 @@ Future<ImportOutcome> importDirectory(
   for (final dir in sortedCatDirs) {
     _addCatSource(outcome, dir);
   }
-  await importPaths(files, scriptDir: scriptDir, targetOutcome: outcome);
+  await importPaths(files, scriptDir: scriptDir, liveDir: liveDir, targetOutcome: outcome);
   if (unrunnable > 0) {
     outcome.skipped.add('$unrunnable 个 php 文件：本版没有 PHP 运行时，未导入');
   }
@@ -159,6 +168,7 @@ Future<ImportOutcome> importZip(
   String zipPath, {
   Directory? unpackTo,
   Directory? scriptDir,
+  Directory? liveDir,
 }) async {
   final file = File(zipPath);
   if (!file.existsSync()) {
@@ -170,8 +180,8 @@ Future<ImportOutcome> importZip(
   final target =
       unpackTo ??
       Directory(
-        '${appDataDirectory().path}${Platform.pathSeparator}imported'
-        '${Platform.pathSeparator}${sanitizeImportSegment(stem)}',
+        '${importedDirectory().path}${Platform.pathSeparator}'
+        '${sanitizeImportSegment(stem)}',
       );
 
   // Validate before touching the disk: a truncated download or an HTML error
@@ -214,7 +224,7 @@ Future<ImportOutcome> importZip(
   } finally {
     input.close();
   }
-  return importDirectory(target.path, scriptDir: scriptDir);
+  return importDirectory(target.path, scriptDir: scriptDir, liveDir: liveDir);
 }
 
 /// Imports the configs the user ticked in 「选择要导入的配置」.
@@ -228,7 +238,9 @@ Future<ImportOutcome> importZip(
 ///
 /// [packageName] becomes the group name so the resource page shows one chip
 /// per imported zip (原版「小虎斑 1」). [unpackTo] injects the extraction
-/// directory in tests; production uses `imported/<package>` under app data.
+/// directory in tests; production puts the package in the original's
+/// `source_packs/<md5 of the zip>/` layout, with the archive kept beside the
+/// extracted files as `bundle.zip`.
 Future<ImportOutcome> importZipConfigs(
   String zipPath,
   Iterable<String> selectedPaths, {
@@ -241,12 +253,17 @@ Future<ImportOutcome> importZipConfigs(
     outcome.skipped.add('压缩包不存在：$zipPath');
     return outcome;
   }
-  final target =
-      unpackTo ??
-      Directory(
-        '${appDataDirectory().path}${Platform.pathSeparator}imported'
-        '${Platform.pathSeparator}${sanitizeImportSegment(packageName)}',
-      );
+  final Directory target;
+  if (unpackTo != null) {
+    target = unpackTo;
+  } else {
+    // Named after the archive's bytes, the way the original names it: the
+    // same zip maps to the same folder, so its files are reused on re-import.
+    final digest = await md5OfFile(file);
+    target = Directory(
+      '${sourcePacksDirectory().path}${Platform.pathSeparator}$digest',
+    );
+  }
   // Validate before touching the disk: a truncated download or an HTML error
   // page saved as `.zip` used to reach `deleteSync` first, taking the package
   // already imported under the same name down with it.
@@ -288,6 +305,18 @@ Future<ImportOutcome> importZipConfigs(
       return outcome;
     }
     input.close();
+
+    // Keep the archive itself beside the extracted files, under the name the
+    // original uses. Written after the swap above so re-importing the same
+    // zip does not lose it. Skipped when the zip already lives there.
+    if (unpackTo == null) {
+      final bundle = File(
+        '${target.path}${Platform.pathSeparator}bundle.zip',
+      );
+      if (!p.equals(bundle.path, file.path)) {
+        await file.copy(bundle.path);
+      }
+    }
 
     // Deduplicated: an archive can offer the same entry twice, and importing
     // it twice would leave two sources pointing at one file.
@@ -340,12 +369,20 @@ Future<ImportOutcome> importZipConfigs(
       final configDir = configFile.parent.path;
       final parentId = _newId(outcome);
       final name = _configDisplayName(path);
+      // The extracted config is addressed with the `configfile:` scheme, the
+      // same way the original marks a local config pack. The reading side
+      // strips the scheme and reads the file; a bare path would leave the
+      // reader guessing whether it is a local file or a subscription.
+      final configAddress = LocalFileScheme.address(
+        LocalFileScheme.config,
+        configFile.path,
+      );
       outcome.sources.add(
         SourceInfo(
           id: parentId,
           type: parsed.isPureCms ? 'cms' : 'tvbox',
           name: name,
-          url: configFile.path,
+          url: configAddress,
           spider: _jarAddress(_absolutize(parsed.spider, configDir)),
           sites: [
             for (final site in parsed.sites)
@@ -420,29 +457,11 @@ String _catSourceDisplayName(
   return fallback.trim().isEmpty ? _configDisplayName(archivePath) : fallback.trim();
 }
 
-/// Counts channels in an M3U / TXT live list.
-///
-/// `#EXTINF` wins when present (each one is a channel); otherwise bare URLs are
-/// counted, which is the shape a plain TXT list uses.
-int countLiveChannels(String text) {
-  var tagged = 0;
-  var urls = 0;
-  for (final line in const LineSplitter().convert(text)) {
-    final trimmed = line.trim();
-    if (trimmed.isEmpty) continue;
-    if (trimmed.startsWith('#')) {
-      if (trimmed.toUpperCase().startsWith('#EXTINF')) tagged++;
-      continue;
-    }
-    if (trimmed.contains('://')) urls++;
-  }
-  return tagged > 0 ? tagged : urls;
-}
-
 Future<void> _importOne(
   String path,
   ImportOutcome outcome, {
   Directory? scriptDir,
+  Directory? liveDir,
 }) async {
   final base = _baseName(path);
   final file = File(path);
@@ -523,12 +542,19 @@ Future<void> _importOne(
     if (_textExt.contains(ext)) {
       final channels = countLiveChannels(raw);
       if (channels > 0) {
+        // A live list is copied into the app's own directory and addressed
+        // with the `livefile:` scheme, the same way the original stores it
+        // under `live_local/`. Storing the imported file's own path instead
+        // (as an earlier build did) means the source dies with the file the
+        // user imported it from -- and the reading side, which only accepts
+        // http/https, never loads it at all.
+        final staged = await stageLiveList(path, directory: liveDir);
         outcome.sources.add(
           SourceInfo(
             id: _newId(outcome),
             type: 'live',
             name: _stem(base),
-            url: path,
+            url: staged.path,
             channelCount: channels,
           ),
         );
@@ -545,12 +571,15 @@ Future<void> _importOne(
       outcome.skipped.add('$base：没读到频道');
       return;
     }
+    // Copied into the app's own directory and addressed with `livefile:`,
+    // matching how the original stores a live list under `live_local/`.
+    final staged = await stageLiveList(path, directory: liveDir);
     outcome.sources.add(
       SourceInfo(
         id: _newId(outcome),
         type: 'live',
         name: _stem(base),
-        url: path,
+        url: staged.path,
         channelCount: channels,
       ),
     );
@@ -568,13 +597,21 @@ Future<void> _importOne(
     final staged = await stageLocalScript(path, directory: scriptDir);
     final id = _newId(outcome);
     final name = _stem(base);
+    // The copy is addressed with a scheme (`pyfile:` / `jsfile:`), the same
+    // way the original marks a local spider. The reading side strips it and
+    // hands the host a plain file path; the scheme only says "this is a local
+    // file", which a bare path cannot say unambiguously.
+    final address = LocalFileScheme.address(
+      ext == 'py' ? LocalFileScheme.py : LocalFileScheme.js,
+      staged.path,
+    );
     outcome.sources.add(
       SourceInfo(
         id: id,
         type: ext,
         name: name,
-        url: staged.path,
-        sites: [SiteInfo(key: id, name: name, api: staged.path)],
+        url: address,
+        sites: [SiteInfo(key: id, name: name, api: address)],
       ),
     );
     return;

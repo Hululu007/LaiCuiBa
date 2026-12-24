@@ -19,15 +19,22 @@ import 'demo_data.dart' as demo;
 import 'emby_client.dart';
 import 'live_catalogue.dart';
 import 'live_split.dart';
+import 'local_file_scheme.dart';
 import 'local_script_store.dart'
     show
         androidDataRootFromSystemTemp,
         appDataDirectory,
+        importedDirectory,
         legacyAndroidDataRootFromSystemTemp,
+        legacyLocalScriptDirectory,
+        liveLocalDirectory,
+        localScriptDirectory,
+        sourcePacksDirectory,
+        stageLiveList,
         stageLocalScript;
+import 'source_pack_store.dart' show adoptImportedPackage;
 import 'site_parser.dart' show LiveEntry;
 import 'source_catalogue.dart';
-import 'source_import.dart' show countLiveChannels;
 import 'source_probe.dart';
 import 'site_probe.dart';
 import 'detail_cache.dart';
@@ -248,6 +255,41 @@ class AppStore extends ChangeNotifier {
   /// marker the copy would be re-attempted on every launch.
   static const _kLocalScriptsStaged = 'localScriptsStaged';
 
+  /// Set once the local-file scheme migration has run.
+  ///
+  /// Before the scheme existed, a local source's address was a bare absolute
+  /// path, so the reading side could not tell a local file from a subscription
+  /// without opening the file first -- and the live list, whose reader only
+  /// accepted http/https, never loaded at all. This flag makes the conversion
+  /// of the stored records a one-time event.
+  static const _kLocalFileSchemeMigrated = 'localFileSchemeMigrated';
+
+  /// Set once the local script copies have been moved into the new directory.
+  ///
+  /// The copies used to live in `pysrc/local/`, named after the path they came
+  /// from. They are content-addressed under `py_local/` now, the way the
+  /// original stores them. The old names cannot be derived from the new ones,
+  /// so the move is a one-time event with its own marker -- the two earlier
+  /// markers are already set on installed devices and would skip it.
+  static const _kLocalScriptDirMigrated = 'localScriptDirMigrated';
+
+  /// Set once the imported ZIP packages have been moved out of `imported/`
+  /// into the original's `source_packs/<md5>/` layout.
+  ///
+  /// A one-time move: the new directory name is the md5 of a `bundle.zip`
+  /// packed from the extracted files, which cannot be derived from the old
+  /// package name, and once every record points at the new path there is
+  /// nothing left to redo.
+  static const _kSourcePackDirMigrated = 'sourcePackDirMigrated';
+
+  /// Set once the channel count of the stored live lists has been recounted.
+  ///
+  /// The count on the card used to come from a different rule than the one
+  /// the home page parses with, so a card could say 360 channels above 309
+  /// cards. The lists are content-addressed copies now, so the file behind a
+  /// `livefile:` address never changes and the count can be settled once.
+  static const _kLocalLiveCountsRefreshed = 'localLiveCountsRefreshed';
+
   /// 数据根迁移标记。上一版把数据放到了 `files/lcb_data`，并且已经置位过
   /// `androidDataRootMigrated`；这次统一到 appDataDirectory() 必须换新 key，
   /// 否则那些设备不会再迁一次，py/js 源会留在没人读的中间目录。
@@ -276,6 +318,12 @@ class AppStore extends ChangeNotifier {
   /// tests never write into the real user data root.
   @visibleForTesting
   static Directory? localScriptDirOverride;
+
+  /// Test seam for where a live list is copied during the scheme migration.
+  /// Null in the app (the data directory); tests point it at a temp folder so
+  /// migration tests never write into the real user data root.
+  @visibleForTesting
+  static Directory? liveLocalDirOverride;
 
   /// Test-only seam: seed one neutral source so source-backed pages can be
   /// exercised. Always false in the app -- shipping a source is exactly what
@@ -385,6 +433,21 @@ class AppStore extends ChangeNotifier {
     // synthesised a site. Copy such files into the data directory once and
     // write the site back; 检测/search/detail then read the same source record.
     final scriptsStaged = await _migrateLocalScripts(sources, prefs);
+    // Give every local address its scheme (`livefile:` / `pyfile:` /
+    // `configfile:`), so the reading side can tell a local file from a
+    // subscription without guessing. A live list is copied into `live_local/`
+    // here, which is also what makes it survive the original file's removal.
+    final localSchemes = await _migrateLocalFileScheme(sources, prefs);
+    // Move the local py/js copies into the content-addressed `py_local/`
+    // directory the original uses, and repoint the records at them.
+    final scriptDirs = await _migrateLocalScriptDirectory(sources, prefs);
+    // Move ZIP packages imported before `source_packs/` existed into the
+    // original's layout, archive kept beside the extracted files, and repoint
+    // the records at the new directory.
+    final sourcePacks = await _migrateImportedSourcePacks(sources, prefs);
+    // Settle the channel count of the live lists kept on disk, so the card
+    // and the home page agree without the user having to re-check the source.
+    final liveCounts = await _refreshLocalLiveCounts(sources, prefs);
     // Live cards from a config used the config file name (tvbox) as their
     // group instead of the package name (小虎斑). Repair stored rows so they
     // join the same group as the VOD source without a re-import.
@@ -457,6 +520,10 @@ class AppStore extends ChangeNotifier {
         typesFixed ||
         androidRootMigrated ||
         scriptsStaged ||
+        localSchemes ||
+        scriptDirs ||
+        sourcePacks ||
+        liveCounts ||
         liveGroupsFixed) {
       await prefs.setString(
         _kSources,
@@ -3716,23 +3783,32 @@ class AppStore extends ChangeNotifier {
     return changed;
   }
 
-  /// Rewrite a stored absolute path from the old Android data root to the
-  /// persistent one. Desktop originals, remote URLs and plain site keys are
-  /// returned untouched.
-  @visibleForTesting
-  static String relocateDataRootPath(
-    String value,
-    String legacyRoot,
-    String newRoot,
-  ) {
-    if (value.isEmpty || legacyRoot == newRoot) return value;
-    final normalized = value.replaceAll('\\', '/');
-    final oldRoot = legacyRoot.replaceAll('\\', '/');
-    final targetRoot = newRoot.replaceAll('\\', '/');
-    final prefix = oldRoot.endsWith('/') ? oldRoot : '$oldRoot/';
-    if (!normalized.startsWith(prefix)) return value;
-    return '$targetRoot/${normalized.substring(prefix.length)}';
-  }
+/// Rewrite a stored absolute path from the old Android data root to the
+/// persistent one. Desktop originals, remote URLs and plain site keys are
+/// returned untouched.
+///
+/// A local-file address keeps its scheme: the path part moves to the new root,
+/// the prefix (`livefile:` / `pyfile:` / …) stays where it was, so the record
+/// still reads as the same kind of local file afterwards.
+@visibleForTesting
+static String relocateDataRootPath(
+  String value,
+  String legacyRoot,
+  String newRoot,
+) {
+  if (value.isEmpty || legacyRoot == newRoot) return value;
+  final scheme = LocalFileScheme.schemeOf(value);
+  final prefix = scheme == null ? '' : '$scheme:';
+  final body = scheme == null
+      ? value
+      : value.substring(value.indexOf(':') + 1);
+  final normalized = body.replaceAll('\\', '/');
+  final oldRoot = legacyRoot.replaceAll('\\', '/');
+  final targetRoot = newRoot.replaceAll('\\', '/');
+  final rootPrefix = oldRoot.endsWith('/') ? oldRoot : '$oldRoot/';
+  if (!normalized.startsWith(rootPrefix)) return value;
+  return '$prefix$targetRoot/${normalized.substring(rootPrefix.length)}';
+}
 
   /// Copies [from] into [to], skipping names that already exist there.
   ///
@@ -3916,6 +3992,476 @@ class AppStore extends ChangeNotifier {
     }
     await prefs.setBool(_kLocalScriptsStaged, true);
     return changed;
+  }
+
+  /// One-time conversion of stored local addresses to the scheme form.
+  ///
+  /// Three kinds of record are touched, each in the way the original stores it:
+  ///
+  ///   * a **live list** is copied into `live_local/` and addressed with
+  ///     `livefile:` — the copy is what makes the source survive the file it
+  ///     was imported from being moved or deleted;
+  ///   * a **py / js spider** gets `pyfile:` / `jsfile:` on the path it
+  ///     already points at (the copy was made by [_migrateLocalScripts]);
+  ///   * a **local config** gets `configfile:`.
+  ///
+  /// A record that already carries a scheme is left alone, so running this
+  /// twice — or after a fresh import — changes nothing.
+  static Future<bool> _migrateLocalFileScheme(
+    List<SourceInfo> sources,
+    SharedPreferences prefs,
+  ) async {
+    if (prefs.getBool(_kLocalFileSchemeMigrated) ?? false) return false;
+    var changed = false;
+    for (var index = 0; index < sources.length; index++) {
+      final source = sources[index];
+      final migrated = await _migrateOneLocalAddress(source);
+      if (migrated == null) continue;
+      sources[index] = migrated;
+      changed = true;
+    }
+    await prefs.setBool(_kLocalFileSchemeMigrated, true);
+    return changed;
+  }
+
+  /// Deletes the local copies no source points at any more.
+  ///
+  /// A copy ends up unreferenced in two ways: the source it belonged to was
+  /// deleted, or the same source was imported again after its file changed --
+  /// the new content lands in a new directory and the old one is left over.
+  /// Nothing reads those, so they only take up space.
+  ///
+  /// Only the directories the app fills itself are swept, and only entries no
+  /// source record mentions. The user's own files are never touched: they
+  /// live outside the data directory. The runtime's download cache for remote
+  /// sources is left alone too -- it has its own freshness rule.
+  ///
+  /// Returns how many entries were removed.
+  @visibleForTesting
+  static Future<int> pruneUnreferencedLocalCopiesIn(
+    List<SourceInfo> sources,
+  ) async {
+    final referenced = <String>{};
+    for (final source in sources) {
+      final addresses = <String>[
+        source.url,
+        source.spider,
+        source.iconPath,
+        for (final site in source.sites) ...[site.api, site.ext],
+      ];
+      for (final address in addresses) {
+        final path = _localPathOf(address);
+        if (path != null) referenced.add(p.normalize(path));
+      }
+    }
+    var removed = 0;
+    // `py_local/` holds one directory per copy, `live_local/` one file per
+    // list, `imported/` one directory per legacy package, `source_packs/` one
+    // directory per zip package. An entry survives when any file inside it is
+    // still referenced.
+    // The sweep only touches entries named the way this app names them: a
+    // content hash under `py_local/`, `live_local/` and `source_packs/`, any
+    // package directory under `imported/`. Anything else in those folders was
+    // put there by somebody else and is left alone.
+    final swept = <({Directory dir, bool sweepFiles, RegExp name})>[
+      (dir: localScriptDirectory(), sweepFiles: false, name: _contentHashName),
+      (dir: liveLocalDirectory(), sweepFiles: true, name: _contentHashName),
+      (dir: importedDirectory(), sweepFiles: false, name: _anyName),
+      (dir: sourcePacksDirectory(), sweepFiles: false, name: _contentHashName),
+    ];
+    for (final target in swept) {
+      final dir = target.dir;
+      if (!dir.existsSync()) continue;
+      for (final entry in dir.listSync()) {
+        if (entry is File) {
+          // `live_local/` holds one file per list, named after the content.
+          if (!target.sweepFiles) continue;
+          if (!target.name.hasMatch(p.basenameWithoutExtension(entry.path))) {
+            continue;
+          }
+          if (referenced.contains(p.normalize(entry.path))) continue;
+          try {
+            entry.deleteSync();
+            removed++;
+          } on Object {
+            // A file that will not delete is only taking up space.
+          }
+          continue;
+        }
+        if (!target.name.hasMatch(p.basename(entry.path))) continue;
+        final files =
+            (entry as Directory).listSync(recursive: true).whereType<File>();
+        if (files.any((file) => referenced.contains(p.normalize(file.path)))) {
+          continue;
+        }
+        try {
+          entry.deleteSync(recursive: true);
+          removed++;
+        } on Object {
+          // Same: a leftover directory costs disk space only.
+        }
+      }
+    }
+    return removed;
+  }
+
+  /// Recounts the channels of the live lists stored on disk.
+  ///
+  /// Only the lists kept on disk are recounted: a remote list would have to
+  /// be fetched, and a count that needs the network is not worth a startup
+  /// round trip -- the 检测 button settles those.
+  static Future<bool> _refreshLocalLiveCounts(
+    List<SourceInfo> sources,
+    SharedPreferences prefs,
+  ) async {
+    if (prefs.getBool(_kLocalLiveCountsRefreshed) ?? false) return false;
+    var changed = false;
+    for (var index = 0; index < sources.length; index++) {
+      final source = sources[index];
+      if (source.type != 'live') continue;
+      final path = LocalFileScheme.pathOf(source.url.trim());
+      if (path == null) continue;
+      final text = await LocalFileScheme.readText(path);
+      if (text == null) continue;
+      final count = countLiveChannels(text);
+      if (count == source.channelCount) continue;
+      sources[index] = source.copyWith(channelCount: count);
+      changed = true;
+    }
+    await prefs.setBool(_kLocalLiveCountsRefreshed, true);
+    return changed;
+  }
+
+  /// Deletes the local copies this app's own sources no longer point at.
+  ///
+  /// @see pruneUnreferencedLocalCopiesIn
+  Future<int> pruneUnreferencedLocalCopies() =>
+      AppStore.pruneUnreferencedLocalCopiesIn(_sources);
+
+  /// The name this app gives a content-addressed copy: 32 hex digits.
+  static final RegExp _contentHashName = RegExp(r'^[0-9a-f]{32}$');
+
+  /// Any name -- the packages under `imported/` are named after the package.
+  static final RegExp _anyName = RegExp(r'^.*$');
+
+  /// The file a local address points at, or null when it points somewhere
+  /// remote.
+  ///
+  /// Recognises the `livefile:` / `pyfile:` / `configfile:` / `jsfile:`
+  /// schemes, the `file://` URL a cat bundle uses, and the bare absolute path
+  /// an older build wrote (only when the file is really there).
+  static String? _localPathOf(String address) {
+    final trimmed = address.trim();
+    if (trimmed.isEmpty) return null;
+    final schemePath = LocalFileScheme.pathOf(trimmed);
+    if (schemePath != null) return schemePath;
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('file:')) {
+      try {
+        return Uri.parse(trimmed).toFilePath();
+      } on Object {
+        return null;
+      }
+    }
+    if (LocalFileScheme.isLegacyLocalPath(
+      trimmed,
+      exists: (path) => File(path).existsSync(),
+    )) {
+      return trimmed;
+    }
+    return null;
+  }
+
+  /// Moves the local py/js copies into the content-addressed directory.
+  ///
+  /// The copies used to sit in `pysrc/local/`, named after the path they were
+  /// imported from. They live under `py_local/<content-md5>/spider.py` now,
+  /// the way the original stores them. The old names cannot be derived from
+  /// the new ones, so the move is done once, here.
+  ///
+  /// A copy nobody points at any more is deleted afterwards: leaving it would
+  /// keep the old rule's files around in the data directory forever.
+  static Future<bool> _migrateLocalScriptDirectory(
+    List<SourceInfo> sources,
+    SharedPreferences prefs,
+  ) async {
+    if (prefs.getBool(_kLocalScriptDirMigrated) ?? false) return false;
+    final legacyRoot = legacyLocalScriptDirectory().path;
+    var changed = false;
+    final movedFrom = <String>{};
+
+    for (var index = 0; index < sources.length; index++) {
+      final source = sources[index];
+      if (source.type != 'py' && source.type != 'js') continue;
+      final url = source.url.trim();
+      final localPath = LocalFileScheme.pathOf(url) ?? url;
+      if (!_isUnder(localPath, legacyRoot)) continue;
+      if (!File(localPath).existsSync()) continue;
+
+      final staged = await stageLocalScript(
+        localPath,
+        directory: localScriptDirOverride,
+      );
+      if (staged.path == localPath) continue;
+
+      final address = LocalFileScheme.address(
+        source.type == 'py' ? LocalFileScheme.py : LocalFileScheme.js,
+        staged.path,
+      );
+      sources[index] = source.copyWith(
+        url: address,
+        sites: source.sites.isEmpty
+            ? [SiteInfo(key: source.id, name: source.name, api: address)]
+            : [
+                for (final site in source.sites)
+                  site.api == url ? site.copyWith(api: address) : site,
+              ],
+      );
+      movedFrom.add(localPath);
+      changed = true;
+    }
+
+    if (movedFrom.isNotEmpty) {
+      final stillUsed = <String>{
+        for (final source in sources)
+          LocalFileScheme.pathOf(source.url.trim()) ?? source.url.trim(),
+      };
+      for (final path in movedFrom) {
+        if (stillUsed.contains(path)) continue;
+        try {
+          File(path).deleteSync();
+        } on Object {
+          // A copy that will not delete only costs disk space; it is not read
+          // by anything any more.
+        }
+      }
+      _removeIfEmpty(legacyRoot);
+    }
+
+    await prefs.setBool(_kLocalScriptDirMigrated, true);
+    return changed;
+  }
+
+  /// Moves packages imported under `imported/<name>/` into the original's
+  /// `source_packs/<md5>/` layout and repoints every record that referenced
+  /// them.
+  ///
+  /// Only packages some source still points into are touched, so a run with
+  /// no imported sources (a fresh install, or tests with their own sources)
+  /// does nothing. The marker is set only once every package moved: a pack
+  /// that failed to write stays where it is and the next launch retries it.
+  static Future<bool> _migrateImportedSourcePacks(
+    List<SourceInfo> sources,
+    SharedPreferences prefs,
+  ) async {
+    if (prefs.getBool(_kSourcePackDirMigrated) ?? false) return false;
+    final importedRoot = p.normalize(importedDirectory().path);
+    if (!Directory(importedRoot).existsSync()) {
+      await prefs.setBool(_kSourcePackDirMigrated, true);
+      return false;
+    }
+    final packages = <String>{};
+    for (final source in sources) {
+      for (final address in _relocatableAddresses(source)) {
+        final path = _localPathOf(address);
+        if (path == null) continue;
+        final normalized = p.normalize(path);
+        if (!p.isWithin(importedRoot, normalized)) continue;
+        final rest = normalized.substring(importedRoot.length);
+        final segments = rest
+            .split(RegExp(r'[\\/]+'))
+            .where((segment) => segment.isNotEmpty);
+        if (segments.isEmpty) continue;
+        final packageDir = p.join(importedRoot, segments.first);
+        if (Directory(packageDir).existsSync()) packages.add(packageDir);
+      }
+    }
+    var changed = false;
+    var failed = false;
+    final packsRoot = sourcePacksDirectory();
+    for (final packageDir in packages) {
+      final Directory moved;
+      try {
+        moved = await adoptImportedPackage(
+          Directory(packageDir),
+          packsRoot: packsRoot,
+        );
+      } on Object {
+        failed = true;
+        continue;
+      }
+      final oldRoot = p.normalize(packageDir);
+      final newRoot = p.normalize(moved.path);
+      for (var index = 0; index < sources.length; index++) {
+        final relocated = _relocateSource(sources[index], oldRoot, newRoot);
+        if (relocated == null) continue;
+        sources[index] = relocated;
+        changed = true;
+      }
+    }
+    // A pack that could not move leaves the marker unset so the next launch
+    // tries again; packs already moved are only touched when they still exist,
+    // so the retry is harmless.
+    if (failed) return changed;
+    _removeIfEmpty(importedRoot);
+    await prefs.setBool(_kSourcePackDirMigrated, true);
+    return changed;
+  }
+
+  /// Every field of [source] that can hold a local file address.
+  static Iterable<String> _relocatableAddresses(SourceInfo source) sync* {
+    yield source.url;
+    yield source.spider;
+    yield source.iconPath;
+    for (final site in source.sites) {
+      yield site.api;
+      yield site.ext;
+    }
+  }
+
+  /// [source] with every address inside [oldDir] repointed into [newDir], or
+  /// null when the source mentions the old directory nowhere.
+  static SourceInfo? _relocateSource(
+    SourceInfo source,
+    String oldDir,
+    String newDir,
+  ) {
+    var changed = false;
+    String move(String address) {
+      final replaced = _replaceDirPrefix(address, oldDir, newDir);
+      if (replaced == null) return address;
+      changed = true;
+      return replaced;
+    }
+
+    final url = move(source.url);
+    final spider = move(source.spider);
+    final iconPath = move(source.iconPath);
+    final sites = [
+      for (final site in source.sites)
+        site.copyWith(api: move(site.api), ext: move(site.ext)),
+    ];
+    if (!changed) return null;
+    return source.copyWith(
+      url: url,
+      spider: spider,
+      iconPath: iconPath,
+      sites: sites,
+    );
+  }
+
+  /// Rewrites [address] when it points inside [oldDir], replacing that prefix
+  /// with [newDir]; null when it does not.
+  ///
+  /// The same directory is spelled several ways across the stored fields: a
+  /// plain path with backslashes (`configfile:` addresses, bare site paths),
+  /// one with forward slashes, and the percent-encoded form a `file://` URI
+  /// carries non-ASCII names in (a cat bundle's address). Each spelling is
+  /// tried, and only a whole-segment match counts, so a sibling directory
+  /// whose name merely starts with the same text is never touched.
+  static String? _replaceDirPrefix(
+    String address,
+    String oldDir,
+    String newDir,
+  ) {
+    if (address.trim().isEmpty) return null;
+    for (final (oldForm, newForm) in _dirSpellings(oldDir, newDir)) {
+      if (oldForm.isEmpty) continue;
+      final start = address.indexOf(oldForm);
+      if (start < 0) continue;
+      final end = start + oldForm.length;
+      if (end < address.length) {
+        final next = address[end];
+        if (next != '/' && next != r'\' && next != '?' && next != '#') {
+          continue;
+        }
+      }
+      if (start > 0) {
+        final before = address[start - 1];
+        if (before != ':' && before != '/' && before != r'\') continue;
+      }
+      return address.replaceRange(start, end, newForm);
+    }
+    return null;
+  }
+
+  static List<(String, String)> _dirSpellings(String oldDir, String newDir) {
+    final oldNorm = p.normalize(oldDir);
+    final newNorm = p.normalize(newDir);
+    final pairs = <(String, String)>[
+      (oldNorm, newNorm),
+      (oldNorm.replaceAll(r'\', '/'), newNorm.replaceAll(r'\', '/')),
+    ];
+    final oldUri = Uri.file(oldNorm).path;
+    final newUri = Uri.file(newNorm).path;
+    pairs.add((oldUri, newUri));
+    if (_driveSlashRe.hasMatch(oldUri)) {
+      pairs.add((oldUri.substring(1), newUri.substring(1)));
+    }
+    return pairs;
+  }
+
+  static final RegExp _driveSlashRe = RegExp(r'^/[A-Za-z]:/');
+
+  /// True when [path] sits inside [root].
+  static bool _isUnder(String path, String root) {
+    try {
+      return p.isWithin(p.normalize(root), p.normalize(path));
+    } on Object {
+      return false;
+    }
+  }
+
+  /// Removes [dirPath] when nothing is left in it.
+  static void _removeIfEmpty(String dirPath) {
+    try {
+      final dir = Directory(dirPath);
+      if (dir.existsSync() && dir.listSync().isEmpty) dir.deleteSync();
+    } on Object {
+      // An empty leftover directory costs nothing.
+    }
+  }
+
+  /// The migrated form of one source, or null when it needs no change.
+  static Future<SourceInfo?> _migrateOneLocalAddress(SourceInfo source) async {
+    final url = source.url.trim();
+    if (url.isEmpty) return null;
+    // Already addressed by scheme: nothing to do.
+    if (LocalFileScheme.schemeOf(url) != null) return null;
+    final lower = url.toLowerCase();
+    if (lower.startsWith('http://') || lower.startsWith('https://')) return null;
+
+    if (source.type == 'live') {
+      // The live list is the one case that needs a copy: the address points
+      // at a file the user imported, and the source must outlive it.
+      if (!File(url).existsSync()) return null;
+      final staged = await stageLiveList(url, directory: liveLocalDirOverride);
+      if (!staged.copied) return null;
+      return source.copyWith(url: staged.path);
+    }
+
+    if (source.type == 'py' || source.type == 'js') {
+      if (!File(url).existsSync()) return null;
+      final address = LocalFileScheme.address(
+        source.type == 'py' ? LocalFileScheme.py : LocalFileScheme.js,
+        url,
+      );
+      final sites = source.sites.isEmpty
+          ? [SiteInfo(key: source.id, name: source.name, api: address)]
+          : [
+              for (final site in source.sites)
+                site.copyWith(api: site.api == url ? address : site.api),
+            ];
+      return source.copyWith(url: address, sites: sites);
+    }
+
+    if (source.type == 'tvbox' || source.type == 'cms') {
+      if (!File(url).existsSync()) return null;
+      final address = LocalFileScheme.address(LocalFileScheme.config, url);
+      return source.copyWith(url: address);
+    }
+
+    return null;
   }
 
   // Test-only fixture rows: they exercise 历史/收藏 pages without a real

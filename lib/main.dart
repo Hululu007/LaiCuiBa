@@ -12,10 +12,12 @@ import 'core/theme.dart';
 import 'services/android_jar_host.dart';
 import 'services/android_quickjs_host.dart';
 import 'services/chaquopy_py_host.dart';
+import 'services/cat_bundle.dart' show CatBundle;
 import 'services/config_fetcher.dart';
 import 'services/custom_fonts.dart';
 import 'services/data_locale.dart';
 import 'services/jar_address.dart';
+import 'services/jar_cache_migration.dart';
 import 'services/local_script_store.dart'
     show appDataRoot, dataRootPlacementProblem;
 import 'services/github_mirrors.dart';
@@ -67,6 +69,12 @@ Future<void> main() async {
 
   // Load persisted state before the first frame so the pages open populated.
   final store = await AppStore.load();
+  // Sweep the local copies no source points at any more (a deleted source, or
+  // the previous copy of a source that was imported again after its file
+  // changed). This runs here rather than inside AppStore.load() on purpose:
+  // load() is called by the test suite, and deleting files from the real
+  // data directory would be the test suite's business, not the app's.
+  unawaited(store.pruneUnreferencedLocalCopies());
   NetworkSettings.apply(store.settings);
   // 上次测速得到的最佳镜像只在 24 小时内有效；随后把用户选择交给运行时。
   await MirrorProbe.restore();
@@ -138,6 +146,40 @@ Future<void> main() async {
   } else {
     debugPrint('LcbSpider: runtime absent, spider features unavailable');
   }
+
+  // Bundle caches used to be named with an 8-hex hash of their address. Adopt
+  // the folders the source list still names before any page opens, so an
+  // upgrade keeps using the bundle already on disk instead of downloading it
+  // again, and the old copies and empty leftovers are cleared. Same reasoning
+  // as the prune above: this runs from the app entry point, not from
+  // AppStore.load(), because load() is called by the test suite.
+  final catRoot = Directory('$dataRoot${sep}cat');
+  final catAddresses = <String>[
+    for (final source in store.sources)
+      if (store.spiderAddressOf(source) case final address?) address,
+  ];
+  unawaited(
+    Future(() {
+      final moved = CatBundle.migrateLegacyDirs(catRoot, catAddresses);
+      if (moved > 0) {
+        debugPrint('LcbCat: adopted $moved legacy bundle folders');
+      }
+    }),
+  );
+
+  // Cached jars used to live under `tvbox/jars/` with an address-derived name.
+  // Adopt them into the original's `jars/` layout (content-addressed when the
+  // config pins a digest) by renaming only, so nothing is downloaded again.
+  // Same reasoning as above: this belongs to the app entry point, not to
+  // AppStore.load().
+  unawaited(
+    Future(() {
+      final moved = migrateLegacyJarCaches();
+      if (moved > 0) {
+        debugPrint('LcbJar: adopted $moved cached jars');
+      }
+    }),
+  );
 
   // The TVBox script runtimes: CPython serves `.py` sites, Node (desktop) or
   // the bundled GPLv3 QuickJS runtime (Android) serves `.js` sites. Either can

@@ -1,8 +1,9 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
+
+import 'local_file_scheme.dart';
 
 String _trimTrailingSlash(String path) {
   final normalized = path.replaceAll(r'\', '/');
@@ -10,6 +11,15 @@ String _trimTrailingSlash(String path) {
       ? normalized.substring(0, normalized.length - 1)
       : normalized;
 }
+
+/// 测试注入：把应用数据目录整体换成别的目录。
+///
+/// `live_local/` 与 `pysrc/local/` 都挂在应用数据目录下，导入一个源就会往里
+/// 落副本。测试若走生产默认值，副本会落进用户真实的 `%APPDATA%`——测试不该
+/// 在用户目录留垃圾。置 null 即恢复生产行为。
+///
+/// 生产代码不读它；只有测试在 setup 里把它指向临时目录。
+Directory? appDataDirectoryOverride;
 
 /// 全应用唯一的数据目录定义。
 ///
@@ -22,18 +32,22 @@ String _trimTrailingSlash(String path) {
 /// py/js 本地副本、cat bundle 和上面那批用户数据都收敛到这里；[appDataRoot]
 /// 是它的字符串视图，供运行时拼接路径用。两套定义漂移正是上次 py 源丢失的
 /// 根因，这里只留一份。
-Directory appDataDirectory() => Directory(
-      resolveDataDirectory(
-        isAndroid: Platform.isAndroid,
-        isWindows: Platform.isWindows,
-        currentDirectory: Directory.current.path,
-        appData: Platform.environment['APPDATA'],
-        xdgConfigHome: Platform.environment['XDG_CONFIG_HOME'],
-        home: Platform.environment['HOME'],
-        systemTemp: Directory.systemTemp.path,
-        separator: Platform.pathSeparator,
-      ),
-    );
+Directory appDataDirectory() {
+  final override = appDataDirectoryOverride;
+  if (override != null) return override;
+  return Directory(
+    resolveDataDirectory(
+      isAndroid: Platform.isAndroid,
+      isWindows: Platform.isWindows,
+      currentDirectory: Directory.current.path,
+      appData: Platform.environment['APPDATA'],
+      xdgConfigHome: Platform.environment['XDG_CONFIG_HOME'],
+      home: Platform.environment['HOME'],
+      systemTemp: Directory.systemTemp.path,
+      separator: Platform.pathSeparator,
+    ),
+  );
+}
 
 /// Android 上应用私有 `files` 目录：`appDataDirectory` 与启动自检的**唯一**来源。
 ///
@@ -175,12 +189,89 @@ String legacyAndroidDataRootFromSystemTemp(String systemTempPath) =>
 
 /// 本地脚本副本的存放目录。
 ///
-/// 用 `pysrc/local` 而不是 `pysrc` 根：后者是 `ScriptRuntime` 给**远程**源
-/// 按 URL md5 命名的下载缓存（见 `script_runtime.dart`），本地副本混进去既
-/// 容易撞名，也会让「哪些是用户导入的文件」说不清。
+/// 对齐原版 BieCuiLe 的 `py_local/`：目录名是**内容 md5**，里面放一份
+/// `spider.py` / `spider.js`。内容寻址带来两个好处——同一份源导入两次是同一
+/// 个文件（幂等），内容不同的两份源各占各的目录（不会互相覆盖，哪怕同名）。
+///
+/// 不再放在 `pysrc/` 根下：那里是 `ScriptRuntime` 给**远程**源按 URL md5 命名的
+/// 下载缓存（见 `script_runtime.dart`），本地副本混进去既容易撞名，也会让
+/// 「哪些是用户导入的文件」说不清。
 Directory localScriptDirectory() =>
+    Directory('${appDataRoot()}${Platform.pathSeparator}py_local');
+
+/// 上一版放本地脚本副本的目录，只用于把存量副本搬走。
+///
+/// [localScriptDirectory] 改用内容寻址的 `py_local/` 之后，指向这里的存量
+/// 记录需要在迁移里搬一次（见 `AppStore` 的目录迁移）。老目录名按**路径**
+/// hash 命名，与新规则无法互相推导，只能靠「文件还在不在」来判断。
+Directory legacyLocalScriptDirectory() =>
     Directory('${appDataRoot()}${Platform.pathSeparator}pysrc'
         '${Platform.pathSeparator}local');
+
+/// 导入的源包解包后的存放目录。
+///
+/// 一个包一个目录，目录名是包名（可读），下面按包里的原样放配置文件、蜘蛛
+/// 脚本和 jar。原版把这里叫 `source_packs/`，并按内容 md5 寻址。
+Directory importedDirectory() =>
+    Directory('${appDataRoot()}${Platform.pathSeparator}imported');
+
+/// 导入的源包目录，对齐原版的 `source_packs/`。
+///
+/// 每个 ZIP 包按 `bundle.zip` 的内容 md5 落一个目录：`source_packs/<md5>/`，
+/// 目录里**同时**留原样压缩包（`bundle.zip`）与解包结果，配置和依赖地址都
+/// 指向这个目录里的文件。旧版本只留解包结果、放在 `imported/<包名>/` 下，
+/// 由启动迁移搬到这里。
+Directory sourcePacksDirectory() =>
+    Directory('${appDataRoot()}${Platform.pathSeparator}source_packs');
+
+/// 本地直播列表副本的存放目录。
+///
+/// 对齐原版 BieCuiLe 的 `live_local/`：导入一个 M3U / TXT 列表时把内容复制
+/// 一份进来，源地址改指这份副本。原文件被移动或删除都不再影响源——这正是
+/// 「导入时存的是桌面路径、读取端只认 http/https」那条断链的另一半修复。
+Directory liveLocalDirectory() =>
+    Directory('${appDataRoot()}${Platform.pathSeparator}live_local');
+
+/// 把一个本地直播列表复制进 `live_local/`，返回应用应写入配置的地址。
+///
+/// 副本名是**内容 md5**加原扩展名（如 `<32位md5>.txt`），与原版一致：实测原版
+/// `live_local/` 下文件的文件名都恰等于自身内容的 md5。内容寻址带来两个好处
+/// ——同一份列表导入两次是同一个文件（幂等，不堆积副本），内容不同的两份列表
+/// 也各占各的名（不会互相覆盖）。
+///
+/// 扩展名保留原样：`.txt` 仍是 `.txt`，`.m3u8` 仍是 `.m3u8`，读取端与播放器
+/// 都按扩展名判断列表类型。
+///
+/// [directory] 只给测试注入临时目录，生产走 [liveLocalDirectory]。
+Future<StagedScript> stageLiveList(
+  String sourcePath, {
+  Directory? directory,
+}) async {
+  final address = sourcePath.trim();
+  final source = File(address);
+  if (!source.existsSync()) {
+    return StagedScript(address, false);
+  }
+  final bytes = await source.readAsBytes();
+  final contentHash = md5.convert(bytes).toString();
+  final ext = p.extension(address);
+  final target = File(
+    p.join((directory ?? liveLocalDirectory()).path, '$contentHash$ext'),
+  );
+  if (target.existsSync() && target.lengthSync() == bytes.length) {
+    // 同名即同内容（文件名是内容 md5），大小一致说明文件完整。
+    return StagedScript(
+      LocalFileScheme.address(LocalFileScheme.live, target.path),
+      false,
+    );
+  }
+  await target.parent.create(recursive: true);
+  await target.writeAsBytes(bytes, flush: true);
+  return StagedScript(
+    LocalFileScheme.address(LocalFileScheme.live, target.path),
+    true,
+  );
+}
 
 /// 是否是需要落一份副本到本地的脚本路径。
 ///
@@ -211,12 +302,12 @@ class StagedScript {
 /// 把一个本地 `.py` / `.js` 文件复制进数据目录，返回应用应写入配置的路径。
 ///
 /// 目标是「源在桌面，删了就没了」的反面：导入后 App 有自己的副本，配置指向
-/// 副本，桌面原文件不再被运行时读取。副本名由**源路径** hash 加原文件名构成
-/// （`影探4K_a1b2c3d4.py`）：同一路径无论内容怎么改都落到同一个文件，重新导入
-/// 即更新那一份；不同目录的同名文件也不会互相覆盖。可读性来自 basename，
-/// 唯一性来自路径 hash。
+/// 副本，桌面原文件不再被运行时读取。副本按**内容**寻址，放在
+/// `py_local/<内容md5>/spider.py`（与原版同形）：同一份源导入两次是同一个
+/// 文件；内容不同的两份源各占各的目录，同名也不会互相覆盖。
 ///
-/// 反复导入是幂等的：内容一致时不重写、不算变化；内容变了才覆盖。
+/// 反复导入是幂等的：内容一致时不重写、不算变化；内容变了则另起一个目录，
+/// 旧目录留着不动（那份内容仍对应着某个导入过的源）。
 /// [directory] 只给测试注入临时目录，生产走 [localScriptDirectory]。
 Future<StagedScript> stageLocalScript(
   String sourcePath, {
@@ -230,13 +321,16 @@ Future<StagedScript> stageLocalScript(
   final bytes = await source.readAsBytes();
   final contentHash = md5.convert(bytes).toString();
 
-  final base = p.basename(address);
-  final stem = p.basenameWithoutExtension(base);
-  final ext = p.extension(base);
-  final pathHash = md5.convert(utf8.encode(address)).toString();
+  final ext = p.extension(address).toLowerCase();
+  // 副本按内容寻址：`<目录>/<内容md5>/spider<ext>`，与原版的
+  // `py_local/<md5>/spider.py` 同形。同一份源导入两次落在同一个目录，
+  // 内容改了才会另起一个新目录。
   final target = File(
-    p.join((directory ?? localScriptDirectory()).path,
-        '${stem}_${pathHash.substring(0, 8)}$ext'),
+    p.join(
+      (directory ?? localScriptDirectory()).path,
+      contentHash,
+      'spider$ext',
+    ),
   );
   if (target.existsSync() &&
       md5.convert(await target.readAsBytes()).toString() == contentHash) {

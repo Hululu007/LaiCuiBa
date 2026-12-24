@@ -5,6 +5,9 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:lai_cui_ba/models/models.dart';
+import 'package:lai_cui_ba/services/config_fetcher.dart';
+import 'package:lai_cui_ba/services/local_file_scheme.dart';
+import 'package:lai_cui_ba/services/local_script_store.dart' show appDataDirectoryOverride;
 import 'package:lai_cui_ba/services/source_import.dart';
 import 'package:lai_cui_ba/services/source_package.dart';
 
@@ -17,9 +20,13 @@ void main() {
 
   setUp(() {
     root = Directory.systemTemp.createTempSync('lcb-import-');
+    // Importing a live list copies it under the app data dir. Point that dir
+    // at the temp tree so the test never writes into the user's %APPDATA%.
+    appDataDirectoryOverride = root;
   });
 
   tearDown(() {
+    appDataDirectoryOverride = null;
     if (root.existsSync()) {
       try {
         root.deleteSync(recursive: true);
@@ -188,6 +195,13 @@ void main() {
     expect(source.name, 'iptv');
     expect(source.channelCount, 3);
     expect(source.sites, isEmpty);
+    // The list is copied into `live_local/` and addressed with `livefile:`,
+    // so the source survives the original file being moved or deleted.
+    expect(source.url, startsWith('${LocalFileScheme.live}:'));
+    expect(source.url, contains('live_local'));
+    final copy = LocalFileScheme.pathOf(source.url)!;
+    expect(File(copy).existsSync(), isTrue);
+    expect(File(copy).readAsStringSync(), contains('#EXTINF:-1 tvg-name="湖南"'));
   });
 
   test('a plain URL txt counts as a live list too', () async {
@@ -197,6 +211,30 @@ void main() {
 
     expect(outcome.sources.single.type, 'live');
     expect(outcome.sources.single.channelCount, 2);
+    expect(outcome.sources.single.url, startsWith('${LocalFileScheme.live}:'));
+  });
+
+  test('导入时数的频道数和首页读出来数的是同一个', () async {
+    // 两套计数规则曾经各说各话：卡片数 #EXTINF 行（360），首页数解析出的
+    // 频道（309）。两个数字必须是同一个，否则卡片和首页永远对不上。
+    final file = write(
+      '混合列表.m3u',
+      '#EXTM3U\n'
+      '#EXTINF:-1 group-title="央视频道",CCTV1\n'
+      'https://cdn.example/a.m3u8\n'
+      '#EXTINF:-1 group-title="央视频道",CCTV1\n'
+      'https://cdn.example/b.m3u8\n'
+      '#EXTINF:-1 group-title="境外",境外台\n'
+      'rtmp://cdn.example/live/stream\n',
+    );
+
+    final outcome = await importPaths([file.path]);
+    final source = outcome.sources.single;
+
+    final read = await fetchPlainText(source.url);
+    expect(read.error, isNull);
+    expect(source.channelCount, countLiveChannels(read.text!));
+    expect(source.channelCount, 2);
   });
 
   test('a spider file is copied into the data dir and becomes one site',
@@ -211,7 +249,9 @@ void main() {
     expect(source.name, '我的源');
     // The runtime reads the app's copy, not the Desktop original.
     expect(source.url, isNot(file.path));
-    expect(File(source.url).existsSync(), isTrue);
+    // The copy is addressed with the `pyfile:` scheme.
+    expect(source.url, startsWith('${LocalFileScheme.py}:'));
+    expect(File(LocalFileScheme.pathOf(source.url)!).existsSync(), isTrue);
     expect(source.sites, hasLength(1));
     expect(source.sites.single.key, source.id);
     expect(source.sites.single.api, source.url);

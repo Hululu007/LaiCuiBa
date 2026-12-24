@@ -80,6 +80,57 @@ void main() {
       );
       expect(channels, hasLength(2));
     });
+
+    test('rtmp 流也算频道，不再被丢掉', () {
+      final channels = parseLiveChannels(
+        '#EXTM3U\n'
+        '#EXTINF:-1 group-title="境外",甲频道\n'
+        'rtmp://cdn.example/live/stream\n'
+        '#EXTINF:-1 group-title="境外",乙频道\n'
+        'rtmp:cdn.example/live/other\n',
+      );
+      expect(channels, hasLength(2));
+      expect(channels.first.url, 'rtmp://cdn.example/live/stream');
+      expect(channels.last.url, 'rtmp:cdn.example/live/other');
+    });
+
+    test('同主机的多个裸 URL 是几条流，不再按主机名并成一条', () {
+      // 裸 URL 行没有自己的名字（名字只是主机名），按名字折叠会把同一个
+      // CDN 上的不同流并成一条，频道数就少了。
+      final channels = parseLiveChannels(
+        'https://cdn.example/a.m3u8\n'
+        'https://cdn.example/b.m3u8\n',
+      );
+      expect(channels, hasLength(2));
+      expect(channels.map((c) => c.url), [
+        'https://cdn.example/a.m3u8',
+        'https://cdn.example/b.m3u8',
+      ]);
+    });
+  });
+
+  group('countLiveChannels', () {
+    test('与解析出的频道数始终是同一个数', () {
+      const list = '#EXTM3U\n'
+          '#EXTINF:-1 group-title="央视频道",CCTV1\n'
+          'https://cdn.example/a.m3u8\n'
+          '#EXTINF:-1 group-title="央视频道",CCTV1\n'
+          'https://cdn.example/b.m3u8\n'
+          '#EXTINF:-1 group-title="境外",境外台\n'
+          'rtmp://cdn.example/live/stream\n';
+      expect(countLiveChannels(list), parseLiveChannels(list).length);
+      // 同组同名的两行折成一条频道（两条线路），rtmp 行另算一条。
+      expect(countLiveChannels(list), 2);
+    });
+
+    test('空列表和只有表头的列表都是零', () {
+      expect(countLiveChannels(''), 0);
+      expect(countLiveChannels('#EXTM3U\n'), 0);
+    });
+
+    test('TXT 的一行一个地址按行数算', () {
+      expect(countLiveChannels('http://a\nhttp://b\nhttp://c\n'), 3);
+    });
   });
 
   group('LiveCatalogue.load', () {
