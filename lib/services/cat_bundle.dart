@@ -126,8 +126,7 @@ class CatBundle {
     }
 
     final base = _stripMd5(md5Url);
-    final id = _bundleId(base);
-    final dir = Directory(p.join(rootDir.path, id));
+    final dir = _adoptLegacyBundleDir(base);
 
     final indexJs = File(p.join(dir.path, 'index.js'));
     final configJs = File(p.join(dir.path, 'index.config.js'));
@@ -156,7 +155,10 @@ class CatBundle {
 
     if (indexJs.existsSync()) {
       final have = _md5Of(indexJs);
-      if (have == want) return BundleResult(dir.path);
+      if (have == want) {
+        _writeDigestSidecar(dir.path, want);
+        return BundleResult(dir.path);
+      }
     }
 
     // Download the bundle into a temp dir, then swap it in.
@@ -186,6 +188,7 @@ class CatBundle {
     await File(p.join(tmp.path, 'index.js')).rename(indexJs.path);
     final tmpCfg = File(p.join(tmp.path, 'index.config.js'));
     if (tmpCfg.existsSync()) await tmpCfg.rename(configJs.path);
+    _writeDigestSidecar(dir.path, want);
     await tmp.delete(recursive: true);
     return BundleResult(dir.path);
   }
@@ -213,8 +216,39 @@ class CatBundle {
     return CatSitesResult(sites, note: resolved.note);
   }
 
-  /// A stable directory name for a bundle URL, hashing the host+path.
-  String _bundleId(String base) {
+  /// The bundle's directory name: md5 of its `index.js` URL, 32 hex digits.
+  ///
+  /// Same rule as the original app (`cat/<32hex>/`): the directory a bundle
+  /// lands in is named by its address, not by its bytes, so the same
+  /// subscription always maps to the same folder and a cached copy is found
+  /// without the network.
+  static String _bundleId(String base) =>
+      crypto.md5.convert(utf8.encode('$base/index.js')).toString();
+
+  /// The directory [base] maps to, adopting a pre-md5 cache directory if one
+  /// is still on disk.
+  ///
+  /// Old versions named the folder with an 8-hex FNV hash of the base URL.
+  /// Renaming that folder to the current name on first sight keeps a bundle
+  /// already downloaded from being fetched again on upgrade; a folder that
+  /// cannot be renamed (a file inside is locked) is simply left behind and a
+  /// fresh copy is downloaded under the new name.
+  Directory _adoptLegacyBundleDir(String base) {
+    final dir = Directory(p.join(rootDir.path, _bundleId(base)));
+    if (dir.existsSync()) return dir;
+    final legacy = Directory(p.join(rootDir.path, _legacyBundleId(base)));
+    if (!legacy.existsSync()) return dir;
+    try {
+      legacy.renameSync(dir.path);
+    } on FileSystemException {
+      // Fall through: the download below writes a fresh copy.
+    }
+    return dir;
+  }
+
+  /// The pre-md5 directory name, kept only so [_adoptLegacyBundleDir] and
+  /// [migrateLegacyDirs] can find and rename an old cache folder.
+  static String _legacyBundleId(String base) {
     final bytes = utf8.encode(base);
     var hash = 0x811c9dc5;
     for (final b in bytes) {
@@ -222,6 +256,106 @@ class CatBundle {
       hash = (hash * 0x01000193) & 0xFFFFFFFF;
     }
     return hash.toRadixString(16).padLeft(8, '0');
+  }
+
+  /// The shape of a pre-md5 bundle folder, `cat/<8 hex>`.
+  static final RegExp _legacyDirNameRe = RegExp(r'^[0-9a-f]{8}$');
+
+  /// Moves every pre-md5 bundle folder under [rootDir] onto the current naming
+  /// rule, using the cat subscription [addresses] that are known.
+  ///
+  /// [ensure] already adopts an old folder the first time a subscription is
+  /// used. This sweep runs at launch instead, so a source the user has not
+  /// opened since an upgrade is adopted too, and the residue goes with it:
+  ///
+  /// - legacy folder, no current folder: renamed to the md5 name, so the
+  ///   bundle already on disk is reused rather than downloaded again;
+  /// - legacy folder and current folder both present: the old one is removed
+  ///   once the current one holds `index.js` -- two copies of one bundle are
+  ///   residue, not a cache;
+  /// - legacy folder that is empty: removed. It is a failed download or the
+  ///   cache of a source that no longer exists.
+  ///
+  /// A folder with content that no address claims is left alone: an 8-hex
+  /// hash cannot be reversed without its address, and guessing could discard a
+  /// bundle that is still wanted. Only the legacy shape is considered at all,
+  /// so current 32-hex folders and unrelated entries stay untouched. Returns
+  /// how many folders were renamed or removed.
+  static int migrateLegacyDirs(Directory rootDir, Iterable<String> addresses) {
+    if (!rootDir.existsSync()) return 0;
+    var changed = 0;
+    final claimed = <String>{};
+    for (final raw in addresses) {
+      final address = raw.trim();
+      final lower = address.toLowerCase();
+      if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+        continue;
+      }
+      final base = _stripMd5(address);
+      if (base.isEmpty) continue;
+      final current = Directory(p.join(rootDir.path, _bundleId(base)));
+      final legacy = Directory(p.join(rootDir.path, _legacyBundleId(base)));
+      if (!legacy.existsSync()) continue;
+      claimed.add(p.normalize(legacy.path));
+      final legacyIndex = File(p.join(legacy.path, 'index.js'));
+      final currentIndex = File(p.join(current.path, 'index.js'));
+      if (current.existsSync()) {
+        // The current folder wins; drop the old copy unless it is the only
+        // one holding a bundle.
+        if (currentIndex.existsSync() || !legacyIndex.existsSync()) {
+          if (_deleteQuietly(legacy)) changed++;
+        }
+        continue;
+      }
+      if (!legacyIndex.existsSync()) continue;
+      try {
+        legacy.renameSync(current.path);
+        changed++;
+      } on FileSystemException {
+        // A locked file: leave it for the next launch or for [ensure].
+      }
+    }
+    // Empty legacy folders that no address claims.
+    for (final entity in rootDir.listSync(followLinks: false)) {
+      if (entity is! Directory) continue;
+      if (claimed.contains(p.normalize(entity.path))) continue;
+      if (!_legacyDirNameRe.hasMatch(p.basename(entity.path))) continue;
+      final List<FileSystemEntity> inside;
+      try {
+        inside = entity.listSync(followLinks: false);
+      } on FileSystemException {
+        continue;
+      }
+      if (inside.isEmpty && _deleteQuietly(entity)) changed++;
+    }
+    return changed;
+  }
+
+  /// Removes [dir] and reports whether it is gone; a locked file leaves it in
+  /// place instead of failing the sweep.
+  static bool _deleteQuietly(Directory dir) {
+    try {
+      dir.deleteSync(recursive: true);
+      return true;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  /// Writes the verified checksum beside `index.js` as `index.js.md5`, the
+  /// same sidecar the original app keeps.
+  ///
+  /// Best-effort: the bundle already works without it.
+  static void _writeDigestSidecar(String dirPath, String digest) {
+    try {
+      final file = File(p.join(dirPath, 'index.js.md5'));
+      if (file.existsSync() && file.readAsStringSync().trim() == digest) {
+        return;
+      }
+      file.writeAsStringSync(digest);
+    } on Object {
+      // A bookkeeping file must never fail the bundle.
+    }
   }
 
   /// The bundle's directory URL, derived from a subscription address.

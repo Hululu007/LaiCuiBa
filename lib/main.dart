@@ -10,6 +10,7 @@ import 'core/app_info.dart';
 import 'core/store_scope.dart';
 import 'core/theme.dart';
 import 'services/chaquopy_py_host.dart';
+import 'services/cat_bundle.dart' show CatBundle;
 import 'services/config_fetcher.dart';
 import 'services/custom_fonts.dart';
 import 'services/data_locale.dart';
@@ -142,6 +143,26 @@ Future<void> main() async {
   } else {
     debugPrint('LcbSpider: runtime absent, spider features unavailable');
   }
+
+  // Bundle caches used to be named with an 8-hex hash of their address. Adopt
+  // the folders the source list still names before any page opens, so an
+  // upgrade keeps using the bundle already on disk instead of downloading it
+  // again, and the old copies and empty leftovers are cleared. Same reasoning
+  // as the prune above: this runs from the app entry point, not from
+  // AppStore.load(), because load() is called by the test suite.
+  final catRoot = Directory('$dataRoot${sep}cat');
+  final catAddresses = <String>[
+    for (final source in store.sources)
+      if (store.spiderAddressOf(source) case final address?) address,
+  ];
+  unawaited(
+    Future(() {
+      final moved = CatBundle.migrateLegacyDirs(catRoot, catAddresses);
+      if (moved > 0) {
+        debugPrint('LcbCat: adopted $moved legacy bundle folders');
+      }
+    }),
+  );
 
   // The TVBox script runtimes: CPython serves `.py` sites, Node serves `.js`
   // sites. Either can be missing without disabling the other. Sources pulled
