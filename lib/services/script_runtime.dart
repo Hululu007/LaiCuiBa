@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../models/models.dart';
 import 'jar_address.dart';
 import 'js_host.dart';
+import 'local_file_scheme.dart';
 import 'local_proxy.dart';
 import 'network_settings.dart';
 import 'py_host.dart';
@@ -570,10 +571,22 @@ class ScriptRuntime implements ScriptSources {
   }
 
   /// Resolves a site's `api` to a file on disk, downloading a remote one once.
+  ///
+  /// A local address may carry a scheme (`pyfile:` / `jsfile:`) or be a bare
+  /// absolute path from an older build; both name a file that is already on
+  /// disk. Only the file path is handed to the host -- the scheme is an
+  /// addressing convention for the source record, not something the runtime
+  /// understands.
   Future<String?> _localFileFor(String api) async {
     final address = api.trim();
     if (address.isEmpty) {
       _lastError = '这个站点没有给出源地址';
+      return null;
+    }
+    final local = _localPathFor(address);
+    if (local != null) {
+      if (File(local).existsSync()) return local;
+      _lastError = '源文件不存在：$local';
       return null;
     }
     final lower = address.toLowerCase();
@@ -590,6 +603,21 @@ class ScriptRuntime implements ScriptSources {
     final target = File(p.join(cacheDir.path, '$digest.$extension'));
     if (target.existsSync() && target.lengthSync() > 0) return target.path;
     return _download(address, target);
+  }
+
+  /// The file behind a local `api`, or null when the address is remote.
+  String? _localPathFor(String api) {
+    final schemePath = LocalFileScheme.pathOf(api);
+    if (schemePath != null) return schemePath;
+    final lower = api.toLowerCase();
+    if (lower.startsWith('file:')) {
+      try {
+        return Uri.parse(api).toFilePath();
+      } on Object {
+        return null;
+      }
+    }
+    return null;
   }
 
   Future<String?> _download(String url, File target) async {

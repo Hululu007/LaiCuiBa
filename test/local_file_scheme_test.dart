@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:lai_cui_ba/services/config_fetcher.dart';
 import 'package:lai_cui_ba/services/local_file_scheme.dart';
 import 'package:lai_cui_ba/services/local_script_store.dart';
 
@@ -169,6 +171,104 @@ void main() {
 
       expect(staged.copied, isFalse);
       expect(staged.path, missing);
+    });
+  });
+
+  // The end-to-end shape of the fix: the import side writes a scheme, the
+  // reading side acts on it. Before the scheme existed the importer stored a
+  // bare path and the reader only accepted http/https, so an imported list was
+  // counted at import time and then never loaded.
+  group('读取端按前缀分流', () {
+    late Directory temp;
+
+    setUp(() async {
+      temp = await Directory.systemTemp.createTemp('lcb_scheme_e2e_');
+    });
+
+    tearDown(() async {
+      if (temp.existsSync()) temp.deleteSync(recursive: true);
+    });
+
+    Future<File> write(String name, String body) => File(
+          '${temp.path}${Platform.pathSeparator}$name',
+        ).writeAsBytes(utf8.encode(body));
+
+    test('fetchPlainText reads a livefile: address off disk', () async {
+      final file = await write('list.txt', '#EXTM3U\n#EXTINF:-1,A\nhttp://a/1\n');
+      final address = LocalFileScheme.address(LocalFileScheme.live, file.path);
+
+      final result = await fetchPlainText(address);
+
+      expect(result.error, isNull);
+      expect(result.text, contains('#EXTINF:-1,A'));
+      expect(result.latencyMs, 0);
+    });
+
+    test('fetchPlainText still reads a legacy bare path', () async {
+      final file = await write('legacy.txt', 'http://a/1\nhttp://a/2\n');
+
+      final result = await fetchPlainText(file.path);
+
+      expect(result.error, isNull);
+      expect(result.text, contains('http://a/2'));
+    });
+
+    test('fetchPlainText reports a missing local file instead of hanging',
+        () async {
+      final address = LocalFileScheme.address(
+        LocalFileScheme.live,
+        '${temp.path}${Platform.pathSeparator}gone.txt',
+      );
+
+      final result = await fetchPlainText(address);
+
+      expect(result.text, isNull);
+      expect(result.error, contains('读不到本地文件'));
+    });
+
+    test('fetchConfig reads a configfile: address off disk', () async {
+      final file = await write(
+        'tvbox.json',
+        jsonEncode({
+          'sites': [
+            {'key': 'a', 'name': 'A 站', 'type': 3, 'api': 'https://a/api.php'},
+          ],
+        }),
+      );
+      final address = LocalFileScheme.address(LocalFileScheme.config, file.path);
+
+      final result = await fetchConfig(address);
+
+      expect(result.error, isNull);
+      expect(result.sites.map((site) => site.name), ['A 站']);
+    });
+
+    test('fetchConfig still reads a legacy bare config path', () async {
+      final file = await write(
+        'legacy.json',
+        jsonEncode({
+          'sites': [
+            {'key': 'b', 'name': 'B 站', 'type': 3, 'api': 'https://b/api.php'},
+          ],
+        }),
+      );
+
+      final result = await fetchConfig(file.path);
+
+      expect(result.error, isNull);
+      expect(result.sites.map((site) => site.name), ['B 站']);
+    });
+
+    test('a remote address is not read off disk', () async {
+      // Nothing local matches this address, so the reader must fall through to
+      // the network path rather than treat the string as a path.
+      final result = await fetchPlainText(
+        'https://example.invalid/a.m3u',
+        timeout: const Duration(milliseconds: 200),
+      );
+
+      expect(result.text, isNull);
+      expect(result.error, isNotNull);
     });
   });
 }

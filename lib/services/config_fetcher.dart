@@ -6,6 +6,7 @@ import '../models/models.dart';
 import 'config_decoder.dart';
 import 'github_mirrors.dart';
 import 'idna_host.dart';
+import 'local_file_scheme.dart';
 import 'network_settings.dart';
 import 'site_parser.dart';
 
@@ -94,6 +95,27 @@ Future<FetchResult> fetchConfig(
   final target = url.trim();
   if (target.isEmpty) return const FetchResult.failure('地址为空');
 
+  // A local config (`configfile:` address, or the bare path an older build
+  // wrote) is read from disk instead of the network. The original stores its
+  // own copy under `source_packs/` and addresses it with the `configfile:`
+  // scheme; a config imported from the Desktop has to keep working too, so the
+  // bare-path form is accepted as well.
+  final local = _localTextOf(target);
+  if (local != null) {
+    var body = await LocalFileScheme.readText(local);
+    if (body == null) {
+      return const FetchResult.failure('读不到本地配置文件');
+    }
+    // A local `.md5` sibling points at the real document next to it, same as
+    // the remote checksum convention.
+    final trimmed = body.trim();
+    if (_checksum.hasMatch(trimmed) && local.toLowerCase().endsWith('.md5')) {
+      final real = local.substring(0, local.length - 4);
+      body = await LocalFileScheme.readText(real) ?? body;
+    }
+    return _parseConfigBody(body, latency: 0);
+  }
+
   var latency = 0;
   String? lastError;
   String? text;
@@ -148,6 +170,14 @@ Future<FetchResult> fetchConfig(
     body = secondText;
   }
 
+  return _parseConfigBody(body, latency: latency);
+}
+
+/// Turns a config document into a [FetchResult].
+///
+/// Shared by the remote and the local path so a config read off disk is judged
+/// by exactly the same rules as one fetched over HTTP.
+FetchResult _parseConfigBody(String body, {required int latency}) {
   // TVBox subscriptions often hide the document behind a JPEG header and a
   // base64 payload (饭太硬 /tv) or a CBC wrapper. Decode before any structural
   // check so the JSONC parser sees the real document, not binary junk.
@@ -194,6 +224,12 @@ Future<FetchResult> fetchConfig(
 /// A live list is not a config: it has no `sites`, so [fetchConfig] would report
 /// "没有解析到站点" for a file that is perfectly good. Same transport, same
 /// errors, just the body handed back for the caller to count channels in.
+///
+/// A local list (`livefile:` address, or the bare path an older build wrote)
+/// is read from disk instead of the network. The original stores its own copy
+/// under `live_local/` and addresses it with the `livefile:` scheme, so this
+/// is the same shape the original reads -- and it is what lets an imported
+/// list load at all, instead of failing with "只支持 http / https 地址".
 Future<({String? text, int latencyMs, String? error})> fetchPlainText(
   String url, {
   Duration timeout = const Duration(seconds: 20),
@@ -202,6 +238,16 @@ Future<({String? text, int latencyMs, String? error})> fetchPlainText(
   if (target.isEmpty) {
     return (text: null, latencyMs: 0, error: '地址为空');
   }
+
+  final local = _localTextOf(target);
+  if (local != null) {
+    final text = await LocalFileScheme.readText(local);
+    if (text == null) {
+      return (text: null, latencyMs: 0, error: '读不到本地文件：$local');
+    }
+    return (text: text, latencyMs: 0, error: null);
+  }
+
   var latency = 0;
   String? lastError;
   // A raw.githubusercontent.com live list is unreliable from here even though
@@ -217,6 +263,29 @@ Future<({String? text, int latencyMs, String? error})> fetchPlainText(
     lastError = response.error ?? '没有读到内容';
   }
   return (text: null, latencyMs: latency, error: lastError);
+}
+
+/// The file behind a local address, or null when the address is remote.
+///
+/// Recognises the `livefile:` / `configfile:` schemes this build writes, the
+/// bare absolute path an older build wrote, and the `file://` URL a cat bundle
+/// uses. Only a path whose file really exists counts: that is what keeps a
+/// remote address from being mistaken for a path.
+String? _localTextOf(String address) {
+  final schemePath = LocalFileScheme.pathOf(address);
+  if (schemePath != null) return schemePath;
+  if (LocalFileScheme.isLegacyLocalPath(
+    address,
+    exists: (path) => File(path).existsSync(),
+  )) {
+    return address.trim();
+  }
+  final lower = address.toLowerCase();
+  if (lower.startsWith('file:')) {
+    final path = Uri.parse(address).toFilePath();
+    return File(path).existsSync() ? path : null;
+  }
+  return null;
 }
 
 class _Response {
