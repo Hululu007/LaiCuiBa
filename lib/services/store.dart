@@ -684,19 +684,29 @@ class AppStore extends ChangeNotifier {
   /// Ties the home feed to the same store the history page reads, so clearing
   /// history also empties the rail — the Phase 1 data-loop goal.
   ///
+  /// Only rows recorded under the active source are shown: switching source
+  /// makes the old rows meaningless on the home page, while changing platform
+  /// (站点) inside the same source keeps them. The history page still reads the
+  /// full [history] list.
+  ///
   /// Each card is the history row's own record, so it carries the real vod id
   /// (detail lookups work) and the episode that was being watched (the card
   /// reopens that episode, not 第1集).
-  List<ContinueWatching> get continueWatching => [
-    for (final e in _history)
-      ContinueWatching(
-        media: e.toMediaItem(),
-        episodeLabel: e.episode,
-        episodeIndex: e.episodeIndex,
-        positionMs: e.positionMs,
-        durationMs: e.durationMs,
-      ),
-  ];
+  List<ContinueWatching> get continueWatching {
+    final sourceId = currentSource?.id;
+    if (sourceId == null) return const [];
+    return [
+      for (final e in _history)
+        if (e.sourceId == sourceId)
+          ContinueWatching(
+            media: e.toMediaItem(),
+            episodeLabel: e.episode,
+            episodeIndex: e.episodeIndex,
+            positionMs: e.positionMs,
+            durationMs: e.durationMs,
+          ),
+    ];
+  }
 
   /// The history row for [item], if it has been watched.
   ///

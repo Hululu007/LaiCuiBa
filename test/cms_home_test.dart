@@ -9,6 +9,21 @@ import 'package:lai_cui_ba/services/source_catalogue.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/home_page.dart';
 
+/// A watch-history row recorded under the CMS source used by these tests.
+HistoryEntry _cmsHistory() => const HistoryEntry(
+  key: 'cms-1|api_1|575857',
+  sourceId: 'cms-1',
+  title: '尚公主',
+  poster: '',
+  episode: '第39集',
+  episodeIndex: 38,
+  positionMs: 31840,
+  durationMs: 2905400,
+  updatedAt: 0,
+  siteKey: 'api_1',
+  vodId: '575857',
+);
+
 /// A MoonTV-style source must reach the front page through the same path as a
 /// cat source: parse the config, see its CMS sites, draw their rails. The stub
 /// stands in for the HTTP interface, which widget tests cannot open.
@@ -99,11 +114,29 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
-  testWidgets('加载失败但有继续观看时按原版只展示继续观看，不显示错误块', (tester) async {
+  testWidgets('首页继续观看只展示当前源的记录，其他源的历史不显示', (tester) async {
     AppStore.seedSampleUserData = true;
     addTearDown(() => AppStore.seedSampleUserData = false);
     final store = await cmsStore();
-    // 历史里有货，正常首页会画出「继续观看」。
+    // 示例历史属于示例源，不属于当前选中的 cms-1。
+    expect(store.history, isNotEmpty);
+    expect(store.continueWatching, isEmpty);
+    store.cmsCatalogueStub = (site) async =>
+        CatalogueFeed(siteName: site.name, sections: const []);
+
+    await tester.pumpWidget(
+      MaterialApp(home: StoreScope(store: store, child: const HomePage())),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('继续观看'), findsNothing);
+    expect(find.text('尚公主'), findsNothing);
+  });
+
+  testWidgets('加载失败但有继续观看时按原版只展示继续观看，不显示错误块', (tester) async {
+    final store = await cmsStore();
+    // 历史是当前源记下的，首页才会展示「继续观看」。
+    await store.putHistory(_cmsHistory());
     expect(store.continueWatching, isNotEmpty);
     store.cmsCatalogueStub = (site) async =>
         CatalogueFeed.failure('首页加载失败：甲资源 请求超时', siteName: site.name);
@@ -121,9 +154,8 @@ void main() {
   });
 
   testWidgets('运行环境缺失时即使有继续观看也显示靠上的错误卡片和安装入口', (tester) async {
-    AppStore.seedSampleUserData = true;
-    addTearDown(() => AppStore.seedSampleUserData = false);
     final store = await cmsStore();
+    await store.putHistory(_cmsHistory());
     expect(store.continueWatching, isNotEmpty);
     store.cmsCatalogueStub = (site) async =>
         CatalogueFeed.failure(nodeMissingNotice, siteName: site.name);
