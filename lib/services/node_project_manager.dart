@@ -75,6 +75,7 @@ class NodeProjectManager extends ChangeNotifier {
     required this.dataRoot,
     this.nodePath = '',
     NodeProjectBackend? backend,
+    this.verifyPort,
   }) : _backend = backend ?? DesktopNodeProjectBackend(nodePath: nodePath);
 
   /// 项目数据的落盘目录（应用数据根）。
@@ -82,6 +83,10 @@ class NodeProjectManager extends ChangeNotifier {
 
   /// 桌面端 Node 可执行文件的绝对路径；Android 由原生 runner 启动，留空。
   final String nodePath;
+
+  /// 可选的输出路径可达性校验。传入后，检测到多个监听端口时会请求
+  /// `127.0.0.1:<port><输出路径>`，选出真正提供 M3U/接口的那个端口。
+  final Future<bool> Function(int port, String path)? verifyPort;
 
   final NodeProjectBackend _backend;
 
@@ -516,6 +521,7 @@ net.Server.prototype.emit = function (name, ...args) {
       return;
     }
     run.stopping = true;
+    run.cancelPortSelection();
     try {
       await process.terminate();
     } on Object {
@@ -598,7 +604,63 @@ net.Server.prototype.emit = function (name, ...args) {
   }
 
   void _recordPort(String id, _Run run, int port) {
-    // 只认本次进程第一次报告的端口；进程已退出或正在停止时不记。
+    if (_disposed ||
+        !identical(_runs[id], run) ||
+        run.process == null ||
+        run.stopping ||
+        run.port != null) {
+      return;
+    }
+    final project = byId(id);
+    final spec = project?.outputSpec ?? '';
+    final needsVerification =
+        verifyPort != null && spec.startsWith('/') && !spec.contains('://');
+    if (!needsVerification) {
+      _applyPort(id, run, port);
+      return;
+    }
+    // 守护型项目可能先报自更新面板端口、再报业务端口；收集一小段时间内的
+    // 候选端口，再用登记的输出路径逐个探测，避免把 404 面板注入成直播源。
+    if (!run.pendingPorts.contains(port)) {
+      run.pendingPorts.add(port);
+      _appendLog(run, '[端口] 收到候选监听端口 $port');
+    }
+    run.portSelectTimer?.cancel();
+    run.portSelectTimer = Timer(const Duration(milliseconds: 250), () {
+      unawaited(_selectPort(id, run, spec));
+    });
+  }
+
+  Future<void> _selectPort(String id, _Run run, String spec) async {
+    final probe = verifyPort;
+    if (probe == null || _disposed || !identical(_runs[id], run)) return;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      for (final port in run.pendingPorts) {
+        if (_disposed || !identical(_runs[id], run) || run.port != null) return;
+        bool ok = false;
+        try {
+          ok = await probe(port, spec);
+        } on Object {
+          ok = false;
+        }
+        if (ok) {
+          _applyPort(id, run, port);
+          return;
+        }
+      }
+      if (attempt < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        if (_disposed || !identical(_runs[id], run) || run.port != null) return;
+      }
+    }
+    // 所有候选都暂时不可用（例如业务服务启动较慢）时，退回最后一个端口，
+    // 至少让界面显示候选地址，后续日志仍会保留各端口供排查。
+    if (run.pendingPorts.isNotEmpty) {
+      _applyPort(id, run, run.pendingPorts.last);
+    }
+  }
+
+  void _applyPort(String id, _Run run, int port) {
     if (_disposed ||
         !identical(_runs[id], run) ||
         run.process == null ||
@@ -607,6 +669,7 @@ net.Server.prototype.emit = function (name, ...args) {
       return;
     }
     run.port = port;
+    run.portSelectTimer?.cancel();
     _appendLog(run, '[端口] 已检测到监听端口 $port');
     _notify();
     final project = byId(id);
@@ -627,6 +690,7 @@ net.Server.prototype.emit = function (name, ...args) {
 
   void _onExit(String id, _Run run, int code) {
     if (!identical(_runs[id], run) || _disposed) return;
+    run.cancelPortSelection();
     run.process = null;
     run.port = null;
     final wasStopping = run.stopping;
@@ -651,6 +715,7 @@ net.Server.prototype.emit = function (name, ...args) {
   }
 
   void _fail(_Run run, String message) {
+    run.cancelPortSelection();
     run
       ..process = null
       ..phase = NodeProjectPhase.failed
@@ -696,6 +761,7 @@ net.Server.prototype.emit = function (name, ...args) {
     _logTimer?.cancel();
     _logTimer = null;
     for (final run in _runs.values) {
+      run.cancelPortSelection();
       final process = run.process;
       if (process != null) unawaited(process.terminate());
     }
@@ -710,7 +776,15 @@ class _Run {
   int? port;
   String? error;
   bool stopping = false;
+  Timer? portSelectTimer;
+  final List<int> pendingPorts = <int>[];
   final List<String> lines = <String>[];
+
+  void cancelPortSelection() {
+    portSelectTimer?.cancel();
+    portSelectTimer = null;
+    pendingPorts.clear();
+  }
 }
 
 /// 后台 isolate 里完成的一次解压结果，只含可跨 isolate 传递的简单字段。

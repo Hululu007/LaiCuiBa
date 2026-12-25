@@ -87,5 +87,18 @@ void main() {
       expect(source, contains('getenv("LCB_NODE_LIBRARY")'));
       expect(source, isNot(contains('unsetenv("LCB_NODE_LIBRARY")')));
     });
+
+    test('spawns from a persistent thread, not a timed-out cached pool', () {
+      // PR_SET_PDEATHSIG fires on parent-thread exit; a cached pool retires
+      // idle threads after 60s and SIGKILLs the project with exit code 137.
+      final host = File(
+        'android/app/src/main/kotlin/app/laicuiba/NodeProjectRuntime.kt',
+      ).readAsStringSync();
+      expect(host, contains('Executors.newSingleThreadExecutor'));
+      expect(host, contains('spawner.execute {'));
+      final start = host.indexOf('private fun start(');
+      final respond = host.indexOf('spawner.execute {');
+      expect(start, greaterThan(respond));
+    });
   });
 }

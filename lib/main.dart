@@ -27,6 +27,7 @@ import 'services/mirror_probe.dart';
 import 'services/network_settings.dart';
 import 'services/node_channel.dart';
 import 'services/node_project_android.dart';
+import 'services/node_project_http.dart';
 import 'services/node_project_manager.dart';
 import 'services/player/playback_log_store.dart';
 import 'services/script_runtime.dart';
@@ -340,6 +341,7 @@ Future<void> main() async {
       NodeProjectManager(
         dataRoot: dataRoot,
         backend: AndroidNodeProjectBackend(),
+        verifyPort: nodeProjectPathReachable,
       ),
     );
   } else {
@@ -347,6 +349,7 @@ Future<void> main() async {
       NodeProjectManager(
         dataRoot: dataRoot,
         nodePath: runtime?.node ?? '',
+        verifyPort: nodeProjectPathReachable,
       ),
     );
   }

@@ -37,7 +37,18 @@ object NodeProjectRuntime {
     private const val ERROR_CODE = "NODE_PROJECT"
     private const val STOP_GRACE_MS = 1_200L
 
-    private val worker = Executors.newCachedThreadPool()
+    /**
+     * ProcessBuilder.start() forks from the calling thread, and the runner's
+     * PR_SET_PDEATHSIG(SIGKILL) fires when that parent thread exits — not only
+     * when the app process dies. A cached pool retires idle threads after 60s,
+     * which SIGKILLed every project exactly one minute after launch. Keep one
+     * dedicated spawner thread alive for the app's lifetime; stdout readers,
+     * waitFor and stop grace timers use [io] so they never starve it.
+     */
+    private val spawner = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "LcbNodeProjectSpawner")
+    }
+    private val io = Executors.newCachedThreadPool()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val lock = Any()
     private val processes = ConcurrentHashMap<String, Running>()
@@ -79,7 +90,7 @@ object NodeProjectRuntime {
     }
 
     private fun respond(result: MethodChannel.Result, block: () -> Any?) {
-        worker.execute {
+        spawner.execute {
             try {
                 val value = block()
                 mainHandler.post { result.success(value) }
@@ -158,8 +169,6 @@ object NodeProjectRuntime {
 
         val command = mutableListOf(
             runner.absolutePath,
-            "--require",
-            monitor.absolutePath,
             entry.absolutePath,
         )
         command.addAll(args)
@@ -168,7 +177,11 @@ object NodeProjectRuntime {
         builder.directory(directory)
         builder.redirectErrorStream(false)
         val env = builder.environment()
-        env.remove("NODE_OPTIONS")
+        // Via NODE_OPTIONS rather than argv so child_process.spawn() inherits
+        // the port monitor too: supervisor panels and service processes can
+        // each report their listening port and the host picks the one serving
+        // the declared output path.
+        env["NODE_OPTIONS"] = "--require ${monitor.absolutePath}"
         env["LCB_NODE_LIBRARY"] = libnode.absolutePath
         env["LCB_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
         env["LCB_OWNER_PID"] = android.os.Process.myPid().toString()
@@ -212,7 +225,7 @@ object NodeProjectRuntime {
         val readers = CountDownLatch(2)
         pump(id, running.process.inputStream, "stdout", readers)
         pump(id, running.process.errorStream, "stderr", readers)
-        worker.execute {
+        io.execute {
             val code = try {
                 running.process.waitFor()
             } catch (_: Throwable) {
@@ -265,7 +278,7 @@ object NodeProjectRuntime {
         type: String,
         done: CountDownLatch,
     ) {
-        worker.execute {
+        io.execute {
             try {
                 input.bufferedReader(Charsets.UTF_8).use { reader ->
                     while (true) {
@@ -289,7 +302,7 @@ object NodeProjectRuntime {
         val running = processes[id] ?: return false
         val pid = running.pid
         signalGroup(pid, OsConstants.SIGTERM)
-        worker.execute {
+        io.execute {
             val deadline = System.currentTimeMillis() + STOP_GRACE_MS
             while (processes[id] === running && System.currentTimeMillis() < deadline) {
                 try {
