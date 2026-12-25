@@ -95,6 +95,16 @@ int main(int argc, char **argv) {
         return 126;
     }
 
+    /* Node 的 child_process.fork/spawn 用 process.execPath（即 /proc/self/exe，
+     * 本进程为 libnode_runner.so）启动子进程，并继承整套环境变量。若把宿主
+     * 校验变量留给子进程，项目自己拉起的工作进程会再次进入 main()，发现
+     * getppid() 是项目守护进程而不是应用进程，于是打印「项目宿主进程已退出」
+     * 并以 137 退出，导致带守护进程的项目反复重启。这两个变量只用于
+     * Kotlin 启动的顶层 runner，进入 Node 之前必须清掉；运行库路径、
+     * LD_LIBRARY_PATH 等仍保留，供子进程加载 libnode.so。 */
+    unsetenv("LCB_OWNER_PID");
+    unsetenv("LCB_PID_FILE");
+
     // Node 按 argv[0] 识别为 node；其余参数（--require/入口/启动参数）原样传入。
     argv[0] = (char *)"node";
     return start(argc, argv);

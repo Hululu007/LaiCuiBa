@@ -64,4 +64,28 @@ void main() {
       });
     }
   });
+
+  group('Android Node project runner', () {
+    final runner = File('android/app/src/main/jni/node_project_runner.c');
+
+    test('clears host-only env vars before starting Node', () {
+      // child_process.fork() re-execs /proc/self/exe (= libnode_runner.so)
+      // with the inherited environment. Leaving LCB_OWNER_PID/LCB_PID_FILE
+      // set makes each project-spawned child fail the top-level owner guard
+      // with exit code 137 and loop forever.
+      final source = runner.readAsStringSync();
+      final ownerCheck = source.indexOf('LCB_OWNER_PID');
+      final unsetOwner = source.indexOf('unsetenv("LCB_OWNER_PID")');
+      final unsetPidFile = source.indexOf('unsetenv("LCB_PID_FILE")');
+      final start = source.indexOf('return start(argc, argv);');
+      expect(ownerCheck, greaterThanOrEqualTo(0));
+      expect(unsetOwner, greaterThan(ownerCheck));
+      expect(unsetPidFile, greaterThan(ownerCheck));
+      expect(unsetOwner, lessThan(start));
+      expect(unsetPidFile, lessThan(start));
+      // Runtime library paths must survive for child processes.
+      expect(source, contains('getenv("LCB_NODE_LIBRARY")'));
+      expect(source, isNot(contains('unsetenv("LCB_NODE_LIBRARY")')));
+    });
+  });
 }
