@@ -20,6 +20,7 @@ class WebDavSyncConfig {
     this.password = '',
     this.folder = 'LaiCuiBa',
     this.autoSyncHistory = false,
+    this.autoSyncCollections = false,
     this.credentialBackup = false,
     this.credentialPassphrase = '',
   });
@@ -28,9 +29,13 @@ class WebDavSyncConfig {
   final String username;
   final String password;
 
-  /// Remote folder under [url] holding the backup files and `history-sync.json`.
+  /// Remote folder under [url] holding backup files and the small sync files.
   final String folder;
   final bool autoSyncHistory;
+
+  /// Whether `collection-sync.json` (favorites, folders, follows, short-drama
+  /// follows) is synced automatically. Platform login tokens stay local-only.
+  final bool autoSyncCollections;
 
   /// Whether manual uploads also write an encrypted credentials file and
   /// strip plaintext mount credentials from the main bundle.
@@ -94,6 +99,7 @@ class WebDavSyncConfig {
     String? password,
     String? folder,
     bool? autoSyncHistory,
+    bool? autoSyncCollections,
     bool? credentialBackup,
     String? credentialPassphrase,
   }) => WebDavSyncConfig(
@@ -102,6 +108,7 @@ class WebDavSyncConfig {
     password: password ?? this.password,
     folder: folder ?? this.folder,
     autoSyncHistory: autoSyncHistory ?? this.autoSyncHistory,
+    autoSyncCollections: autoSyncCollections ?? this.autoSyncCollections,
     credentialBackup: credentialBackup ?? this.credentialBackup,
     credentialPassphrase: credentialPassphrase ?? this.credentialPassphrase,
   );
@@ -112,6 +119,7 @@ class WebDavSyncConfig {
     'password': password,
     'folder': folder,
     'autoSyncHistory': autoSyncHistory,
+    'autoSyncCollections': autoSyncCollections,
     'credentialBackup': credentialBackup,
     'credentialPassphrase': credentialPassphrase,
   };
@@ -125,6 +133,7 @@ class WebDavSyncConfig {
       password: map['password'] is String ? map['password'] as String : '',
       folder: map['folder'] is String ? map['folder'] as String : 'LaiCuiBa',
       autoSyncHistory: map['autoSyncHistory'] == true,
+      autoSyncCollections: map['autoSyncCollections'] == true,
       credentialBackup: map['credentialBackup'] == true,
       credentialPassphrase:
           map['credentialPassphrase'] is String

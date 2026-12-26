@@ -11,6 +11,7 @@ import '../core/search_state.dart';
 import '../models/models.dart';
 import 'background_images.dart';
 import 'cms_source.dart';
+import 'collection_sync.dart';
 import 'config_fetcher.dart';
 import 'credential_backup.dart';
 import 'custom_fonts.dart';
@@ -76,7 +77,7 @@ typedef SiteProbeFn = Future<SiteProbeReport> Function(
 /// the source list and the active source. The on-disk format mirrors the
 /// original's `shared_preferences` keys so behaviour stays comparable.
 class AppStore extends ChangeNotifier
-    implements HistorySyncStore, CredentialBackupStore {
+    implements HistorySyncStore, CredentialBackupStore, CollectionSyncStore {
   AppStore._(
     this._prefs,
     this._history,
@@ -99,6 +100,7 @@ class AppStore extends ChangeNotifier
     homeFeed.bind(_prefs);
     webdavConfig = WebDavSyncConfigStore(_prefs);
     historySync = HistorySyncService(this, _prefs);
+    collectionSync = CollectionSyncService(this, _prefs);
   }
 
   /// Local-only WebDAV account (never part of [exportBundle]).
@@ -106,6 +108,9 @@ class AppStore extends ChangeNotifier
 
   /// Two-way watch-history sync against `history-sync.json`.
   late final HistorySyncService historySync;
+
+  /// Two-way favorites and follow sync against `collection-sync.json`.
+  late final CollectionSyncService collectionSync;
 
   final SharedPreferences _prefs;
 
@@ -618,6 +623,7 @@ class AppStore extends ChangeNotifier
       codecNoticePending: codecNoticePending,
     );
     await store.historySync.reloadConfig();
+    await store.collectionSync.reloadConfig();
     return store;
   }
 
@@ -831,6 +837,49 @@ class AppStore extends ChangeNotifier
     notifyListeners();
   }
 
+  /// Applies a merged collection snapshot in one pass. Follow account tokens
+  /// and every other store field stay untouched.
+  @override
+  Future<void> applyCollectionSync(CollectionSnapshot snapshot) async {
+    final changed = _encodeCollectionState() !=
+        jsonEncode([
+          for (final e in snapshot.favorites) e.toJson(),
+          for (final e in snapshot.folders) e.toJson(),
+          for (final e in snapshot.follows) e.toJson(),
+          for (final e in snapshot.shortDramaFollows) e.toJson(),
+        ]);
+    if (!changed) return;
+    _favorites
+      ..clear()
+      ..addAll(snapshot.favorites);
+    _favoriteFolders
+      ..clear()
+      ..addAll(snapshot.folders);
+    _follows
+      ..clear()
+      ..addAll(snapshot.follows);
+    _shortDramaFollows
+      ..clear()
+      ..addAll(snapshot.shortDramaFollows);
+    // The active folder filter may point at a folder removed on another device.
+    if (favoriteFolderId != null &&
+        !_favoriteFolders.any((f) => f.id == favoriteFolderId)) {
+      favoriteFolderId = null;
+    }
+    await _persistFavorites();
+    await _persistFolders();
+    await _persistFollows();
+    await _persistShortDramaFollows();
+    notifyListeners();
+  }
+
+  String _encodeCollectionState() => jsonEncode([
+    for (final e in _favorites) e.toJson(),
+    for (final e in _favoriteFolders) e.toJson(),
+    for (final e in _follows) e.toJson(),
+    for (final e in _shortDramaFollows) e.toJson(),
+  ]);
+
   /// Upserts a history entry (the original records one row per watch).
   Future<void> putHistory(HistoryEntry entry) async {
     final i = _history.indexWhere((e) => e.key == entry.key);
@@ -915,8 +964,10 @@ class AppStore extends ChangeNotifier
   // Favourites (own store, matching flutter.favorites / flutter.favoriteFolders)
   // -------------------------------------------------------------------------
 
+  @override
   List<FavoriteEntry> get favorites => List.unmodifiable(_favorites);
 
+  @override
   List<FavoriteFolder> get favoriteFolders =>
       List.unmodifiable(_favoriteFolders);
 
@@ -1033,6 +1084,7 @@ class AppStore extends ChangeNotifier
     }
     await _persistFavorites();
     notifyListeners();
+    collectionSync.kick();
   }
 
   /// Moves one favourite to another folder (null = uncategorised) and
@@ -1044,6 +1096,7 @@ class AppStore extends ChangeNotifier
     _favorites[i] = _favorites[i].copyWithFolder(folderId);
     await _persistFavorites();
     notifyListeners();
+    collectionSync.kick();
   }
 
   /// Creates a folder and persists it. The id mirrors the original's
@@ -1057,6 +1110,7 @@ class AppStore extends ChangeNotifier
     );
     await _persistFolders();
     notifyListeners();
+    collectionSync.kick();
   }
 
   /// Moves a folder to a new position. Mirrors 1.1.9's drag handle in the
@@ -1073,6 +1127,7 @@ class AppStore extends ChangeNotifier
     _favoriteFolders.insert(newIndex, folder);
     await _persistFolders();
     notifyListeners();
+    collectionSync.kick();
   }
 
   /// Renames a folder in place. No-op if the id is unknown.
@@ -1082,6 +1137,7 @@ class AppStore extends ChangeNotifier
     _favoriteFolders[i] = FavoriteFolder(id: id, name: name);
     await _persistFolders();
     notifyListeners();
+    collectionSync.kick();
   }
 
   /// Deletes a folder and returns its favourites to the uncategorised pool
@@ -1101,6 +1157,7 @@ class AppStore extends ChangeNotifier
     await _persistFolders();
     await _persistFavorites();
     notifyListeners();
+    collectionSync.kick();
   }
 
   // -------------------------------------------------------------------------
@@ -2835,6 +2892,7 @@ class AppStore extends ChangeNotifier
     return FollowPlatform.none;
   }
 
+  @override
   List<FollowEntry> get follows => List.unmodifiable(_follows);
 
   bool isFollowed(String key) => _follows.any((entry) => entry.key == key);
@@ -2869,6 +2927,7 @@ class AppStore extends ChangeNotifier
     notifyListeners();
     await _persistFollowAccounts();
     await _persistFollows();
+    collectionSync.kick();
   }
 
   /// 加入追更：本地去重，真实平台写入由 FollowClient 完成后再调这里。
@@ -2877,6 +2936,7 @@ class AppStore extends ChangeNotifier
     _follows.insert(0, entry);
     notifyListeners();
     await _persistFollows();
+    collectionSync.kick();
   }
 
   Future<void> removeFollow(String key) async {
@@ -2885,6 +2945,7 @@ class AppStore extends ChangeNotifier
     if (_follows.length == before) return;
     notifyListeners();
     await _persistFollows();
+    collectionSync.kick();
   }
 
   /// 用服务端返回的真实列表覆盖本地追更缓存。
@@ -2894,12 +2955,14 @@ class AppStore extends ChangeNotifier
       ..addAll(entries);
     notifyListeners();
     await _persistFollows();
+    collectionSync.kick();
   }
 
   // -------------------------------------------------------------------------
   // 短剧追更（从原资源跟踪季集，不依赖云预约）
   // -------------------------------------------------------------------------
 
+  @override
   List<ShortDramaFollow> get shortDramaFollows =>
       List.unmodifiable(_shortDramaFollows);
 
@@ -2915,6 +2978,7 @@ class AppStore extends ChangeNotifier
     _shortDramaFollows.insert(0, entry);
     notifyListeners();
     await _persistShortDramaFollows();
+    collectionSync.kick();
   }
 
   Future<void> removeShortDramaFollow(String key) async {
@@ -2923,6 +2987,7 @@ class AppStore extends ChangeNotifier
     if (_shortDramaFollows.length == before) return;
     notifyListeners();
     await _persistShortDramaFollows();
+    collectionSync.kick();
   }
 
   /// 检查完成后写回新快照；[markRead] 为 true 时同时清掉红点。
@@ -2937,6 +3002,7 @@ class AppStore extends ChangeNotifier
           : entries);
     notifyListeners();
     await _persistShortDramaFollows();
+    collectionSync.kick();
   }
 
   /// 进入追剧页后的红点已读：只清未读标记，不改快照/检查时刻/更新文案。
@@ -2952,6 +3018,7 @@ class AppStore extends ChangeNotifier
     }
     notifyListeners();
     await _persistShortDramaFollows();
+    collectionSync.kick();
   }
 
   Future<void> _persistShortDramaFollows() async {

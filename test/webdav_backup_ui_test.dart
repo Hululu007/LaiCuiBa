@@ -74,6 +74,12 @@ void main() {
     await tester.pumpAndSettle();
     expect((await store.webdavConfig.load()).credentialBackup, isTrue);
 
+    await tester.ensureVisible(find.text('自动同步收藏与追更'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自动同步收藏与追更'));
+    await tester.pumpAndSettle();
+    expect((await store.webdavConfig.load()).autoSyncCollections, isTrue);
+
     // Deliberately honest about key-only merge.
     expect(find.textContaining('按片名搜索'), findsNothing);
   });
@@ -92,6 +98,14 @@ void main() {
     await tester.ensureVisible(find.text('立即同步观看历史'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('立即同步观看历史'));
+    await tester.pumpAndSettle();
+    expect(find.text('请先配置 WebDAV 服务器'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('立即同步收藏与追更'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('立即同步收藏与追更'));
     await tester.pumpAndSettle();
     expect(find.text('请先配置 WebDAV 服务器'), findsOneWidget);
   });

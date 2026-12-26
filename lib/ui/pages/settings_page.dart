@@ -32,6 +32,7 @@ import '../../services/app_update.dart' show AppUpdateChecker;
 import '../../services/badge_images.dart';
 import '../../services/badge_rule.dart';
 import '../../services/background_images.dart';
+import '../../services/collection_sync.dart' show CollectionSyncStatus;
 import '../../services/credential_backup.dart'
     show CredentialBackup, CredentialDecryptException;
 import '../../services/custom_fonts.dart';
@@ -5805,6 +5806,35 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
     }
   }
 
+  Future<void> _toggleCollectionSync(bool value) async {
+    if (value && !_requireWebdav()) return;
+    final updated = _webdav.copyWith(autoSyncCollections: value);
+    await widget.store.collectionSync.setConfig(updated);
+    if (!mounted) return;
+    setState(() => _webdav = updated);
+    if (value) widget.store.collectionSync.kick();
+    _toast(value ? '已开启收藏与追更自动同步' : '已关闭收藏与追更自动同步');
+  }
+
+  Future<void> _syncCollectionsNow() async {
+    if (_webdavBusy || !_requireWebdav()) return;
+    setState(() => _webdavBusy = true);
+    try {
+      final result = await widget.store.collectionSync.syncNow(force: true);
+      if (!mounted) return;
+      switch (result.status) {
+        case CollectionSyncStatus.synced:
+          _toast('收藏与追更已同步（${result.favorites} 收藏 · ${result.follows} 追更）');
+        case CollectionSyncStatus.failed:
+          _toast(result.message, duration: const Duration(seconds: 4));
+        case CollectionSyncStatus.skipped:
+          _toast(result.message);
+      }
+    } finally {
+      if (mounted) setState(() => _webdavBusy = false);
+    }
+  }
+
   String _fmtDate(DateTime? time) {
     if (time == null) return '时间未知';
     return '${time.year}-${time.month.toString().padLeft(2, '0')}-'
@@ -5979,6 +6009,34 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
           '安卓、电脑、iPhone / iPad 各自填同一个 WebDAV 文件夹并都打开这个开关，'
           '进度就能接着看；删掉的记录不会被同步回来。'
           '同步按资源标识合并，不同设备上的资源需先安装同一份源。',
+        ),
+        const SizedBox(height: 10),
+        const _GroupLabel('收藏与追更自动同步'),
+        _Group(
+          rows: [
+            _Row(
+              icon: CupertinoIcons.heart_fill,
+              color: LcbColors.sysPink,
+              title: '自动同步收藏与追更',
+              subtitle: _webdav.isConfigured
+                  ? '只同步 collection-sync.json，按资源标识合并'
+                  : '先在上面配置 WebDAV 服务器',
+              toggle: true,
+              toggleValue: _webdav.autoSyncCollections,
+              onToggle: _toggleCollectionSync,
+            ),
+            _Row(
+              icon: CupertinoIcons.arrow_2_circlepath,
+              color: LcbColors.sysGreen,
+              title: '立即同步收藏与追更',
+              onTap: _syncCollectionsNow,
+            ),
+          ],
+        ),
+        const _Note(
+          '收藏、收藏夹顺序、Trakt / Bangumi 追更与短剧追更合并进 collection-sync.json，'
+          '与观看历史一样按资源标识取较新写入、用删除墓碑防止删掉的记录复活。'
+          '各平台的登录 Token 只留本机，不进同步文件；换设备需各自登录追更账号。',
         ),
       ],
     );
