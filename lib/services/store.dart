@@ -38,6 +38,7 @@ import 'source_catalogue.dart';
 import 'source_probe.dart';
 import 'site_probe.dart';
 import 'detail_cache.dart';
+import 'history_sync.dart';
 import 'home_feed_cache.dart';
 import 'media_mount.dart';
 import 'picture.dart';
@@ -50,6 +51,7 @@ import 'spider_client.dart' show SpiderClass, SpiderHome, SpiderList;
 import 'tvbox_catalogue.dart';
 import 'tvbox_source.dart';
 import 'webdav_client.dart';
+import 'webdav_sync.dart';
 import 'spider_session.dart';
 import 'track_choice.dart';
 import 'video_codec_guard.dart';
@@ -72,7 +74,7 @@ typedef SiteProbeFn = Future<SiteProbeReport> Function(
 /// store, matching the original's `flutter.favorites` + `flutter.favoriteFolders`),
 /// the source list and the active source. The on-disk format mirrors the
 /// original's `shared_preferences` keys so behaviour stays comparable.
-class AppStore extends ChangeNotifier {
+class AppStore extends ChangeNotifier implements HistorySyncStore {
   AppStore._(
     this._prefs,
     this._history,
@@ -93,7 +95,15 @@ class AppStore extends ChangeNotifier {
     // Cold start restores last session's real home rails so the first frame is
     // filled before any source asks for a fresh (slow) answer.
     homeFeed.bind(_prefs);
+    webdavConfig = WebDavSyncConfigStore(_prefs);
+    historySync = HistorySyncService(this, _prefs);
   }
+
+  /// Local-only WebDAV account (never part of [exportBundle]).
+  late final WebDavSyncConfigStore webdavConfig;
+
+  /// Two-way watch-history sync against `history-sync.json`.
+  late final HistorySyncService historySync;
 
   final SharedPreferences _prefs;
 
@@ -590,7 +600,7 @@ class AppStore extends ChangeNotifier {
       }
     }
 
-    return AppStore._(
+    final store = AppStore._(
       prefs,
       history,
       favorites,
@@ -605,6 +615,8 @@ class AppStore extends ChangeNotifier {
       codecCompat,
       codecNoticePending: codecNoticePending,
     );
+    await store.historySync.reloadConfig();
+    return store;
   }
 
   static Map<String, dynamic> _decodeMap(String? raw) {
@@ -693,6 +705,7 @@ class AppStore extends ChangeNotifier {
     );
   }
 
+  @override
   List<HistoryEntry> get history => List.unmodifiable(_history);
 
   /// The home "继续观看" rail, derived from watch history (most recent first).
@@ -764,7 +777,31 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> clearHistory() async {
+    final removed = [for (final entry in _history) entry.key];
     _history.clear();
+    await _persistHistory();
+    notifyListeners();
+    historySync.onHistoryChanged(removedKeys: removed);
+  }
+
+  /// Replaces the whole history list with the merged result from WebDAV.
+  /// Persists once and skips notification when nothing changed.
+  @override
+  Future<void> applyHistorySync(List<HistoryEntry> entries) async {
+    if (_history.length == entries.length) {
+      var same = true;
+      for (var i = 0; i < entries.length; i++) {
+        if (_history[i].key != entries[i].key ||
+            _history[i].updatedAt != entries[i].updatedAt) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return;
+    }
+    _history
+      ..clear()
+      ..addAll(entries);
     await _persistHistory();
     notifyListeners();
   }
@@ -779,6 +816,7 @@ class AppStore extends ChangeNotifier {
     }
     await _persistHistory();
     notifyListeners();
+    historySync.onHistoryChanged();
   }
 
   /// Removes a single history entry by key. No-op if absent.
@@ -788,6 +826,7 @@ class AppStore extends ChangeNotifier {
     if (_history.length == before) return;
     await _persistHistory();
     notifyListeners();
+    historySync.onHistoryChanged(removedKeys: [key]);
   }
 
   /// 历史页右键进入的批量选择模式。选择状态只在内存里，退出即清空。
@@ -838,11 +877,13 @@ class AppStore extends ChangeNotifier {
       exitHistorySelection();
       return;
     }
+    final removed = [for (final e in _history) if (_selectedHistoryKeys.contains(e.key)) e.key];
     _history.removeWhere((e) => _selectedHistoryKeys.contains(e.key));
     _selectedHistoryKeys.clear();
     historySelecting = false;
     await _persistHistory();
     notifyListeners();
+    historySync.onHistoryChanged(removedKeys: removed);
   }
 
   // -------------------------------------------------------------------------

@@ -363,6 +363,71 @@ class LcbBackup {
     return bundle;
   }
 
+  /// Keeps only the chosen categories of a bundle, for selective restore.
+  ///
+  /// The result is an *overlay*: merge it onto the current `exportBundle()`
+  /// before calling [AppStore.importBundle], because importBundle clears any
+  /// list whose key is absent. See [WebDavBackup.restore].
+  static Map<String, dynamic> filterBundle(
+    Map<String, dynamic> bundle,
+    Set<String> categories,
+  ) {
+    final out = <String, dynamic>{
+      for (final key in const ['app', 'version', 'exportedAt'])
+        if (bundle.containsKey(key)) key: bundle[key],
+    };
+    const singleKeys = <String, List<String>>{
+      'sources': ['sources', 'current'],
+      'favorites': ['favorites', 'favoriteFolders'],
+      'history': ['history'],
+      'trakt': ['follows', 'shortDramaFollows'],
+    };
+    for (final entry in singleKeys.entries) {
+      if (!categories.contains(entry.key)) continue;
+      for (final key in entry.value) {
+        if (bundle.containsKey(key)) out[key] = bundle[key];
+      }
+    }
+    final rawSettings = bundle['settings'];
+    if (rawSettings is Map) {
+      final settings = _asStringMap(rawSettings);
+      final picked = <String, dynamic>{};
+      if (categories.contains('settings')) {
+        for (final entry in settings.entries) {
+          if (!_componentKeys.contains(entry.key) &&
+              entry.key != 'danmakuSources') {
+            picked[entry.key] = entry.value;
+          }
+        }
+      }
+      if (categories.contains('pages')) {
+        for (final key in _componentKeys) {
+          if (settings.containsKey(key)) picked[key] = settings[key];
+        }
+      }
+      if (categories.contains('danmaku') && settings.containsKey('danmakuSources')) {
+        picked['danmakuSources'] = settings['danmakuSources'];
+      }
+      if (picked.isNotEmpty) out['settings'] = picked;
+    }
+    return out;
+  }
+
+  /// Decodes and validates a bundle held in memory (e.g. downloaded from
+  /// WebDAV), without touching a local scratch file.
+  static Future<void> restoreBytes(AppStore store, List<int> bytes) async {
+    final Object? raw;
+    try {
+      raw = jsonDecode(utf8.decode(bytes));
+    } on FormatException {
+      throw const FormatException('这不是一个有效的备份文件');
+    }
+    if (raw is! Map) {
+      throw const FormatException('这不是一个有效的备份文件');
+    }
+    await store.importBundle(Map<String, dynamic>.from(raw));
+  }
+
   /// Suggested name for the native save dialog; [write] uses the same stem
   /// when the user accepts the default backup folder.
   static String suggestedFileName() => 'lcb-${_stamp(DateTime.now())}.json';

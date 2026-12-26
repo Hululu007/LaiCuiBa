@@ -1,4 +1,4 @@
-import 'dart:async' show Timer;
+import 'dart:async' show Timer, unawaited;
 import 'dart:io' show Directory, Platform, Process;
 
 import 'package:file_selector/file_selector.dart'
@@ -36,6 +36,7 @@ import '../../services/custom_fonts.dart';
 import '../../services/danmaku/danmaku_api.dart';
 import '../../services/data_locale.dart';
 import '../../services/github_mirrors.dart';
+import '../../services/history_sync.dart' show HistorySyncStatus;
 import '../../services/ui_locale.dart';
 import '../../services/icon_packs.dart';
 import '../../services/image_cache_stats.dart';
@@ -49,6 +50,12 @@ import '../../services/system_browser.dart' show openInSystemBrowser;
 import '../../services/tmdb_cache.dart';
 import '../../services/track_choice.dart';
 import '../../services/tvbox_controller.dart' show tvboxController;
+import '../../services/webdav_sync.dart'
+    show
+        WebDavBackup,
+        WebDavSyncClient,
+        WebDavSyncConfig,
+        WebDavSyncException;
 import '../../services/widgets/widget_center.dart';
 import '../widgets/ai_model_settings.dart' show AiModelSettingsContent;
 import '../widgets/push_recognition.dart' show PushRecognitionPage;
@@ -83,7 +90,8 @@ import '../custom/page_editor.dart'
     show PageEditorContent, PageEditorController;
 import '../custom/widgets_settings_page.dart';
 import '../../services/backup.dart' show BackupItem, LcbBackup;
-import '../widgets/lcb_dialog_shell.dart' show LcbDialogButton, LcbDialogShell;
+import '../widgets/lcb_dialog_shell.dart'
+    show LcbDialogButton, LcbDialogField, LcbDialogShell;
 import '../widgets/account_settings.dart'
     show
         AccountSettingsContent,
@@ -5412,8 +5420,7 @@ class _DanmakuSourceEmptyState extends StatelessWidget {
 }
 
 /// 1.1.9「备份与恢复」子页：逐类展开、逐项勾选导出、从文件恢复，下面接
-/// WebDAV 与观看历史同步。本版只有本地文件备份是真功能；WebDAV 相关行照
-/// 原版摆出，点击给诚实提示，不伪造已配置状态。
+/// WebDAV 手动备份与观看历史单文件同步。网盘凭据加密备份留待后续阶段。
 class _BackupRestoreSection extends StatefulWidget {
   const _BackupRestoreSection({required this.store});
 
@@ -5438,7 +5445,21 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
   final Set<String> _excluded = <String>{};
   final Set<String> _expanded = <String>{};
   bool _busy = false;
+  bool _webdavBusy = false;
+  WebDavSyncConfig _webdav = const WebDavSyncConfig();
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadWebdav());
+  }
+
+  Future<void> _loadWebdav() async {
+    final config = await widget.store.webdavConfig.load();
+    if (!mounted) return;
+    setState(() => _webdav = config);
+  }
 
   List<BackupItem> _items(String key) => LcbBackup.items(widget.store, key);
 
@@ -5547,7 +5568,177 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
     );
   }
 
-  void _notReady() => _toast('WebDAV 备份尚未接入');
+  void _notReady() => _toast('网盘凭据备份尚未接入');
+
+  Future<void> _openWebdavConfig() async {
+    final updated = await showRemoteDialog<WebDavSyncConfig>(
+      context: context,
+      builder: (_) => _WebDavConfigDialog(current: _webdav),
+    );
+    if (updated == null || !mounted) return;
+    await widget.store.historySync.setConfig(updated);
+    if (!mounted) return;
+    setState(() => _webdav = updated);
+    _toast('WebDAV 服务器已保存');
+    if (updated.autoSyncHistory) widget.store.historySync.kick();
+  }
+
+  bool _requireWebdav() {
+    if (_webdav.isConfigured) return true;
+    _toast('请先配置 WebDAV 服务器');
+    return false;
+  }
+
+  Future<void> _uploadWebdav() async {
+    if (_busy || _webdavBusy || !_requireWebdav()) return;
+    setState(() {
+      _webdavBusy = true;
+      _error = null;
+    });
+    try {
+      final file = await WebDavBackup.upload(
+        widget.store,
+        _webdav,
+        categories: _selected,
+        excluded: _excluded,
+      );
+      if (!mounted) return;
+      _toast('已上传 ${file.name}（${_fmtBytes(file.size)}）');
+    } on WebDavSyncException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '上传失败：${e.message}');
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '上传失败：$e');
+    } finally {
+      if (mounted) setState(() => _webdavBusy = false);
+    }
+  }
+
+  Future<void> _restoreWebdav() async {
+    if (_busy || _webdavBusy || !_requireWebdav()) return;
+    setState(() {
+      _webdavBusy = true;
+      _error = null;
+    });
+    try {
+      final files = await WebDavBackup.list(_webdav);
+      if (!mounted) return;
+      if (files.isEmpty) {
+        _toast('WebDAV 上没有备份文件');
+        return;
+      }
+      final picked = await showLcbChoiceDialog<String>(
+        context: context,
+        title: '从 WebDAV 恢复',
+        options: [
+          for (final file in files)
+            (
+              value: file.name,
+              label: file.name,
+              hint: '${_fmtBytes(file.size)} · ${_fmtDate(file.modified)}',
+            ),
+        ],
+        isCurrent: (_) => false,
+        showCheck: false,
+      );
+      if (picked == null || !mounted) return;
+      await _restoreWebdavFile(picked);
+    } on WebDavSyncException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '读取失败：${e.message}');
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '读取失败：$e');
+    } finally {
+      if (mounted) setState(() => _webdavBusy = false);
+    }
+  }
+
+  Future<void> _restoreWebdavFile(String name) async {
+    final picked = await showRemoteDialog<Set<String>>(
+      context: context,
+      builder: (_) => const _WebDavRestoreScopeDialog(categories: _categories),
+    );
+    if (picked == null || picked.isEmpty || !mounted) return;
+    final all = picked.length == _categories.length;
+    final labels = [
+      for (final (label, key) in _categories)
+        if (picked.contains(key)) label,
+    ];
+    final confirmed = await showLcbConfirmDialog(
+      context: context,
+      title: '恢复这个备份？',
+      message: all
+          ? '当前的源、收藏与观看历史会被 $name 覆盖，无法撤销。'
+          : '将只恢复选中的 ${picked.length} 类（${labels.join('、')}），其余数据保持不变。',
+      confirmLabel: '恢复',
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _webdavBusy = true);
+    try {
+      await WebDavBackup.restore(
+        widget.store,
+        _webdav,
+        name,
+        categories: all ? null : picked,
+      );
+      if (!mounted) return;
+      _toast('已从 $name 恢复');
+    } on FormatException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.message);
+    } on WebDavSyncException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '恢复失败：${e.message}');
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '恢复失败：$e');
+    } finally {
+      if (mounted) setState(() => _webdavBusy = false);
+    }
+  }
+
+  Future<void> _toggleHistorySync(bool value) async {
+    if (!value && !_webdav.isConfigured) {
+      _toast('请先配置 WebDAV 服务器');
+      return;
+    }
+    if (value && !_requireWebdav()) return;
+    final updated = _webdav.copyWith(autoSyncHistory: value);
+    await widget.store.historySync.setConfig(updated);
+    if (!mounted) return;
+    setState(() => _webdav = updated);
+    if (value) widget.store.historySync.kick();
+    _toast(value ? '已开启观看历史自动同步' : '已关闭观看历史自动同步');
+  }
+
+  Future<void> _syncHistoryNow() async {
+    if (_webdavBusy || !_requireWebdav()) return;
+    setState(() => _webdavBusy = true);
+    try {
+      final result = await widget.store.historySync.syncNow(force: true);
+      if (!mounted) return;
+      switch (result.status) {
+        case HistorySyncStatus.synced:
+          _toast('观看历史已同步（${result.entries} 条）');
+        case HistorySyncStatus.failed:
+          _toast(result.message, duration: const Duration(seconds: 4));
+        case HistorySyncStatus.skipped:
+          _toast(result.message);
+      }
+    } finally {
+      if (mounted) setState(() => _webdavBusy = false);
+    }
+  }
+
+  String _fmtDate(DateTime? time) {
+    if (time == null) return '时间未知';
+    return '${time.year}-${time.month.toString().padLeft(2, '0')}-'
+        '${time.day.toString().padLeft(2, '0')} '
+        '${time.hour.toString().padLeft(2, '0')}:'
+        '${time.minute.toString().padLeft(2, '0')}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -5649,20 +5840,20 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
               icon: Icons.cloud_outlined,
               color: LcbColors.sysPurple,
               title: '服务器配置',
-              value: '未配置',
-              onTap: _notReady,
+              value: _webdav.summary,
+              onTap: _openWebdavConfig,
             ),
             _Row(
               icon: CupertinoIcons.cloud_upload,
               color: LcbColors.sysGreen,
               title: '上传备份',
-              onTap: _notReady,
+              onTap: _uploadWebdav,
             ),
             _Row(
               icon: CupertinoIcons.cloud_download,
               color: LcbColors.sysBlue,
               title: '从 WebDAV 恢复',
-              onTap: _notReady,
+              onTap: _restoreWebdav,
             ),
             _Row(
               icon: CupertinoIcons.lock_shield,
@@ -5692,16 +5883,18 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
               icon: CupertinoIcons.clock_fill,
               color: LcbColors.sysOrange,
               title: '自动同步观看历史',
-              subtitle: '先在上面配置 WebDAV 服务器',
+              subtitle: _webdav.isConfigured
+                  ? '只同步 history-sync.json，按较新进度合并'
+                  : '先在上面配置 WebDAV 服务器',
               toggle: true,
-              toggleValue: false,
-              onToggle: (_) => _notReady(),
+              toggleValue: _webdav.autoSyncHistory,
+              onToggle: _toggleHistorySync,
             ),
             _Row(
               icon: CupertinoIcons.refresh_circled,
               color: LcbColors.sysGreen,
               title: '立即同步观看历史',
-              onTap: _notReady,
+              onTap: _syncHistoryNow,
             ),
           ],
         ),
@@ -5709,8 +5902,8 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
           '开启后，打开应用、回到应用、看完退出播放、退到后台时，以及开着应用每 3 分钟，'
           '只把观看历史这一个小文件和 WebDAV 上的合并后传回，不是整份备份。'
           '安卓、电脑、iPhone / iPad 各自填同一个 WebDAV 文件夹并都打开这个开关，'
-          '进度就能接着看；删掉的记录不会被同步回来。对方设备上的资源这里没有时，'
-          '点记录会在当前资源里按片名搜索。',
+          '进度就能接着看；删掉的记录不会被同步回来。'
+          '同步按资源标识合并，不同设备上的资源需先安装同一份源。',
         ),
       ],
     );
@@ -6175,6 +6368,254 @@ class _IconPackUrlDialogState extends State<_IconPackUrlDialog> {
           ],
         ),
       );
+}
+
+/// 1.1.9「WebDAV 服务器配置」弹框：地址 / 用户名 / 密码 / 目录，
+/// 保存前可先测试连接；账号只写进本机 prefs，不进任何备份文件。
+class _WebDavConfigDialog extends StatefulWidget {
+  const _WebDavConfigDialog({required this.current});
+
+  final WebDavSyncConfig current;
+
+  @override
+  State<_WebDavConfigDialog> createState() => _WebDavConfigDialogState();
+}
+
+class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
+  late final TextEditingController _url = TextEditingController(
+    text: widget.current.url,
+  );
+  late final TextEditingController _username = TextEditingController(
+    text: widget.current.username,
+  );
+  late final TextEditingController _password = TextEditingController(
+    text: widget.current.password,
+  );
+  late final TextEditingController _folder = TextEditingController(
+    text: widget.current.folder,
+  );
+  bool _testing = false;
+  String? _status;
+
+  @override
+  void dispose() {
+    _url.dispose();
+    _username.dispose();
+    _password.dispose();
+    _folder.dispose();
+    super.dispose();
+  }
+
+  WebDavSyncConfig _buildConfig() => WebDavSyncConfig(
+    url: _url.text.trim(),
+    username: _username.text.trim(),
+    password: _password.text,
+    folder: _folder.text.trim().isEmpty ? 'LaiCuiBa' : _folder.text.trim(),
+    autoSyncHistory: widget.current.autoSyncHistory,
+    credentialBackup: widget.current.credentialBackup,
+  );
+
+  Widget _field(
+    TextEditingController controller,
+    String hint, {
+    bool obscure = false,
+    Key? key,
+  }) => LcbDialogField(
+    key: key,
+    controller: controller,
+    hint: hint,
+    obscureText: obscure,
+  );
+
+  Future<void> _test() async {
+    if (_testing) return;
+    final candidate = _buildConfig();
+    if (!candidate.isConfigured) {
+      setState(() => _status = '请填写服务器地址、账号和密码');
+      return;
+    }
+    setState(() {
+      _testing = true;
+      _status = '正在连接…';
+    });
+    final client = WebDavSyncClient(config: candidate);
+    try {
+      await client.testConnection();
+      if (!mounted) return;
+      setState(() => _status = '连接成功');
+    } on WebDavSyncException catch (e) {
+      if (!mounted) return;
+      setState(() => _status = e.message);
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() => _status = '连接失败：$e');
+    } finally {
+      client.close();
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => LcbDialogShell(
+    title: 'WebDAV 服务器配置',
+    bottomPadding: 20,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 16),
+        _field(_url, 'https://dav.example.com/dav/', key: const Key('webdav_url')),
+        const SizedBox(height: 10),
+        _field(_username, '用户名', key: const Key('webdav_username')),
+        const SizedBox(height: 10),
+        _field(_password, '密码 / 应用密码', obscure: true, key: const Key('webdav_password')),
+        const SizedBox(height: 10),
+        _field(_folder, '备份目录，默认 LaiCuiBa', key: const Key('webdav_folder')),
+        if (_status != null) ...[
+          const SizedBox(height: 10),
+          LText(
+            _status!,
+            style: TextStyle(
+              fontSize: LcbType.body,
+              color: _status == '连接成功'
+                  ? LcbColors.sysGreen
+                  : LcbColors.sysRed,
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+        LcbDialogButton(
+          label: _testing ? '正在测试…' : '测试连接',
+          height: 44,
+          fill: LcbColors.dialogField,
+          foreground: LcbColors.dialogTitle,
+          onPressed: _testing ? null : _test,
+        ),
+        const SizedBox(height: 10),
+        LcbDialogButton(
+          label: '保存',
+          onPressed: () {
+            final candidate = _buildConfig();
+            if (!candidate.isConfigured) {
+              setState(() => _status = '请填写有效的服务器地址、账号和密码');
+              return;
+            }
+            Navigator.of(context).pop(candidate);
+          },
+        ),
+      ],
+    ),
+  );
+}
+
+/// 1.1.9「从 WebDAV 恢复」的类别勾选弹框：和上方导出一样可多选，
+/// 只把勾上的类别写回，未勾类别保持本机现状。
+class _WebDavRestoreScopeDialog extends StatefulWidget {
+  const _WebDavRestoreScopeDialog({required this.categories});
+
+  final List<(String, String)> categories;
+
+  @override
+  State<_WebDavRestoreScopeDialog> createState() =>
+      _WebDavRestoreScopeDialogState();
+}
+
+class _WebDavRestoreScopeDialogState extends State<_WebDavRestoreScopeDialog> {
+  late final Set<String> _picked = {
+    for (final (_, key) in widget.categories) key,
+  };
+
+  void _toggle(String key) => setState(() {
+    if (!_picked.add(key)) _picked.remove(key);
+  });
+
+  @override
+  Widget build(BuildContext context) => LcbDialogShell(
+    title: '恢复哪些类别？',
+    bottomPadding: 20,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 14),
+        Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: LcbColors.dialogGroup,
+            borderRadius: BorderRadius.circular(LcbRadius.sheet),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < widget.categories.length; i++) ...[
+                if (i > 0)
+                  Divider(
+                    height: 1,
+                    indent: 16,
+                    endIndent: 16,
+                    color: LcbColors.cardDivider,
+                  ),
+                ClickGestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _toggle(widget.categories[i].$2),
+                  child: SizedBox(
+                    height: 48,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _picked.contains(widget.categories[i].$2)
+                                ? CupertinoIcons.check_mark_circled_solid
+                                : CupertinoIcons.circle,
+                            size: 18,
+                            color: _picked.contains(widget.categories[i].$2)
+                                ? LcbColors.primaryDim
+                                : LcbColors.settingsQuiet,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: LText(
+                              widget.categories[i].$1,
+                              style: TextStyle(
+                                fontSize: LcbType.subtitle,
+                                color: LcbColors.text,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        LcbDialogButton(
+          label: _picked.length == widget.categories.length ? '全不选' : '全选',
+          height: 44,
+          fill: LcbColors.dialogField,
+          foreground: LcbColors.dialogTitle,
+          onPressed: () => setState(() {
+            if (_picked.length == widget.categories.length) {
+              _picked.clear();
+            } else {
+              _picked.addAll(widget.categories.map((item) => item.$2));
+            }
+          }),
+        ),
+        const SizedBox(height: 10),
+        LcbDialogButton(
+          label: '恢复所选（${_picked.length} 类）',
+          onPressed: _picked.isEmpty
+              ? null
+              : () => Navigator.of(context).pop(Set<String>.from(_picked)),
+        ),
+      ],
+    ),
+  );
 }
 
 /// 强调色弹框色板断言锚点；argb=0 是默认内置紫项。

@@ -371,6 +371,8 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
   late Brightness _platformBrightness;
   Timer? _updateTimer;
   Timer? _tvboxAutostartTimer;
+  Timer? _startupHistorySyncTimer;
+  Timer? _historySyncTimer;
 
   // This State owns MaterialApp, so its own context sits ABOVE the Navigator.
   // A dialog must be shown with a context from inside the Navigator subtree.
@@ -396,6 +398,12 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     applyTvMode(_tvMode);
     widget.store.addListener(_onStoreChanged);
     WidgetsBinding.instance.addObserver(this);
+    // 打开应用时同步一次观看历史；延迟一秒避开首帧和首页片单加载。
+    _startupHistorySyncTimer = Timer(
+      const Duration(seconds: 1),
+      widget.store.historySync.kick,
+    );
+    _startHistorySyncTimer();
     // 原版启动时检查更新并弹窗。延迟到首帧后，避免拖慢启动；widget test
     // 通常在几十毫秒内结束，dispose 会取消这个 timer，不会打网络。
     _updateTimer = Timer(const Duration(seconds: 2), _startupUpdateCheck);
@@ -413,9 +421,36 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
   void dispose() {
     _updateTimer?.cancel();
     _tvboxAutostartTimer?.cancel();
+    _startupHistorySyncTimer?.cancel();
+    _historySyncTimer?.cancel();
     widget.store.removeListener(_onStoreChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// 前台开着应用时每 3 分钟同步一次观看历史；未配置或未开启时 kick 直接跳过。
+  void _startHistorySyncTimer() {
+    _historySyncTimer?.cancel();
+    _historySyncTimer = Timer.periodic(
+      const Duration(minutes: 3),
+      (_) => widget.store.historySync.kick(),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _startHistorySyncTimer();
+        widget.store.historySync.kick();
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+        _historySyncTimer?.cancel();
+        widget.store.historySync.kick();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        break;
+    }
   }
 
   /// 「跟随系统」模式必须响应系统深浅色变化，否则切换系统主题后界面不更新。
