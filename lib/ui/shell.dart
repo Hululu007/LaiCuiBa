@@ -1362,6 +1362,12 @@ class _ShellState extends State<Shell> {
     if (FocusManager.instance.primaryFocus != before) {
       return KeyEventResult.handled;
     }
+    // 原生按钮/输入框到可视上下边界时也滚一屏，与 RemoteFocusable 行为一致。
+    if ((direction == TraversalDirection.down ||
+            direction == TraversalDirection.up) &&
+        RemoteFocusRegistry.scrollContentForFocus(focused, direction)) {
+      return KeyEventResult.handled;
+    }
     switch (direction) {
       case TraversalDirection.left:
         RemoteFocusRegistry.focusSidebar();

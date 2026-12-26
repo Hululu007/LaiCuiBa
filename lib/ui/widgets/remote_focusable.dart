@@ -17,6 +17,27 @@ import 'package:flutter/services.dart'
 import '../../services/player/focus_navigation.dart' show isActivateKey;
 import 'focus_ring.dart' show showFocusRing;
 
+/// 深度优先找 [context] 下第一个挂载的滚动容器。
+///
+/// 页面区域里通常只有主体那一个 Scrollable；首页内联网格里的 GridView 明确
+/// 关掉了自己的滚动，GridPage 自己的 CustomScrollView 也是先于卡片被遍历到，
+/// 所以「第一个」就是用户正在看的那个列表。
+ScrollableState? findPageScrollable(BuildContext context) {
+  ScrollableState? found;
+  void visit(Element element) {
+    if (found != null) return;
+    final state = element is StatefulElement ? element.state : null;
+    if (state is ScrollableState) {
+      found = state;
+      return;
+    }
+    element.visitChildren(visit);
+  }
+
+  visit(context as Element);
+  return found;
+}
+
 /// 已挂载的可聚焦控件登记表。
 ///
 /// 侧栏与顶栏不在同一行，Flutter 的方向遍历按几何找不到跨区域的落点，所以
@@ -238,20 +259,84 @@ class RemoteFocusRegistry {
     return null;
   }
 
-  static void _requestNode(FocusNode node, {double? alignment}) {
+  static void _requestNode(
+    FocusNode node, {
+    double? alignment,
+    ScrollPositionAlignmentPolicy? alignmentPolicy,
+  }) {
     if (node.parent == null || node.context == null) return;
     node.requestFocus();
-    if (alignment != null) {
+    if (alignment != null || alignmentPolicy != null) {
       try {
         Scrollable.ensureVisible(
           node.context!,
-          alignment: alignment,
+          alignment: alignment ?? 0.0,
           duration: Duration.zero,
+          alignmentPolicy:
+              alignmentPolicy ?? ScrollPositionAlignmentPolicy.explicit,
         );
       } on Object {
         // 节点不在滚动容器里时没有可对齐的视口，焦点已经切过去即可。
       }
     }
+  }
+
+  /// 内容区当前的滚动容器；未挂载或页面不可滚时返回 null。
+  static ScrollableState? contentScrollable() {
+    final context = contentKey?.currentContext;
+    if (context == null) return null;
+    return findPageScrollable(context);
+  }
+
+  /// 方向键到可视边界时滚一屏，并把焦点接到新露出的项上。
+  ///
+  /// 懒加载 ListView 不会预先挂载视口外的行，方向遍历找不到下方节点；
+  /// 这里直接滚动内容区，下一帧再把焦点交给新进视口的第一个/最后一个
+  /// 可聚焦项。TV 遥控器没有 PageDown，这是唯一能翻到下面的路径。
+  /// 返回是否真的滚动了。
+  static bool scrollContentForFocus(
+    FocusNode from,
+    TraversalDirection direction,
+  ) {
+    final state = contentScrollable();
+    if (state == null || !state.position.hasPixels) return false;
+    final position = state.position;
+    if (position.maxScrollExtent <= position.minScrollExtent) return false;
+    final down = direction == TraversalDirection.down;
+    const fraction = 0.8;
+    final delta = position.viewportDimension * fraction * (down ? 1 : -1);
+    final target = (position.pixels + delta).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    ).toDouble();
+    if (target == position.pixels) return false;
+    position.jumpTo(target);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (from.context == null || dialogDepth > 0) return;
+      _focusAfterScroll(from, direction);
+    });
+    return true;
+  }
+
+  static void _focusAfterScroll(FocusNode from, TraversalDirection direction) {
+    final visible = _visibleContentNodes();
+    if (visible.isEmpty) return;
+    final down = direction == TraversalDirection.down;
+    final originY = from.rect.center.dy;
+    final candidates = visible
+        .where(
+          (node) => node != from &&
+              (down
+                  ? node.rect.center.dy > originY
+                  : node.rect.center.dy < originY),
+        )
+        .toList();
+    if (candidates.isEmpty) return;
+    final preferred = candidates
+        .where((node) => !_isSectionMore(node))
+        .toList();
+    final pool = preferred.isEmpty ? candidates : preferred;
+    _requestNode(down ? pool.first : pool.last);
   }
 
   /// 焦点落到内容区第一个可见可聚焦项（阅读顺序：上→下、左→右）。
@@ -452,7 +537,25 @@ class _RemoteFocusableState extends State<RemoteFocusable> {
       if (!dialog) {
         final nearest = RemoteFocusRegistry.nearestInDirection(node, direction);
         if (nearest != null) {
-          RemoteFocusRegistry._requestNode(nearest);
+          // 缓存区里已挂载但还没完全露出的下一行：把焦点交给它并按需滚进视口，
+          // 否则焦点会停在屏幕外，看起来像「按了没反应」。
+          RemoteFocusRegistry._requestNode(
+            nearest,
+            alignmentPolicy: switch (direction) {
+              TraversalDirection.down =>
+                ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+              TraversalDirection.up =>
+                ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+              _ => null,
+            },
+          );
+          return KeyEventResult.handled;
+        }
+        // 到可视下/上边界（懒加载列表还没建出下一行）时滚一屏再继续走焦点。
+        if (inContent &&
+            (direction == TraversalDirection.down ||
+                direction == TraversalDirection.up) &&
+            RemoteFocusRegistry.scrollContentForFocus(node, direction)) {
           return KeyEventResult.handled;
         }
       }
