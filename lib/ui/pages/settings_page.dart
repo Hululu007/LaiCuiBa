@@ -53,17 +53,14 @@ import '../../services/store.dart';
 import '../../services/system_browser.dart' show openInSystemBrowser;
 import '../../services/tmdb_cache.dart';
 import '../../services/track_choice.dart';
-import '../../services/tv_lan_control_session.dart' show TvLanControlSession;
+import '../../services/tv_lan_control_session.dart'
+    show TvLanControlSession, TvLanDevice;
 import '../../services/tv_lan_host.dart' show TvLanHost;
 import '../../services/tv_lan_pairing.dart'
-    show TvLanAction, TvLanActionType, TvLanMode;
+    show TvLanAction, TvLanActionType, TvLanMode, lanIpv4Addresses;
 import '../../services/tvbox_controller.dart' show tvboxController;
 import '../../services/webdav_sync.dart'
-    show
-        WebDavBackup,
-        WebDavSyncClient,
-        WebDavSyncConfig,
-        WebDavSyncException;
+    show WebDavBackup, WebDavSyncClient, WebDavSyncConfig, WebDavSyncException;
 import '../../services/widgets/widget_center.dart';
 import '../widgets/ai_model_settings.dart' show AiModelSettingsContent;
 import '../widgets/push_recognition.dart' show PushRecognitionPage;
@@ -75,7 +72,8 @@ import '../cat_panel_launcher.dart' show openCatPanel;
 import '../widgets/cat_source_picker.dart' show showCatSourcePicker;
 import '../widgets/tv_pairing_dialog.dart'
     show showTvReceiveDialog, showTvSendDialog, showTvWebDialog;
-import '../widgets/badge_pack_import_dialog.dart' show showBadgePackImportDialog;
+import '../widgets/badge_pack_import_dialog.dart'
+    show showBadgePackImportDialog;
 import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
 import '../widgets/danmaku_source_dialogs.dart'
     show
@@ -84,6 +82,7 @@ import '../widgets/danmaku_source_dialogs.dart'
         showDanmakuPluginDialog,
         showLogVarSourceDialog;
 import '../widgets/input_dialog.dart' show showLcbInputDialog;
+import '../widgets/qr_scanner_page.dart' show showLcbQrScanner;
 import '../widgets/input_number_dialog.dart' show showLcbNumberInputDialog;
 import '../widgets/key_capture_dialog.dart' show showLcbKeyCaptureDialog;
 import '../widgets/mirror_settings_dialog.dart' show showGitHubMirrorDialog;
@@ -133,16 +132,13 @@ Future<bool> openContactGroup() async {
   if (uri == null) return false;
   final opened = await (contactLauncherOverride ?? openInSystemBrowser)(uri);
   if (opened) return true;
-  await Clipboard.setData(
-    const ClipboardData(text: LcbAppInfo.qqGroupNumber),
-  );
+  await Clipboard.setData(const ClipboardData(text: LcbAppInfo.qqGroupNumber));
   return false;
 }
 
 /// 长按行为：只复制群号，提示文案由调用方给出。
-Future<void> copyContactGroupNumber() => Clipboard.setData(
-      const ClipboardData(text: LcbAppInfo.qqGroupNumber),
-    );
+Future<void> copyContactGroupNumber() =>
+    Clipboard.setData(const ClipboardData(text: LcbAppInfo.qqGroupNumber));
 
 /// Settings root + the sub-pages reachable from it.
 ///
@@ -166,12 +162,18 @@ class SettingsPage extends StatefulWidget {
 
 /// 1.1.9「组件」页固定列出的四个内置仓库，顺序与截图一致。
 /// 版本号与数据源数取自随应用分发的 `assets/widgets/*.js` 的 WidgetMetadata。
-const _builtinWidgetCatalogue = <({String id, String title, String version, int sources})>[
-  (id: 'builtin.douban', title: '豆瓣', version: '1.0.0', sources: 16),
-  (id: 'builtin.tmdb', title: 'TMDB', version: '1.0.0', sources: 8),
-  (id: 'builtin.bangumi', title: 'Bangumi 番组计划', version: '1.0.0', sources: 5),
-  (id: 'builtin.mikan', title: '蜜柑计划', version: '1.0.0', sources: 4),
-];
+const _builtinWidgetCatalogue =
+    <({String id, String title, String version, int sources})>[
+      (id: 'builtin.douban', title: '豆瓣', version: '1.0.0', sources: 16),
+      (id: 'builtin.tmdb', title: 'TMDB', version: '1.0.0', sources: 8),
+      (
+        id: 'builtin.bangumi',
+        title: 'Bangumi 番组计划',
+        version: '1.0.0',
+        sources: 5,
+      ),
+      (id: 'builtin.mikan', title: '蜜柑计划', version: '1.0.0', sources: 4),
+    ];
 
 class _SettingsPageState extends State<SettingsPage> {
   static const _title = '设置';
@@ -442,8 +444,7 @@ class _SettingsPageState extends State<SettingsPage> {
   void _refreshTmdbCache() {
     final stats = _tmdbCache.stats();
     if (mounted &&
-        (stats.files != _tmdbStats.files ||
-            stats.bytes != _tmdbStats.bytes)) {
+        (stats.files != _tmdbStats.files || stats.bytes != _tmdbStats.bytes)) {
       setState(() => _tmdbStats = stats);
     } else {
       _tmdbStats = stats;
@@ -477,7 +478,8 @@ class _SettingsPageState extends State<SettingsPage> {
     final confirmed = await showLcbConfirmDialog(
       context: context,
       title: '清除图片缓存？',
-      message: '当前缓存 ${_imageCache.count} 张图片、'
+      message:
+          '当前缓存 ${_imageCache.count} 张图片、'
           '${_cacheSizeLabel(_imageCache.bytes)}。清除后海报和头像会重新从网络获取。',
       confirmLabel: '清除',
     );
@@ -611,8 +613,9 @@ class _SettingsPageState extends State<SettingsPage> {
   void _back() {
     if (!mounted) return;
     final parent = _parents.isEmpty ? null : _parents.removeLast();
-    final returnLabel =
-        _focusReturnLabels.isEmpty ? null : _focusReturnLabels.removeLast();
+    final returnLabel = _focusReturnLabels.isEmpty
+        ? null
+        : _focusReturnLabels.removeLast();
     setState(() => _sub = parent);
     _focusAfterSubChange(sub: parent, returnLabel: returnLabel);
     final header = LcbPageHeaderScope.of(context);
@@ -697,8 +700,9 @@ class _SettingsPageState extends State<SettingsPage> {
             );
           }
           return ScrollConfiguration(
-            behavior: ScrollConfiguration.of(context)
-                .copyWith(scrollbars: true),
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(scrollbars: true),
             child: ListView(
               padding: EdgeInsets.fromLTRB(
                 gutter,
@@ -707,7 +711,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 gutter,
                 40,
               ),
-              children: _sub != null ? _subRows(_sub!, store) : _rootRows(store),
+              children: _sub != null
+                  ? _subRows(_sub!, store)
+                  : _rootRows(store),
             ),
           );
         },
@@ -716,159 +722,156 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   List<Widget> _rootRows(AppStore store) => [
-        const _GroupLabel('通用'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.wand_stars,
-              color: LcbColors.sysIndigo,
-              title: '外观',
-              subtitle: '深浅色、强调色、液态玻璃、状态栏',
-              value: '自动',
-              onTap: () => _open('外观'),
-            ),
-            _Row(
-              icon: CupertinoIcons.house_fill,
-              color: LcbColors.sysOrange,
-              title: '首页与导航',
-              subtitle: '导航栏、首页入口、轮播海报',
-              onTap: () => _open('首页与导航'),
-            ),
-            _Row(
-              icon: CupertinoIcons.square_grid_2x2_fill,
-              color: LcbColors.sysGreen,
-              title: '组件',
-              subtitle: '导入组件仓库，搭建自定义首页页面',
-              value: '${WidgetCenter.repos(store).length} 个仓库',
-              onTap: () => _open('组件'),
-            ),
-            _Row(
-              icon: CupertinoIcons.search,
-              color: LcbColors.sysBlue,
-              title: '搜索与输入',
-              subtitle: '平台列表布局、聚合搜索、遥控器键盘',
-              onTap: () => _open('搜索与输入'),
-            ),
-            _Row(
-              icon: CupertinoIcons.play_rectangle_fill,
-              color: LcbColors.sysPink,
-              title: '播放',
-              subtitle: '手势、弹幕、倍速、字幕、短剧预载',
-              onTap: () => _open('播放'),
-            ),
-            _Row(
-              icon: CupertinoIcons.rosette,
-              color: LcbColors.sysPurple,
-              title: '媒体徽章',
-              subtitle: '4K、杜比、HDR 等规格徽章的开关、显示位置和徽章包',
-              value: '内置',
-              onTap: () => _open('媒体徽章'),
-            ),
-          ],
+    const _GroupLabel('通用'),
+    _Group(
+      rows: [
+        _Row(
+          icon: CupertinoIcons.wand_stars,
+          color: LcbColors.sysIndigo,
+          title: '外观',
+          subtitle: '深浅色、强调色、液态玻璃、状态栏',
+          value: '自动',
+          onTap: () => _open('外观'),
         ),
-        const SizedBox(height: 23),
-        const _GroupLabel('账号与服务'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.person_crop_circle_fill,
-              color: LcbColors.sysBlueDark,
-              title: '账号管理',
-              subtitle: 'TMDB、服务代理、Trakt、Bangumi、豆瓣',
-              value:
-                  store.settings.tmdbApiKey.isEmpty ? 'TMDB 未设置' : 'TMDB 已设置',
-              onTap: () => _open('账号管理'),
-            ),
-            _Row(
-              icon: CupertinoIcons.sparkles,
-              color: LcbColors.sysViolet,
-              title: 'AI 大模型',
-              subtitle: '集名净化、字幕翻译；Py 源安全检测未实现',
-              value: _aiConfigured(store) ? '已配置' : '未配置',
-              onTap: () => _open('AI 大模型'),
-            ),
-            _Row(
-              icon: CupertinoIcons.tv_fill,
-              color: LcbColors.sysGreen,
-              title: 'TV友好功能',
-              subtitle: '扫码输入、扫码控制、同步配置、网页端',
-              onTap: () => _open('TV友好功能'),
-            ),
-            _Row(
-              icon: CupertinoIcons.tag_fill,
-              color: LcbColors.sysOrange,
-              title: '推送识别',
-              subtitle: '打开分享、剪贴板或其他设备推来的链接',
-              onTap: () => _open('推送识别'),
-            ),
-            // 原版这一项只在电脑端出现，点击直接弹「选择猫源」框，没有子页。
-            if (!lcbIsMobilePlatform)
-              _Row(
-                icon: CupertinoIcons.link,
-                color: LcbColors.sysPurple,
-                title: '猫源配置与网盘登录',
-                subtitle: '配置猫源网页、扫码登录网盘',
-                onTap: _showCatSourcePicker,
-              ),
-            _Row(
-              icon: CupertinoIcons.cube_box_fill,
-              color: LcbColors.sysViolet,
-              title: '第三方环境插件配置',
-              subtitle: lcbIsMobilePlatform
-                  ? 'Node.js 运行环境'
-                  : 'TVBox 兼容环境',
-              valueListenable: tvboxController.status,
-              valueResolver: () => tvboxPluginStatusLabel(tvboxController.status.value),
-              onTap: () => _open(lcbThirdPartyEnvSub),
-            ),
-          ],
+        _Row(
+          icon: CupertinoIcons.house_fill,
+          color: LcbColors.sysOrange,
+          title: '首页与导航',
+          subtitle: '导航栏、首页入口、轮播海报',
+          onTap: () => _open('首页与导航'),
         ),
-        const SizedBox(height: 23),
-        const _GroupLabel('数据'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.archivebox_fill,
-              color: LcbColors.sysGray,
-              title: '数据与存储',
-              subtitle: '备份恢复、下载管理、缓存与观看历史',
-              // The only group whose numbers are real, so it opens instead of
-              // sitting as a placeholder.
-              value: '${store.sources.length} 个源',
-              onTap: () => _open('数据与存储'),
-            ),
-          ],
+        _Row(
+          icon: CupertinoIcons.square_grid_2x2_fill,
+          color: LcbColors.sysGreen,
+          title: '组件',
+          subtitle: '导入组件仓库，搭建自定义首页页面',
+          value: '${WidgetCenter.repos(store).length} 个仓库',
+          onTap: () => _open('组件'),
         ),
-        const SizedBox(height: 23),
-        const _GroupLabel('关于'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.doc_text_fill,
-              color: LcbColors.sysIndigo,
-              title: '用户协议',
-              subtitle: '最后更新：2026-12-04',
-              onTap: () => _open('用户协议'),
-            ),
-            _unavailableRow(
-              icon: CupertinoIcons.chart_bar_alt_fill,
-              color: LcbColors.sysGreen,
-              title: '匿名启动统计',
-              subtitle: '没有上报后端，本版不会发送任何统计',
-            ),
-            _Row(
-              icon: CupertinoIcons.chat_bubble_2_fill,
-              color: LcbColors.sysSky,
-              title: '联系我们',
-              subtitle:
-                  'QQ 群 ${LcbAppInfo.qqGroupNumber} · 点击加群，长按复制群号',
-              onTap: _contactJoin,
-              onLongPress: _contactCopyGroup,
-            ),
-          ],
+        _Row(
+          icon: CupertinoIcons.search,
+          color: LcbColors.sysBlue,
+          title: '搜索与输入',
+          subtitle: '平台列表布局、聚合搜索、遥控器键盘',
+          onTap: () => _open('搜索与输入'),
         ),
-        _VersionFooter(onTap: () => _open('版本更新')),
-      ];
+        _Row(
+          icon: CupertinoIcons.play_rectangle_fill,
+          color: LcbColors.sysPink,
+          title: '播放',
+          subtitle: '手势、弹幕、倍速、字幕、短剧预载',
+          onTap: () => _open('播放'),
+        ),
+        _Row(
+          icon: CupertinoIcons.rosette,
+          color: LcbColors.sysPurple,
+          title: '媒体徽章',
+          subtitle: '4K、杜比、HDR 等规格徽章的开关、显示位置和徽章包',
+          value: '内置',
+          onTap: () => _open('媒体徽章'),
+        ),
+      ],
+    ),
+    const SizedBox(height: 23),
+    const _GroupLabel('账号与服务'),
+    _Group(
+      rows: [
+        _Row(
+          icon: CupertinoIcons.person_crop_circle_fill,
+          color: LcbColors.sysBlueDark,
+          title: '账号管理',
+          subtitle: 'TMDB、服务代理、Trakt、Bangumi、豆瓣',
+          value: store.settings.tmdbApiKey.isEmpty ? 'TMDB 未设置' : 'TMDB 已设置',
+          onTap: () => _open('账号管理'),
+        ),
+        _Row(
+          icon: CupertinoIcons.sparkles,
+          color: LcbColors.sysViolet,
+          title: 'AI 大模型',
+          subtitle: '集名净化、字幕翻译；Py 源安全检测未实现',
+          value: _aiConfigured(store) ? '已配置' : '未配置',
+          onTap: () => _open('AI 大模型'),
+        ),
+        _Row(
+          icon: CupertinoIcons.tv_fill,
+          color: LcbColors.sysGreen,
+          title: 'TV友好功能',
+          subtitle: '扫码输入、扫码控制、同步配置、网页端',
+          onTap: () => _open('TV友好功能'),
+        ),
+        _Row(
+          icon: CupertinoIcons.tag_fill,
+          color: LcbColors.sysOrange,
+          title: '推送识别',
+          subtitle: '打开分享、剪贴板或其他设备推来的链接',
+          onTap: () => _open('推送识别'),
+        ),
+        // 原版这一项只在电脑端出现，点击直接弹「选择猫源」框，没有子页。
+        if (!lcbIsMobilePlatform)
+          _Row(
+            icon: CupertinoIcons.link,
+            color: LcbColors.sysPurple,
+            title: '猫源配置与网盘登录',
+            subtitle: '配置猫源网页、扫码登录网盘',
+            onTap: _showCatSourcePicker,
+          ),
+        _Row(
+          icon: CupertinoIcons.cube_box_fill,
+          color: LcbColors.sysViolet,
+          title: '第三方环境插件配置',
+          subtitle: lcbIsMobilePlatform ? 'Node.js 运行环境' : 'TVBox 兼容环境',
+          valueListenable: tvboxController.status,
+          valueResolver: () =>
+              tvboxPluginStatusLabel(tvboxController.status.value),
+          onTap: () => _open(lcbThirdPartyEnvSub),
+        ),
+      ],
+    ),
+    const SizedBox(height: 23),
+    const _GroupLabel('数据'),
+    _Group(
+      rows: [
+        _Row(
+          icon: CupertinoIcons.archivebox_fill,
+          color: LcbColors.sysGray,
+          title: '数据与存储',
+          subtitle: '备份恢复、下载管理、缓存与观看历史',
+          // The only group whose numbers are real, so it opens instead of
+          // sitting as a placeholder.
+          value: '${store.sources.length} 个源',
+          onTap: () => _open('数据与存储'),
+        ),
+      ],
+    ),
+    const SizedBox(height: 23),
+    const _GroupLabel('关于'),
+    _Group(
+      rows: [
+        _Row(
+          icon: CupertinoIcons.doc_text_fill,
+          color: LcbColors.sysIndigo,
+          title: '用户协议',
+          subtitle: '最后更新：2026-12-04',
+          onTap: () => _open('用户协议'),
+        ),
+        _unavailableRow(
+          icon: CupertinoIcons.chart_bar_alt_fill,
+          color: LcbColors.sysGreen,
+          title: '匿名启动统计',
+          subtitle: '没有上报后端，本版不会发送任何统计',
+        ),
+        _Row(
+          icon: CupertinoIcons.chat_bubble_2_fill,
+          color: LcbColors.sysSky,
+          title: '联系我们',
+          subtitle: 'QQ 群 ${LcbAppInfo.qqGroupNumber} · 点击加群，长按复制群号',
+          onTap: _contactJoin,
+          onLongPress: _contactCopyGroup,
+        ),
+      ],
+    ),
+    _VersionFooter(onTap: () => _open('版本更新')),
+  ];
 
   /// Dispatches the active sub-page to its row builder. New sub-pages add a
   /// case here; unknown ids fall back to an empty card so the back button still
@@ -950,12 +953,7 @@ class _SettingsPageState extends State<SettingsPage> {
       case '短剧追更':
         return [ShortDramaSettingsContent(store: store)];
       case 'AI 大模型':
-        return [
-          AiModelSettingsContent(
-            store: store,
-            onNotice: _toast,
-          ),
-        ];
+        return [AiModelSettingsContent(store: store, onNotice: _toast)];
       case 'TV友好功能':
         return _tvFriendlyRows(store);
       case '扫码控制':
@@ -964,34 +962,18 @@ class _SettingsPageState extends State<SettingsPage> {
         // 桌面端保持原样（TVBox 兼容环境入口卡）；手机端原生支持 TVBox，
         // 这里只留唯一能真正安装的 Node.js 环境卡。
         if (lcbIsMobilePlatform) return _envPluginRows();
-        return [
-          ...thirdPartyEnvRows(
-            onOpenDetail: () => _open('TVBox 兼容环境'),
-          ),
-        ];
+        return [...thirdPartyEnvRows(onOpenDetail: () => _open('TVBox 兼容环境'))];
       case 'Node.js 运行环境':
         return [const _NodeRuntimeSection()];
       // 入口已隐藏，但子页保留：后续补齐磁力 / PHP 运行时后直接放开入口即可。
       case '磁力播放':
-        return _infoRows(
-          '磁力播放',
-          '磁力链接边下边播的插件与 tracker 单独安装；本版不预装，用到时请自行安装。',
-        );
+        return _infoRows('磁力播放', '磁力链接边下边播的插件与 tracker 单独安装；本版不预装，用到时请自行安装。');
       case 'PHP 运行环境':
-        return _infoRows(
-          'PHP 运行环境',
-          'PHP 源、DS 本地包里的 PHP 源要用；本版不预装，用到时请自行安装。',
-        );
+        return _infoRows('PHP 运行环境', 'PHP 源、DS 本地包里的 PHP 源要用；本版不预装，用到时请自行安装。');
       case 'TVBox 兼容环境':
-        return [
-          TvBoxEnvRows(onMessage: _toast),
-        ];
+        return [TvBoxEnvRows(onMessage: _toast)];
       case '推送识别':
-        return [
-          PushRecognitionPage(
-            onNotice: (message) => _toast(message),
-          ),
-        ];
+        return [PushRecognitionPage(onNotice: (message) => _toast(message))];
       default:
         return const [];
     }
@@ -1000,73 +982,78 @@ class _SettingsPageState extends State<SettingsPage> {
   List<Widget> _infoRows(String title, String note) => [
     _Group(
       rows: [
-        _Row(icon: CupertinoIcons.info_circle, color: LcbColors.sysBlue, title: title, subtitle: note),
+        _Row(
+          icon: CupertinoIcons.info_circle,
+          color: LcbColors.sysBlue,
+          title: title,
+          subtitle: note,
+        ),
       ],
     ),
   ];
 
   /// 1.1.9「TV友好功能」五项：共用同一套局域网配对服务与二维码弹框。
   List<Widget> _tvFriendlyRows(AppStore store) => [
-        const _GroupLabel('多设备'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.qrcode,
-              color: LcbColors.sysGreen,
-              title: '接收配置',
-              subtitle: '显示二维码，等待其他设备发送',
-              onTap: () => showTvReceiveDialog(
-                context: context,
-                store: store,
-                mode: TvLanMode.receive,
-              ),
-            ),
-            _Row(
-              icon: CupertinoIcons.arrow_up_arrow_down_circle,
-              color: LcbColors.sysBlue,
-              title: '发送到其他设备',
-              subtitle: '扫描对方的二维码，选择要同步的内容',
-              onTap: () => showTvSendDialog(context: context, store: store),
-            ),
-            _Row(
-              icon: CupertinoIcons.keyboard,
-              color: LcbColors.sysOrange,
-              title: '扫码输入',
-              subtitle: '手机扫电视上的二维码，直接在手机上打字',
-              onTap: () => showTvReceiveDialog(
-                context: context,
-                store: store,
-                mode: TvLanMode.input,
-              ),
-            ),
-            _Row(
-              icon: CupertinoIcons.game_controller,
-              color: LcbColors.sysRed,
-              title: '扫码控制',
-              subtitle: '把电视的界面镜像到手机上，由手机操作',
-              valueListenable: TvLanHost.instance.revision,
-              valueResolver: () => TvLanHost.instance.isRunning(TvLanMode.control)
-                  ? '被控中'
-                  : (TvLanControlSession.instance.isConnected ? '控制中' : ''),
-              onTap: () => _open('扫码控制'),
-            ),
-            _Row(
-              icon: CupertinoIcons.rectangle_on_rectangle,
-              color: LcbColors.sysPurple,
-              title: '网页端',
-              subtitle: '在电脑浏览器里浏览收藏并播放',
-              valueListenable: TvLanHost.instance.revision,
-              valueResolver: () =>
-                  TvLanHost.instance.isRunning(TvLanMode.web) ? '运行中' : '',
-              onTap: () => showTvWebDialog(context: context, store: store),
-            ),
-          ],
+    const _GroupLabel('多设备'),
+    _Group(
+      rows: [
+        _Row(
+          icon: CupertinoIcons.qrcode,
+          color: LcbColors.sysGreen,
+          title: '接收配置',
+          subtitle: '显示二维码，等待其他设备发送',
+          onTap: () => showTvReceiveDialog(
+            context: context,
+            store: store,
+            mode: TvLanMode.receive,
+          ),
         ),
-        const _Note(
-          '电视上不方便输入地址：在电视上选「接收配置」显示二维码，'
-          '再用手机选「发送到其他设备」扫码即可，两台设备需在同一局域网。',
+        _Row(
+          icon: CupertinoIcons.arrow_up_arrow_down_circle,
+          color: LcbColors.sysBlue,
+          title: '发送到其他设备',
+          subtitle: '扫描对方的二维码，选择要同步的内容',
+          onTap: () => showTvSendDialog(context: context, store: store),
         ),
-      ];
+        _Row(
+          icon: CupertinoIcons.keyboard,
+          color: LcbColors.sysOrange,
+          title: '扫码输入',
+          subtitle: '手机扫电视上的二维码，直接在手机上打字',
+          onTap: () => showTvReceiveDialog(
+            context: context,
+            store: store,
+            mode: TvLanMode.input,
+          ),
+        ),
+        _Row(
+          icon: CupertinoIcons.game_controller,
+          color: LcbColors.sysRed,
+          title: '扫码控制',
+          subtitle: '把电视的界面镜像到手机上，由手机操作',
+          valueListenable: TvLanHost.instance.revision,
+          valueResolver: () => TvLanHost.instance.isRunning(TvLanMode.control)
+              ? '被控中'
+              : (TvLanControlSession.instance.isConnected ? '控制中' : ''),
+          onTap: () => _open('扫码控制'),
+        ),
+        _Row(
+          icon: CupertinoIcons.rectangle_on_rectangle,
+          color: LcbColors.sysPurple,
+          title: '网页端',
+          subtitle: '在电脑浏览器里浏览收藏并播放',
+          valueListenable: TvLanHost.instance.revision,
+          valueResolver: () =>
+              TvLanHost.instance.isRunning(TvLanMode.web) ? '运行中' : '',
+          onTap: () => showTvWebDialog(context: context, store: store),
+        ),
+      ],
+    ),
+    const _Note(
+      '电视上不方便输入地址：在电视上选「接收配置」显示二维码，'
+      '再用手机选「发送到其他设备」扫码即可，两台设备需在同一局域网。',
+    ),
+  ];
 
   /// 安卓端「第三方环境插件配置」入口页：只留有真实安装与探测逻辑的
   /// Node.js（猫源 / DS 依赖，装好后状态变「已安装」）。磁力播放与 PHP 在
@@ -1123,11 +1110,10 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
         ],
       ),
-      const _GroupLabel(
-        '遮挡：底色盖住背景图的程度，越大文字越清楚、背景越淡。',
-        topGap: 10,
+      const _GroupLabel('遮挡：底色盖住背景图的程度，越大文字越清楚、背景越淡。', topGap: 10),
+      _Card(
+        child: _BgSlider(store: store, slot: 'main'),
       ),
-      _Card(child: _BgSlider(store: store, slot: 'main')),
       const _GroupLabel('侧边栏'),
       _Group(
         rows: [
@@ -1149,12 +1135,14 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
       const _GroupLabel('侧边栏遮挡', topGap: 10),
-      _Card(child: _BgSlider(store: store, slot: 'sidebar', kind: 'overlay')),
-      const _GroupLabel('模糊：数值越大越朦胧。', topGap: 10),
-      _Card(child: _BgSlider(store: store, slot: 'sidebar', kind: 'blur')),
-      const _Note(
-        '页面底色会变成半透明，背景图从下面透出来；首页的封面、剧照等内容仍盖在背景图上面。',
+      _Card(
+        child: _BgSlider(store: store, slot: 'sidebar', kind: 'overlay'),
       ),
+      const _GroupLabel('模糊：数值越大越朦胧。', topGap: 10),
+      _Card(
+        child: _BgSlider(store: store, slot: 'sidebar', kind: 'blur'),
+      ),
+      const _Note('页面底色会变成半透明，背景图从下面透出来；首页的封面、剧照等内容仍盖在背景图上面。'),
     ];
   }
 
@@ -1221,7 +1209,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   trailingWidget: ReorderableDragStartListener(
                     index: i,
                     child: Padding(
-padding: const EdgeInsets.symmetric(horizontal: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
                       child: Icon(
                         Icons.menu,
                         size: 17,
@@ -1309,8 +1297,7 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
               // 切换内核」等占位开关写法一致。
               toggle: true,
               toggleValue: false,
-              onToggle: (_) =>
-                  _toast('画面直出尚未接入；当前版本画面经 Flutter 纹理输出'),
+              onToggle: (_) => _toast('画面直出尚未接入；当前版本画面经 Flutter 纹理输出'),
             ),
           // 解码兼容记录按设备结论收藏，和内核/画面直出同属一组；1.1.9 内核
           // 设置截图没有这一行，属于我们自己的超越项，不再放在「更多」里。
@@ -1453,10 +1440,7 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
       centeredValue: true,
       confirmLabel: '完成',
       valueLabel: (v) => '${v.round()} MB',
-      ticks: [
-        (fraction: 0, label: '50 MB'),
-        (fraction: 1, label: '1000 MB'),
-      ],
+      ticks: [(fraction: 0, label: '50 MB'), (fraction: 1, label: '1000 MB')],
       footer: '缓冲占用的是内存。内存小的设备（电视盒子等）设得太大可能被系统杀掉后台。',
     );
     if (picked == null) return;
@@ -1476,10 +1460,7 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
       centeredValue: true,
       confirmLabel: '完成',
       valueLabel: (v) => '${v.round()} 秒',
-      ticks: [
-        (fraction: 0, label: '10 秒'),
-        (fraction: 1, label: '1000 秒'),
-      ],
+      ticks: [(fraction: 0, label: '10 秒'), (fraction: 1, label: '1000 秒')],
       footer: '缓冲大小和缓冲时长先到哪个就停在哪个。',
     );
     if (picked == null) return;
@@ -1499,9 +1480,7 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
       isCurrent: (v) => v == store.settings.mpvRenderer,
     );
     if (picked == null || picked == store.settings.mpvRenderer) return;
-    await store.updateSettings(
-      store.settings.copyWith(mpvRenderer: picked),
-    );
+    await store.updateSettings(store.settings.copyWith(mpvRenderer: picked));
     if (picked == 'gpu-next') {
       _toast('当前内置的 libmpv 没有编入 gpu-next（libplacebo），仍按 gpu 渲染');
     }
@@ -1545,20 +1524,14 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
     required Color color,
     required String title,
     required String subtitle,
-  }) =>
-      _Row(
-        icon: icon,
-        color: color,
-        title: title,
-        subtitle: subtitle,
-      );
+  }) => _Row(icon: icon, color: color, title: title, subtitle: subtitle);
 
   bool _aiConfigured(AppStore store) => AiTranslationConfig(
-        baseUrl: store.settings.aiBaseUrl,
-        model: store.settings.aiModel,
-        apiKey: store.settings.aiApiKey,
-        targetLang: store.settings.aiTargetLang,
-      ).ready;
+    baseUrl: store.settings.aiBaseUrl,
+    model: store.settings.aiModel,
+    apiKey: store.settings.aiApiKey,
+    targetLang: store.settings.aiTargetLang,
+  ).ready;
 
   String _cacheSizeLabel(int bytes) {
     if (bytes <= 0) return '0 KB';
@@ -1575,7 +1548,8 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
     final confirmed = await showLcbConfirmDialog(
       context: context,
       title: '清理短剧预载缓存？',
-      message: '共 ${stats.files} 个文件、${_cacheSizeLabel(stats.bytes)}。'
+      message:
+          '共 ${stats.files} 个文件、${_cacheSizeLabel(stats.bytes)}。'
           '清除后下一集会重新从源站下载，手动下载和内核磁盘缓存不受影响。',
       confirmLabel: '清除',
     );
@@ -1631,7 +1605,8 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
     final text = await showLcbTextAreaDialog(
       context: context,
       title: '自定义 mpv.conf',
-      helper: '一行一个，写法同 mpv.conf，例如：\n'
+      helper:
+          '一行一个，写法同 mpv.conf，例如：\n'
           'hwdec=mediacodec-copy\n'
           'video-sync=display-resample\n'
           '在其它设置之后应用，可以覆盖它们。# 开头的行是注释。',
@@ -1639,9 +1614,7 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
       current: store.settings.mpvConfig,
     );
     if (text == null) return;
-    await store.updateSettings(
-      store.settings.copyWith(mpvConfig: text.trim()),
-    );
+    await store.updateSettings(store.settings.copyWith(mpvConfig: text.trim()));
     if (!mounted) return;
     _toast(text.trim().isEmpty ? '已清空自定义配置' : '自定义 mpv.conf 已保存');
   }
@@ -1650,11 +1623,9 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
   /// initialRate 交给播放页。原版是五档单选弹框，不是滑块。
   Future<void> _setDefaultRate(AppStore store) async {
     const rates = [0.75, 1.0, 1.25, 1.5, 2.0];
-    final picked = await _choose<double>(
-      '默认倍速',
-      [for (final r in rates) (value: r, label: _formatRate(r), hint: null)],
-      isCurrent: (v) => v == store.settings.playerRate,
-    );
+    final picked = await _choose<double>('默认倍速', [
+      for (final r in rates) (value: r, label: _formatRate(r), hint: null),
+    ], isCurrent: (v) => v == store.settings.playerRate);
     if (picked == null) return;
     await store.updateSettings(store.settings.copyWith(playerRate: picked));
     if (!mounted) return;
@@ -1665,14 +1636,15 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
   Future<void> _setPlatformNameLimit(AppStore store) async {
     final raw = await showRemoteDialog<String>(
       context: context,
-      builder: (_) => _PlatformLimitDialog(
-        current: '${store.settings.platformNameLimit}',
-      ),
+      builder: (_) =>
+          _PlatformLimitDialog(current: '${store.settings.platformNameLimit}'),
     );
     if (raw == null) return;
     final parsed = int.tryParse(raw.trim()) ?? store.settings.platformNameLimit;
     final limit = parsed < 0 ? 0 : (parsed > 40 ? 40 : parsed);
-    await store.updateSettings(store.settings.copyWith(platformNameLimit: limit));
+    await store.updateSettings(
+      store.settings.copyWith(platformNameLimit: limit),
+    );
     if (!mounted) return;
     _toast(limit == 0 ? '平台名显示完整名称' : '平台名最多显示 $limit 字');
   }
@@ -1683,106 +1655,102 @@ padding: const EdgeInsets.symmetric(horizontal: 4),
 
   /// 下载管理 — 1.1.9 是空态；本版不内置下载器，空态说明写真实的取地址方式。
   List<Widget> _downloadRows() => [
-        Padding(
-padding: const EdgeInsets.only(top: 168),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  CupertinoIcons.arrow_down_circle,
-                  size: 42,
-                  color: LcbColors.sysGray,
-                ),
-                const SizedBox(height: 14),
-                LText(
-                  '还没有下载',
-                  style: TextStyle(
-                    fontSize: LcbType.section,
-                    fontWeight: FontWeight.w600,
-                    color: LcbColors.text,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                LText(
-                  '在影视详情页点「下载」，逐集复制播放地址，交给自己的下载工具',
-                  style: TextStyle(
-                    fontSize: LcbType.body,
-                    color: LcbColors.settingsQuiet,
-                  ),
-                ),
-              ],
+    Padding(
+      padding: const EdgeInsets.only(top: 168),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              CupertinoIcons.arrow_down_circle,
+              size: 42,
+              color: LcbColors.sysGray,
             ),
-          ),
+            const SizedBox(height: 14),
+            LText(
+              '还没有下载',
+              style: TextStyle(
+                fontSize: LcbType.section,
+                fontWeight: FontWeight.w600,
+                color: LcbColors.text,
+              ),
+            ),
+            const SizedBox(height: 8),
+            LText(
+              '在影视详情页点「下载」，逐集复制播放地址，交给自己的下载工具',
+              style: TextStyle(
+                fontSize: LcbType.body,
+                color: LcbColors.settingsQuiet,
+              ),
+            ),
+          ],
         ),
-      ];
+      ),
+    ),
+  ];
 
   /// 下载设置 — 原版是线程数/分片/限速滑块；本版没有下载器，只保留真实的
   /// 取地址方式说明，不画假滑块、不写假参数。
   List<Widget> _downloadSettingsRows() => [
-        const _GroupLabel('下载方式'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.link,
-              color: LcbColors.sysBlue,
-              title: '复制播放地址',
-              subtitle: '在详情页逐集解析真实地址，粘贴到自己的下载工具',
-            ),
-          ],
+    const _GroupLabel('下载方式'),
+    _Group(
+      rows: [
+        _Row(
+          icon: CupertinoIcons.link,
+          color: LcbColors.sysBlue,
+          title: '复制播放地址',
+          subtitle: '在详情页逐集解析真实地址，粘贴到自己的下载工具',
         ),
-        const _Note(
-          '本版不内置下载器，也没有下载队列；线程数、分片、限速等参数不适用。',
-        ),
-      ];
+      ],
+    ),
+    const _Note('本版不内置下载器，也没有下载队列；线程数、分片、限速等参数不适用。'),
+  ];
 
   /// 版本更新：原版在「关于」分组里放这一行，点进去检查 GitHub Releases。
   List<Widget> _updateRows(AppStore store) => [
-        const _GroupLabel('版本更新'),
+    const _GroupLabel('版本更新'),
+    // ignore: prefer_const_constructors
+    _Group(
+      rows: [
         // ignore: prefer_const_constructors
-        _Group(
-          rows: [
-            // ignore: prefer_const_constructors
-            _Row(
-              icon: CupertinoIcons.info_circle_fill,
-              color: LcbColors.sysIndigo,
-              title: '当前版本',
-              subtitle: '检查更新只读取公开 Release，不上传任何数据',
-              value: '${LcbAppInfo.version}（${LcbAppInfo.build}）',
-            ),
-            _Row(
-              icon: CupertinoIcons.bell_circle_fill,
-              color: LcbColors.sysOrange,
-              title: '启动时自动检查',
-              subtitle: '关闭后启动时不再检查，也不弹更新提示',
-              toggle: true,
-              toggleValue: store.settings.autoCheckUpdate,
-              onToggle: (value) async {
-                await store.updateSettings(
-                  store.settings.copyWith(autoCheckUpdate: value),
-                );
-              },
-            ),
-            _Row(
-              icon: CupertinoIcons.refresh_circled,
-              color: LcbColors.sysGreen,
-              title: '立即检查',
-              subtitle: '点一下检查是否有新版本',
-              onTap: _checkForUpdate,
-            ),
-            _Row(
-              icon: CupertinoIcons.globe,
-              color: LcbColors.sysTeal,
-              title: 'GitHub 下载镜像',
-              subtitle: '更新、配置抓取与运行时下载共用',
-              value: GitHubMirrors.describeSelection(
-                store.settings.githubMirror,
-              ),
-              onTap: () => _openMirrorSettings(store),
-            ),
-          ],
+        _Row(
+          icon: CupertinoIcons.info_circle_fill,
+          color: LcbColors.sysIndigo,
+          title: '当前版本',
+          subtitle: '检查更新只读取公开 Release，不上传任何数据',
+          value: '${LcbAppInfo.version}（${LcbAppInfo.build}）',
         ),
-      ];
+        _Row(
+          icon: CupertinoIcons.bell_circle_fill,
+          color: LcbColors.sysOrange,
+          title: '启动时自动检查',
+          subtitle: '关闭后启动时不再检查，也不弹更新提示',
+          toggle: true,
+          toggleValue: store.settings.autoCheckUpdate,
+          onToggle: (value) async {
+            await store.updateSettings(
+              store.settings.copyWith(autoCheckUpdate: value),
+            );
+          },
+        ),
+        _Row(
+          icon: CupertinoIcons.refresh_circled,
+          color: LcbColors.sysGreen,
+          title: '立即检查',
+          subtitle: '点一下检查是否有新版本',
+          onTap: _checkForUpdate,
+        ),
+        _Row(
+          icon: CupertinoIcons.globe,
+          color: LcbColors.sysTeal,
+          title: 'GitHub 下载镜像',
+          subtitle: '更新、配置抓取与运行时下载共用',
+          value: GitHubMirrors.describeSelection(store.settings.githubMirror),
+          onTap: () => _openMirrorSettings(store),
+        ),
+      ],
+    ),
+  ];
 
   Future<void> _openMirrorSettings(AppStore store) async {
     final picked = await showGitHubMirrorDialog(
@@ -1815,7 +1783,9 @@ padding: const EdgeInsets.only(top: 168),
       skippedVersion: StoreScope.of(context).settings.skippedUpdateVersion,
       onSkip: (version) async {
         await StoreScope.of(context).updateSettings(
-          StoreScope.of(context).settings.copyWith(skippedUpdateVersion: version),
+          StoreScope.of(
+            context,
+          ).settings.copyWith(skippedUpdateVersion: version),
         );
       },
     );
@@ -1823,76 +1793,76 @@ padding: const EdgeInsets.only(top: 168),
 
   /// "1 个源 · 59 个站点" is the one place a user sees what this install holds.
   List<Widget> _dataRows(AppStore store) => [
-        const _GroupLabel('数据'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.archivebox_fill,
-              color: LcbColors.sysOrange,
-              title: '备份与恢复',
-              subtitle: '把资源、收藏等导出成文件，或从文件恢复',
-              onTap: () => _open('备份与恢复'),
-            ),
-            _Row(
-              icon: CupertinoIcons.arrow_down_circle_fill,
-              color: LcbColors.sysBlue,
-              title: '下载管理',
-              value: '0 个',
-              onTap: () => _open('下载管理'),
-            ),
-            _Row(
-              icon: CupertinoIcons.slider_horizontal_3,
-              color: LcbColors.sysTeal,
-              title: '下载设置',
-              subtitle: '线程数、m3u8 分片、同时下载数、限速、重试',
-              onTap: () => _open('下载设置'),
-            ),
-            _Row(
-              icon: CupertinoIcons.square_stack_3d_down_right,
-              color: LcbColors.sysPurple,
-              title: '源图标包',
-              subtitle: '从 ZIP 或链接导入、命名和删除图标包',
-              onTap: () => _open('源图标包'),
-            ),
-            _Row(
-              icon: CupertinoIcons.photo,
-              color: LcbColors.sysGray,
-              title: '清除图片缓存',
-              value: _cacheSizeLabel(_imageCacheBytes),
-              onTap: () => _clearImageCache(),
-            ),
-            _Row(
-              icon: CupertinoIcons.bubble_left_fill,
-              color: LcbColors.sysSky,
-              title: '清理 TMDB 缓存',
-              subtitle: '网络挂载的剧集结果与 TMDB 资料；清理后下次打开会重新刷新',
-              value: _cacheSizeLabel(_tmdbStats.bytes),
-              onTap: () => _clearTmdbCache(),
-            ),
-            _Row(
-              icon: CupertinoIcons.time,
-              color: LcbColors.sysRed,
-              title: '清空观看历史',
-              value: '${store.history.length} 条',
-              onTap: () => _clearHistory(store),
-            ),
-          ],
+    const _GroupLabel('数据'),
+    _Group(
+      rows: [
+        _Row(
+          icon: CupertinoIcons.archivebox_fill,
+          color: LcbColors.sysOrange,
+          title: '备份与恢复',
+          subtitle: '把资源、收藏等导出成文件，或从文件恢复',
+          onTap: () => _open('备份与恢复'),
         ),
-        const SizedBox(height: 18),
-        const _GroupLabel('更多'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.doc_text_fill,
-              color: LcbColors.sysIndigo,
-              title: '播放日志',
-              subtitle: '每次播放单独存一份，AI 诊断要用；可导出',
-              value: '${PlaybackLogStore.list().length} 份',
-              onTap: () => showPlaybackLogsDialog(context),
-            ),
-          ],
+        _Row(
+          icon: CupertinoIcons.arrow_down_circle_fill,
+          color: LcbColors.sysBlue,
+          title: '下载管理',
+          value: '0 个',
+          onTap: () => _open('下载管理'),
         ),
-      ];
+        _Row(
+          icon: CupertinoIcons.slider_horizontal_3,
+          color: LcbColors.sysTeal,
+          title: '下载设置',
+          subtitle: '线程数、m3u8 分片、同时下载数、限速、重试',
+          onTap: () => _open('下载设置'),
+        ),
+        _Row(
+          icon: CupertinoIcons.square_stack_3d_down_right,
+          color: LcbColors.sysPurple,
+          title: '源图标包',
+          subtitle: '从 ZIP 或链接导入、命名和删除图标包',
+          onTap: () => _open('源图标包'),
+        ),
+        _Row(
+          icon: CupertinoIcons.photo,
+          color: LcbColors.sysGray,
+          title: '清除图片缓存',
+          value: _cacheSizeLabel(_imageCacheBytes),
+          onTap: () => _clearImageCache(),
+        ),
+        _Row(
+          icon: CupertinoIcons.bubble_left_fill,
+          color: LcbColors.sysSky,
+          title: '清理 TMDB 缓存',
+          subtitle: '网络挂载的剧集结果与 TMDB 资料；清理后下次打开会重新刷新',
+          value: _cacheSizeLabel(_tmdbStats.bytes),
+          onTap: () => _clearTmdbCache(),
+        ),
+        _Row(
+          icon: CupertinoIcons.time,
+          color: LcbColors.sysRed,
+          title: '清空观看历史',
+          value: '${store.history.length} 条',
+          onTap: () => _clearHistory(store),
+        ),
+      ],
+    ),
+    const SizedBox(height: 18),
+    const _GroupLabel('更多'),
+    _Group(
+      rows: [
+        _Row(
+          icon: CupertinoIcons.doc_text_fill,
+          color: LcbColors.sysIndigo,
+          title: '播放日志',
+          subtitle: '每次播放单独存一份，AI 诊断要用；可导出',
+          value: '${PlaybackLogStore.list().length} 份',
+          onTap: () => showPlaybackLogsDialog(context),
+        ),
+      ],
+    ),
+  ];
 
   /// The toggle's subtitle tells the truth about what will happen: an unset
   /// duration means nothing is skipped even with the switch on.
@@ -1939,10 +1909,7 @@ padding: const EdgeInsets.only(top: 168),
     messenger
       ..clearSnackBars()
       ..showSnackBar(
-        const SnackBar(
-          content: Text('群号已复制'),
-          duration: Duration(seconds: 2),
-        ),
+        const SnackBar(content: Text('群号已复制'), duration: Duration(seconds: 2)),
       );
   }
 
@@ -2007,7 +1974,6 @@ padding: const EdgeInsets.only(top: 168),
     }
   }
 
-
   /// 界面语言弹窗：1.1.9「外观 → 语言」的七选一，标题照原版 Language / 语言。
   /// 与资料语言分开——这里只换 App 自己画的文案，不改资料请求参数。
   Future<void> _pickUiLanguage(AppStore store) async {
@@ -2033,32 +1999,26 @@ padding: const EdgeInsets.only(top: 168),
   /// 资料语言 / 地区子页。控制「简介、片名、分集名、演员和艺术字用哪种语言」，
   /// 搜索匹配仍按简体中文（原版明文）。
   List<Widget> _languageRows(AppStore store) => [
-        _Group(
-          rows: [
-            _Row(
-              icon: Icons.translate,
-              color: LcbColors.sysBlue,
-              title: '资料语言',
-              value: DataLocale.labelOf(store.settings.language),
-              onTap: () => _pickDataLocale(store),
-            ),
-          ],
+    _Group(
+      rows: [
+        _Row(
+          icon: Icons.translate,
+          color: LcbColors.sysBlue,
+          title: '资料语言',
+          value: DataLocale.labelOf(store.settings.language),
+          onTap: () => _pickDataLocale(store),
         ),
-        const _Note(
-          '简介、片名、分集名、演员和艺术字用哪种语言；搜索匹配仍按简体中文。',
-        ),
-        const _Note('已切换，新打开的页面按新语言取资料。', topGap: 0),
-      ];
+      ],
+    ),
+    const _Note('简介、片名、分集名、演员和艺术字用哪种语言；搜索匹配仍按简体中文。'),
+    const _Note('已切换，新打开的页面按新语言取资料。', topGap: 0),
+  ];
 
   Future<void> _pickDataLocale(AppStore store) async {
-    final picked = await _choose<String>(
-      '显示语言',
-      [
-        for (final option in DataLocale.options)
-          (value: option.value, label: option.label, hint: null),
-      ],
-      isCurrent: (v) => v == DataLocale.normalize(store.settings.language),
-    );
+    final picked = await _choose<String>('显示语言', [
+      for (final option in DataLocale.options)
+        (value: option.value, label: option.label, hint: null),
+    ], isCurrent: (v) => v == DataLocale.normalize(store.settings.language));
     if (picked == null) return;
     await store.updateSettings(
       store.settings.copyWith(language: DataLocale.normalize(picked)),
@@ -2077,11 +2037,7 @@ padding: const EdgeInsets.only(top: 168),
       const _GroupLabel('字形'),
       _Group(
         rows: [
-          _Row(
-            icon: Icons.text_fields,
-            color: LcbColors.sysGray,
-            title: '普通',
-          ),
+          _Row(icon: Icons.text_fields, color: LcbColors.sysGray, title: '普通'),
           _Row(
             icon: Icons.format_bold,
             color: LcbColors.sysGray,
@@ -2095,9 +2051,7 @@ padding: const EdgeInsets.only(top: 168),
           ),
         ],
       ),
-      const _Note(
-        '应用默认是粗体风格；选“普通”后标题、按钮等整体变细。斜体可与两种字重叠加。',
-      ),
+      const _Note('应用默认是粗体风格；选“普通”后标题、按钮等整体变细。斜体可与两种字重叠加。'),
       const _Note('字形切换在本版未接入，上面是原版选项占位，当前按内置样式显示。', topGap: 0),
       const _GroupLabel('字体'),
       _Group(
@@ -2115,7 +2069,9 @@ padding: const EdgeInsets.only(top: 168),
               color: LcbColors.sysBlue,
               title: font.family,
               subtitle: CustomFonts().exists(font) ? null : '字体文件已丢失，长按删除',
-              value: store.settings.customFontFamily == font.family ? '当前' : null,
+              value: store.settings.customFontFamily == font.family
+                  ? '当前'
+                  : null,
               onTap: () => _useFont(store, font.family),
               onLongPress: () => _deleteFont(store, font),
             ),
@@ -2136,9 +2092,7 @@ padding: const EdgeInsets.only(top: 168),
 
   Future<void> _useFont(AppStore store, String family) async {
     if (family.isEmpty) {
-      await store.updateSettings(
-        store.settings.copyWith(customFontFamily: ''),
-      );
+      await store.updateSettings(store.settings.copyWith(customFontFamily: ''));
       if (!mounted) return;
       _toast('已恢复系统字体');
       return;
@@ -2172,10 +2126,7 @@ padding: const EdgeInsets.only(top: 168),
   Future<void> _importFont(AppStore store) async {
     final file = await openFile(
       acceptedTypeGroups: const [
-        XTypeGroup(
-          label: '字体',
-          extensions: CustomFonts.extensions,
-        ),
+        XTypeGroup(label: '字体', extensions: CustomFonts.extensions),
       ],
     );
     if (file == null) return;
@@ -2204,127 +2155,123 @@ padding: const EdgeInsets.only(top: 168),
   /// 外观页按 1.1.9 的 11 项同序落地。占位项的真实边界写在各自子页说明与
   /// parity.md 里，不在页面底部加用户可见的“未接入”说明——原版没有这句话。
   List<Widget> _appearanceRows(AppStore store) => [
-        _Group(
-          rows: [
-            _Row(
-              icon: Icons.contrast,
-              color: LcbColors.sysIndigo,
-              title: '外观模式',
-              value: switch (store.settings.themeMode) {
-                'light' => '浅色',
-                'dark' => '深色',
-                _ => '自动',
-              },
-              onTap: () => _pickAppearanceMode(store),
-            ),
-            _Row(
-              icon: Icons.water_drop_outlined,
-              color: LcbColors.sysBlue,
-              title: '强调色',
-              valueDot: LcbColors.primary,
-              onTap: () => _pickAccentColor(store),
-            ),
-            if (!lcbIsMobilePlatform)
-              _Row(
-                icon: Icons.image_outlined,
-                color: LcbColors.sysGreen,
-                title: '自定义背景',
-                value: '未设置',
-                onTap: () => _open('自定义背景'),
-              ),
-            _Row(
-              icon: Icons.translate,
-              color: LcbColors.sysBlue,
-              title: '语言',
-              value: UiLocale.labelOf(store.settings.uiLanguage),
-              onTap: () => _pickUiLanguage(store),
-            ),
-            _Row(
-              icon: Icons.text_fields,
-              color: LcbColors.sysGray,
-              title: '字体与字号',
-              onTap: () => _open('字体与字号'),
-            ),
-            _Row(
-              icon: Icons.accessible,
-              color: LcbColors.sysOrange,
-              title: '轮椅加载动画',
-              subtitle: '首页加载时显示轮椅动图，关掉改用普通转圈',
-              toggle: true,
-              toggleValue: store.settings.wheelchairLoading,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(wheelchairLoading: v),
-              ),
-            ),
-            _Row(
-              icon: Icons.palette_outlined,
-              color: LcbColors.sysPurple,
-              title: '自适应颜色',
-              subtitle: '首页配色跟随顶部推荐封面的主色',
-              toggle: true,
-              toggleValue: store.settings.adaptiveColor,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(adaptiveColor: v),
-              ),
-            ),
-            _Row(
-              icon: Icons.blur_on,
-              color: LcbColors.sysTeal,
-              title: '液态玻璃',
-              subtitle: '播放页底栏、浮层与悬浮按钮使用背景模糊',
-              toggle: true,
-              toggleValue: store.settings.liquidGlass,
-              onToggle: (v) =>
-                  store.updateSettings(store.settings.copyWith(liquidGlass: v)),
-            ),
-            _Row(
-              icon: Icons.account_circle_outlined,
-              color: LcbColors.sysGreen,
-              title: '我的界面',
-              subtitle: '调整收藏、追剧、历史的显示顺序',
-              onTap: () => _open('我的界面'),
-            ),
-            _Row(
-              icon: Icons.tv,
-              color: LcbColors.sysBlue,
-              title: '电视模式',
-              subtitle: '顶部导航、遥控器方向键操作；盒子没被识别成电视时手动开启',
-              value: switch (store.settings.tvMode) {
-                'on' => '开启',
-                'off' => '关闭',
-                _ => '自动（非电视）',
-              },
-              onTap: () => _pickTvMode(store),
-            ),
-            _Row(
-              icon: Icons.auto_fix_high_outlined,
-              color: LcbColors.sysPurple,
-              title: '隐藏状态栏',
-              subtitle: '让首页封面延伸到屏幕顶端',
-              toggle: true,
-              toggleValue: store.settings.hideStatusBar,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(hideStatusBar: v),
-              ),
-            ),
-          ],
+    _Group(
+      rows: [
+        _Row(
+          icon: Icons.contrast,
+          color: LcbColors.sysIndigo,
+          title: '外观模式',
+          value: switch (store.settings.themeMode) {
+            'light' => '浅色',
+            'dark' => '深色',
+            _ => '自动',
+          },
+          onTap: () => _pickAppearanceMode(store),
         ),
-      ];
+        _Row(
+          icon: Icons.water_drop_outlined,
+          color: LcbColors.sysBlue,
+          title: '强调色',
+          valueDot: LcbColors.primary,
+          onTap: () => _pickAccentColor(store),
+        ),
+        if (!lcbIsMobilePlatform)
+          _Row(
+            icon: Icons.image_outlined,
+            color: LcbColors.sysGreen,
+            title: '自定义背景',
+            value: '未设置',
+            onTap: () => _open('自定义背景'),
+          ),
+        _Row(
+          icon: Icons.translate,
+          color: LcbColors.sysBlue,
+          title: '语言',
+          value: UiLocale.labelOf(store.settings.uiLanguage),
+          onTap: () => _pickUiLanguage(store),
+        ),
+        _Row(
+          icon: Icons.text_fields,
+          color: LcbColors.sysGray,
+          title: '字体与字号',
+          onTap: () => _open('字体与字号'),
+        ),
+        _Row(
+          icon: Icons.accessible,
+          color: LcbColors.sysOrange,
+          title: '轮椅加载动画',
+          subtitle: '首页加载时显示轮椅动图，关掉改用普通转圈',
+          toggle: true,
+          toggleValue: store.settings.wheelchairLoading,
+          onToggle: (v) => store.updateSettings(
+            store.settings.copyWith(wheelchairLoading: v),
+          ),
+        ),
+        _Row(
+          icon: Icons.palette_outlined,
+          color: LcbColors.sysPurple,
+          title: '自适应颜色',
+          subtitle: '首页配色跟随顶部推荐封面的主色',
+          toggle: true,
+          toggleValue: store.settings.adaptiveColor,
+          onToggle: (v) =>
+              store.updateSettings(store.settings.copyWith(adaptiveColor: v)),
+        ),
+        _Row(
+          icon: Icons.blur_on,
+          color: LcbColors.sysTeal,
+          title: '液态玻璃',
+          subtitle: '播放页底栏、浮层与悬浮按钮使用背景模糊',
+          toggle: true,
+          toggleValue: store.settings.liquidGlass,
+          onToggle: (v) =>
+              store.updateSettings(store.settings.copyWith(liquidGlass: v)),
+        ),
+        _Row(
+          icon: Icons.account_circle_outlined,
+          color: LcbColors.sysGreen,
+          title: '我的界面',
+          subtitle: '调整收藏、追剧、历史的显示顺序',
+          onTap: () => _open('我的界面'),
+        ),
+        _Row(
+          icon: Icons.tv,
+          color: LcbColors.sysBlue,
+          title: '电视模式',
+          subtitle: '顶部导航、遥控器方向键操作；盒子没被识别成电视时手动开启',
+          value: switch (store.settings.tvMode) {
+            'on' => '开启',
+            'off' => '关闭',
+            _ => '自动（非电视）',
+          },
+          onTap: () => _pickTvMode(store),
+        ),
+        _Row(
+          icon: Icons.auto_fix_high_outlined,
+          color: LcbColors.sysPurple,
+          title: '隐藏状态栏',
+          subtitle: '让首页封面延伸到屏幕顶端',
+          toggle: true,
+          toggleValue: store.settings.hideStatusBar,
+          onToggle: (v) =>
+              store.updateSettings(store.settings.copyWith(hideStatusBar: v)),
+        ),
+      ],
+    ),
+  ];
 
   /// 1.1.9「首页布局」是弹框，不是子页：三行开关同框显示，标题右上 ×。
   /// 三个开关本来就是真开关（控制首页顶栏三个入口），这里只换形态不换语义。
   Future<void> _showHomeLayoutDialog(AppStore store) async {
     void flip(String key) {
       final s = store.settings;
-      store.updateSettings(
-        switch (key) {
-          'homeCategoryButton' =>
-            s.copyWith(homeCategoryButton: !s.homeCategoryButton),
-          'homeSourceButton' =>
-            s.copyWith(homeSourceButton: !s.homeSourceButton),
-          _ => s.copyWith(homePlatformButton: !s.homePlatformButton),
-        },
-      );
+      store.updateSettings(switch (key) {
+        'homeCategoryButton' => s.copyWith(
+          homeCategoryButton: !s.homeCategoryButton,
+        ),
+        'homeSourceButton' => s.copyWith(homeSourceButton: !s.homeSourceButton),
+        _ => s.copyWith(homePlatformButton: !s.homePlatformButton),
+      });
     }
 
     bool valueOf(String key) {
@@ -2442,10 +2389,10 @@ padding: const EdgeInsets.only(top: 168),
   List<Widget> _navBarRows(AppStore store) {
     final s = store.settings;
     String behaviorLabel(String value) => switch (value) {
-          'fold' => '滚动折叠',
-          'hide' => '滚动隐藏',
-          _ => '始终显示',
-        };
+      'fold' => '滚动折叠',
+      'hide' => '滚动隐藏',
+      _ => '始终显示',
+    };
     // 1.1.9 原版图标逐字对照：媒体=播放方块、我的=实心爱心、资源=档案盒、
     // 设置=实心齿轮。资源之前误用文件夹、设置误用 Cupertino 细线齿轮。
     const entryIcons = <int, IconData>{
@@ -2501,8 +2448,7 @@ padding: const EdgeInsets.only(top: 168),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: LcbColors.card,
-                borderRadius:
-                    BorderRadius.circular(LcbRadius.panel),
+                borderRadius: BorderRadius.circular(LcbRadius.panel),
               ),
               child: _Row(
                 icon: entryIcons[id] ?? CupertinoIcons.square_grid_2x2,
@@ -2544,11 +2490,7 @@ padding: const EdgeInsets.only(top: 168),
       '底栏行为',
       [
         (value: 'always', label: '始终显示', hint: null),
-        (
-          value: 'fold',
-          label: '滚动折叠（上滑时收成一个按钮，搜索保留）',
-          hint: null,
-        ),
+        (value: 'fold', label: '滚动折叠（上滑时收成一个按钮，搜索保留）', hint: null),
         (value: 'hide', label: '滚动隐藏（上滑时整个底栏藏起来）', hint: null),
       ],
       isCurrent: (v) => v == store.settings.navBehavior,
@@ -2635,70 +2577,64 @@ padding: const EdgeInsets.only(top: 168),
           ),
         ],
       ),
-      const _Note(
-        '页面由一个个组件区域组成，在首页左上角换源弹窗的“自定义组件”分组里切换。',
-      ),
+      const _Note('页面由一个个组件区域组成，在首页左上角换源弹窗的“自定义组件”分组里切换。'),
     ];
   }
 
   /// 1.1.9「首页与导航」五个设置项，顺序、文案与右侧形态逐行对齐截图。
   List<Widget> _homeNavRows(AppStore store) => [
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.list_bullet,
-              color: LcbColors.sysOrange,
-              title: '导航栏',
-              subtitle: '入口排序、显示哪些、底栏行为',
-              value: '4 个入口',
-              onTap: () => _open('导航栏'),
-            ),
-            _Row(
-              icon: CupertinoIcons.rectangle_grid_2x2,
-              color: LcbColors.sysBlue,
-              title: '首页布局',
-              subtitle: '设置分类、资源和平台入口',
-              onTap: () => _showHomeLayoutDialog(store),
-            ),
-            _Row(
-              icon: CupertinoIcons.textformat_size,
-              color: LcbColors.sysTeal,
-              title: '首页平台字数限制',
-              subtitle: '首页顶部中间按钮最多显示的文本数',
-              value: '${store.settings.platformNameLimit} 字',
-              onTap: () => _setPlatformNameLimit(store),
-            ),
-            _Row(
-              icon: CupertinoIcons.photo_fill_on_rectangle_fill,
-              color: LcbColors.sysGreen,
-              title: '首页轮播海报',
-              subtitle: '关闭后首页直接展示内容分区',
-              toggle: true,
-              toggleValue: store.settings.homeBannerEnabled,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(homeBannerEnabled: v),
-              ),
-            ),
-            _Row(
-              icon: CupertinoIcons.square_on_square,
-              color: LcbColors.sysPurple,
-              title: '第二媒体界面',
-              subtitle: '按住底栏“媒体”往上滑动切换，或在首页往右滑',
-              toggle: true,
-              toggleValue: store.settings.secondHome,
-              onToggle: (v) async {
-                await store.updateSettings(
-                  store.settings.copyWith(secondHome: v),
-                );
-                if (!mounted) return;
-                _toast(v
-                    ? '第二媒体界面已开启（切换入口尚未接入）'
-                    : '第二媒体界面已关闭');
-              },
-            ),
-          ],
+    _Group(
+      rows: [
+        _Row(
+          icon: CupertinoIcons.list_bullet,
+          color: LcbColors.sysOrange,
+          title: '导航栏',
+          subtitle: '入口排序、显示哪些、底栏行为',
+          value: '4 个入口',
+          onTap: () => _open('导航栏'),
         ),
-      ];
+        _Row(
+          icon: CupertinoIcons.rectangle_grid_2x2,
+          color: LcbColors.sysBlue,
+          title: '首页布局',
+          subtitle: '设置分类、资源和平台入口',
+          onTap: () => _showHomeLayoutDialog(store),
+        ),
+        _Row(
+          icon: CupertinoIcons.textformat_size,
+          color: LcbColors.sysTeal,
+          title: '首页平台字数限制',
+          subtitle: '首页顶部中间按钮最多显示的文本数',
+          value: '${store.settings.platformNameLimit} 字',
+          onTap: () => _setPlatformNameLimit(store),
+        ),
+        _Row(
+          icon: CupertinoIcons.photo_fill_on_rectangle_fill,
+          color: LcbColors.sysGreen,
+          title: '首页轮播海报',
+          subtitle: '关闭后首页直接展示内容分区',
+          toggle: true,
+          toggleValue: store.settings.homeBannerEnabled,
+          onToggle: (v) => store.updateSettings(
+            store.settings.copyWith(homeBannerEnabled: v),
+          ),
+        ),
+        _Row(
+          icon: CupertinoIcons.square_on_square,
+          color: LcbColors.sysPurple,
+          title: '第二媒体界面',
+          subtitle: '按住底栏“媒体”往上滑动切换，或在首页往右滑',
+          toggle: true,
+          toggleValue: store.settings.secondHome,
+          onToggle: (v) async {
+            await store.updateSettings(store.settings.copyWith(secondHome: v));
+            if (!mounted) return;
+            _toast(v ? '第二媒体界面已开启（切换入口尚未接入）' : '第二媒体界面已关闭');
+          },
+        ),
+      ],
+    ),
+  ];
 
   /// 集名与标题净化（对齐 1.1.9「集名与标题净化」子页）。
   /// 只改显示，不影响播放和续播；没配置大模型时用本地规则，AI 出错也退回本地规则。
@@ -2722,7 +2658,8 @@ padding: const EdgeInsets.only(top: 168),
             subtitle: '开启后按下面的作用面净化显示',
             toggle: true,
             toggleValue: s.titleCleanEnabled,
-            onToggle: (v) => store.updateSettings(s.copyWith(titleCleanEnabled: v)),
+            onToggle: (v) =>
+                store.updateSettings(s.copyWith(titleCleanEnabled: v)),
           ),
           _Row(
             icon: CupertinoIcons.list_bullet,
@@ -2731,7 +2668,8 @@ padding: const EdgeInsets.only(top: 168),
             subtitle: '选集列表显示整理后的集名',
             toggle: true,
             toggleValue: s.titleCleanDetail,
-            onToggle: (v) => store.updateSettings(s.copyWith(titleCleanDetail: v)),
+            onToggle: (v) =>
+                store.updateSettings(s.copyWith(titleCleanDetail: v)),
           ),
           _Row(
             icon: CupertinoIcons.search,
@@ -2740,7 +2678,8 @@ padding: const EdgeInsets.only(top: 168),
             subtitle: '搜索列表显示整理后的标题',
             toggle: true,
             toggleValue: s.titleCleanSearch,
-            onToggle: (v) => store.updateSettings(s.copyWith(titleCleanSearch: v)),
+            onToggle: (v) =>
+                store.updateSettings(s.copyWith(titleCleanSearch: v)),
           ),
           _Row(
             icon: CupertinoIcons.number,
@@ -2749,7 +2688,8 @@ padding: const EdgeInsets.only(top: 168),
             subtitle: '不显示片名与季号，只留集数',
             toggle: true,
             toggleValue: s.titleCleanOnlyNumber,
-            onToggle: (v) => store.updateSettings(s.copyWith(titleCleanOnlyNumber: v)),
+            onToggle: (v) =>
+                store.updateSettings(s.copyWith(titleCleanOnlyNumber: v)),
           ),
           _Row(
             icon: CupertinoIcons.sparkles,
@@ -2760,13 +2700,12 @@ padding: const EdgeInsets.only(top: 168),
                 : '把集名与标题发给已配置的大模型整理，费用按服务商计价',
             toggle: true,
             toggleValue: s.titleCleanUseAi,
-            onToggle: (v) => store.updateSettings(s.copyWith(titleCleanUseAi: v)),
+            onToggle: (v) =>
+                store.updateSettings(s.copyWith(titleCleanUseAi: v)),
           ),
         ],
       ),
-      const _Note(
-        '集名里没有集号时按列表顺序对应；整理过的集名、搜索结果标题会在下次打开时重新整理。',
-      ),
+      const _Note('集名里没有集号时按列表顺序对应；整理过的集名、搜索结果标题会在下次打开时重新整理。'),
     ];
   }
 
@@ -2774,64 +2713,60 @@ padding: const EdgeInsets.only(top: 168),
   /// 原版：平台列表布局 / 聚合搜索各一个单选弹框，遥控器键盘三选一，但应用内
   /// 自绘键盘本版未接入，选非关闭项给诚实说明不造假开关。
   List<Widget> _searchInputRows(AppStore store) => [
-        const _GroupLabel('搜索'),
-        _Group(
-          rows: [
-            if (!lcbIsMobilePlatform)
-              _Row(
-                icon: CupertinoIcons.rectangle_grid_2x2,
-                color: LcbColors.sysBlue,
-                title: '平台列表布局',
-                subtitle: '搜索结果按平台分组时的展示方式',
-                value: store.settings.platformListLayout == 'preset2'
-                    ? '顶部横排'
-                    : '左侧竖排',
-                onTap: () => _pickPlatformLayout(store),
-              ),
-            _Row(
-              icon: CupertinoIcons.square_stack_3d_down_right,
-              color: LcbColors.sysGreen,
-              title: '聚合搜索',
-              subtitle: '当前资源是所选类型时，同时搜索该类型的全部资源',
-              value: switch (store.settings.aggregateSearchMode) {
-                'emby' => 'Emby',
-                'tvbox' => 'TVBox / Py',
-                _ => '关闭',
-              },
-              onTap: () => _pickAggregateSearch(store),
-            ),
-          ],
+    const _GroupLabel('搜索'),
+    _Group(
+      rows: [
+        if (!lcbIsMobilePlatform)
+          _Row(
+            icon: CupertinoIcons.rectangle_grid_2x2,
+            color: LcbColors.sysBlue,
+            title: '平台列表布局',
+            subtitle: '搜索结果按平台分组时的展示方式',
+            value: store.settings.platformListLayout == 'preset2'
+                ? '顶部横排'
+                : '左侧竖排',
+            onTap: () => _pickPlatformLayout(store),
+          ),
+        _Row(
+          icon: CupertinoIcons.square_stack_3d_down_right,
+          color: LcbColors.sysGreen,
+          title: '聚合搜索',
+          subtitle: '当前资源是所选类型时，同时搜索该类型的全部资源',
+          value: switch (store.settings.aggregateSearchMode) {
+            'emby' => 'Emby',
+            'tvbox' => 'TVBox / Py',
+            _ => '关闭',
+          },
+          onTap: () => _pickAggregateSearch(store),
         ),
-        const SizedBox(height: 23),
-        const _GroupLabel('输入'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.keyboard,
-              color: LcbColors.sysIndigo,
-              title: '遥控器键盘',
-              subtitle:
-                  '开启后，点输入框会弹出应用自带的键盘，用遥控器方向键选键输入，'
-                  '支持拼音打中文。全键盘：字母直接拼音（全拼或首字母）；'
-                  '九宫格：按字母所在的数字键拼音，也能用遥控器上的数字键。'
-                  '适合电视上系统输入法不好用的情况。',
-              value: '关闭',
-              onTap: _pickRemoteKeyboard,
-            ),
-          ],
+      ],
+    ),
+    const SizedBox(height: 23),
+    const _GroupLabel('输入'),
+    _Group(
+      rows: [
+        _Row(
+          icon: CupertinoIcons.keyboard,
+          color: LcbColors.sysIndigo,
+          title: '遥控器键盘',
+          subtitle:
+              '开启后，点输入框会弹出应用自带的键盘，用遥控器方向键选键输入，'
+              '支持拼音打中文。全键盘：字母直接拼音（全拼或首字母）；'
+              '九宫格：按字母所在的数字键拼音，也能用遥控器上的数字键。'
+              '适合电视上系统输入法不好用的情况。',
+          value: '关闭',
+          onTap: _pickRemoteKeyboard,
         ),
-      ];
+      ],
+    ),
+  ];
 
   /// 平台列表布局：顶部横排 / 左侧竖排，当前值打勾。
   Future<void> _pickPlatformLayout(AppStore store) async {
-    final picked = await _choose<String>(
-      '平台列表布局',
-      [
-        (value: 'preset2', label: '顶部横排', hint: null),
-        (value: 'single', label: '左侧竖排', hint: null),
-      ],
-      isCurrent: (v) => v == store.settings.platformListLayout,
-    );
+    final picked = await _choose<String>('平台列表布局', [
+      (value: 'preset2', label: '顶部横排', hint: null),
+      (value: 'single', label: '左侧竖排', hint: null),
+    ], isCurrent: (v) => v == store.settings.platformListLayout);
     if (picked == null || !mounted) return;
     await store.updateSettings(
       store.settings.copyWith(platformListLayout: picked),
@@ -2843,11 +2778,7 @@ padding: const EdgeInsets.only(top: 168),
     final picked = await _choose<String>(
       '聚合搜索',
       [
-        (
-          value: 'emby',
-          label: 'Emby',
-          hint: '当前资源是 Emby 时，同时搜索全部 Emby 服务器',
-        ),
+        (value: 'emby', label: 'Emby', hint: '当前资源是 Emby 时，同时搜索全部 Emby 服务器'),
         (
           value: 'tvbox',
           label: 'TVBox / Py',
@@ -2856,7 +2787,8 @@ padding: const EdgeInsets.only(top: 168),
       ],
       isCurrent: (v) => v == store.settings.aggregateSearchMode,
       contentWidth: 420,
-      footer: '只聚合与当前资源同一类的资源：当前是 Emby 就搜全部 Emby，'
+      footer:
+          '只聚合与当前资源同一类的资源：当前是 Emby 就搜全部 Emby，'
           '当前是 TVBox/Py 就搜全部 TVBox/Py。',
     );
     if (picked == null || !mounted) return;
@@ -2879,36 +2811,28 @@ padding: const EdgeInsets.only(top: 168),
       contentWidth: 380,
     );
     if (picked == null || picked == 'off' || !mounted) return;
-    _toast('应用内遥控器键盘（${picked == 'full' ? '全键盘' : '九宫格'}）尚未接入，'
-        '当前仍用系统输入法');
+    _toast(
+      '应用内遥控器键盘（${picked == 'full' ? '全键盘' : '九宫格'}）尚未接入，'
+      '当前仍用系统输入法',
+    );
   }
 
   /// 1.1.9 默认解码弹框：标题「默认解码方式」，硬件解码 / 软件解码二选一。
   Future<void> _pickDecoder(AppStore store) async {
-    final picked = await _choose<String>(
-      '默认解码方式',
-      [
-        (value: 'hardware', label: '硬件解码', hint: null),
-        (value: 'software', label: '软件解码', hint: null),
-      ],
-      isCurrent: (v) => v == store.settings.decoderMode,
-    );
+    final picked = await _choose<String>('默认解码方式', [
+      (value: 'hardware', label: '硬件解码', hint: null),
+      (value: 'software', label: '软件解码', hint: null),
+    ], isCurrent: (v) => v == store.settings.decoderMode);
     if (picked == null || picked == store.settings.decoderMode) return;
-    await store.updateSettings(
-      store.settings.copyWith(decoderMode: picked),
-    );
+    await store.updateSettings(store.settings.copyWith(decoderMode: picked));
   }
 
   /// 1.1.9 播放页按钮样式弹框：文字 / 图标二选一。
   Future<void> _pickButtonStyle(AppStore store) async {
-    final picked = await _choose<String>(
-      '播放页按钮样式',
-      [
-        (value: 'text', label: '文字', hint: null),
-        (value: 'icon', label: '图标', hint: null),
-      ],
-      isCurrent: (v) => v == store.settings.playerButtons,
-    );
+    final picked = await _choose<String>('播放页按钮样式', [
+      (value: 'text', label: '文字', hint: null),
+      (value: 'icon', label: '图标', hint: null),
+    ], isCurrent: (v) => v == store.settings.playerButtons);
     if (picked == null || picked == store.settings.playerButtons) return;
     await store.updateSettings(store.settings.copyWith(playerButtons: picked));
   }
@@ -2924,7 +2848,8 @@ padding: const EdgeInsets.only(top: 168),
     final current = store.settings.longPressRate;
     var stop = 0;
     for (var i = 1; i < _longRateStops.length; i++) {
-      if ((current - _longRateAt(i)).abs() < (current - _longRateAt(stop)).abs()) {
+      if ((current - _longRateAt(i)).abs() <
+          (current - _longRateAt(stop)).abs()) {
         stop = i;
       }
     }
@@ -2938,7 +2863,10 @@ padding: const EdgeInsets.only(top: 168),
       valueLabel: (v) => _formatRate(_longRateAt(v.round())),
       ticks: [
         for (var i = 0; i < _longRateStops.length; i++)
-          (fraction: i / (_longRateStops.length - 1), label: _formatRate(_longRateAt(i))),
+          (
+            fraction: i / (_longRateStops.length - 1),
+            label: _formatRate(_longRateAt(i)),
+          ),
       ],
       footer: '拖动滑块设置。3x 以内调得细，往右是 3x 到 10x。',
     );
@@ -2950,20 +2878,16 @@ padding: const EdgeInsets.only(top: 168),
   /// 1.1.9「打开视频时优先选用的字幕」八选一，写回我们真实的字幕轨偏好；
   /// 「优先外挂」不是原版项，仍留在「字幕」子页的独立开关里。
   Future<void> _pickSubtitlePriority(AppStore store) async {
-    final picked = await _choose<String>(
-      '打开视频时优先选用的字幕',
-      [
-        (value: 'follow', label: '跟随片源', hint: null),
-        (value: 'zh-hans', label: '简体中文', hint: null),
-        (value: 'zh-hant', label: '繁體中文', hint: null),
-        (value: 'zh', label: '中文（简繁皆可）', hint: null),
-        (value: 'en', label: 'English', hint: null),
-        (value: 'ja', label: '日本語', hint: null),
-        (value: 'ko', label: '한국어', hint: null),
-        (value: 'off', label: '关闭字幕', hint: null),
-      ],
-      isCurrent: (v) => v == store.settings.subtitlePref,
-    );
+    final picked = await _choose<String>('打开视频时优先选用的字幕', [
+      (value: 'follow', label: '跟随片源', hint: null),
+      (value: 'zh-hans', label: '简体中文', hint: null),
+      (value: 'zh-hant', label: '繁體中文', hint: null),
+      (value: 'zh', label: '中文（简繁皆可）', hint: null),
+      (value: 'en', label: 'English', hint: null),
+      (value: 'ja', label: '日本語', hint: null),
+      (value: 'ko', label: '한국어', hint: null),
+      (value: 'off', label: '关闭字幕', hint: null),
+    ], isCurrent: (v) => v == store.settings.subtitlePref);
     if (picked == null) return;
     await store.updateSettings(store.settings.copyWith(subtitlePref: picked));
   }
@@ -3016,16 +2940,14 @@ padding: const EdgeInsets.only(top: 168),
 
   /// 1.1.9 播放手势位置：左侧音量·右侧亮度 / 左侧亮度·右侧音量。
   Future<void> _pickGesturePosition(AppStore store) async {
-    final picked = await _choose<String>(
-      '播放手势位置',
-      [
-        (value: 'volumeLeft', label: '左侧音量 · 右侧亮度', hint: null),
-        (value: 'brightnessLeft', label: '左侧亮度 · 右侧音量', hint: null),
-      ],
-      isCurrent: (v) => v == store.settings.gesturePosition,
-    );
+    final picked = await _choose<String>('播放手势位置', [
+      (value: 'volumeLeft', label: '左侧音量 · 右侧亮度', hint: null),
+      (value: 'brightnessLeft', label: '左侧亮度 · 右侧音量', hint: null),
+    ], isCurrent: (v) => v == store.settings.gesturePosition);
     if (picked == null) return;
-    await store.updateSettings(store.settings.copyWith(gesturePosition: picked));
+    await store.updateSettings(
+      store.settings.copyWith(gesturePosition: picked),
+    );
   }
 
   /// 跳过片头的总开关说明：时长没设时，开关打开也不会跳。
@@ -3058,7 +2980,8 @@ padding: const EdgeInsets.only(top: 168),
       suffix: '秒',
       presets: const [30, 60, 90, 120, 180, 240],
       showClear: true,
-      note: '留空或填 0 表示不跳；最长 900 秒。超过片长四成的设置不会生效，'
+      note:
+          '留空或填 0 表示不跳；最长 900 秒。超过片长四成的设置不会生效，'
           '以免把正片当成片头跳掉。',
     );
     if (seconds == null) return;
@@ -3079,7 +3002,9 @@ padding: const EdgeInsets.only(top: 168),
     store.updateSettings(
       s.copyWith(
         verticalEpisodeSwitch: value,
-        twoFingerEpisodeSwitch: value ? s.twoFingerEpisodeSwitchPreferred : false,
+        twoFingerEpisodeSwitch: value
+            ? s.twoFingerEpisodeSwitchPreferred
+            : false,
       ),
     );
   }
@@ -3100,364 +3025,356 @@ padding: const EdgeInsets.only(top: 168),
   /// 电脑快捷键。凡本版有真实设置或能力的行接真值；尚未接入的按原版摆出
   /// 设置项并给诚实说明；我们自己的真功能行收进末尾「更多」，不丢入口。
   List<Widget> _playbackRows(AppStore store) => [
-        const _GroupLabel('播放内核'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.play_rectangle_fill,
-              color: LcbColors.sysGreen,
-              title: '默认内核',
-              value: 'MPV',
-              onTap: _showKernelDialog,
-            ),
-            _Row(
-              icon: CupertinoIcons.person_crop_square_fill,
-              color: LcbColors.sysPurple,
-              title: '默认解码',
-              value: store.settings.decoderMode == 'software'
-                  ? '软件解码'
-                  : '硬件解码',
-              onTap: () => _pickDecoder(store),
-            ),
-            _Row(
-              icon: CupertinoIcons.slider_horizontal_3,
-              color: LcbColors.sysBlue,
-              title: '内核设置',
-              subtitle: '各内核的缓冲、磁盘缓存、渲染器、播放日志',
-              onTap: () => _open('内核设置'),
-            ),
-            _Row(
-              icon: CupertinoIcons.arrow_2_squarepath,
-              color: LcbColors.sysOrange,
-              title: '播放失败自动切换内核',
-              subtitle: '打不开时换其他内核重试，下一集仍用默认内核',
-              toggle: true,
-              toggleValue: false,
-              onToggle: (_) => _toast('当前只有 MPV 一个内核，切换内核尚未接入'),
-            ),
-            _Row(
-              icon: CupertinoIcons.arrow_right_arrow_left,
-              color: LcbColors.sysGreen,
-              title: '播放失败自动换线路',
-              subtitle: '影视打不开时自动换一条线路重试，线路都试过就停在提示上',
-              toggle: true,
-              toggleValue: store.settings.autoSwitchSource,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(autoSwitchSource: v),
-              ),
-            ),
-            _Row(
-              icon: CupertinoIcons.scissors,
-              color: LcbColors.sysRed,
-              title: '去除 m3u8 插播广告',
-              subtitle: '点播的 m3u8 里插播别的片段（如赌场广告）时自动去掉，去掉了正片可以关掉',
-              toggle: true,
-              toggleValue: store.settings.m3u8AdFilter,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(m3u8AdFilter: v),
-              ),
-            ),
-            _Row(
-              icon: Icons.swap_horiz,
-              color: LcbColors.sysPurple,
-              title: '播放页按钮样式',
-              subtitle: '倍速、字幕、弹幕、内核这些操作按钮显示文字还是图标',
-              value: store.settings.playerButtons == 'icon' ? '图标' : '文字',
-              onTap: () => _pickButtonStyle(store),
-            ),
-            _Row(
-              icon: CupertinoIcons.rectangle_grid_1x2,
-              color: LcbColors.sysTeal,
-              title: '播放页按钮布局',
-              subtitle: '自己排按钮的顺序，决定放顶上、放底下还是不显示',
-              onTap: () => _open('播放页按钮布局'),
-            ),
-            _Row(
-              icon: CupertinoIcons.globe,
-              color: LcbColors.sysBlue,
-              title: '浏览器 UA',
-              subtitle: '默认（各内核自带）。有的源要求特定浏览器标识才给视频时再填',
-              onTap: () => _setBrowserUA(store),
-            ),
-            _Row(
-              icon: CupertinoIcons.play_circle,
-              color: LcbColors.sysGreen,
-              title: '后台播放',
-              subtitle: '回到桌面或切到其他应用后继续播放，可在通知栏控制',
-              toggle: true,
-              toggleValue: store.settings.backgroundPlay,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(backgroundPlay: v),
-              ),
-            ),
-            if (!lcbIsMobilePlatform)
-              _Row(
-                icon: CupertinoIcons.settings,
-                color: LcbColors.sysBlue,
-                title: '视频走系统代理',
-                subtitle: '系统没有开代理',
-                toggle: true,
-                toggleValue: store.settings.inheritSystemProxy,
-                onToggle: (v) => store.updateSettings(
-                  store.settings.copyWith(inheritSystemProxy: v),
-                ),
-              ),
-          ],
+    const _GroupLabel('播放内核'),
+    _Group(
+      rows: [
+        _Row(
+          icon: CupertinoIcons.play_rectangle_fill,
+          color: LcbColors.sysGreen,
+          title: '默认内核',
+          value: 'MPV',
+          onTap: _showKernelDialog,
         ),
-        const _Note(
-          '每次打开视频、换集都从默认内核开始。播放页临时选的内核只对当前播放有效；'
-          '自动切换只在打开失败时按 MPV → ExoPlayer → MDK 依次尝试这一集。',
+        _Row(
+          icon: CupertinoIcons.person_crop_square_fill,
+          color: LcbColors.sysPurple,
+          title: '默认解码',
+          value: store.settings.decoderMode == 'software' ? '软件解码' : '硬件解码',
+          onTap: () => _pickDecoder(store),
         ),
-        const SizedBox(height: 23),
-        const _GroupLabel('播放设置'),
-        _Group(
-          rows: [
-            _Row(
-              icon: Icons.swipe,
-              color: LcbColors.sysPurple,
-              title: '播放手势位置',
-              subtitle: '上下滑动调整音量和屏幕亮度',
-              value: store.settings.gesturePosition == 'brightnessLeft'
-                  ? '左侧亮度 · 右侧音量'
-                  : '左侧音量 · 右侧亮度',
-              onTap: () => _pickGesturePosition(store),
-            ),
-            _Row(
-              key: const Key('lcb_row_vertical_episode_switch'),
-              icon: CupertinoIcons.arrow_up_arrow_down,
-              color: LcbColors.sysGreen,
-              title: '上下滑动换集',
-              subtitle: '画面中央上滑下一集、下滑上一集',
-              toggle: true,
-              toggleValue: store.settings.verticalEpisodeSwitch,
-              onToggle: (v) => _toggleVerticalEpisodeSwitch(store, v),
-            ),
-            _Row(
-              key: const Key('lcb_row_two_finger_episode_switch'),
-              icon: CupertinoIcons.arrow_left_right,
-              color: LcbColors.sysOrange,
-              title: '双指滑动换集',
-              subtitle: '防止误触，开启后单指只保留播放手势',
-              toggle: true,
-              enabled: store.settings.verticalEpisodeSwitch,
-              toggleValue: store.settings.verticalEpisodeSwitch &&
-                  store.settings.twoFingerEpisodeSwitch,
-              onToggle: (v) => _toggleTwoFingerEpisodeSwitch(store, v),
-            ),
-            _Row(
-              icon: CupertinoIcons.chat_bubble_2,
-              color: LcbColors.sysTeal,
-              title: '弹幕源',
-              value: store.settings.danmakuSources.isEmpty
-                  ? '未配置'
-                  : '${store.settings.danmakuSources.length} 个',
-              onTap: () => _open('弹幕源'),
-            ),
-            _Row(
-              icon: CupertinoIcons.chat_bubble_2_fill,
-              color: LcbColors.sysBlue,
-              title: '默认显示弹幕',
-              toggle: true,
-              toggleValue: store.settings.danmakuEnabled,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(danmakuEnabled: v),
-              ),
-            ),
-            // 这两项原先在自定义「弹幕」子页；1.1.9 播放设置没有子页，
-            // 合并到这里，和原版的弹幕源/默认显示弹幕摆在一起（超越项）。
-            _Row(
-              icon: Icons.vertical_align_top,
-              color: LcbColors.sysIndigo,
-              title: '屏蔽顶部弹幕',
-              subtitle: '顶部固定弹幕会挡住画面，滚动的不受影响',
-              toggle: true,
-              toggleValue: store.settings.danmakuBlockTop,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(danmakuBlockTop: v),
-              ),
-            ),
-            _Row(
-              icon: Icons.vertical_align_bottom,
-              color: LcbColors.sysIndigo,
-              title: '屏蔽底部弹幕',
-              subtitle: '底部固定弹幕会和字幕、控制条打架',
-              toggle: true,
-              toggleValue: store.settings.danmakuBlockBottom,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(danmakuBlockBottom: v),
-              ),
-            ),
-            _Row(
-              icon: CupertinoIcons.speedometer,
-              color: LcbColors.sysGreen,
-              title: '默认倍速',
-              value: _formatRate(store.settings.playerRate),
-              onTap: () => _setDefaultRate(store),
-            ),
-            _Row(
-              icon: CupertinoIcons.play_arrow_solid,
-              color: LcbColors.sysRed,
-              title: '长按倍速',
-              subtitle: '播放时长按画面临时用的倍速，松手恢复',
-              value: _formatRate(store.settings.longPressRate),
-              onTap: () => _pickLongPressRate(store),
-            ),
-            _Row(
-              icon: CupertinoIcons.captions_bubble,
-              color: LcbColors.sysOrange,
-              title: '优先字幕',
-              value: _subtitleChoiceLabel(store.settings.subtitlePref),
-              onTap: () => _pickSubtitlePriority(store),
-            ),
-            _Row(
-              key: const Key('lcb_row_auto_next_episode'),
-              icon: Icons.skip_next,
-              color: LcbColors.sysBlue,
-              title: '播完自动下一集',
-              subtitle: '一集播到结尾直接接着放下一集；电影和最后一集不会跳',
-              toggle: true,
-              toggleValue: store.settings.autoNextEpisode,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(autoNextEpisode: v),
-              ),
-            ),
-            _Row(
-              icon: CupertinoIcons.film,
-              color: LcbColors.sysPink,
-              title: '短剧预载',
-              subtitle: '当前集少于 5 分钟时，检测并缓存在下一集',
-              toggle: true,
-              toggleValue: store.settings.shortDramaPreload,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(shortDramaPreload: v),
-              ),
-            ),
-            _Row(
-              icon: CupertinoIcons.timer,
-              color: LcbColors.sysOrange,
-              title: '预载时长上限',
-              subtitle: '当前集和下一集都短于这个时间',
-              value: '${store.settings.preloadMaxMinutes} 分钟',
-              onTap: () => _pickPreloadMinutes(store),
-            ),
-            _Row(
-              icon: CupertinoIcons.trash,
-              color: LcbColors.sysGray,
-              title: '清理短剧预载缓存',
-              subtitle: '含源的视频临时文件；不会手动下载和内核磁盘缓存',
-              value: _cacheSizeLabel(_preloadStats.bytes),
-              onTap: () => _clearPreloadCache(),
-            ),
-          ],
+        _Row(
+          icon: CupertinoIcons.slider_horizontal_3,
+          color: LcbColors.sysBlue,
+          title: '内核设置',
+          subtitle: '各内核的缓冲、磁盘缓存、渲染器、播放日志',
+          onTap: () => _open('内核设置'),
         ),
-        if (!lcbIsMobilePlatform) ...[
-          const SizedBox(height: 23),
-          const _GroupLabel('电脑快捷键'),
-          _Group(
-            rows: [
-              _Row(
-                icon: CupertinoIcons.eye_slash,
-                color: LcbColors.sysGray,
-                title: '老板键',
-                subtitle: '隐藏窗口并暂停，再按一次放出来接着看',
-                value: ShortcutBinding.parse(
-                  store.settings.bossKey,
-                  fallback: ShortcutBinding.defaultBoss,
-                ).label,
-                onTap: () => _captureKey(store, boss: true),
-              ),
-              _Row(
-                icon: CupertinoIcons.rectangle_on_rectangle,
-                color: LcbColors.sysPurple,
-                title: '摸鱼小窗快捷键',
-                subtitle: '播放页里切换角落悬浮小窗',
-                value: ShortcutBinding.parse(
-                  store.settings.miniWindowKey,
-                  fallback: ShortcutBinding.defaultFish,
-                ).label,
-                onTap: () => _captureKey(store, boss: false),
-              ),
-            ],
+        _Row(
+          icon: CupertinoIcons.arrow_2_squarepath,
+          color: LcbColors.sysOrange,
+          title: '播放失败自动切换内核',
+          subtitle: '打不开时换其他内核重试，下一集仍用默认内核',
+          toggle: true,
+          toggleValue: false,
+          onToggle: (_) => _toast('当前只有 MPV 一个内核，切换内核尚未接入'),
+        ),
+        _Row(
+          icon: CupertinoIcons.arrow_right_arrow_left,
+          color: LcbColors.sysGreen,
+          title: '播放失败自动换线路',
+          subtitle: '影视打不开时自动换一条线路重试，线路都试过就停在提示上',
+          toggle: true,
+          toggleValue: store.settings.autoSwitchSource,
+          onToggle: (v) => store.updateSettings(
+            store.settings.copyWith(autoSwitchSource: v),
           ),
-          const _Note(
-            '按键按键盘上的位置识别，中文输入法开着也能用。老板键在任何程序里都有用（播放页开着时）。',
+        ),
+        _Row(
+          icon: CupertinoIcons.scissors,
+          color: LcbColors.sysRed,
+          title: '去除 m3u8 插播广告',
+          subtitle: '点播的 m3u8 里插播别的片段（如赌场广告）时自动去掉，去掉了正片可以关掉',
+          toggle: true,
+          toggleValue: store.settings.m3u8AdFilter,
+          onToggle: (v) =>
+              store.updateSettings(store.settings.copyWith(m3u8AdFilter: v)),
+        ),
+        _Row(
+          icon: Icons.swap_horiz,
+          color: LcbColors.sysPurple,
+          title: '播放页按钮样式',
+          subtitle: '倍速、字幕、弹幕、内核这些操作按钮显示文字还是图标',
+          value: store.settings.playerButtons == 'icon' ? '图标' : '文字',
+          onTap: () => _pickButtonStyle(store),
+        ),
+        _Row(
+          icon: CupertinoIcons.rectangle_grid_1x2,
+          color: LcbColors.sysTeal,
+          title: '播放页按钮布局',
+          subtitle: '自己排按钮的顺序，决定放顶上、放底下还是不显示',
+          onTap: () => _open('播放页按钮布局'),
+        ),
+        _Row(
+          icon: CupertinoIcons.globe,
+          color: LcbColors.sysBlue,
+          title: '浏览器 UA',
+          subtitle: '默认（各内核自带）。有的源要求特定浏览器标识才给视频时再填',
+          onTap: () => _setBrowserUA(store),
+        ),
+        _Row(
+          icon: CupertinoIcons.play_circle,
+          color: LcbColors.sysGreen,
+          title: '后台播放',
+          subtitle: '回到桌面或切到其他应用后继续播放，可在通知栏控制',
+          toggle: true,
+          toggleValue: store.settings.backgroundPlay,
+          onToggle: (v) =>
+              store.updateSettings(store.settings.copyWith(backgroundPlay: v)),
+        ),
+        if (!lcbIsMobilePlatform)
+          _Row(
+            icon: CupertinoIcons.settings,
+            color: LcbColors.sysBlue,
+            title: '视频走系统代理',
+            subtitle: '系统没有开代理',
+            toggle: true,
+            toggleValue: store.settings.inheritSystemProxy,
+            onToggle: (v) => store.updateSettings(
+              store.settings.copyWith(inheritSystemProxy: v),
+            ),
+          ),
+      ],
+    ),
+    const _Note(
+      '每次打开视频、换集都从默认内核开始。播放页临时选的内核只对当前播放有效；'
+      '自动切换只在打开失败时按 MPV → ExoPlayer → MDK 依次尝试这一集。',
+    ),
+    const SizedBox(height: 23),
+    const _GroupLabel('播放设置'),
+    _Group(
+      rows: [
+        _Row(
+          icon: Icons.swipe,
+          color: LcbColors.sysPurple,
+          title: '播放手势位置',
+          subtitle: '上下滑动调整音量和屏幕亮度',
+          value: store.settings.gesturePosition == 'brightnessLeft'
+              ? '左侧亮度 · 右侧音量'
+              : '左侧音量 · 右侧亮度',
+          onTap: () => _pickGesturePosition(store),
+        ),
+        _Row(
+          key: const Key('lcb_row_vertical_episode_switch'),
+          icon: CupertinoIcons.arrow_up_arrow_down,
+          color: LcbColors.sysGreen,
+          title: '上下滑动换集',
+          subtitle: '画面中央上滑下一集、下滑上一集',
+          toggle: true,
+          toggleValue: store.settings.verticalEpisodeSwitch,
+          onToggle: (v) => _toggleVerticalEpisodeSwitch(store, v),
+        ),
+        _Row(
+          key: const Key('lcb_row_two_finger_episode_switch'),
+          icon: CupertinoIcons.arrow_left_right,
+          color: LcbColors.sysOrange,
+          title: '双指滑动换集',
+          subtitle: '防止误触，开启后单指只保留播放手势',
+          toggle: true,
+          enabled: store.settings.verticalEpisodeSwitch,
+          toggleValue:
+              store.settings.verticalEpisodeSwitch &&
+              store.settings.twoFingerEpisodeSwitch,
+          onToggle: (v) => _toggleTwoFingerEpisodeSwitch(store, v),
+        ),
+        _Row(
+          icon: CupertinoIcons.chat_bubble_2,
+          color: LcbColors.sysTeal,
+          title: '弹幕源',
+          value: store.settings.danmakuSources.isEmpty
+              ? '未配置'
+              : '${store.settings.danmakuSources.length} 个',
+          onTap: () => _open('弹幕源'),
+        ),
+        _Row(
+          icon: CupertinoIcons.chat_bubble_2_fill,
+          color: LcbColors.sysBlue,
+          title: '默认显示弹幕',
+          toggle: true,
+          toggleValue: store.settings.danmakuEnabled,
+          onToggle: (v) =>
+              store.updateSettings(store.settings.copyWith(danmakuEnabled: v)),
+        ),
+        // 这两项原先在自定义「弹幕」子页；1.1.9 播放设置没有子页，
+        // 合并到这里，和原版的弹幕源/默认显示弹幕摆在一起（超越项）。
+        _Row(
+          icon: Icons.vertical_align_top,
+          color: LcbColors.sysIndigo,
+          title: '屏蔽顶部弹幕',
+          subtitle: '顶部固定弹幕会挡住画面，滚动的不受影响',
+          toggle: true,
+          toggleValue: store.settings.danmakuBlockTop,
+          onToggle: (v) =>
+              store.updateSettings(store.settings.copyWith(danmakuBlockTop: v)),
+        ),
+        _Row(
+          icon: Icons.vertical_align_bottom,
+          color: LcbColors.sysIndigo,
+          title: '屏蔽底部弹幕',
+          subtitle: '底部固定弹幕会和字幕、控制条打架',
+          toggle: true,
+          toggleValue: store.settings.danmakuBlockBottom,
+          onToggle: (v) => store.updateSettings(
+            store.settings.copyWith(danmakuBlockBottom: v),
+          ),
+        ),
+        _Row(
+          icon: CupertinoIcons.speedometer,
+          color: LcbColors.sysGreen,
+          title: '默认倍速',
+          value: _formatRate(store.settings.playerRate),
+          onTap: () => _setDefaultRate(store),
+        ),
+        _Row(
+          icon: CupertinoIcons.play_arrow_solid,
+          color: LcbColors.sysRed,
+          title: '长按倍速',
+          subtitle: '播放时长按画面临时用的倍速，松手恢复',
+          value: _formatRate(store.settings.longPressRate),
+          onTap: () => _pickLongPressRate(store),
+        ),
+        _Row(
+          icon: CupertinoIcons.captions_bubble,
+          color: LcbColors.sysOrange,
+          title: '优先字幕',
+          value: _subtitleChoiceLabel(store.settings.subtitlePref),
+          onTap: () => _pickSubtitlePriority(store),
+        ),
+        _Row(
+          key: const Key('lcb_row_auto_next_episode'),
+          icon: Icons.skip_next,
+          color: LcbColors.sysBlue,
+          title: '播完自动下一集',
+          subtitle: '一集播到结尾直接接着放下一集；电影和最后一集不会跳',
+          toggle: true,
+          toggleValue: store.settings.autoNextEpisode,
+          onToggle: (v) =>
+              store.updateSettings(store.settings.copyWith(autoNextEpisode: v)),
+        ),
+        _Row(
+          icon: CupertinoIcons.film,
+          color: LcbColors.sysPink,
+          title: '短剧预载',
+          subtitle: '当前集少于 5 分钟时，检测并缓存在下一集',
+          toggle: true,
+          toggleValue: store.settings.shortDramaPreload,
+          onToggle: (v) => store.updateSettings(
+            store.settings.copyWith(shortDramaPreload: v),
+          ),
+        ),
+        _Row(
+          icon: CupertinoIcons.timer,
+          color: LcbColors.sysOrange,
+          title: '预载时长上限',
+          subtitle: '当前集和下一集都短于这个时间',
+          value: '${store.settings.preloadMaxMinutes} 分钟',
+          onTap: () => _pickPreloadMinutes(store),
+        ),
+        _Row(
+          icon: CupertinoIcons.trash,
+          color: LcbColors.sysGray,
+          title: '清理短剧预载缓存',
+          subtitle: '含源的视频临时文件；不会手动下载和内核磁盘缓存',
+          value: _cacheSizeLabel(_preloadStats.bytes),
+          onTap: () => _clearPreloadCache(),
+        ),
+      ],
+    ),
+    if (!lcbIsMobilePlatform) ...[
+      const SizedBox(height: 23),
+      const _GroupLabel('电脑快捷键'),
+      _Group(
+        rows: [
+          _Row(
+            icon: CupertinoIcons.eye_slash,
+            color: LcbColors.sysGray,
+            title: '老板键',
+            subtitle: '隐藏窗口并暂停，再按一次放出来接着看',
+            value: ShortcutBinding.parse(
+              store.settings.bossKey,
+              fallback: ShortcutBinding.defaultBoss,
+            ).label,
+            onTap: () => _captureKey(store, boss: true),
+          ),
+          _Row(
+            icon: CupertinoIcons.rectangle_on_rectangle,
+            color: LcbColors.sysPurple,
+            title: '摸鱼小窗快捷键',
+            subtitle: '播放页里切换角落悬浮小窗',
+            value: ShortcutBinding.parse(
+              store.settings.miniWindowKey,
+              fallback: ShortcutBinding.defaultFish,
+            ).label,
+            onTap: () => _captureKey(store, boss: false),
           ),
         ],
-        const SizedBox(height: 23),
-        // 1.1.9 没有「更多」分组：下面都是我们自己的真功能（超越项），
-        // 只做汇总入口，不冒充原版项。跳过片头片尾曾误删，现恢复到这里。
-        const _GroupLabel('更多'),
-        _Group(
-          rows: [
-            _Row(
-              key: const Key('lcb_row_skip_intro_outro'),
-              icon: CupertinoIcons.arrow_right_arrow_left,
-              color: LcbColors.sysBlue,
-              title: '跳过片头片尾',
-              subtitle: _skipRuleHint(store),
-              toggle: true,
-              toggleValue: store.settings.skipIntroOutro,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(skipIntroOutro: v),
-              ),
-            ),
-            _Row(
-              key: const Key('lcb_row_skip_intro'),
-              icon: CupertinoIcons.timer,
-              color: LcbColors.sysTeal,
-              title: '片头时长',
-              subtitle: store.settings.skipIntroOutro
-                  ? '每集开头自动跳过这么长'
-                  : '需先开启「跳过片头片尾」',
-              value: store.settings.skipIntroOutro
-                  ? _skipLabel(store.settings.introSkipMs)
-                  : '未启用',
-              enabled: store.settings.skipIntroOutro,
-              onTap: store.settings.skipIntroOutro
-                  ? () => _editSkip(store, intro: true)
-                  : null,
-            ),
-            _Row(
-              key: const Key('lcb_row_skip_outro'),
-              icon: CupertinoIcons.time_solid,
-              color: LcbColors.sysTeal,
-              title: '片尾时长',
-              subtitle: store.settings.skipIntroOutro
-                  ? '离结尾这么近就算看完，接着下一集'
-                  : '需先开启「跳过片头片尾」',
-              value: store.settings.skipIntroOutro
-                  ? _skipLabel(store.settings.outroSkipMs)
-                  : '未启用',
-              enabled: store.settings.skipIntroOutro,
-              onTap: store.settings.skipIntroOutro
-                  ? () => _editSkip(store, intro: false)
-                  : null,
-            ),
-            // 「本剧单独设置」只提供批量清除，不展示具体剧目，已从设置页隐藏；
-            // 播放页的单剧覆盖面板与总开关禁止覆盖的逻辑保持不变。
-            _Row(
-              icon: CupertinoIcons.textformat,
-              color: LcbColors.sysTeal,
-              title: '集名与标题净化',
-              subtitle: '详情页集名、搜索结果标题，本机规则或 AI 整理',
-              value: store.settings.titleCleanEnabled ? '已开启' : '未开启',
-              onTap: () => _open('集名与标题净化'),
-            ),
-            _Row(
-              icon: CupertinoIcons.captions_bubble,
-              color: LcbColors.sysPink,
-              title: '字幕',
-              subtitle: '新开一集默认选哪一条、字多大',
-              value: '${_subtitlePrefLabel(store.settings.subtitlePref)} · '
-                  '${LcbSubtitleStyle.labelOf(store.settings.subtitleSize)}',
-              onTap: () => _open('字幕'),
-            ),
-            // 「自定义 mpv.conf」「硬解兼容模式」已搬进「内核设置」子页；
-            // 「直播切换样式」「韩国版视频布局」在 1.1.9 明文里不存在且没有实现，
-            // 连同不可用占位一起删除，不再把「本版没有」摊给用户。
-          ],
+      ),
+      const _Note('按键按键盘上的位置识别，中文输入法开着也能用。老板键在任何程序里都有用（播放页开着时）。'),
+    ],
+    const SizedBox(height: 23),
+    // 1.1.9 没有「更多」分组：下面都是我们自己的真功能（超越项），
+    // 只做汇总入口，不冒充原版项。跳过片头片尾曾误删，现恢复到这里。
+    const _GroupLabel('更多'),
+    _Group(
+      rows: [
+        _Row(
+          key: const Key('lcb_row_skip_intro_outro'),
+          icon: CupertinoIcons.arrow_right_arrow_left,
+          color: LcbColors.sysBlue,
+          title: '跳过片头片尾',
+          subtitle: _skipRuleHint(store),
+          toggle: true,
+          toggleValue: store.settings.skipIntroOutro,
+          onToggle: (v) =>
+              store.updateSettings(store.settings.copyWith(skipIntroOutro: v)),
         ),
-      ];
+        _Row(
+          key: const Key('lcb_row_skip_intro'),
+          icon: CupertinoIcons.timer,
+          color: LcbColors.sysTeal,
+          title: '片头时长',
+          subtitle: store.settings.skipIntroOutro
+              ? '每集开头自动跳过这么长'
+              : '需先开启「跳过片头片尾」',
+          value: store.settings.skipIntroOutro
+              ? _skipLabel(store.settings.introSkipMs)
+              : '未启用',
+          enabled: store.settings.skipIntroOutro,
+          onTap: store.settings.skipIntroOutro
+              ? () => _editSkip(store, intro: true)
+              : null,
+        ),
+        _Row(
+          key: const Key('lcb_row_skip_outro'),
+          icon: CupertinoIcons.time_solid,
+          color: LcbColors.sysTeal,
+          title: '片尾时长',
+          subtitle: store.settings.skipIntroOutro
+              ? '离结尾这么近就算看完，接着下一集'
+              : '需先开启「跳过片头片尾」',
+          value: store.settings.skipIntroOutro
+              ? _skipLabel(store.settings.outroSkipMs)
+              : '未启用',
+          enabled: store.settings.skipIntroOutro,
+          onTap: store.settings.skipIntroOutro
+              ? () => _editSkip(store, intro: false)
+              : null,
+        ),
+        // 「本剧单独设置」只提供批量清除，不展示具体剧目，已从设置页隐藏；
+        // 播放页的单剧覆盖面板与总开关禁止覆盖的逻辑保持不变。
+        _Row(
+          icon: CupertinoIcons.textformat,
+          color: LcbColors.sysTeal,
+          title: '集名与标题净化',
+          subtitle: '详情页集名、搜索结果标题，本机规则或 AI 整理',
+          value: store.settings.titleCleanEnabled ? '已开启' : '未开启',
+          onTap: () => _open('集名与标题净化'),
+        ),
+        _Row(
+          icon: CupertinoIcons.captions_bubble,
+          color: LcbColors.sysPink,
+          title: '字幕',
+          subtitle: '新开一集默认选哪一条、字多大',
+          value:
+              '${_subtitlePrefLabel(store.settings.subtitlePref)} · '
+              '${LcbSubtitleStyle.labelOf(store.settings.subtitleSize)}',
+          onTap: () => _open('字幕'),
+        ),
+        // 「自定义 mpv.conf」「硬解兼容模式」已搬进「内核设置」子页；
+        // 「直播切换样式」「韩国版视频布局」在 1.1.9 明文里不存在且没有实现，
+        // 连同不可用占位一起删除，不再把「本版没有」摊给用户。
+      ],
+    ),
+  ];
 
   List<Widget> _codecCompatRows(AppStore store) {
     final entries = store.codecCompatEntries;
@@ -3479,9 +3396,7 @@ padding: const EdgeInsets.only(top: 168),
               ),
           ],
         ),
-      const _Note(
-        '清除记录后会再用直出硬解试一次；如果又异常退出，会自动改回兼容模式。',
-      ),
+      const _Note('清除记录后会再用直出硬解试一次；如果又异常退出，会自动改回兼容模式。'),
     ];
   }
 
@@ -3491,89 +3406,89 @@ padding: const EdgeInsets.only(top: 168),
   }
 
   List<Widget> _subtitleRows(AppStore store) => [
-        const _GroupLabel('默认'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.captions_bubble,
-              color: LcbColors.sysPink,
-              title: '默认字幕',
-              subtitle: '新开一集时先选这一种；播放页点过的那条永远优先',
-              value: _subtitlePrefLabel(store.settings.subtitlePref),
-              onTap: () => _pickSubtitlePref(store),
-            ),
-            _Row(
-              icon: CupertinoIcons.textformat_size,
-              color: LcbColors.sysIndigo,
-              title: '字号',
-              subtitle: '字幕文字大小，改完立刻生效',
-              value:
-                  '${LcbSubtitleStyle.labelOf(store.settings.subtitleSize)} '
-                  '${store.settings.subtitleSize}',
-              onTap: () => _pickSubtitleSize(store),
-            ),
-            _Row(
-              icon: CupertinoIcons.sparkles,
-              color: LcbColors.sysPurple,
-              title: 'AI 翻译',
-              subtitle: 'OpenAI 兼容接口；Key 只保存在本机，不进备份',
-              onTap: _showAiTranslationSettings,
-            ),
-            _Row(
-              icon: CupertinoIcons.globe,
-              color: LcbColors.sysPink,
-              title: '字幕网站',
-              subtitle: '配好搜索地址，播放时可以直接搜字幕挂到本集',
-              onTap: () => _open('字幕网站'),
-            ),
-            _Row(
-              icon: CupertinoIcons.rectangle_on_rectangle_angled,
-              color: LcbColors.sysTeal,
-              title: '次字幕',
-              subtitle: '显示在画面上方，和主字幕组成双语对照',
-              value: SecondarySubtitle.parse(
-                store.settings.secondarySubtitle,
-              ).label,
-              onTap: () => _pickSecondarySubtitle(store),
-            ),
-          ],
+    const _GroupLabel('默认'),
+    _Group(
+      rows: [
+        _Row(
+          icon: CupertinoIcons.captions_bubble,
+          color: LcbColors.sysPink,
+          title: '默认字幕',
+          subtitle: '新开一集时先选这一种；播放页点过的那条永远优先',
+          value: _subtitlePrefLabel(store.settings.subtitlePref),
+          onTap: () => _pickSubtitlePref(store),
         ),
-        const SizedBox(height: 23),
-        const _GroupLabel('每部剧的选择'),
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.memories,
-              color: LcbColors.sysOrange,
-              title: '记住的轨道选择',
-              subtitle: store.trackPrefCount == 0
-                  ? '在播放页换过画质、音轨或字幕的线路会记在这里'
-                  : '这些线路下次打开还是你上次选的那几条',
-              value: store.trackPrefCount == 0 ? '无' : '${store.trackPrefCount} 条',
-              onTap: () => _clearTrackPrefs(store),
-            ),
-            _Row(
-              icon: CupertinoIcons.doc_text,
-              color: LcbColors.sysGreen,
-              title: '记着的外挂字幕',
-              subtitle: store.externalSubtitleCount == 0
-                  ? '在播放页的轨道面板里选过本地字幕的集会记在这里'
-                  : '这些集下次打开会自己挂上同一个文件',
-              value: store.externalSubtitleCount == 0
-                  ? '无'
-                  : '${store.externalSubtitleCount} 集',
-              onTap: () => _clearExternalSubtitles(store),
-            ),
-          ],
+        _Row(
+          icon: CupertinoIcons.textformat_size,
+          color: LcbColors.sysIndigo,
+          title: '字号',
+          subtitle: '字幕文字大小，改完立刻生效',
+          value:
+              '${LcbSubtitleStyle.labelOf(store.settings.subtitleSize)} '
+              '${store.settings.subtitleSize}',
+          onTap: () => _pickSubtitleSize(store),
         ),
-        const SizedBox(height: 23),
-        const _Note(
-          '「默认字幕」只在一条线路还没有你的选择时生效。在播放页右下角的轨道'
-          '面板里点过任何一条（包括「关闭」），那部剧就按你点的来，不会再被这里'
-          '的默认值改回去。次字幕是另一条轨，挑不到就只显示主字幕。',
-          topGap: 0,
+        _Row(
+          icon: CupertinoIcons.sparkles,
+          color: LcbColors.sysPurple,
+          title: 'AI 翻译',
+          subtitle: 'OpenAI 兼容接口；Key 只保存在本机，不进备份',
+          onTap: _showAiTranslationSettings,
         ),
-      ];
+        _Row(
+          icon: CupertinoIcons.globe,
+          color: LcbColors.sysPink,
+          title: '字幕网站',
+          subtitle: '配好搜索地址，播放时可以直接搜字幕挂到本集',
+          onTap: () => _open('字幕网站'),
+        ),
+        _Row(
+          icon: CupertinoIcons.rectangle_on_rectangle_angled,
+          color: LcbColors.sysTeal,
+          title: '次字幕',
+          subtitle: '显示在画面上方，和主字幕组成双语对照',
+          value: SecondarySubtitle.parse(
+            store.settings.secondarySubtitle,
+          ).label,
+          onTap: () => _pickSecondarySubtitle(store),
+        ),
+      ],
+    ),
+    const SizedBox(height: 23),
+    const _GroupLabel('每部剧的选择'),
+    _Group(
+      rows: [
+        _Row(
+          icon: CupertinoIcons.memories,
+          color: LcbColors.sysOrange,
+          title: '记住的轨道选择',
+          subtitle: store.trackPrefCount == 0
+              ? '在播放页换过画质、音轨或字幕的线路会记在这里'
+              : '这些线路下次打开还是你上次选的那几条',
+          value: store.trackPrefCount == 0 ? '无' : '${store.trackPrefCount} 条',
+          onTap: () => _clearTrackPrefs(store),
+        ),
+        _Row(
+          icon: CupertinoIcons.doc_text,
+          color: LcbColors.sysGreen,
+          title: '记着的外挂字幕',
+          subtitle: store.externalSubtitleCount == 0
+              ? '在播放页的轨道面板里选过本地字幕的集会记在这里'
+              : '这些集下次打开会自己挂上同一个文件',
+          value: store.externalSubtitleCount == 0
+              ? '无'
+              : '${store.externalSubtitleCount} 集',
+          onTap: () => _clearExternalSubtitles(store),
+        ),
+      ],
+    ),
+    const SizedBox(height: 23),
+    const _Note(
+      '「默认字幕」只在一条线路还没有你的选择时生效。在播放页右下角的轨道'
+      '面板里点过任何一条（包括「关闭」），那部剧就按你点的来，不会再被这里'
+      '的默认值改回去。次字幕是另一条轨，挑不到就只显示主字幕。',
+      topGap: 0,
+    ),
+  ];
 
   /// 1.1.9「弹幕源」子页：没有可用源时只给空态和添加入口，不摆一张内置
   /// 假源；配置过以后才列「已配置」。未填凭据的内置弹弹play 对官方接口
@@ -3653,17 +3568,12 @@ padding: const EdgeInsets.only(top: 168),
     final action = await showDanmakuPluginDialog(context: context);
     if (action == null || !mounted) return;
     _toast(
-      action == DanmakuPluginAction.download
-          ? '本机弹幕插件下载尚未接入'
-          : '从文件导入弹幕插件尚未接入',
+      action == DanmakuPluginAction.download ? '本机弹幕插件下载尚未接入' : '从文件导入弹幕插件尚未接入',
     );
   }
 
   /// 编辑已配置的源：官方域名走凭证表单，自建地址走 LogVar 地址表单。
-  Future<void> _editDanmakuSource(
-    AppStore store,
-    DanmakuSource source,
-  ) async {
+  Future<void> _editDanmakuSource(AppStore store, DanmakuSource source) async {
     final isOfficial = source.baseUrl == DanmakuSource.officialBase;
     final updated = isOfficial
         ? await showDandanSourceDialog(context: context, source: source)
@@ -3678,16 +3588,14 @@ padding: const EdgeInsets.only(top: 168),
   String _subtitlePrefLabel(String raw) => SubtitlePref.parse(raw).short;
 
   Future<void> _pickSubtitlePref(AppStore store) async {
-    final picked = await _choose<SubtitlePref>(
-      '默认字幕',
-      [
-        for (final p in SubtitlePref.values)
-          (value: p, label: p.label, hint: p.hint),
-      ],
-      isCurrent: (v) => v == SubtitlePref.parse(store.settings.subtitlePref),
-    );
+    final picked = await _choose<SubtitlePref>('默认字幕', [
+      for (final p in SubtitlePref.values)
+        (value: p, label: p.label, hint: p.hint),
+    ], isCurrent: (v) => v == SubtitlePref.parse(store.settings.subtitlePref));
     if (picked == null) return;
-    await store.updateSettings(store.settings.copyWith(subtitlePref: picked.slug));
+    await store.updateSettings(
+      store.settings.copyWith(subtitlePref: picked.slug),
+    );
     if (!mounted) return;
     _toast('默认字幕：${_subtitlePrefLabel(picked.slug)}');
   }
@@ -3698,7 +3606,11 @@ padding: const EdgeInsets.only(top: 168),
       '次字幕',
       [
         for (final s in SecondarySubtitle.values)
-          (value: s, label: s.label, hint: s == SecondarySubtitle.off ? null : '显示在画面上方'),
+          (
+            value: s,
+            label: s.label,
+            hint: s == SecondarySubtitle.off ? null : '显示在画面上方',
+          ),
       ],
       isCurrent: (v) =>
           v == SecondarySubtitle.parse(store.settings.secondarySubtitle),
@@ -3712,14 +3624,10 @@ padding: const EdgeInsets.only(top: 168),
   }
 
   Future<void> _pickSubtitleSize(AppStore store) async {
-    final picked = await _choose<int>(
-      '字幕字号',
-      [
-        for (final e in LcbSubtitleStyle.presets.entries)
-          (value: e.key, label: e.value, hint: '${e.key} 像素'),
-      ],
-      isCurrent: (v) => v == store.settings.subtitleSize,
-    );
+    final picked = await _choose<int>('字幕字号', [
+      for (final e in LcbSubtitleStyle.presets.entries)
+        (value: e.key, label: e.value, hint: '${e.key} 像素'),
+    ], isCurrent: (v) => v == store.settings.subtitleSize);
     if (picked == null) return;
     await store.updateSettings(store.settings.copyWith(subtitleSize: picked));
     if (!mounted) return;
@@ -3737,7 +3645,8 @@ padding: const EdgeInsets.only(top: 168),
     final confirmed = await showLcbConfirmDialog(
       context: context,
       title: '清除外挂字幕记录？',
-      message: '共 ${has.length} 集（其中 $live 集的文件还在）。清除后这些集下次打开'
+      message:
+          '共 ${has.length} 集（其中 $live 集的文件还在）。清除后这些集下次打开'
           '不会再自动挂字幕，磁盘上的字幕文件不会被删除。',
       confirmLabel: '清除',
       danger: false,
@@ -3759,7 +3668,8 @@ padding: const EdgeInsets.only(top: 168),
     final confirmed = await showLcbConfirmDialog(
       context: context,
       title: '清除轨道选择？',
-      message: '共 $count 条线路。清除后下次打开这些线路，画质、音轨、字幕都回到'
+      message:
+          '共 $count 条线路。清除后下次打开这些线路，画质、音轨、字幕都回到'
           '播放器自己的默认。',
       confirmLabel: '清除',
     );
@@ -3796,19 +3706,13 @@ padding: const EdgeInsets.only(top: 168),
       'off' => 'off',
       _ => 'auto',
     };
-    final picked = await _choose<String>(
-      '电视模式',
-      [
-        (value: 'auto', label: '自动', hint: null),
-        (value: 'on', label: '开启', hint: null),
-        (value: 'off', label: '关闭', hint: null),
-      ],
-      isCurrent: (v) => v == current,
-    );
+    final picked = await _choose<String>('电视模式', [
+      (value: 'auto', label: '自动', hint: null),
+      (value: 'on', label: '开启', hint: null),
+      (value: 'off', label: '关闭', hint: null),
+    ], isCurrent: (v) => v == current);
     if (picked == null || picked == current) return;
-    await store.updateSettings(
-      store.settings.copyWith(tvMode: picked),
-    );
+    await store.updateSettings(store.settings.copyWith(tvMode: picked));
   }
 
   /// 1.1.9 外观模式弹框：浅色 / 深色 / 自动三选一。真实写入 themeMode，
@@ -3820,20 +3724,14 @@ padding: const EdgeInsets.only(top: 168),
       'dark' => 'dark',
       _ => 'auto',
     };
-    final picked = await _choose<String>(
-      '外观模式',
-      [
-        (value: 'light', label: '浅色', hint: null),
-        (value: 'dark', label: '深色', hint: null),
-        (value: 'auto', label: '自动', hint: null),
-      ],
-      isCurrent: (v) => v == current,
-    );
+    final picked = await _choose<String>('外观模式', [
+      (value: 'light', label: '浅色', hint: null),
+      (value: 'dark', label: '深色', hint: null),
+      (value: 'auto', label: '自动', hint: null),
+    ], isCurrent: (v) => v == current);
     if (picked == null || picked == current) return;
     await store.updateSettings(
-      store.settings.copyWith(
-        themeMode: picked == 'auto' ? 'system' : picked,
-      ),
+      store.settings.copyWith(themeMode: picked == 'auto' ? 'system' : picked),
     );
   }
 
@@ -3953,92 +3851,88 @@ padding: const EdgeInsets.only(top: 168),
       badgeText: false,
     );
     return [
-        _Group(
-          rows: [
-            _Row(
-              icon: CupertinoIcons.rosette,
-              color: LcbColors.sysPurple,
-              title: '启用媒体徽章',
-              subtitle: '4K、杜比视界、HDR、DTS 等规格标签',
-              toggle: true,
-              toggleValue: store.settings.mediaBadgesEnabled,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(mediaBadgesEnabled: v),
-              ),
+      _Group(
+        rows: [
+          _Row(
+            icon: CupertinoIcons.rosette,
+            color: LcbColors.sysPurple,
+            title: '启用媒体徽章',
+            subtitle: '4K、杜比视界、HDR、DTS 等规格标签',
+            toggle: true,
+            toggleValue: store.settings.mediaBadgesEnabled,
+            onToggle: (v) => store.updateSettings(
+              store.settings.copyWith(mediaBadgesEnabled: v),
             ),
-            _Row(
-              icon: CupertinoIcons.rectangle_on_rectangle,
-              color: LcbColors.sysBlue,
-              title: '在播放器中显示',
-              toggle: true,
-              toggleValue: store.settings.badgeInPlayer,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(badgeInPlayer: v),
-              ),
+          ),
+          _Row(
+            icon: CupertinoIcons.rectangle_on_rectangle,
+            color: LcbColors.sysBlue,
+            title: '在播放器中显示',
+            toggle: true,
+            toggleValue: store.settings.badgeInPlayer,
+            onToggle: (v) =>
+                store.updateSettings(store.settings.copyWith(badgeInPlayer: v)),
+          ),
+          _Row(
+            icon: CupertinoIcons.eye_slash,
+            color: LcbColors.sysTeal,
+            title: '随播放控件显示或隐藏',
+            subtitle: '关闭后徽章一直留在画面上',
+            toggle: true,
+            toggleValue: store.settings.badgeFollowControls,
+            onToggle: (v) => store.updateSettings(
+              store.settings.copyWith(badgeFollowControls: v),
             ),
-            _Row(
-              icon: CupertinoIcons.eye_slash,
-              color: LcbColors.sysTeal,
-              title: '随播放控件显示或隐藏',
-              subtitle: '关闭后徽章一直留在画面上',
-              toggle: true,
-              toggleValue: store.settings.badgeFollowControls,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(badgeFollowControls: v),
-              ),
-            ),
-            _Row(
-              icon: CupertinoIcons.square_grid_2x2,
-              color: LcbColors.sysGreen,
-              title: '在资源卡片中显示',
-              toggle: true,
-              toggleValue: store.settings.badgeInCards,
-              onToggle: (v) => store.updateSettings(
-                store.settings.copyWith(badgeInCards: v),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 23),
-        const _GroupLabel('徽章包'),
-        // 逐枚开关仍留在「内置徽章」这个原有入口：点标题直接进子页设置，
-        // 不在徽章包卡片外面另摆一个「逐枚开关」条目。
-        _Row(
-          key: const Key('lcb_badge_rules_entry'),
-          icon: CupertinoIcons.rectangle_stack,
-          color: LcbColors.sysPurple,
-          title: '内置徽章',
-          subtitle: '分辨率、HDR、音频规格',
-          value:
-              '${BadgeRule.all.where((b) => store.settings.badgeSpecs[b.slug] != false).length}/${BadgeRule.all.length}',
-          onTap: () => _open('内置徽章'),
-        ),
-        const _Note(
-          '点右上角 + 用链接导入徽章包；长按导入的徽章包可以更新或删除。',
-        ),
-        const SizedBox(height: 23),
-        const _GroupLabel('效果预览'),
-        _BadgePreviewCard(
-          title: 'WEB-DL',
-          subtitle: '28.00 GB · 25.0 Mbps',
-          spec: 'WEB-DL 4K Dolby Vision Dolby Digital+ Atmos 5.1',
-          settings: previewSettings,
-        ),
-        const SizedBox(height: 12),
-        _BadgePreviewCard(
-          title: 'WEB-DL',
-          subtitle: '1.00 GB · 8.0 Mbps',
-          spec: 'WEB-DL 720p Dolby Digital+',
-          settings: previewSettings,
-        ),
-        const SizedBox(height: 12),
-        _BadgePreviewCard(
-          title: 'BluRay Remux',
-          subtitle: '76.00 GB · 88.0 Mbps',
-          spec: 'BluRay Remux 4K HDR10 Dolby TrueHD Atmos 7.1',
-          settings: previewSettings,
-        ),
-      ];
+          ),
+          _Row(
+            icon: CupertinoIcons.square_grid_2x2,
+            color: LcbColors.sysGreen,
+            title: '在资源卡片中显示',
+            toggle: true,
+            toggleValue: store.settings.badgeInCards,
+            onToggle: (v) =>
+                store.updateSettings(store.settings.copyWith(badgeInCards: v)),
+          ),
+        ],
+      ),
+      const SizedBox(height: 23),
+      const _GroupLabel('徽章包'),
+      // 逐枚开关仍留在「内置徽章」这个原有入口：点标题直接进子页设置，
+      // 不在徽章包卡片外面另摆一个「逐枚开关」条目。
+      _Row(
+        key: const Key('lcb_badge_rules_entry'),
+        icon: CupertinoIcons.rectangle_stack,
+        color: LcbColors.sysPurple,
+        title: '内置徽章',
+        subtitle: '分辨率、HDR、音频规格',
+        value:
+            '${BadgeRule.all.where((b) => store.settings.badgeSpecs[b.slug] != false).length}/${BadgeRule.all.length}',
+        onTap: () => _open('内置徽章'),
+      ),
+      const _Note('点右上角 + 用链接导入徽章包；长按导入的徽章包可以更新或删除。'),
+      const SizedBox(height: 23),
+      const _GroupLabel('效果预览'),
+      _BadgePreviewCard(
+        title: 'WEB-DL',
+        subtitle: '28.00 GB · 25.0 Mbps',
+        spec: 'WEB-DL 4K Dolby Vision Dolby Digital+ Atmos 5.1',
+        settings: previewSettings,
+      ),
+      const SizedBox(height: 12),
+      _BadgePreviewCard(
+        title: 'WEB-DL',
+        subtitle: '1.00 GB · 8.0 Mbps',
+        spec: 'WEB-DL 720p Dolby Digital+',
+        settings: previewSettings,
+      ),
+      const SizedBox(height: 12),
+      _BadgePreviewCard(
+        title: 'BluRay Remux',
+        subtitle: '76.00 GB · 88.0 Mbps',
+        spec: 'BluRay Remux 4K HDR10 Dolby TrueHD Atmos 7.1',
+        settings: previewSettings,
+      ),
+    ];
   }
 
   /// 内置徽章 — 列出 BadgeRule.all 里真实存在的每一枚徽章，按分组逐枚开关。
@@ -4084,18 +3978,17 @@ padding: const EdgeInsets.only(top: 168),
                 // 内置包里有图的规格画真实 PNG，和效果预览同一套；
                 // 没图的（8K/2160p/HEVC/来源类）保留原版短标文字。
                 valueWidget: () {
-                  final url = badgeImageUrl(
-                    badge,
-                    presentSlugs: {badge.slug},
-                  );
+                  final url = badgeImageUrl(badge, presentSlugs: {badge.slug});
                   return url == null
                       ? LText(
                           badge.short,
                           style: TextStyle(
                             fontSize:
-                                shellUsesBottomNav(MediaQuery.sizeOf(context).width)
-                                    ? 12.5
-                                    : 14.5,
+                                shellUsesBottomNav(
+                                  MediaQuery.sizeOf(context).width,
+                                )
+                                ? 12.5
+                                : 14.5,
                             color: LcbColors.settingsQuiet,
                           ),
                         )
@@ -4146,53 +4039,49 @@ class _BadgePreviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        height: 92,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-        decoration: BoxDecoration(
-          color: LcbColors.dialogGroup,
-          borderRadius: BorderRadius.circular(LcbRadius.panel),
+    height: 92,
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+    decoration: BoxDecoration(
+      color: LcbColors.dialogGroup,
+      borderRadius: BorderRadius.circular(LcbRadius.panel),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: LcbType.section,
+            fontWeight: FontWeight.w600,
+            color: LcbColors.dialogTitle,
+          ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: LcbType.section,
-                fontWeight: FontWeight.w600,
-                color: LcbColors.dialogTitle,
-              ),
-            ),
-            // ignore: prefer_const_constructors
-            SizedBox(height: 3),
-            Text(
-              subtitle,
-              style: TextStyle(
-                fontSize: LcbType.caption,
-                color: LcbColors.subtleLabel,
-              ),
-            ),
-            const SizedBox(height: 7),
-            SizedBox(
-              height: 18,
-              child: MediaBadgeRow(
-                item: MediaItem(id: 'badge-preview', title: spec),
-                settings: settings,
-                location: MediaBadgeLocation.card,
-              ),
-            ),
-          ],
+        // ignore: prefer_const_constructors
+        SizedBox(height: 3),
+        Text(
+          subtitle,
+          style: TextStyle(
+            fontSize: LcbType.caption,
+            color: LcbColors.subtleLabel,
+          ),
         ),
-      );
+        const SizedBox(height: 7),
+        SizedBox(
+          height: 18,
+          child: MediaBadgeRow(
+            item: MediaItem(id: 'badge-preview', title: spec),
+            settings: settings,
+            location: MediaBadgeLocation.card,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// 一节说明文字。设置页里凡是要讲清「为什么这里没有开关」的地方都用它。
 class _Note extends StatelessWidget {
-  const _Note(
-    this.text, {
-    this.centered = false,
-    this.topGap = 8,
-  });
+  const _Note(this.text, {this.centered = false, this.topGap = 8});
 
   final String text;
 
@@ -4247,10 +4136,10 @@ class _BgSlider extends StatefulWidget {
 
 class _BgSliderState extends State<_BgSlider> {
   double _valueOf(BackgroundConfig c) => switch ((widget.slot, widget.kind)) {
-        ('main', 'overlay') => c.mainOverlay,
-        ('sidebar', 'overlay') => c.sidebarOverlay,
-        _ => c.blur,
-      };
+    ('main', 'overlay') => c.mainOverlay,
+    ('sidebar', 'overlay') => c.sidebarOverlay,
+    _ => c.blur,
+  };
 
   late double _value = _valueOf(widget.store.backgroundConfig);
 
@@ -4288,9 +4177,7 @@ class _BgSliderState extends State<_BgSlider> {
             onChanged: _changed,
           ),
           Text(
-            isBlur
-                ? '模糊 ${_value.round()}'
-                : '遮挡 ${(_value * 100).round()}%',
+            isBlur ? '模糊 ${_value.round()}' : '遮挡 ${(_value * 100).round()}%',
             style: TextStyle(
               fontSize: LcbType.bodyLarge,
               fontWeight: FontWeight.w600,
@@ -4339,7 +4226,10 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
           Center(
             child: Text(
               '永和九年，岁在癸丑。The quick brown fox 0123456789',
-              style: TextStyle(fontSize: LcbType.subtitle * _scale, color: LcbColors.text),
+              style: TextStyle(
+                fontSize: LcbType.subtitle * _scale,
+                color: LcbColors.text,
+              ),
             ),
           ),
           const SizedBox(height: 10),
@@ -4347,7 +4237,10 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
             children: [
               Text(
                 'A',
-                style: TextStyle(fontSize: LcbType.labelSmall, color: LcbColors.settingsQuiet),
+                style: TextStyle(
+                  fontSize: LcbType.labelSmall,
+                  color: LcbColors.settingsQuiet,
+                ),
               ),
               Expanded(
                 child: Slider(
@@ -4360,7 +4253,10 @@ class _FontScaleSliderState extends State<_FontScaleSlider> {
               ),
               Text(
                 'A',
-                style: TextStyle(fontSize: LcbType.heading, color: LcbColors.settingsQuiet),
+                style: TextStyle(
+                  fontSize: LcbType.heading,
+                  color: LcbColors.settingsQuiet,
+                ),
               ),
             ],
           ),
@@ -4391,17 +4287,9 @@ _PlayerButtonVisual _playerButtonVisual(String id) {
         color: LcbColors.sysPurple,
       );
     case 'decoder':
-      return (
-        label: '硬解 / 软解',
-        icon: Icons.bolt,
-        color: LcbColors.sysIndigo,
-      );
+      return (label: '硬解 / 软解', icon: Icons.bolt, color: LcbColors.sysIndigo);
     case 'intro':
-      return (
-        label: '片头',
-        icon: Icons.first_page,
-        color: LcbColors.sysBlue,
-      );
+      return (label: '片头', icon: Icons.first_page, color: LcbColors.sysBlue);
     case 'skip':
       return (
         label: '跳过片头片尾',
@@ -4409,17 +4297,9 @@ _PlayerButtonVisual _playerButtonVisual(String id) {
         color: LcbColors.sysIndigo,
       );
     case 'outro':
-      return (
-        label: '片尾',
-        icon: Icons.last_page,
-        color: LcbColors.sysBlue,
-      );
+      return (label: '片尾', icon: Icons.last_page, color: LcbColors.sysBlue);
     case 'comments':
-      return (
-        label: '评论',
-        icon: Icons.chat_bubble,
-        color: LcbColors.sysPurple,
-      );
+      return (label: '评论', icon: Icons.chat_bubble, color: LcbColors.sysPurple);
     case 'diagnose':
       return (
         label: 'AI 诊断',
@@ -4427,11 +4307,7 @@ _PlayerButtonVisual _playerButtonVisual(String id) {
         color: LcbColors.sysTeal,
       );
     case 'rate':
-      return (
-        label: '倍速',
-        icon: Icons.speed,
-        color: LcbColors.sysIndigo,
-      );
+      return (label: '倍速', icon: Icons.speed, color: LcbColors.sysIndigo);
     case 'subtitle':
       return (
         label: '字幕',
@@ -4439,35 +4315,15 @@ _PlayerButtonVisual _playerButtonVisual(String id) {
         color: LcbColors.sysIndigo,
       );
     case 'aspect':
-      return (
-        label: '比例',
-        icon: Icons.aspect_ratio,
-        color: LcbColors.sysTeal,
-      );
+      return (label: '比例', icon: Icons.aspect_ratio, color: LcbColors.sysTeal);
     case 'picture':
-      return (
-        label: '画面',
-        icon: Icons.tune,
-        color: LcbColors.sysIndigo,
-      );
+      return (label: '画面', icon: Icons.tune, color: LcbColors.sysIndigo);
     case 'info':
-      return (
-        label: '信息',
-        icon: Icons.info_outline,
-        color: LcbColors.sysBlue,
-      );
+      return (label: '信息', icon: Icons.info_outline, color: LcbColors.sysBlue);
     case 'cast':
-      return (
-        label: '投屏',
-        icon: Icons.cast,
-        color: LcbColors.sysIndigo,
-      );
+      return (label: '投屏', icon: Icons.cast, color: LcbColors.sysIndigo);
     case 'episodes':
-      return (
-        label: '选集',
-        icon: Icons.list_alt,
-        color: LcbColors.sysPurple,
-      );
+      return (label: '选集', icon: Icons.list_alt, color: LcbColors.sysPurple);
     case 'mini':
       return (
         label: '画中画',
@@ -4475,23 +4331,11 @@ _PlayerButtonVisual _playerButtonVisual(String id) {
         color: LcbColors.sysTeal,
       );
     case 'shot':
-      return (
-        label: '截图',
-        icon: Icons.photo_camera,
-        color: LcbColors.sysTeal,
-      );
+      return (label: '截图', icon: Icons.photo_camera, color: LcbColors.sysTeal);
     case 'volume':
-      return (
-        label: '音量',
-        icon: Icons.volume_up,
-        color: LcbColors.sysIndigo,
-      );
+      return (label: '音量', icon: Icons.volume_up, color: LcbColors.sysIndigo);
     case 'fullscreen':
-      return (
-        label: '全屏',
-        icon: Icons.fullscreen,
-        color: LcbColors.sysBlue,
-      );
+      return (label: '全屏', icon: Icons.fullscreen, color: LcbColors.sysBlue);
     default:
       return (label: id, icon: Icons.circle, color: LcbColors.sysGray);
   }
@@ -4584,7 +4428,8 @@ class _PlayerButtonLayoutEditorState extends State<_PlayerButtonLayoutEditor> {
     if (id == null) return;
     final next = _hoverAt(_dragPosition, id);
     if (next == null && _hoverGroup == null) return;
-    final same = next != null &&
+    final same =
+        next != null &&
         _hoverGroup == next.group &&
         _hoverTargetId == next.targetId &&
         _hoverAfter == next.after;
@@ -4626,7 +4471,11 @@ class _PlayerButtonLayoutEditorState extends State<_PlayerButtonLayoutEditor> {
         final rect = box.localToGlobal(Offset.zero) & box.size;
         if (!rect.contains(position)) continue;
         if (!_canDrop(draggingId, group)) return null;
-        return (group: group, targetId: id, after: position.dy >= rect.center.dy);
+        return (
+          group: group,
+          targetId: id,
+          after: position.dy >= rect.center.dy,
+        );
       }
     }
 
@@ -4701,7 +4550,8 @@ class _PlayerButtonLayoutEditorState extends State<_PlayerButtonLayoutEditor> {
 
   Widget _buildGroup(String group, List<String> ids, bool compact) {
     final dragging = _draggingId;
-    final highlighted = dragging != null && _hoverGroup == group && _hoverTargetId == null;
+    final highlighted =
+        dragging != null && _hoverGroup == group && _hoverTargetId == null;
     final key = _groupKeys.putIfAbsent(group, () => GlobalKey());
     final children = <Widget>[];
     if (ids.isEmpty) {
@@ -4893,9 +4743,7 @@ class _PlayerButtonDragFeedback extends StatelessWidget {
         decoration: BoxDecoration(
           color: LcbColors.card,
           borderRadius: BorderRadius.circular(LcbRadius.panel),
-          border: Border.all(
-            color: LcbColors.primary.withValues(alpha: 0.35),
-          ),
+          border: Border.all(color: LcbColors.primary.withValues(alpha: 0.35)),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.18),
@@ -4955,16 +4803,17 @@ class _GroupLabel extends StatelessWidget {
 /// 不规则内容（如 1.1.9 的字号滑块）复用设置卡片外观，但不走 [_Group] 的
 /// 分隔线/索引逻辑。
 class _Card extends StatelessWidget {
-  const _Card({required this.child});
+  const _Card({required this.child, this.radius = LcbRadius.panel});
 
   final Widget child;
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: LcbColors.card,
-        borderRadius: BorderRadius.circular(LcbRadius.panel),
+        borderRadius: BorderRadius.circular(radius),
       ),
       child: child,
     );
@@ -5148,8 +4997,7 @@ class _RowState extends State<_Row> with SingleTickerProviderStateMixin {
     final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
     final interactive = widget.enabled && !widget.readOnly;
     return MouseRegion(
-      cursor:
-          interactive ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      cursor: interactive ? SystemMouseCursors.click : SystemMouseCursors.basic,
       onEnter: interactive ? (_) => setState(() => _hover = true) : null,
       onExit: interactive ? (_) => setState(() => _hover = false) : null,
       child: ClickGestureDetector(
@@ -5164,14 +5012,12 @@ class _RowState extends State<_Row> with SingleTickerProviderStateMixin {
             // original spec so this never nudges the rest of Settings.
             height: widget.subtitleMaxLines == 1
                 ? (widget.subtitle != null
-                    ? LcbMetrics.settingsRowHeight
-                    : LcbMetrics.settingsRowCompactHeight)
+                      ? LcbMetrics.settingsRowHeight
+                      : LcbMetrics.settingsRowCompactHeight)
                 : null,
             constraints: widget.subtitleMaxLines == 1
                 ? null
-                : const BoxConstraints(
-                    minHeight: LcbMetrics.settingsRowHeight,
-                  ),
+                : const BoxConstraints(minHeight: LcbMetrics.settingsRowHeight),
             padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 16),
             decoration: BoxDecoration(
               color: _rowFill(),
@@ -5269,11 +5115,12 @@ class _RowState extends State<_Row> with SingleTickerProviderStateMixin {
                   child: _Switch(value: _isOn, enabled: widget.enabled),
                 ),
               // 可交互的尾部控件（真拖拽手柄），与 chevron 互斥。
-              if (widget.trailingWidget != null) widget.trailingWidget!
+              if (widget.trailingWidget != null)
+                widget.trailingWidget!
               // 什么都不做的行就不画箭头：箭头是在说「点我还有下一页」。
               else if (widget.toggle == null && widget.onTap != null)
                 Padding(
-padding: const EdgeInsets.only(left: 4),
+                  padding: const EdgeInsets.only(left: 4),
                   child: Icon(
                     CupertinoIcons.chevron_forward,
                     size: 17,
@@ -5430,65 +5277,64 @@ class _DanmakuSourceEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        // ignore: prefer_const_constructors
-        padding: EdgeInsets.only(top: 84),
-        child: Column(
-          children: [
-            Icon(
-              Icons.chat_bubble_outline,
-              size: 42,
-              color: LcbColors.subtleLabel,
-            ),
-            const SizedBox(height: 18),
-            LText(
-              '还没有弹幕源',
-              style: TextStyle(
-                fontSize: LcbType.section,
-                fontWeight: FontWeight.w600,
-                color: LcbColors.text,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              // 说明按内容区自适应，不写死窄宽度导致宽窗口反复换行。
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 900),
-                child: LText(
-                  '可以填自己部署的 LogVar 弹幕 API 地址、弹弹play 开放平台的应用凭证，或者下载一个弹幕插件直接在本机运行。播放时会按片名和集数自动匹配弹幕。',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: LcbType.body,
-                    height: 1.5,
-                    color: LcbColors.settingsQuiet,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              key: const Key('danmaku_source_empty_add'),
-              height: 42,
-              child: ElevatedButton(
-                onPressed: onAdd,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: LcbColors.primary,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(horizontal: 32),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(LcbRadius.card),
-                  ),
-                ),
-                child: const LText(
-                  '添加弹幕源',
-                  style: TextStyle(fontSize: LcbType.title, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ),
-          ],
+    // ignore: prefer_const_constructors
+    padding: EdgeInsets.only(top: 84),
+    child: Column(
+      children: [
+        Icon(Icons.chat_bubble_outline, size: 42, color: LcbColors.subtleLabel),
+        const SizedBox(height: 18),
+        LText(
+          '还没有弹幕源',
+          style: TextStyle(
+            fontSize: LcbType.section,
+            fontWeight: FontWeight.w600,
+            color: LcbColors.text,
+          ),
         ),
-      );
+        const SizedBox(height: 10),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          // 说明按内容区自适应，不写死窄宽度导致宽窗口反复换行。
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 900),
+            child: LText(
+              '可以填自己部署的 LogVar 弹幕 API 地址、弹弹play 开放平台的应用凭证，或者下载一个弹幕插件直接在本机运行。播放时会按片名和集数自动匹配弹幕。',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: LcbType.body,
+                height: 1.5,
+                color: LcbColors.settingsQuiet,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        SizedBox(
+          key: const Key('danmaku_source_empty_add'),
+          height: 42,
+          child: ElevatedButton(
+            onPressed: onAdd,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: LcbColors.primary,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(LcbRadius.card),
+              ),
+            ),
+            child: const LText(
+              '添加弹幕源',
+              style: TextStyle(
+                fontSize: LcbType.title,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// 1.1.9「备份与恢复」子页：逐类展开、逐项勾选导出、从文件恢复，下面接
@@ -5535,12 +5381,9 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
 
   List<BackupItem> _items(String key) => LcbBackup.items(widget.store, key);
 
-  int _includedBytes(String key) => _items(
-    key,
-  ).where((item) => !_excluded.contains(item.key)).fold<int>(
-    0,
-    (sum, item) => sum + item.bytes,
-  );
+  int _includedBytes(String key) => _items(key)
+      .where((item) => !_excluded.contains(item.key))
+      .fold<int>(0, (sum, item) => sum + item.bytes);
 
   String _fmtBytes(int bytes) {
     if (bytes <= 0) return '0 B';
@@ -5634,10 +5477,13 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
     }
   }
 
-  void _toast(String message, {Duration duration = const Duration(seconds: 2)}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: duration),
-    );
+  void _toast(
+    String message, {
+    Duration duration = const Duration(seconds: 2),
+  }) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message), duration: duration));
   }
 
   Future<void> _openWebdavConfig() async {
@@ -5799,11 +5645,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
     await widget.store.historySync.setConfig(updated);
     if (!mounted) return;
     setState(() => _webdav = updated);
-    _toast(
-      value
-          ? '已开启网盘凭据加密备份，上传时主备份将不含明文凭据'
-          : '已关闭网盘凭据加密备份',
-    );
+    _toast(value ? '已开启网盘凭据加密备份，上传时主备份将不含明文凭据' : '已关闭网盘凭据加密备份');
   }
 
   Future<void> _restoreCredentials() async {
@@ -5811,7 +5653,8 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
     final confirmed = await showLcbConfirmDialog(
       context: context,
       title: '从 WebDAV 恢复网盘凭据？',
-      message: '将用当前服务器配置的凭据备份密码解密，'
+      message:
+          '将用当前服务器配置的凭据备份密码解密，'
           '并把 lcb-credentials.json 里的账号、密码与 Token 写回对应资源。',
       confirmLabel: '恢复',
     );
@@ -6117,7 +5960,12 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
     final items = _items(key);
     final allIncluded = items.every((item) => !_excluded.contains(item.key));
     return [
-      Divider(height: 1, indent: 16, endIndent: 16, color: LcbColors.cardDivider),
+      Divider(
+        height: 1,
+        indent: 16,
+        endIndent: 16,
+        color: LcbColors.cardDivider,
+      ),
       ClickGestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => setState(() {
@@ -6138,7 +5986,10 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
                 Expanded(
                   child: LText(
                     allIncluded ? '去掉全部' : '全部保留',
-                    style: TextStyle(fontSize: LcbType.title, color: LcbColors.text),
+                    style: TextStyle(
+                      fontSize: LcbType.title,
+                      color: LcbColors.text,
+                    ),
                   ),
                 ),
                 Icon(
@@ -6152,7 +6003,12 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
         ),
       ),
       for (final item in items) ...[
-        Divider(height: 1, indent: 16, endIndent: 16, color: LcbColors.cardDivider),
+        Divider(
+          height: 1,
+          indent: 16,
+          endIndent: 16,
+          color: LcbColors.cardDivider,
+        ),
         _BackupItemRow(
           item: item,
           included: !_excluded.contains(item.key),
@@ -6186,63 +6042,63 @@ class _BackupCategoryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-        height: 56,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: ClickGestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: expandable ? onExpand : null,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      LText(
-                        title,
-                        style: TextStyle(
-                          fontSize: LcbType.subtitle,
-                          fontWeight: FontWeight.w600,
-                          color: LcbColors.text,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      LText(
-                        subtitle,
-                        style: TextStyle(
-                          fontSize: LcbType.label,
-                          color: LcbColors.settingsQuiet,
-                        ),
-                      ),
-                    ],
+    height: 56,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: ClickGestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: expandable ? onExpand : null,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  LText(
+                    title,
+                    style: TextStyle(
+                      fontSize: LcbType.subtitle,
+                      fontWeight: FontWeight.w600,
+                      color: LcbColors.text,
+                    ),
                   ),
-                ),
-              ),
-              if (expandable)
-                ClickGestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onExpand,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Icon(
-                      expanded
-                          ? CupertinoIcons.chevron_up
-                          : CupertinoIcons.chevron_down,
-                      size: 15,
+                  const SizedBox(height: 3),
+                  LText(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: LcbType.label,
                       color: LcbColors.settingsQuiet,
                     ),
                   ),
-                ),
-              ClickGestureDetector(
-                onTap: () => onChanged(!enabled),
-                behavior: HitTestBehavior.opaque,
-                child: _Switch(value: enabled),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      );
+          if (expandable)
+            ClickGestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onExpand,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Icon(
+                  expanded
+                      ? CupertinoIcons.chevron_up
+                      : CupertinoIcons.chevron_down,
+                  size: 15,
+                  color: LcbColors.settingsQuiet,
+                ),
+              ),
+            ),
+          ClickGestureDetector(
+            onTap: () => onChanged(!enabled),
+            behavior: HitTestBehavior.opaque,
+            child: _Switch(value: enabled),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// One item under an expanded backup category. The leading circle is a real
@@ -6260,59 +6116,59 @@ class _BackupItemRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ClickGestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(
-          height: 52,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: Icon(
-                    included
-                        ? CupertinoIcons.check_mark_circled_solid
-                        : CupertinoIcons.circle,
-                    size: 20,
-                    color: included
-                        ? LcbColors.primaryDim
-                        : LcbColors.settingsQuiet,
-                  ),
-                ),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      LText(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: LcbType.title,
-                          fontWeight: FontWeight.w500,
-                          color: LcbColors.text,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      LText(
-                        item.detail.isEmpty
-                            ? item.sizeLabel
-                            : '${item.sizeLabel} · ${item.detail}',
-                        style: TextStyle(
-                          fontSize: LcbType.label,
-                          color: LcbColors.settingsQuiet,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+    behavior: HitTestBehavior.opaque,
+    onTap: onTap,
+    child: SizedBox(
+      height: 52,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Icon(
+                included
+                    ? CupertinoIcons.check_mark_circled_solid
+                    : CupertinoIcons.circle,
+                size: 20,
+                color: included
+                    ? LcbColors.primaryDim
+                    : LcbColors.settingsQuiet,
+              ),
             ),
-          ),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  LText(
+                    item.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: LcbType.title,
+                      fontWeight: FontWeight.w500,
+                      color: LcbColors.text,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  LText(
+                    item.detail.isEmpty
+                        ? item.sizeLabel
+                        : '${item.sizeLabel} · ${item.detail}',
+                    style: TextStyle(
+                      fontSize: LcbType.label,
+                      color: LcbColors.settingsQuiet,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 }
 
 /// 源图标包 — the originally dead row now opens a real ZIP importer.
@@ -6401,7 +6257,8 @@ class _IconPacksSectionState extends State<_IconPacksSection> {
     final confirmed = await showLcbConfirmDialog(
       context: context,
       title: '删除图标包',
-      message: '将删除这个图标包的 ${pack.count} 个图标。\n'
+      message:
+          '将删除这个图标包的 ${pack.count} 个图标。\n'
           '已经设置到资源上的图标已单独保存，不受影响。',
       confirmLabel: '删除',
     );
@@ -6468,10 +6325,13 @@ class _IconPacksSectionState extends State<_IconPacksSection> {
         ],
         if (_packs.isEmpty && _builtinIconCount == 0)
           Padding(
-padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 18),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 18),
             child: LText(
               '还没有图标包',
-              style: TextStyle(fontSize: LcbType.title, color: LcbColors.settingsQuiet),
+              style: TextStyle(
+                fontSize: LcbType.title,
+                color: LcbColors.settingsQuiet,
+              ),
             ),
           ),
         for (final pack in _packs) ...[
@@ -6490,16 +6350,17 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 18),
           ),
           const SizedBox(height: 12),
         ],
-        const _Note(
-          'ZIP 图标保存在本机，链接图标按需联网加载，编辑资源时选“图标包”即可使用。',
-        ),
+        const _Note('ZIP 图标保存在本机，链接图标按需联网加载，编辑资源时选“图标包”即可使用。'),
         if (_message != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 2, 10, 0),
             child: LText(
               _message!,
               key: const ValueKey('icon-pack-message'),
-              style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.sysBlue),
+              style: TextStyle(
+                fontSize: LcbType.bodyLarge,
+                color: LcbColors.sysBlue,
+              ),
             ),
           ),
       ],
@@ -6526,50 +6387,56 @@ class _IconPackUrlDialogState extends State<_IconPackUrlDialog> {
 
   @override
   Widget build(BuildContext context) => LcbDialogShell(
-        title: '从链接导入图标包',
-        bottomPadding: 20,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 16),
-            Container(
-              height: 48,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: LcbColors.dialogField,
-                borderRadius: BorderRadius.circular(LcbRadius.card),
+    title: '从链接导入图标包',
+    bottomPadding: 20,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 16),
+        Container(
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: LcbColors.dialogField,
+            borderRadius: BorderRadius.circular(LcbRadius.card),
+          ),
+          child: TextField(
+            controller: _controller,
+            autofocus: true,
+            maxLines: 1,
+            decoration: InputDecoration(
+              hintText: 'https://.../icons.json',
+              hintStyle: TextStyle(
+                fontSize: LcbType.title,
+                color: LcbColors.fieldHint,
               ),
-              child: TextField(
-                controller: _controller,
-                autofocus: true,
-                maxLines: 1,
-                decoration: InputDecoration(
-                  hintText: 'https://.../icons.json',
-                  hintStyle: TextStyle(fontSize: LcbType.title, color: LcbColors.fieldHint),
-                  prefixIcon: Icon(
-                    Icons.link,
-                    size: 17,
-                    color: LcbColors.fieldHint,
-                  ),
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.zero,
-                ),
-                style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
+              prefixIcon: Icon(
+                Icons.link,
+                size: 17,
+                color: LcbColors.fieldHint,
               ),
+              border: InputBorder.none,
+              isDense: true,
+              contentPadding: EdgeInsets.zero,
             ),
-            const SizedBox(height: 16),
-            LcbDialogButton(
-              label: '读取图标包',
-              onPressed: () {
-                final value = _controller.text.trim();
-                if (value.isNotEmpty) Navigator.of(context).pop(value);
-              },
+            style: TextStyle(
+              fontSize: LcbType.title,
+              color: LcbColors.dialogTitle,
             ),
-          ],
+          ),
         ),
-      );
+        const SizedBox(height: 16),
+        LcbDialogButton(
+          label: '读取图标包',
+          onPressed: () {
+            final value = _controller.text.trim();
+            if (value.isNotEmpty) Navigator.of(context).pop(value);
+          },
+        ),
+      ],
+    ),
+  );
 }
 
 /// 1.1.9「WebDAV 服务器配置」弹框：地址 / 用户名 / 密码 / 目录，
@@ -6596,9 +6463,8 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
   late final TextEditingController _folder = TextEditingController(
     text: widget.current.folder,
   );
-  late final TextEditingController _credentialPassphrase = TextEditingController(
-    text: widget.current.credentialPassphrase,
-  );
+  late final TextEditingController _credentialPassphrase =
+      TextEditingController(text: widget.current.credentialPassphrase);
   bool _testing = false;
   String? _status;
 
@@ -6671,11 +6537,20 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 16),
-        _field(_url, 'https://dav.example.com/dav/', key: const Key('webdav_url')),
+        _field(
+          _url,
+          'https://dav.example.com/dav/',
+          key: const Key('webdav_url'),
+        ),
         const SizedBox(height: 10),
         _field(_username, '用户名', key: const Key('webdav_username')),
         const SizedBox(height: 10),
-        _field(_password, '密码 / 应用密码', obscure: true, key: const Key('webdav_password')),
+        _field(
+          _password,
+          '密码 / 应用密码',
+          obscure: true,
+          key: const Key('webdav_password'),
+        ),
         const SizedBox(height: 10),
         _field(_folder, '备份目录，默认 LaiCuiBa', key: const Key('webdav_folder')),
         const SizedBox(height: 10),
@@ -6691,9 +6566,7 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
             _status!,
             style: TextStyle(
               fontSize: LcbType.body,
-              color: _status == '连接成功'
-                  ? LcbColors.sysGreen
-                  : LcbColors.sysRed,
+              color: _status == '连接成功' ? LcbColors.sysGreen : LcbColors.sysRed,
             ),
           ),
         ],
@@ -6906,11 +6779,18 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
                 suffixIcon: _controller.text.isEmpty
                     ? null
                     : IconButton(
-                        icon: Icon(Icons.cancel, size: 17, color: LcbColors.quietLabel),
+                        icon: Icon(
+                          Icons.cancel,
+                          size: 17,
+                          color: LcbColors.quietLabel,
+                        ),
                         onPressed: () => setState(() => _controller.clear()),
                       ),
               ),
-              style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
+              style: TextStyle(
+                fontSize: LcbType.title,
+                color: LcbColors.dialogTitle,
+              ),
             ),
           ),
           const SizedBox(height: 22),
@@ -6925,7 +6805,6 @@ class _IconPackNameDialogState extends State<_IconPackNameDialog> {
   }
 }
 
-
 /// 1.1.9「首页平台字数限制」弹框：标题右上 ×、一个带清除按钮的输入框、
 /// 底部整条「完成」。原版没有「取消/保存」双按钮，也没有字段标签。
 class _PlatformLimitDialog extends StatefulWidget {
@@ -6938,8 +6817,9 @@ class _PlatformLimitDialog extends StatefulWidget {
 }
 
 class _PlatformLimitDialogState extends State<_PlatformLimitDialog> {
-  late final TextEditingController _controller =
-      TextEditingController(text: widget.current);
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.current,
+  );
 
   @override
   void dispose() {
@@ -7048,13 +6928,19 @@ class _WidgetAddressDialogState extends State<_WidgetAddressDialog> {
               maxLines: 1,
               decoration: InputDecoration(
                 hintText: 'https://example.com/widgets/demo.js',
-                hintStyle: TextStyle(fontSize: LcbType.title, color: LcbColors.fieldHint),
+                hintStyle: TextStyle(
+                  fontSize: LcbType.title,
+                  color: LcbColors.fieldHint,
+                ),
                 icon: Icon(Icons.link, size: 17, color: LcbColors.quietLabel),
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
               ),
-              style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
+              style: TextStyle(
+                fontSize: LcbType.title,
+                color: LcbColors.dialogTitle,
+              ),
             ),
           ),
           const SizedBox(height: 22),
@@ -7110,33 +6996,32 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
     String? hint,
     required TextEditingController controller,
     bool obscure = false,
-  }) =>
-      Container(
-        height: 49,
-        alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(
-          color: LcbColors.dialogField,
-          borderRadius: BorderRadius.circular(LcbRadius.field),
+  }) => Container(
+    height: 49,
+    alignment: Alignment.centerLeft,
+    padding: const EdgeInsets.symmetric(horizontal: 14),
+    decoration: BoxDecoration(
+      color: LcbColors.dialogField,
+      borderRadius: BorderRadius.circular(LcbRadius.field),
+    ),
+    child: TextField(
+      controller: controller,
+      obscureText: obscure,
+      maxLines: 1,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        labelStyle: TextStyle(
+          fontSize: LcbType.title,
+          color: LcbColors.dialogQuiet,
         ),
-        child: TextField(
-          controller: controller,
-          obscureText: obscure,
-          maxLines: 1,
-          decoration: InputDecoration(
-            labelText: label,
-            hintText: hint,
-            labelStyle: TextStyle(
-              fontSize: LcbType.title,
-              color: LcbColors.dialogQuiet,
-            ),
-            border: InputBorder.none,
-            isDense: true,
-            contentPadding: EdgeInsets.zero,
-          ),
-          style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
-        ),
-      );
+        border: InputBorder.none,
+        isDense: true,
+        contentPadding: EdgeInsets.zero,
+      ),
+      style: TextStyle(fontSize: LcbType.title, color: LcbColors.dialogTitle),
+    ),
+  );
 
   void _save() {
     widget.store.updateSettings(
@@ -7170,18 +7055,17 @@ class _AiTranslationDialogState extends State<_AiTranslationDialog> {
           const SizedBox(height: 10),
           _field(label: '模型', controller: _model),
           const SizedBox(height: 10),
-          _field(
-            label: 'API Key（本机保存，翻译需填写）',
-            controller: _key,
-            obscure: true,
-          ),
+          _field(label: 'API Key（本机保存，翻译需填写）', controller: _key, obscure: true),
           const SizedBox(height: 10),
           _field(label: '翻译成', controller: _lang),
           const SizedBox(height: 14),
           Text(
             'Key 只保存在本机，不进备份。内核自己画字幕时拿不到文字，AI 翻译要换成 MPV 或 Exo；本客户端用的就是 MPV。'
             '图形字幕（PGS、VobSub）是图片，没有文字可翻。内封字幕要等句子出现才翻，会晚一两秒；字幕文字会发给你配置的大模型服务。',
-            style: TextStyle(fontSize: LcbType.label, color: LcbColors.textSecondary),
+            style: TextStyle(
+              fontSize: LcbType.label,
+              color: LcbColors.textSecondary,
+            ),
           ),
           const SizedBox(height: 22),
           LcbDialogButton(
@@ -7203,10 +7087,7 @@ enum _NodeInstallPhase { idle, downloading, installing, uninstalling }
 /// Never claims readiness it has not verified -- [NodeChannel.state] is the
 /// single source of truth.
 class _NodeRuntimeSection extends StatefulWidget {
-  const _NodeRuntimeSection({
-    this.channel,
-    this.download,
-  });
+  const _NodeRuntimeSection({this.channel, this.download});
 
   /// Injectable for widget tests; production uses the real MethodChannel.
   final NodeChannel? channel;
@@ -7224,8 +7105,7 @@ class _NodeRuntimeSection extends StatefulWidget {
 Widget nodeRuntimeSection({
   NodeChannel? channel,
   Future<NodeState> Function()? download,
-}) =>
-    _NodeRuntimeSection(channel: channel, download: download);
+}) => _NodeRuntimeSection(channel: channel, download: download);
 
 class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
   late final NodeChannel _node;
@@ -7257,10 +7137,7 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
   Future<void> _installFromFile() async {
     final file = await openFile(
       acceptedTypeGroups: [
-        const XTypeGroup(
-          label: 'Node.js 运行环境',
-          extensions: ['so', 'zip'],
-        ),
+        const XTypeGroup(label: 'Node.js 运行环境', extensions: ['so', 'zip']),
       ],
     );
     if (file == null) return;
@@ -7379,9 +7256,9 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
   Future<void> _copyDownloadUrl() async {
     await Clipboard.setData(const ClipboardData(text: NodeRelease.upstream));
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已复制官方下载地址')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('已复制官方下载地址')));
     }
   }
 
@@ -7405,14 +7282,14 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
     final status = uninstalling
         ? '卸载中'
         : busy
-            ? '安装中'
-            : state == null
-            ? '读取中'
-            : ready
-                ? '已安装'
-                : canDownload
-                    ? '未安装'
-                    : '不支持';
+        ? '安装中'
+        : state == null
+        ? '读取中'
+        : ready
+        ? '已安装'
+        : canDownload
+        ? '未安装'
+        : '不支持';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -7453,8 +7330,9 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
                         child: LinearProgressIndicator(
                           value: _progress,
                           backgroundColor: LcbColors.cardDivider,
-                          valueColor:
-                              AlwaysStoppedAnimation<Color>(LcbColors.sysRed),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            LcbColors.sysRed,
+                          ),
                         ),
                       ),
                     ),
@@ -7497,7 +7375,13 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
                     title: '下载并安装',
                     onTap: canDownload ? _download : null,
                   ),
-                Divider(height: 1, thickness: 1, indent: 66, endIndent: 16, color: LcbColors.cardDivider),
+                Divider(
+                  height: 1,
+                  thickness: 1,
+                  indent: 66,
+                  endIndent: 16,
+                  color: LcbColors.cardDivider,
+                ),
                 _Row(
                   icon: CupertinoIcons.folder,
                   color: LcbColors.sysRed,
@@ -7506,7 +7390,13 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
                   subtitleMaxLines: 2,
                   onTap: busy || downloading ? null : _installFromFile,
                 ),
-                Divider(height: 1, thickness: 1, indent: 66, endIndent: 16, color: LcbColors.cardDivider),
+                Divider(
+                  height: 1,
+                  thickness: 1,
+                  indent: 66,
+                  endIndent: 16,
+                  color: LcbColors.cardDivider,
+                ),
                 _Row(
                   icon: CupertinoIcons.doc_on_doc,
                   color: LcbColors.sysRed,
@@ -7514,7 +7404,13 @@ class _NodeRuntimeSectionState extends State<_NodeRuntimeSection> {
                   onTap: _copyDownloadUrl,
                 ),
                 if (_message != null) ...[
-                  Divider(height: 1, thickness: 1, indent: 66, endIndent: 16, color: LcbColors.cardDivider),
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    indent: 66,
+                    endIndent: 16,
+                    color: LcbColors.cardDivider,
+                  ),
                   _Row(
                     icon: CupertinoIcons.exclamationmark_circle,
                     color: LcbColors.sysRed,
@@ -7548,8 +7444,7 @@ class _NodeUrlBox extends StatelessWidget {
     // Line the link glyph up with the coloured icon discs in the rows below,
     // and centre it against the wrapped URL like 1.1.9 does.
     final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
-    final discCentre =
-        (compact ? 12.0 : 16.0) + (compact ? 32.0 : 36.0) / 2;
+    final discCentre = (compact ? 12.0 : 16.0) + (compact ? 32.0 : 36.0) / 2;
     final left = discCentre - 14 - 9; // container padding + half the link icon
     return Padding(
       padding: EdgeInsets.fromLTRB(left, 14, compact ? 12 : 16, 4),
@@ -7582,8 +7477,9 @@ class _NodeUrlBox extends StatelessWidget {
   }
 }
 
-const _tvControlNote =
-    '两台设备要在同一个局域网，被控设备上的本应用要开着。\n'
+const _tvControlIntro = '连接后手机上显示对方当前的界面，点哪里就等于在电视上点哪里；遥控器点不到的地方用它。';
+const _tvControlBullets =
+    '· 两台设备要在同一个局域网，被控设备上的本应用要开着。\n'
     '· 镜像的是本应用自己的界面；播放中的视频画面不会传到手机上，只能看到操作栏。\n'
     '· 画面和操作在局域网里明文传输，请只在信任的网络里使用。';
 
@@ -7610,6 +7506,11 @@ class _TvControlSectionState extends State<_TvControlSection> {
     if (TvLanControlSession.instance.isConnected) {
       TvLanControlSession.instance.startPolling();
     }
+    // 有局域网才自动开启被控服务并显示二维码；没网只显示无网络图标与提示。
+    // 放到帧后，避免 stop() 通知设置页 ValueListenableBuilder 时正处在 build 阶段。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _startControlled();
+    });
   }
 
   @override
@@ -7620,13 +7521,29 @@ class _TvControlSectionState extends State<_TvControlSection> {
   }
 
   Future<void> _startControlled() async {
+    // 已有服务且没有局域网地址（例如无网注入的假服务）：停掉它，不再另起真实服务。
+    final existing = TvLanHost.instance.server;
+    if (existing != null && existing.addresses.isEmpty) {
+      await TvLanHost.instance.stop();
+      return;
+    }
+    final addresses = await lanIpv4Addresses();
+    if (!mounted) return;
+    if (addresses.isEmpty) {
+      // 没网时只留无网络图标与提示，不启动服务。
+      if (TvLanHost.instance.isRunning(TvLanMode.control)) {
+        await TvLanHost.instance.stop();
+      }
+      return;
+    }
+    if (TvLanHost.instance.isRunning(TvLanMode.control)) return;
     try {
       await TvLanHost.instance.start(TvLanMode.control);
     } on Object catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('无法启动被控服务：$e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('无法启动被控服务：$e')));
     }
   }
 
@@ -7637,16 +7554,33 @@ class _TvControlSectionState extends State<_TvControlSection> {
     if (ok) {
       session.startPolling();
     } else if (session.error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(session.error!)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(session.error!)));
     }
   }
 
   Future<void> _scanControlled() async {
+    if (lcbHasCameraScanner) {
+      final result = await showLcbQrScanner(context);
+      if (!mounted || result == null) return;
+      if (result.manual) {
+        await _promptControlledAddress();
+        return;
+      }
+      final text = result.text?.trim();
+      if (text != null && text.isNotEmpty) {
+        await _connect(text);
+      }
+      return;
+    }
+    await _promptControlledAddress();
+  }
+
+  Future<void> _promptControlledAddress() async {
     final raw = await showLcbInputDialog(
       context: context,
-      title: '扫码 / 输入被控地址',
+      title: '输入被控地址',
       hint: '粘贴被控设备「扫码控制 → 被控」二维码里的地址',
       current: '',
       presets: const [],
@@ -7666,22 +7600,44 @@ class _TvControlSectionState extends State<_TvControlSection> {
     final dx = ((end.dx - start.dx) / width).clamp(-1.0, 1.0);
     final dy = ((end.dy - start.dy) / height).clamp(-1.0, 1.0);
     if (dx * dx + dy * dy > 0.0016) {
-      unawaited(session.sendAction(
-        TvLanAction(type: TvLanActionType.swipe, x: x, y: y, dx: dx, dy: dy),
-      ));
+      unawaited(
+        session.sendAction(
+          TvLanAction(type: TvLanActionType.swipe, x: x, y: y, dx: dx, dy: dy),
+        ),
+      );
     } else {
-      unawaited(session.sendAction(
-        TvLanAction(type: TvLanActionType.tap, x: x, y: y),
-      ));
+      unawaited(
+        session.sendAction(TvLanAction(type: TvLanActionType.tap, x: x, y: y)),
+      );
     }
+  }
+
+  /// 忘记一台已记住的被控设备：二次确认后清掉本地记录并断开（如果正连着它）。
+  Future<void> _forgetDevice(TvLanDevice device) async {
+    final confirm = await showLcbConfirmDialog(
+      context: context,
+      title: '删除被控设备',
+      message:
+          '将不再记住「${device.name}」（${device.uri.host}:${device.uri.port}）。'
+          '下次控制需要重新扫码或输入地址。',
+      confirmLabel: '删除',
+    );
+    if (confirm != true || !mounted) return;
+    await TvLanControlSession.instance.forget(device);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已删除被控设备「${device.name}」')),
+    );
   }
 
   void _sendText() {
     final text = _textController.text.trim();
     if (text.isEmpty) return;
-    unawaited(TvLanControlSession.instance.sendAction(
-      TvLanAction(type: TvLanActionType.text, text: text),
-    ));
+    unawaited(
+      TvLanControlSession.instance.sendAction(
+        TvLanAction(type: TvLanActionType.text, text: text),
+      ),
+    );
     _textController.clear();
   }
 
@@ -7689,13 +7645,17 @@ class _TvControlSectionState extends State<_TvControlSection> {
     final selected = _tab == value;
     return ClickGestureDetector(
       key: Key('tv_control_tab:$value'),
-      onTap: () => setState(() => _tab = value),
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        setState(() => _tab = value);
+        if (value == 0) _startControlled();
+      },
       child: Container(
-        height: 36,
+        height: 46,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: selected ? LcbColors.primaryDim : null,
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(LcbRadius.card),
         ),
         child: Text(
           label,
@@ -7712,152 +7672,225 @@ class _TvControlSectionState extends State<_TvControlSection> {
   }
 
   Widget _bullet(String text) => Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Text(
-          '· $text',
+    padding: const EdgeInsets.only(top: 7),
+    child: Text(
+      '· $text',
+      style: TextStyle(
+        fontSize: LcbType.body,
+        height: 1.5,
+        color: LcbColors.settingsQuiet,
+      ),
+    ),
+  );
+
+  Widget _notes({String? intro}) => Padding(
+    padding: const EdgeInsets.fromLTRB(10, 22, 10, 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (intro != null) ...[
+          Text(
+            intro,
+            style: TextStyle(
+              fontSize: LcbType.body,
+              height: 1.5,
+              color: LcbColors.settingsQuiet,
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+        Text(
+          _tvControlBullets,
           style: TextStyle(
-            fontSize: LcbType.caption,
-            height: 1.5,
+            fontSize: LcbType.body,
+            height: 1.65,
             color: LcbColors.settingsQuiet,
           ),
         ),
-      );
+      ],
+    ),
+  );
 
   Widget _controlledCard(TvLanHost host) {
+    final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
     final running = host.isRunning(TvLanMode.control);
     final uri = running ? host.uri : null;
+    // 有局域网直接显示二维码；连不上局域网时才回退到投屏图标与提示。
     final hasLan = running && (host.server?.addresses.isNotEmpty ?? false);
-    return _Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  CupertinoIcons.qrcode,
-                  size: 30,
-                  color: LcbColors.settingsQuiet,
-                ),
-                const SizedBox(width: 20),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '用手机扫码控制本机',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: LcbColors.dialogTitle,
-                        ),
-                      ),
-                      _bullet('手机上打开本应用：设置 › TV友好功能 › 扫码控制 › 控制，扫这个二维码。'),
-                      _bullet('手机上会显示本机当前的界面，可以直接点、滑，也有方向键和输入框。'),
-                      _bullet('扫过一次后手机会记住，下次在「控制」里直接点设备名就能连。'),
-                    ],
-                  ),
-                ),
-              ],
+    final showQr = hasLan && uri != null;
+    const leftPad = 44.0;
+    const qrWidth = 140.0;
+    const gap = 44.0;
+    final showCopy = !lcbIsMobilePlatform;
+
+    Widget urlBlock(Uri value) => Container(
+      key: const Key('tv_control_url_box'),
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: LcbColors.dialogField,
+        borderRadius: BorderRadius.circular(LcbRadius.card),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              value.toString(),
+              key: const Key('tv_control_url'),
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: LcbType.title,
+                color: LcbColors.dialogQuiet,
+              ),
             ),
-            if (!hasLan) ...[
-              const SizedBox(height: 14),
-              Text(
-                '没有连到局域网（当前只有移动数据或 VPN），请先连上和手机相同的 Wi-Fi 或网线',
-                style: TextStyle(
-                  fontSize: LcbType.caption,
-                  height: 1.5,
-                  color: LcbColors.settingsQuiet,
+          ),
+          if (showCopy) ...[
+            const SizedBox(width: 12),
+            ClickGestureDetector(
+              onTap: () async {
+                await Clipboard.setData(ClipboardData(text: value.toString()));
+                if (!mounted) return;
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(const SnackBar(content: Text('已复制被控地址')));
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Icon(
+                  CupertinoIcons.doc_on_doc,
+                  size: 18,
+                  color: LcbColors.primaryDim,
                 ),
               ),
-            ],
-            const SizedBox(height: 18),
-            Divider(height: 1, color: LcbColors.cardDivider),
-            const SizedBox(height: 16),
-            if (running && uri != null) ...[
+            ),
+          ],
+        ],
+      ),
+    );
+
+    final qrSize = compact ? 140.0 : 128.0;
+    final qr = Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(LcbRadius.card),
+      ),
+      child: QrImageView(
+        data: uri.toString(),
+        key: const Key('tv_control_qr'),
+        size: qrSize,
+        version: QrVersions.auto,
+        backgroundColor: Colors.white,
+      ),
+    );
+    final leftSlot = SizedBox(
+      width: qrWidth,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (showQr)
+            qr
+          else
+            Icon(Icons.cast, size: 30, color: LcbColors.settingsQuiet),
+        ],
+      ),
+    );
+
+    final copyColumn = <Widget>[
+      Text(
+        '用手机扫码控制本机',
+        style: TextStyle(
+          fontSize: compact ? 17 : LcbType.display,
+          fontWeight: FontWeight.w600,
+          color: LcbColors.dialogTitle,
+        ),
+      ),
+      _bullet('手机上打开本应用：设置 › TV友好功能 › 扫码控制 › 控制，扫这个二维码。'),
+      _bullet('手机上会显示本机当前的界面，可以直接点、滑，也有方向键和输入框。'),
+      _bullet('扫过一次后手机会记住，下次在「控制」里直接点设备名就能连。'),
+    ];
+
+    final rightColumn = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ...copyColumn,
+        if (!compact && showQr) ...[
+          const SizedBox(height: 12),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 568),
+            child: SizedBox(width: double.infinity, child: urlBlock(uri)),
+          ),
+        ],
+      ],
+    );
+
+    final mainRow = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        leftSlot,
+        const SizedBox(width: gap),
+        Expanded(child: rightColumn),
+      ],
+    );
+
+    final warning = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: compact ? double.infinity : 200),
+      child: Text(
+        '没有连到局域网（当前只有移动数据或 VPN），请先连上和手机相同的 Wi-Fi 或网线',
+        style: TextStyle(
+          fontSize: LcbType.body,
+          height: 1.25,
+          color: LcbColors.settingsQuiet,
+        ),
+      ),
+    );
+
+    if (compact) {
+      // 手机端上下排布：二维码/投屏图标居中置顶，说明依次在下；被控地址条不在窄屏显示。
+      return _Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Center(
-                child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(LcbRadius.card),
-                  ),
-                  child: QrImageView(
-                    data: uri.toString(),
-                    key: const Key('tv_control_qr'),
-                    size: 168,
-                    version: QrVersions.auto,
-                    backgroundColor: Colors.white,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                height: 48,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: LcbColors.dialogField,
-                  borderRadius: BorderRadius.circular(LcbRadius.card),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: SelectableText(
-                        uri.toString(),
-                        key: const Key('tv_control_url'),
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: LcbType.caption,
-                          color: LcbColors.dialogQuiet,
-                        ),
+                child: showQr
+                    ? qr
+                    : Icon(
+                        Icons.cast,
+                        size: 34,
+                        color: LcbColors.settingsQuiet,
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    ClickGestureDetector(
-                      onTap: () async {
-                        await Clipboard.setData(
-                          ClipboardData(text: uri.toString()),
-                        );
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('已复制被控地址')),
-                        );
-                      },
-                      child: Text(
-                        '复制',
-                        style: TextStyle(
-                          fontSize: LcbType.bodyLarge,
-                          color: LcbColors.primaryDim,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
               ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: 220,
-                child: LcbDialogButton(
-                  key: const Key('tv_control_stop'),
-                  label: '停止被控服务',
-                  height: 44,
-                  fill: LcbColors.dialogField,
-                  foreground: LcbColors.sysRed,
-                  onPressed: () => unawaited(host.stop()),
-                ),
+              const SizedBox(height: 18),
+              ...copyColumn,
+              if (!showQr) ...[const SizedBox(height: 16), warning],
+            ],
+          ),
+        ),
+      );
+    }
+
+    // 电脑端照原版：卡片定高、主内容垂直居中；无局域网时提示固定在左下角。
+    return _Card(
+      radius: LcbRadius.sheetLarge,
+      child: SizedBox(
+        key: const Key('tv_control_card'),
+        height: 308,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(leftPad, 0, 32, 0),
+                child: mainRow,
               ),
-            ] else
-              SizedBox(
-                width: 220,
-                child: LcbDialogButton(
-                  key: const Key('tv_control_start'),
-                  label: '开启被控服务',
-                  height: 44,
-                  onPressed: _startControlled,
-                ),
-              ),
+            ),
+            if (!showQr) Positioned(left: 24, bottom: 22, child: warning),
           ],
         ),
       ),
@@ -7875,16 +7908,6 @@ class _TvControlSectionState extends State<_TvControlSection> {
               color: LcbColors.sysBlue,
               title: '扫码',
               subtitle: '扫描被控设备显示的二维码',
-              trailingWidget: session.isConnected
-                  ? ClickGestureDetector(
-                      key: const Key('tv_control_disconnect'),
-                      onTap: session.disconnect,
-                      child: const Padding(
-                        padding: EdgeInsets.all(8),
-                        child: Icon(Icons.close, size: 18),
-                      ),
-                    )
-                  : null,
               onTap: _scanControlled,
             ),
             for (final device in session.remembered)
@@ -7894,6 +7917,34 @@ class _TvControlSectionState extends State<_TvControlSection> {
                 title: device.name,
                 subtitle: '${device.uri.host}:${device.uri.port}',
                 onTap: () => _connect(device.uri.toString()),
+                // 已记住的设备可单独删除：设备离线或超时后仍能从这里清掉。
+                trailingWidget: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ClickGestureDetector(
+                      key: Key('tv_control_forget:${device.key}'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _forgetDevice(device),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 12,
+                        ),
+                        child: Icon(
+                          CupertinoIcons.trash,
+                          size: 18,
+                          color: LcbColors.sysRed,
+                          semanticLabel: '删除设备 ${device.name}',
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      CupertinoIcons.chevron_forward,
+                      size: 17,
+                      color: LcbColors.settingsQuiet,
+                    ),
+                  ],
+                ),
               ),
           ],
         ),
@@ -7982,48 +8033,34 @@ class _TvControlSectionState extends State<_TvControlSection> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final entry in const [
-                        ('▲ 上', 'up'),
-                        ('▼ 下', 'down'),
-                        ('◀ 左', 'left'),
-                        ('▶ 右', 'right'),
-                        ('确定', 'ok'),
-                        ('返回', 'back'),
-                        ('主页', 'home'),
-                        ('菜单', 'menu'),
-                      ])
-                        _TvControlKeyButton(
-                          label: entry.$1,
-                          onTap: () => unawaited(session.sendAction(
-                            TvLanAction(
-                              type: TvLanActionType.key,
-                              key: entry.$2,
-                            ),
-                          )),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  LcbDialogField(
-                    controller: _textController,
-                    hint: '输入文字送到被控设备',
-                    suffix: Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ClickGestureDetector(
-                        onTap: _sendText,
-                        child: Text(
-                          '发送',
-                          style: TextStyle(
-                            fontSize: LcbType.bodyLarge,
-                            color: LcbColors.primaryDim,
-                          ),
-                        ),
+                  _TvRemotePad(
+                    onKey: (key) => unawaited(
+                      session.sendAction(
+                        TvLanAction(type: TvLanActionType.key, key: key),
                       ),
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: LcbDialogField(
+                          controller: _textController,
+                          hint: '输入文字送到被控设备',
+                          height: 46,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _TvControlKeyButton(
+                        key: const Key('tv_control_send_text'),
+                        label: '发送文字',
+                        primary: true,
+                        primaryColor: const Color(0xFF5B4BDB),
+                        width: 88,
+                        height: 46,
+                        onTap: _sendText,
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -8044,26 +8081,25 @@ class _TvControlSectionState extends State<_TvControlSection> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              height: 44,
+              height: 54,
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
-                color: LcbColors.dialogField,
-                borderRadius: BorderRadius.circular(12),
+                color: LcbColors.card,
+                borderRadius: BorderRadius.circular(LcbRadius.sheet),
               ),
               child: Row(
                 children: [
                   Expanded(child: _segment('被控（本机显示二维码）', 0)),
-                  const SizedBox(width: 4),
                   Expanded(child: _segment('控制（本机扫码）', 1)),
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
             if (_tab == 0)
               _controlledCard(TvLanHost.instance)
             else
               _controllerView(TvLanControlSession.instance),
-            const _Note(_tvControlNote, topGap: 12),
+            _notes(intro: _tab == 1 ? _tvControlIntro : null),
           ],
         ),
       ),
@@ -8071,31 +8107,135 @@ class _TvControlSectionState extends State<_TvControlSection> {
   }
 }
 
+/// 遥控器布局，照网页端：三列方向键（确定居中，紫色），下方返回 / 主页 / 菜单。
+class _TvRemotePad extends StatelessWidget {
+  const _TvRemotePad({required this.onKey});
+
+  final void Function(String key) onKey;
+
+  static const _gap = 8.0;
+  static const _primary = Color(0xFF5B4BDB);
+
+  Widget _cell(
+    String key,
+    String label, {
+    bool primary = false,
+    Key? widgetKey,
+  }) => Expanded(
+    child: KeyedSubtree(
+      key: widgetKey ?? Key('tv_control_key_$key'),
+      child: _TvControlKeyButton(
+        label: label,
+        primary: primary,
+        primaryColor: _primary,
+        height: 46,
+        onTap: () => onKey(key),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    const blank = Expanded(child: SizedBox.shrink());
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            blank,
+            const SizedBox(width: _gap),
+            _cell('up', '▲ 上'),
+            const SizedBox(width: _gap),
+            blank,
+          ],
+        ),
+        const SizedBox(height: _gap),
+        Row(
+          children: [
+            _cell('left', '◀ 左'),
+            const SizedBox(width: _gap),
+            _cell('ok', '确定', primary: true),
+            const SizedBox(width: _gap),
+            _cell('right', '▶ 右'),
+          ],
+        ),
+        const SizedBox(height: _gap),
+        Row(
+          children: [
+            blank,
+            const SizedBox(width: _gap),
+            _cell('down', '▼ 下'),
+            const SizedBox(width: _gap),
+            blank,
+          ],
+        ),
+        const SizedBox(height: 10),
+        // 返回 / 主页 / 菜单按内容宽度靠左排，不再拉成整行。
+        Row(
+          children: [
+            for (final entry in const [
+              ('back', '返回'),
+              ('home', '主页'),
+              ('menu', '菜单'),
+            ]) ...[
+              if (entry.$1 != 'back') const SizedBox(width: _gap),
+              _TvControlKeyButton(
+                key: Key('tv_control_key_${entry.$1}'),
+                label: entry.$2,
+                primary: true,
+                primaryColor: _primary,
+                width: 72,
+                height: 44,
+                onTap: () => onKey(entry.$1),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class _TvControlKeyButton extends StatelessWidget {
-  const _TvControlKeyButton({required this.label, required this.onTap});
+  const _TvControlKeyButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.primary = false,
+    this.primaryColor,
+    this.width,
+    this.height = 46,
+  });
 
   final String label;
   final VoidCallback onTap;
+  final bool primary;
+  final Color? primaryColor;
+  final double? width;
+  final double height;
 
   @override
   Widget build(BuildContext context) => ClickGestureDetector(
-        onTap: onTap,
-        child: Container(
-          height: 38,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: LcbColors.dialogField,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: LcbType.bodyLarge,
-              fontWeight: FontWeight.w600,
-              color: LcbColors.dialogTitle,
-            ),
-          ),
+    onTap: onTap,
+    child: Container(
+      width: width,
+      height: height,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: primary
+            ? (primaryColor ?? LcbColors.primary)
+            : LcbColors.dialogField,
+        borderRadius: BorderRadius.circular(LcbRadius.control),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: primary ? Colors.white : LcbColors.dialogTitle,
         ),
-      );
+      ),
+    ),
+  );
 }

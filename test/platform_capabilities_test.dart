@@ -160,6 +160,24 @@ void main() {
       expect(lcbIsMobilePlatform, isFalse);
     });
 
+    test('相机扫码只在手机端启用，桌面走输入被控地址', () {
+      for (final p in [LcbPlatform.android, LcbPlatform.ios]) {
+        debugPlatformOverride = p;
+        expect(lcbHasCameraScanner, isTrue, reason: '$p 集成 mobile_scanner');
+      }
+      for (final p in [
+        LcbPlatform.windows,
+        LcbPlatform.macos,
+        LcbPlatform.linux,
+        LcbPlatform.fuchsia,
+        LcbPlatform.web,
+        LcbPlatform.unknown,
+      ]) {
+        debugPlatformOverride = p;
+        expect(lcbHasCameraScanner, isFalse, reason: '$p 没有相机扫码实现');
+      }
+    });
+
     test('lcbIsMobilePlatform 只认 android/ios', () {
       for (final p in [LcbPlatform.android, LcbPlatform.ios]) {
         debugPlatformOverride = p;

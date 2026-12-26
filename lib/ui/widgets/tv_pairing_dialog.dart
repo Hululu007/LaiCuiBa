@@ -219,12 +219,6 @@ class _TvReceiveDialogState extends State<_TvReceiveDialog> {
     super.dispose();
   }
 
-  Future<void> _stopHost() async {
-    await TvLanHost.instance.stop();
-    if (!mounted) return;
-    Navigator.of(context).pop();
-  }
-
   Future<void> _copyUrl() async {
     final url = _uri?.toString();
     if (url == null) return;
@@ -416,17 +410,6 @@ class _TvReceiveDialogState extends State<_TvReceiveDialog> {
             ),
           ],
           const SizedBox(height: 20),
-          if (widget.persistent) ...[
-            LcbDialogButton(
-              key: const Key('tv_web_stop'),
-              label: '停止服务',
-              height: 44,
-              fill: LcbColors.dialogField,
-              foreground: LcbColors.sysRed,
-              onPressed: running ? _stopHost : null,
-            ),
-            const SizedBox(height: 10),
-          ],
           LcbDialogButton(
             label: widget.persistent ? '关闭（后台继续）' : '关闭',
             onPressed: () => Navigator.of(context).pop(),

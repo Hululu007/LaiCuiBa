@@ -98,6 +98,15 @@ bool get lcbIsMobilePlatform {
   return platform == LcbPlatform.android || platform == LcbPlatform.ios;
 }
 
+/// 是否使用相机扫码：`mobile_scanner` 只集成在手机端。
+///
+/// 电脑端没有相机扫码通道，直接弹手动输入被控地址；手机端进入扫码页，
+/// 真没有相机或未授权时扫码页内再回退到手动输入。
+bool get lcbHasCameraScanner {
+  final platform = detectLcbPlatform();
+  return platform == LcbPlatform.android || platform == LcbPlatform.ios;
+}
+
 /// 兼容旧测试缝：设置页/搜索页测试用 `debugMobilePlatformOverride = true`
 /// 模拟手机。新代码统一走 [debugPlatformOverride]，这里做桥接。
 @visibleForTesting

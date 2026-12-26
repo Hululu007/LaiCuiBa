@@ -168,7 +168,7 @@ void main() {
     expect(find.textContaining('已发送'), findsOneWidget);
   });
 
-  testWidgets('网页端二维码弹框关闭不停止服务，显式停止才停服', (tester) async {
+  testWidgets('网页端二维码弹框关闭不停止服务，且没有停止服务按钮', (tester) async {
     addTearDown(TvLanHost.instance.stop);
     final fake = _FakeTvLanServer(
       Uri.parse('http://192.168.1.8:4321/?t=token123&m=web'),
@@ -188,22 +188,11 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('服务已在后台运行，关闭弹框仍可浏览收藏'), findsOneWidget);
+    expect(find.text('停止服务'), findsNothing);
 
     await tester.tap(find.text('关闭（后台继续）'));
     await tester.pumpAndSettle();
     expect(fake.stopped, isFalse);
     expect(TvLanHost.instance.isRunning(TvLanMode.web), isTrue);
-
-    await _pumpDialogHarness(
-      tester,
-      onOpen: (context, store) => showTvWebDialog(
-        context: context,
-        store: store,
-      ),
-    );
-    await tester.tap(find.byKey(const Key('tv_web_stop')));
-    await tester.pumpAndSettle();
-    expect(fake.stopped, isTrue);
-    expect(TvLanHost.instance.isRunning(TvLanMode.web), isFalse);
   });
 }

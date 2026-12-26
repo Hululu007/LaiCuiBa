@@ -106,5 +106,12 @@ void main() {
     expect(session.remembered.single.name, '客厅电视');
     expect(await session.connect(session.remembered.single.uri.toString()), isTrue);
     expect(session.deviceName, '客厅电视');
+
+    // 忘记设备：断开当前连接、清空记忆并落盘，重新加载后不再出现。
+    await session.forget(session.remembered.single);
+    expect(session.remembered, isEmpty);
+    expect(session.isConnected, isFalse);
+    await session.loadRemembered();
+    expect(session.remembered, isEmpty);
   });
 }
