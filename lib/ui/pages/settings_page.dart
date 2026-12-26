@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:path/path.dart' as p;
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/app_info.dart' show LcbAppInfo;
 import '../../core/nav.dart'
@@ -52,7 +53,10 @@ import '../../services/store.dart';
 import '../../services/system_browser.dart' show openInSystemBrowser;
 import '../../services/tmdb_cache.dart';
 import '../../services/track_choice.dart';
-import '../../services/tv_lan_pairing.dart' show TvLanMode;
+import '../../services/tv_lan_control_session.dart' show TvLanControlSession;
+import '../../services/tv_lan_host.dart' show TvLanHost;
+import '../../services/tv_lan_pairing.dart'
+    show TvLanAction, TvLanActionType, TvLanMode;
 import '../../services/tvbox_controller.dart' show tvboxController;
 import '../../services/webdav_sync.dart'
     show
@@ -70,11 +74,7 @@ import '../page_header.dart';
 import '../cat_panel_launcher.dart' show openCatPanel;
 import '../widgets/cat_source_picker.dart' show showCatSourcePicker;
 import '../widgets/tv_pairing_dialog.dart'
-    show
-        showTvControlDialog,
-        showTvReceiveDialog,
-        showTvSendDialog,
-        showTvWebDialog;
+    show showTvReceiveDialog, showTvSendDialog, showTvWebDialog;
 import '../widgets/badge_pack_import_dialog.dart' show showBadgePackImportDialog;
 import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
 import '../widgets/danmaku_source_dialogs.dart'
@@ -958,6 +958,8 @@ class _SettingsPageState extends State<SettingsPage> {
         ];
       case 'TV友好功能':
         return _tvFriendlyRows(store);
+      case '扫码控制':
+        return const [_TvControlSection()];
       case lcbThirdPartyEnvSub:
         // 桌面端保持原样（TVBox 兼容环境入口卡）；手机端原生支持 TVBox，
         // 这里只留唯一能真正安装的 Node.js 环境卡。
@@ -1042,13 +1044,20 @@ class _SettingsPageState extends State<SettingsPage> {
               color: LcbColors.sysRed,
               title: '扫码控制',
               subtitle: '把电视的界面镜像到手机上，由手机操作',
-              onTap: () => showTvControlDialog(context: context, store: store),
+              valueListenable: TvLanHost.instance.revision,
+              valueResolver: () => TvLanHost.instance.isRunning(TvLanMode.control)
+                  ? '被控中'
+                  : (TvLanControlSession.instance.isConnected ? '控制中' : ''),
+              onTap: () => _open('扫码控制'),
             ),
             _Row(
               icon: CupertinoIcons.rectangle_on_rectangle,
               color: LcbColors.sysPurple,
               title: '网页端',
               subtitle: '在电脑浏览器里浏览收藏并播放',
+              valueListenable: TvLanHost.instance.revision,
+              valueResolver: () =>
+                  TvLanHost.instance.isRunning(TvLanMode.web) ? '运行中' : '',
               onTap: () => showTvWebDialog(context: context, store: store),
             ),
           ],
@@ -7571,4 +7580,522 @@ class _NodeUrlBox extends StatelessWidget {
       ),
     );
   }
+}
+
+const _tvControlNote =
+    '两台设备要在同一个局域网，被控设备上的本应用要开着。\n'
+    '· 镜像的是本应用自己的界面；播放中的视频画面不会传到手机上，只能看到操作栏。\n'
+    '· 画面和操作在局域网里明文传输，请只在信任的网络里使用。';
+
+/// 1.1.9「扫码控制」子页：被控（本机显示二维码）与控制（本机扫码）两段，
+/// 控制端另有扫码行与已记住设备。被控服务由 [TvLanHost] 常驻持有，
+/// 离开本页后仍可继续被手机控制；控制会话由 [TvLanControlSession] 保持。
+class _TvControlSection extends StatefulWidget {
+  const _TvControlSection();
+
+  @override
+  State<_TvControlSection> createState() => _TvControlSectionState();
+}
+
+class _TvControlSectionState extends State<_TvControlSection> {
+  int _tab = 0;
+  final _textController = TextEditingController();
+  Offset? _pointerStart;
+  Offset? _pointerEnd;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(TvLanControlSession.instance.loadRemembered());
+    if (TvLanControlSession.instance.isConnected) {
+      TvLanControlSession.instance.startPolling();
+    }
+  }
+
+  @override
+  void dispose() {
+    TvLanControlSession.instance.stopPolling();
+    _textController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _startControlled() async {
+    try {
+      await TvLanHost.instance.start(TvLanMode.control);
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('无法启动被控服务：$e')),
+      );
+    }
+  }
+
+  Future<void> _connect(String raw) async {
+    final session = TvLanControlSession.instance;
+    final ok = await session.connect(raw);
+    if (!mounted) return;
+    if (ok) {
+      session.startPolling();
+    } else if (session.error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(session.error!)),
+      );
+    }
+  }
+
+  Future<void> _scanControlled() async {
+    final raw = await showLcbInputDialog(
+      context: context,
+      title: '扫码 / 输入被控地址',
+      hint: '粘贴被控设备「扫码控制 → 被控」二维码里的地址',
+      current: '',
+      presets: const [],
+      confirmLabel: '连接',
+    );
+    if (raw == null || raw.trim().isEmpty) return;
+    await _connect(raw.trim());
+  }
+
+  void _sendPointer(Offset start, Offset end, BoxConstraints box) {
+    final session = TvLanControlSession.instance;
+    final width = box.maxWidth;
+    final height = box.maxHeight;
+    if (width <= 0 || height <= 0) return;
+    final x = (start.dx / width).clamp(0.0, 1.0);
+    final y = (start.dy / height).clamp(0.0, 1.0);
+    final dx = ((end.dx - start.dx) / width).clamp(-1.0, 1.0);
+    final dy = ((end.dy - start.dy) / height).clamp(-1.0, 1.0);
+    if (dx * dx + dy * dy > 0.0016) {
+      unawaited(session.sendAction(
+        TvLanAction(type: TvLanActionType.swipe, x: x, y: y, dx: dx, dy: dy),
+      ));
+    } else {
+      unawaited(session.sendAction(
+        TvLanAction(type: TvLanActionType.tap, x: x, y: y),
+      ));
+    }
+  }
+
+  void _sendText() {
+    final text = _textController.text.trim();
+    if (text.isEmpty) return;
+    unawaited(TvLanControlSession.instance.sendAction(
+      TvLanAction(type: TvLanActionType.text, text: text),
+    ));
+    _textController.clear();
+  }
+
+  Widget _segment(String label, int value) {
+    final selected = _tab == value;
+    return ClickGestureDetector(
+      key: Key('tv_control_tab:$value'),
+      onTap: () => setState(() => _tab = value),
+      child: Container(
+        height: 36,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? LcbColors.primaryDim : null,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: selected ? Colors.white : LcbColors.dialogTitle,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _bullet(String text) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          '· $text',
+          style: TextStyle(
+            fontSize: LcbType.caption,
+            height: 1.5,
+            color: LcbColors.settingsQuiet,
+          ),
+        ),
+      );
+
+  Widget _controlledCard(TvLanHost host) {
+    final running = host.isRunning(TvLanMode.control);
+    final uri = running ? host.uri : null;
+    final hasLan = running && (host.server?.addresses.isNotEmpty ?? false);
+    return _Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  CupertinoIcons.qrcode,
+                  size: 30,
+                  color: LcbColors.settingsQuiet,
+                ),
+                const SizedBox(width: 20),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '用手机扫码控制本机',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: LcbColors.dialogTitle,
+                        ),
+                      ),
+                      _bullet('手机上打开本应用：设置 › TV友好功能 › 扫码控制 › 控制，扫这个二维码。'),
+                      _bullet('手机上会显示本机当前的界面，可以直接点、滑，也有方向键和输入框。'),
+                      _bullet('扫过一次后手机会记住，下次在「控制」里直接点设备名就能连。'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (!hasLan) ...[
+              const SizedBox(height: 14),
+              Text(
+                '没有连到局域网（当前只有移动数据或 VPN），请先连上和手机相同的 Wi-Fi 或网线',
+                style: TextStyle(
+                  fontSize: LcbType.caption,
+                  height: 1.5,
+                  color: LcbColors.settingsQuiet,
+                ),
+              ),
+            ],
+            const SizedBox(height: 18),
+            Divider(height: 1, color: LcbColors.cardDivider),
+            const SizedBox(height: 16),
+            if (running && uri != null) ...[
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(LcbRadius.card),
+                  ),
+                  child: QrImageView(
+                    data: uri.toString(),
+                    key: const Key('tv_control_qr'),
+                    size: 168,
+                    version: QrVersions.auto,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  color: LcbColors.dialogField,
+                  borderRadius: BorderRadius.circular(LcbRadius.card),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SelectableText(
+                        uri.toString(),
+                        key: const Key('tv_control_url'),
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: LcbType.caption,
+                          color: LcbColors.dialogQuiet,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    ClickGestureDetector(
+                      onTap: () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: uri.toString()),
+                        );
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('已复制被控地址')),
+                        );
+                      },
+                      child: Text(
+                        '复制',
+                        style: TextStyle(
+                          fontSize: LcbType.bodyLarge,
+                          color: LcbColors.primaryDim,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: 220,
+                child: LcbDialogButton(
+                  key: const Key('tv_control_stop'),
+                  label: '停止被控服务',
+                  height: 44,
+                  fill: LcbColors.dialogField,
+                  foreground: LcbColors.sysRed,
+                  onPressed: () => unawaited(host.stop()),
+                ),
+              ),
+            ] else
+              SizedBox(
+                width: 220,
+                child: LcbDialogButton(
+                  key: const Key('tv_control_start'),
+                  label: '开启被控服务',
+                  height: 44,
+                  onPressed: _startControlled,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _controllerView(TvLanControlSession session) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Group(
+          rows: [
+            _Row(
+              icon: CupertinoIcons.qrcode_viewfinder,
+              color: LcbColors.sysBlue,
+              title: '扫码',
+              subtitle: '扫描被控设备显示的二维码',
+              trailingWidget: session.isConnected
+                  ? ClickGestureDetector(
+                      key: const Key('tv_control_disconnect'),
+                      onTap: session.disconnect,
+                      child: const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: Icon(Icons.close, size: 18),
+                      ),
+                    )
+                  : null,
+              onTap: _scanControlled,
+            ),
+            for (final device in session.remembered)
+              _Row(
+                icon: CupertinoIcons.tv,
+                color: LcbColors.sysGreen,
+                title: device.name,
+                subtitle: '${device.uri.host}:${device.uri.port}',
+                onTap: () => _connect(device.uri.toString()),
+              ),
+          ],
+        ),
+        if (session.isConnected) ...[
+          const SizedBox(height: 16),
+          _Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '正在控制 ${session.deviceName ?? '被控设备'}',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: LcbColors.dialogTitle,
+                          ),
+                        ),
+                      ),
+                      ClickGestureDetector(
+                        onTap: session.disconnect,
+                        child: Text(
+                          '断开',
+                          style: TextStyle(
+                            fontSize: LcbType.bodyLarge,
+                            color: LcbColors.sysRed,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (session.error != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      session.error!,
+                      style: TextStyle(
+                        fontSize: LcbType.caption,
+                        color: LcbColors.sysRed,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  LayoutBuilder(
+                    builder: (context, box) => AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: Container(
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1C1C1E),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: GestureDetector(
+                          onTapDown: (d) => _pointerStart = d.localPosition,
+                          onTapUp: (d) => _sendPointer(
+                            _pointerStart ?? d.localPosition,
+                            d.localPosition,
+                            box,
+                          ),
+                          onPanDown: (d) => _pointerStart = d.localPosition,
+                          onPanUpdate: (d) => _pointerEnd = d.localPosition,
+                          onPanEnd: (_) {
+                            final start = _pointerStart;
+                            final end = _pointerEnd;
+                            if (start != null && end != null) {
+                              _sendPointer(start, end, box);
+                            }
+                          },
+                          child: session.frame == null
+                              ? const Center(
+                                  child: Text(
+                                    '等待被控设备画面…',
+                                    style: TextStyle(color: Colors.white70),
+                                  ),
+                                )
+                              : Image.memory(
+                                  session.frame!,
+                                  fit: BoxFit.contain,
+                                  gaplessPlayback: true,
+                                ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final entry in const [
+                        ('▲ 上', 'up'),
+                        ('▼ 下', 'down'),
+                        ('◀ 左', 'left'),
+                        ('▶ 右', 'right'),
+                        ('确定', 'ok'),
+                        ('返回', 'back'),
+                        ('主页', 'home'),
+                        ('菜单', 'menu'),
+                      ])
+                        _TvControlKeyButton(
+                          label: entry.$1,
+                          onTap: () => unawaited(session.sendAction(
+                            TvLanAction(
+                              type: TvLanActionType.key,
+                              key: entry.$2,
+                            ),
+                          )),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  LcbDialogField(
+                    controller: _textController,
+                    hint: '输入文字送到被控设备',
+                    suffix: Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ClickGestureDetector(
+                        onTap: _sendText,
+                        child: Text(
+                          '发送',
+                          style: TextStyle(
+                            fontSize: LcbType.bodyLarge,
+                            color: LcbColors.primaryDim,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: TvLanHost.instance,
+      builder: (context, _) => ListenableBuilder(
+        listenable: TvLanControlSession.instance,
+        builder: (context, __) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              height: 44,
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: LcbColors.dialogField,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Expanded(child: _segment('被控（本机显示二维码）', 0)),
+                  const SizedBox(width: 4),
+                  Expanded(child: _segment('控制（本机扫码）', 1)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (_tab == 0)
+              _controlledCard(TvLanHost.instance)
+            else
+              _controllerView(TvLanControlSession.instance),
+            const _Note(_tvControlNote, topGap: 12),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TvControlKeyButton extends StatelessWidget {
+  const _TvControlKeyButton({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ClickGestureDetector(
+        onTap: onTap,
+        child: Container(
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: LcbColors.dialogField,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: LcbType.bodyLarge,
+              fontWeight: FontWeight.w600,
+              color: LcbColors.dialogTitle,
+            ),
+          ),
+        ),
+      );
 }

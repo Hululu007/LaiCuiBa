@@ -79,6 +79,21 @@ class TvLanAction {
       text: json['text'] is String ? json['text'] as String : null,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'type': switch (type) {
+          TvLanActionType.tap => 'tap',
+          TvLanActionType.swipe => 'swipe',
+          TvLanActionType.key => 'key',
+          TvLanActionType.text => 'text',
+        },
+        if (x != null) 'x': x,
+        if (y != null) 'y': y,
+        if (dx != null) 'dx': dx,
+        if (dy != null) 'dy': dy,
+        if (key != null) 'key': key,
+        if (text != null) 'text': text,
+      };
 }
 
 /// 局域网 IPv4 地址（排除回环），用于在二维码里给出手机能直接访问的地址。
@@ -763,6 +778,82 @@ abstract class TvLanClient {
       throw const TvLanException('请输入要发送的文字');
     }
     await _post(uri, {'text': text}, http: http);
+  }
+
+  /// 读取被控设备信息，用于「控制（本机扫码）」建立连接前校验地址与 token。
+  static Future<Map<String, dynamic>> fetchInfo(
+    Uri pairingUri, {
+    HttpClient? http,
+  }) async {
+    final uri = _apiUri(pairingUri, '/api/info');
+    final client = http ?? HttpClient();
+    final ownsClient = http == null;
+    try {
+      final response = await client.getUrl(uri).timeout(
+            const Duration(seconds: 8),
+          ).then((request) => request.close());
+      final payload = await utf8.decodeStream(response);
+      if (response.statusCode != HttpStatus.ok) {
+        throw TvLanException(_errorOf(payload) ?? '连接被控设备失败（${response.statusCode}）');
+      }
+      final decoded = jsonDecode(payload);
+      if (decoded is! Map) {
+        throw const TvLanException('被控设备返回了无法识别的内容');
+      }
+      return Map<String, dynamic>.from(decoded);
+    } on SocketException {
+      throw const TvLanException('连不上被控设备，请确认两台设备在同一局域网');
+    } on TimeoutException {
+      throw const TvLanException('连接被控设备超时');
+    } on FormatException {
+      throw const TvLanException('被控设备返回了无法识别的内容');
+    } finally {
+      if (ownsClient) client.close(force: true);
+    }
+  }
+
+  /// 拉取被控设备当前画面帧；尚未就绪时返回 null。
+  static Future<Uint8List?> fetchFrame(
+    Uri pairingUri, {
+    HttpClient? http,
+  }) async {
+    final base = _apiUri(pairingUri, '/api/frame');
+    final uri = base.replace(queryParameters: {
+      ...base.queryParameters,
+      '_': DateTime.now().microsecondsSinceEpoch.toString(),
+    });
+    final client = http ?? HttpClient();
+    final ownsClient = http == null;
+    try {
+      final response = await client.getUrl(uri).timeout(
+            const Duration(seconds: 8),
+          ).then((request) => request.close());
+      final bytes = await response.fold<List<int>>(
+        <int>[],
+        (prev, chunk) => prev..addAll(chunk),
+      );
+      if (response.statusCode != HttpStatus.ok) return null;
+      return Uint8List.fromList(bytes);
+    } on SocketException {
+      return null;
+    } on TimeoutException {
+      return null;
+    } finally {
+      if (ownsClient) client.close(force: true);
+    }
+  }
+
+  /// 把本机操作（点击/滑动/方向键/文字）发送给被控设备。
+  static Future<void> sendAction(
+    Uri pairingUri,
+    TvLanAction action, {
+    HttpClient? http,
+  }) async {
+    await _post(
+      _apiUri(pairingUri, '/api/action'),
+      action.toJson(),
+      http: http,
+    );
   }
 
   static Uri _apiUri(Uri pairingUri, String path) => Uri(

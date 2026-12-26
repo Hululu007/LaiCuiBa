@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/services/tv_lan_host.dart';
 import 'package:lai_cui_ba/services/tv_lan_pairing.dart';
 import 'package:lai_cui_ba/ui/widgets/tv_pairing_dialog.dart';
 
@@ -167,32 +168,8 @@ void main() {
     expect(find.textContaining('已发送'), findsOneWidget);
   });
 
-  testWidgets('扫码控制显示镜像二维码与地址，关闭即停服', (tester) async {
-    final fake = _FakeTvLanServer(
-      Uri.parse('http://192.168.1.8:4321/?t=token123&m=control'),
-    );
-    await _pumpDialogHarness(
-      tester,
-      onOpen: (context, store) => showTvControlDialog(
-        context: context,
-        store: store,
-        server: fake,
-      ),
-    );
-
-    expect(find.text('扫码控制'), findsWidgets);
-    expect(
-      find.text('http://192.168.1.8:4321/?t=token123&m=control'),
-      findsOneWidget,
-    );
-    expect(find.text('手机扫码后即可看到电视画面并操作'), findsOneWidget);
-
-    await tester.tap(find.text('关闭'));
-    await tester.pumpAndSettle();
-    expect(fake.stopped, isTrue);
-  });
-
-  testWidgets('网页端显示浏览器二维码与地址，关闭即停服', (tester) async {
+  testWidgets('网页端二维码弹框关闭不停止服务，显式停止才停服', (tester) async {
+    addTearDown(TvLanHost.instance.stop);
     final fake = _FakeTvLanServer(
       Uri.parse('http://192.168.1.8:4321/?t=token123&m=web'),
     );
@@ -210,10 +187,23 @@ void main() {
       find.text('http://192.168.1.8:4321/?t=token123&m=web'),
       findsOneWidget,
     );
-    expect(find.text('在电脑浏览器打开地址，浏览收藏并播放'), findsOneWidget);
+    expect(find.text('服务已在后台运行，关闭弹框仍可浏览收藏'), findsOneWidget);
 
-    await tester.tap(find.text('关闭'));
+    await tester.tap(find.text('关闭（后台继续）'));
+    await tester.pumpAndSettle();
+    expect(fake.stopped, isFalse);
+    expect(TvLanHost.instance.isRunning(TvLanMode.web), isTrue);
+
+    await _pumpDialogHarness(
+      tester,
+      onOpen: (context, store) => showTvWebDialog(
+        context: context,
+        store: store,
+      ),
+    );
+    await tester.tap(find.byKey(const Key('tv_web_stop')));
     await tester.pumpAndSettle();
     expect(fake.stopped, isTrue);
+    expect(TvLanHost.instance.isRunning(TvLanMode.web), isFalse);
   });
 }

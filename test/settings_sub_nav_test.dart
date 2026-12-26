@@ -811,6 +811,31 @@ void main() {
     expect(store.settings.fontScale, 1.2);
   });
 
+  testWidgets('扫码控制分被控与控制两段，控制页有扫码行与说明', (tester) async {
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('扫码控制'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('被控（本机显示二维码）'), findsOneWidget);
+    expect(find.text('控制（本机扫码）'), findsOneWidget);
+    expect(find.text('用手机扫码控制本机'), findsOneWidget);
+    expect(find.textContaining('没有连到局域网'), findsOneWidget);
+    expect(find.text('开启被控服务'), findsOneWidget);
+    expect(find.textContaining('画面和操作在局域网里明文传输'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('tv_control_tab:1')));
+    await tester.pumpAndSettle();
+    expect(find.text('扫码'), findsOneWidget);
+    expect(find.text('扫描被控设备显示的二维码'), findsOneWidget);
+  });
+
   testWidgets('1.1.9 设置文案：TV友好功能与第三方环境插件配置可达', (tester) async {
     await _pumpApp(tester);
     await tester.tap(find.text('设置').first);

@@ -17,6 +17,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/theme.dart';
 import '../../services/backup.dart' show LcbBackup;
 import '../../services/store.dart';
+import '../../services/tv_lan_host.dart' show TvLanHost;
 import '../../services/tv_lan_pairing.dart';
 import '../../services/tv_mirror.dart' show TvLanBridge;
 import 'lcb_dialog_shell.dart'
@@ -39,6 +40,7 @@ Future<void> showTvReceiveDialog({
   required AppStore store,
   required TvLanMode mode,
   TvLanPairingServer? server,
+  bool persistent = false,
 }) =>
     showRemoteDialog<void>(
       context: context,
@@ -46,19 +48,8 @@ Future<void> showTvReceiveDialog({
         store: store,
         mode: mode,
         server: server,
+        persistent: persistent,
       ),
-    );
-
-Future<void> showTvControlDialog({
-  required BuildContext context,
-  required AppStore store,
-  TvLanPairingServer? server,
-}) =>
-    showTvReceiveDialog(
-      context: context,
-      store: store,
-      mode: TvLanMode.control,
-      server: server,
     );
 
 Future<void> showTvWebDialog({
@@ -71,6 +62,7 @@ Future<void> showTvWebDialog({
       store: store,
       mode: TvLanMode.web,
       server: server,
+      persistent: true,
     );
 
 typedef TvLanSendConfig = Future<void> Function(
@@ -94,22 +86,26 @@ class _TvReceiveDialog extends StatefulWidget {
     required this.store,
     required this.mode,
     this.server,
+    this.persistent = false,
   });
 
   final AppStore store;
   final TvLanMode mode;
   final TvLanPairingServer? server;
 
+  /// 扫码控制 / 网页端服务由 [TvLanHost] 常驻持有，关闭弹框不停止服务。
+  final bool persistent;
+
   @override
   State<_TvReceiveDialog> createState() => _TvReceiveDialogState();
 }
 
 class _TvReceiveDialogState extends State<_TvReceiveDialog> {
-  late final _server = widget.server ?? _createBridgeServer();
+  TvLanPairingServer? _server;
   Uri? _uri;
   late String _status = switch (widget.mode) {
-    TvLanMode.control => '手机扫码后即可看到电视画面并操作',
-    TvLanMode.web => '在电脑浏览器打开地址，浏览收藏并播放',
+    TvLanMode.control => '服务已在后台运行，关闭弹框仍可继续控制',
+    TvLanMode.web => '服务已在后台运行，关闭弹框仍可浏览收藏',
     _ => '等待其他设备发送…',
   };
   final List<String> _receivedText = [];
@@ -117,8 +113,7 @@ class _TvReceiveDialogState extends State<_TvReceiveDialog> {
 
   /// control / web 模式需要 Shell 注册的抓帧、动作与播放能力；
   /// 同时把收到操作的结果反馈在弹框状态行上。
-  TvLanPairingServer _createBridgeServer() {
-    final server = TvLanBridge.createServer();
+  void _decorateHostServer(TvLanPairingServer server) {
     final onAction = server.onAction;
     server.onAction = (action) {
       onAction?.call(action);
@@ -137,20 +132,47 @@ class _TvReceiveDialogState extends State<_TvReceiveDialog> {
         _status = '已开始在电视上播放';
       });
     };
-    return server;
   }
 
   @override
   void initState() {
     super.initState();
-    _server.onConfig = _onConfig;
-    _server.onInput = _onInput;
-    _start();
+    if (widget.persistent) {
+      _startHost();
+    } else {
+      _server = widget.server ?? TvLanBridge.createServer();
+      _server!.onConfig = _onConfig;
+      _server!.onInput = _onInput;
+      _start();
+    }
+  }
+
+  Future<void> _startHost() async {
+    try {
+      final active = TvLanHost.instance;
+      // 若当前模式已在运行，直接复用；否则装饰新服务以回传操作反馈。
+      final decorate =
+          widget.server != null || !active.isRunning(widget.mode);
+      final uri = await active.start(
+        widget.mode,
+        server: widget.server,
+      );
+      if (decorate && active.server != null) {
+        _decorateHostServer(active.server!);
+      }
+      if (!mounted) return;
+      setState(() => _uri = uri);
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '无法启动局域网服务：$e');
+    }
   }
 
   Future<void> _start() async {
+    final server = _server;
+    if (server == null) return;
     try {
-      final uri = await _server.start(mode: widget.mode);
+      final uri = await server.start(mode: widget.mode);
       if (!mounted) return;
       setState(() => _uri = uri);
     } on Object catch (e) {
@@ -192,8 +214,15 @@ class _TvReceiveDialogState extends State<_TvReceiveDialog> {
 
   @override
   void dispose() {
-    unawaited(_server.stop());
+    // 常驻模式的服务由 TvLanHost 持有，关闭弹框不停止。
+    if (!widget.persistent) unawaited(_server?.stop());
     super.dispose();
+  }
+
+  Future<void> _stopHost() async {
+    await TvLanHost.instance.stop();
+    if (!mounted) return;
+    Navigator.of(context).pop();
   }
 
   Future<void> _copyUrl() async {
@@ -206,14 +235,21 @@ class _TvReceiveDialogState extends State<_TvReceiveDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final url = _uri?.toString() ?? '';
     final title = switch (widget.mode) {
       TvLanMode.input => '扫码输入',
       TvLanMode.control => '扫码控制',
       TvLanMode.web => '网页端',
       TvLanMode.receive => '接收配置',
     };
-    return LcbDialogShell(
+    return ListenableBuilder(
+      listenable: TvLanHost.instance,
+      builder: (context, _) {
+        final host = TvLanHost.instance;
+        final running = !widget.persistent || host.isRunning(widget.mode);
+        final url = widget.persistent
+            ? (running ? host.uri?.toString() ?? '' : '')
+            : _uri?.toString() ?? '';
+        return LcbDialogShell(
       title: title,
       width: 558,
       bottomPadding: 20,
@@ -312,7 +348,7 @@ class _TvReceiveDialogState extends State<_TvReceiveDialog> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    _error ?? _status,
+                    _error ?? (running ? _status : '服务已停止'),
                     key: const Key('tv_pairing_status'),
                     style: TextStyle(
                       fontSize: LcbType.bodyLarge,
@@ -380,12 +416,25 @@ class _TvReceiveDialogState extends State<_TvReceiveDialog> {
             ),
           ],
           const SizedBox(height: 20),
+          if (widget.persistent) ...[
+            LcbDialogButton(
+              key: const Key('tv_web_stop'),
+              label: '停止服务',
+              height: 44,
+              fill: LcbColors.dialogField,
+              foreground: LcbColors.sysRed,
+              onPressed: running ? _stopHost : null,
+            ),
+            const SizedBox(height: 10),
+          ],
           LcbDialogButton(
-            label: '关闭',
+            label: widget.persistent ? '关闭（后台继续）' : '关闭',
             onPressed: () => Navigator.of(context).pop(),
           ),
         ],
       ),
+        );
+      },
     );
   }
 }

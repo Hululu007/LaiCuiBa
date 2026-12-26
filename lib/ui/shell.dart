@@ -25,6 +25,7 @@ import '../services/short_drama_preload_coordinator.dart';
 import '../services/ai/subtitle_translate.dart';
 import '../services/store.dart';
 import '../services/track_choice.dart';
+import '../services/tv_lan_host.dart' show TvLanHost;
 import '../services/tv_mirror.dart' show TvLanBridge, TvMirrorController;
 import '../services/widgets/widget_center.dart';
 import 'custom/custom_home.dart';
@@ -294,7 +295,10 @@ class _ShellState extends State<Shell> {
 
   @override
   void dispose() {
-    if (identical(TvLanBridge.onPlay, _playFromLan)) TvLanBridge.clear();
+    if (identical(TvLanBridge.onPlay, _playFromLan)) {
+      unawaited(TvLanHost.instance.stop());
+      TvLanBridge.clear();
+    }
     RemoteFocusRegistry.unregisterContent(_pageScrollKey);
     RemoteFocusRegistry.focusSidebarCallback = null;
     RemoteFocusRegistry.unregisterSidebar();
