@@ -25,6 +25,7 @@ import '../services/short_drama_preload_coordinator.dart';
 import '../services/ai/subtitle_translate.dart';
 import '../services/store.dart';
 import '../services/track_choice.dart';
+import '../services/tv_mirror.dart' show TvLanBridge, TvMirrorController;
 import '../services/widgets/widget_center.dart';
 import 'custom/custom_home.dart';
 import 'pages/common_pages.dart';
@@ -282,10 +283,18 @@ class _ShellState extends State<Shell> {
     // _navFocus 依赖 _store，在 didChangeDependencies 里建（见上）。
     // 内容视口登记给焦点注册表：侧栏右键、内容区边界与顶栏下键据此区分区域。
     RemoteFocusRegistry.contentKey = _pageScrollKey;
+    // 「扫码控制 / 网页端」弹框通过桥读取抓帧、动作与播放能力，
+    // 不直接依赖 Shell；关闭 Shell 时只在仍属于自己时释放。
+    TvLanBridge.onAction = TvMirrorController.dispatchAction;
+    TvLanBridge.onPlay = _playFromLan;
+    TvLanBridge.favoritesProvider = _lanFavoritesPayload;
+    TvLanBridge.frameProvider = TvMirrorController.captureFrame;
+    TvLanBridge.screenSizeProvider = TvMirrorController.screenSize;
   }
 
   @override
   void dispose() {
+    if (identical(TvLanBridge.onPlay, _playFromLan)) TvLanBridge.clear();
     RemoteFocusRegistry.unregisterContent(_pageScrollKey);
     RemoteFocusRegistry.focusSidebarCallback = null;
     RemoteFocusRegistry.unregisterSidebar();
@@ -682,6 +691,52 @@ class _ShellState extends State<Shell> {
     _header.reset(_titles[_page]!, showSearch: shellPageShowsSearch(_page));
     _focusContentSoon();
   }
+
+  /// 「网页端」按收藏/历史 key 点播放时，复用与界面点击完全一致的播放路径。
+  void _playFromLan(String key, int? episodeIndex) {
+    for (final fav in _store.favorites) {
+      if (fav.key == key) {
+        _playItem(fav.toMediaItem(), episodeIndex: episodeIndex);
+        return;
+      }
+    }
+    for (final entry in _store.history) {
+      if (entry.key == key) {
+        _playItem(
+          entry.toMediaItem(),
+          episodeIndex: episodeIndex ?? entry.episodeIndex,
+        );
+        return;
+      }
+    }
+  }
+
+  /// 「网页端」浏览器展示的收藏夹、收藏与最近观看列表。
+  Map<String, dynamic> _lanFavoritesPayload() => {
+        'favorites': [
+          for (final fav in _store.favorites)
+            {
+              'key': fav.key,
+              'title': fav.title,
+              'poster': fav.poster,
+              'latest': fav.latest,
+              'folderId': fav.folderId,
+            },
+        ],
+        'folders': [
+          for (final folder in _store.favoriteFolders) folder.toJson(),
+        ],
+        'history': [
+          for (final entry in _store.history.take(30))
+            {
+              'key': entry.key,
+              'title': entry.title,
+              'poster': entry.poster,
+              'episode': entry.episode,
+              'episodeIndex': entry.episodeIndex,
+            },
+        ],
+      };
 
   /// Plays a card that was not opened through the detail page -- the hero's
   /// 播放 button, the continue-watching rail, a history row's play button.
@@ -1402,7 +1457,9 @@ class _ShellState extends State<Shell> {
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) _handleSystemBack();
       },
-      child: Stack(
+      child: RepaintBoundary(
+        key: TvMirrorController.boundaryKey,
+        child: Stack(
       children: [
         _buildScaffold(),
         if (player != null)
@@ -1526,6 +1583,7 @@ class _ShellState extends State<Shell> {
                 _recordProgress(player, position: pos, duration: dur),
           ),
         ],
+        ),
       ),
     );
   }

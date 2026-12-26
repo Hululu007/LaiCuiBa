@@ -1,9 +1,10 @@
-/// 1.1.9「TV友好功能」的局域网配对弹框：接收配置 / 发送到其他设备 / 扫码输入。
+/// 1.1.9「TV友好功能」的局域网配对弹框：
+/// 接收配置 / 发送到其他设备 / 扫码输入 / 扫码控制 / 网页端。
 ///
 /// 复用 [LcbDialogShell]、[LcbDialogButton]、[LcbChoiceDialog] 同一套 1.1.9
 /// 弹框样式：圆角分组底、48.5 行高与缩进分隔线、#EFEFF2 输入框、整条紫色主按钮。
 /// 电视端起一个仅局域网可达的 HTTP 服务并显示二维码，手机/电脑扫码后打开页面
-/// 即可发送配置或打字；关闭弹框即停服。
+/// 即可发送配置、打字、操作画面或浏览收藏播放；关闭弹框即停服。
 library;
 
 import 'dart:async';
@@ -17,6 +18,7 @@ import '../../core/theme.dart';
 import '../../services/backup.dart' show LcbBackup;
 import '../../services/store.dart';
 import '../../services/tv_lan_pairing.dart';
+import '../../services/tv_mirror.dart' show TvLanBridge;
 import 'lcb_dialog_shell.dart'
     show LcbDialogButton, LcbDialogShell;
 import 'remote_dialog_scope.dart' show showRemoteDialog;
@@ -45,6 +47,30 @@ Future<void> showTvReceiveDialog({
         mode: mode,
         server: server,
       ),
+    );
+
+Future<void> showTvControlDialog({
+  required BuildContext context,
+  required AppStore store,
+  TvLanPairingServer? server,
+}) =>
+    showTvReceiveDialog(
+      context: context,
+      store: store,
+      mode: TvLanMode.control,
+      server: server,
+    );
+
+Future<void> showTvWebDialog({
+  required BuildContext context,
+  required AppStore store,
+  TvLanPairingServer? server,
+}) =>
+    showTvReceiveDialog(
+      context: context,
+      store: store,
+      mode: TvLanMode.web,
+      server: server,
     );
 
 typedef TvLanSendConfig = Future<void> Function(
@@ -79,11 +105,40 @@ class _TvReceiveDialog extends StatefulWidget {
 }
 
 class _TvReceiveDialogState extends State<_TvReceiveDialog> {
-  late final _server = widget.server ?? TvLanPairingServer();
+  late final _server = widget.server ?? _createBridgeServer();
   Uri? _uri;
-  String _status = '等待其他设备发送…';
+  late String _status = switch (widget.mode) {
+    TvLanMode.control => '手机扫码后即可看到电视画面并操作',
+    TvLanMode.web => '在电脑浏览器打开地址，浏览收藏并播放',
+    _ => '等待其他设备发送…',
+  };
   final List<String> _receivedText = [];
   String? _error;
+
+  /// control / web 模式需要 Shell 注册的抓帧、动作与播放能力；
+  /// 同时把收到操作的结果反馈在弹框状态行上。
+  TvLanPairingServer _createBridgeServer() {
+    final server = TvLanBridge.createServer();
+    final onAction = server.onAction;
+    server.onAction = (action) {
+      onAction?.call(action);
+      if (!mounted) return;
+      setState(() {
+        _error = null;
+        _status = '已收到手机操作';
+      });
+    };
+    final onPlay = server.onPlay;
+    server.onPlay = (key, episodeIndex) {
+      onPlay?.call(key, episodeIndex);
+      if (!mounted) return;
+      setState(() {
+        _error = null;
+        _status = '已开始在电视上播放';
+      });
+    };
+    return server;
+  }
 
   @override
   void initState() {
@@ -152,7 +207,12 @@ class _TvReceiveDialogState extends State<_TvReceiveDialog> {
   @override
   Widget build(BuildContext context) {
     final url = _uri?.toString() ?? '';
-    final title = widget.mode == TvLanMode.input ? '扫码输入' : '接收配置';
+    final title = switch (widget.mode) {
+      TvLanMode.input => '扫码输入',
+      TvLanMode.control => '扫码控制',
+      TvLanMode.web => '网页端',
+      TvLanMode.receive => '接收配置',
+    };
     return LcbDialogShell(
       title: title,
       width: 558,

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
+import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 
@@ -13,8 +14,9 @@ import 'backup.dart' show LcbBackup;
 ///
 /// 原版页脚写明「两台设备需在同一局域网」，因此不依赖云端网关：电视端在
 /// 本机起一个仅局域网可达的 HTTP 服务并显示二维码，手机/电脑扫码后打开页面
-/// 即可发送配置或打字。每次开启会话都会换一个随机 token，POST 必须带 token。
-enum TvLanMode { receive, input }
+/// 即可发送配置、打字、镜像操作或浏览收藏并播放。每次开启会话都会换一个随机
+/// token，POST 必须带 token。
+enum TvLanMode { receive, input, control, web }
 
 class TvLanException implements Exception {
   const TvLanException(this.message);
@@ -23,6 +25,60 @@ class TvLanException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// 手机端发来的画面镜像操作：点击、滑动、方向键或文字输入。
+///
+/// 坐标使用 [0, 1] 归一化比例，由手机页面按画面显示尺寸换算，电视端再乘回
+/// 真实逻辑屏幕尺寸，因此手机缩放/横竖屏都不影响落点。
+enum TvLanActionType { tap, swipe, key, text }
+
+class TvLanAction {
+  const TvLanAction({
+    required this.type,
+    this.x,
+    this.y,
+    this.dx,
+    this.dy,
+    this.key,
+    this.text,
+  });
+
+  final TvLanActionType type;
+  final double? x;
+  final double? y;
+  final double? dx;
+  final double? dy;
+  final String? key;
+  final String? text;
+
+  static TvLanAction? fromJson(Map<String, dynamic> json) {
+    final raw = json['type'];
+    final type = switch (raw) {
+      'tap' => TvLanActionType.tap,
+      'swipe' => TvLanActionType.swipe,
+      'key' => TvLanActionType.key,
+      'text' => TvLanActionType.text,
+      _ => null,
+    };
+    if (type == null) return null;
+    double? numOf(Object? value) => value is num ? value.toDouble() : null;
+    final x = numOf(json['x']);
+    final y = numOf(json['y']);
+    if (type == TvLanActionType.tap || type == TvLanActionType.swipe) {
+      if (x == null || y == null) return null;
+      if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+    }
+    return TvLanAction(
+      type: type,
+      x: x,
+      y: y,
+      dx: numOf(json['dx']),
+      dy: numOf(json['dy']),
+      key: json['key'] is String ? json['key'] as String : null,
+      text: json['text'] is String ? json['text'] as String : null,
+    );
+  }
 }
 
 /// 局域网 IPv4 地址（排除回环），用于在二维码里给出手机能直接访问的地址。
@@ -46,17 +102,33 @@ Future<List<String>> lanIpv4Addresses() async {
   }
 }
 
-/// TV 端局域网配对服务：显示二维码、接收配置与扫码输入的文字。
+/// TV 端局域网配对服务：显示二维码、接收配置与扫码输入的文字，
+/// 并提供画面镜像控制与网页端收藏浏览/播放。
 class TvLanPairingServer {
   TvLanPairingServer({
     this.deviceName = 'LaiCuiBa',
     this.onConfig,
     this.onInput,
+    this.onAction,
+    this.onPlay,
+    this.onFavorites,
+    this.frameProvider,
+    this.screenSizeProvider,
   });
 
   final String deviceName;
   void Function(Set<String> categories, Map<String, dynamic> bundle)? onConfig;
   void Function(String text)? onInput;
+  void Function(TvLanAction action)? onAction;
+  void Function(String key, int? episodeIndex)? onPlay;
+  Map<String, dynamic> Function()? onFavorites;
+  Future<Uint8List?> Function()? frameProvider;
+  Size? Function()? screenSizeProvider;
+
+  /// 最近一帧缓存，避免手机高频率轮询时重复抓帧。
+  Uint8List? _lastFrame;
+  int _lastFrameAt = 0;
+  Future<Uint8List?>? _capturingFrame;
 
   HttpServer? _server;
   String _token = '';
@@ -116,11 +188,10 @@ class TvLanPairingServer {
           '';
       if (path == '/' && request.method == 'GET') {
         final modeText = request.uri.queryParameters['m'];
-        final effectiveMode = modeText == 'input'
-            ? TvLanMode.input
-            : modeText == 'receive'
-                ? TvLanMode.receive
-                : _mode;
+        final effectiveMode = TvLanMode.values.firstWhere(
+          (m) => m.name == modeText,
+          orElse: () => _mode,
+        );
         response.statusCode = HttpStatus.ok;
         response.headers.contentType = ContentType('text', 'html', charset: 'utf-8');
         response.write(_portalHtml(effectiveMode, token));
@@ -133,17 +204,29 @@ class TvLanPairingServer {
           await response.close();
           return;
         }
-        _writeJson(response, {
+        final info = <String, dynamic>{
           'app': LcbAppInfo.name,
           'device': deviceName,
           'mode': _mode.name,
           'categories': [
             for (final key in LcbBackup.categoryKeys) key,
           ],
-        });
+        };
+        if (_mode == TvLanMode.control) {
+          final size = screenSizeProvider?.call();
+          info['screen'] = size == null
+              ? null
+              : {'width': size.width, 'height': size.height};
+        }
+        _writeJson(response, info);
         return;
       }
       if (path == '/api/config' && request.method == 'POST') {
+        if (_mode != TvLanMode.receive) {
+          response.statusCode = HttpStatus.notFound;
+          await response.close();
+          return;
+        }
         if (!_validToken(token)) {
           response.statusCode = HttpStatus.unauthorized;
           await response.close();
@@ -178,6 +261,11 @@ class TvLanPairingServer {
         return;
       }
       if (path == '/api/input' && request.method == 'POST') {
+        if (_mode != TvLanMode.input) {
+          response.statusCode = HttpStatus.notFound;
+          await response.close();
+          return;
+        }
         if (!_validToken(token)) {
           response.statusCode = HttpStatus.unauthorized;
           await response.close();
@@ -199,6 +287,96 @@ class TvLanPairingServer {
         _writeJson(response, {'ok': true});
         return;
       }
+      if (path == '/api/frame' && request.method == 'GET') {
+        if (_mode != TvLanMode.control) {
+          response.statusCode = HttpStatus.notFound;
+          await response.close();
+          return;
+        }
+        if (!_validToken(token)) {
+          response.statusCode = HttpStatus.unauthorized;
+          await response.close();
+          return;
+        }
+        final frame = await _frame();
+        if (frame == null || frame.isEmpty) {
+          _writeJson(response, {'ok': false, 'error': '画面尚未就绪'},
+              status: HttpStatus.serviceUnavailable);
+          return;
+        }
+        response.statusCode = HttpStatus.ok;
+        response.headers.contentType = ContentType('image', 'png');
+        response.headers.set('Cache-Control', 'no-store');
+        response.add(frame);
+        await response.close();
+        return;
+      }
+      if (path == '/api/action' && request.method == 'POST') {
+        if (_mode != TvLanMode.control) {
+          response.statusCode = HttpStatus.notFound;
+          await response.close();
+          return;
+        }
+        if (!_validToken(token)) {
+          response.statusCode = HttpStatus.unauthorized;
+          await response.close();
+          return;
+        }
+        final body = await _readJson(request);
+        final action = TvLanAction.fromJson(body);
+        if (action == null) {
+          _writeJson(response, {'ok': false, 'error': '无法识别的操作'},
+              status: HttpStatus.badRequest);
+          return;
+        }
+        onAction?.call(action);
+        _writeJson(response, {'ok': true});
+        return;
+      }
+      if (path == '/api/favorites' && request.method == 'GET') {
+        if (_mode != TvLanMode.web) {
+          response.statusCode = HttpStatus.notFound;
+          await response.close();
+          return;
+        }
+        if (!_validToken(token)) {
+          response.statusCode = HttpStatus.unauthorized;
+          await response.close();
+          return;
+        }
+        _writeJson(response, onFavorites?.call() ?? const {
+          'favorites': <Object>[],
+          'folders': <Object>[],
+          'history': <Object>[],
+        });
+        return;
+      }
+      if (path == '/api/play' && request.method == 'POST') {
+        if (_mode != TvLanMode.web) {
+          response.statusCode = HttpStatus.notFound;
+          await response.close();
+          return;
+        }
+        if (!_validToken(token)) {
+          response.statusCode = HttpStatus.unauthorized;
+          await response.close();
+          return;
+        }
+        final body = await _readJson(request);
+        final key = body['key'];
+        if (key is! String || key.trim().isEmpty) {
+          _writeJson(response, {'ok': false, 'error': '没有指定要播放的内容'},
+              status: HttpStatus.badRequest);
+          return;
+        }
+        final episode = body['episodeIndex'];
+        onPlay?.call(
+          key,
+          episode is num ? episode.toInt() : null,
+        );
+        _writeJson(response, {'ok': true});
+        return;
+      }
       response.statusCode = HttpStatus.notFound;
       await response.close();
     } on Object {
@@ -214,6 +392,37 @@ class TvLanPairingServer {
 
   bool _validToken(String token) =>
       _token.isNotEmpty && token.length == _token.length && token == _token;
+
+  Future<Uint8List?> _frame() async {
+    final provider = frameProvider;
+    if (provider == null) return _lastFrame;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (_lastFrame != null && now - _lastFrameAt < 120) return _lastFrame;
+    final pending = _capturingFrame;
+    if (pending != null) return pending;
+    final task = _captureFrame(provider);
+    _capturingFrame = task;
+    try {
+      return await task;
+    } finally {
+      if (identical(_capturingFrame, task)) _capturingFrame = null;
+    }
+  }
+
+  Future<Uint8List?> _captureFrame(
+    Future<Uint8List?> Function() provider,
+  ) async {
+    try {
+      final frame = await provider();
+      if (frame != null && frame.isNotEmpty) {
+        _lastFrame = frame;
+        _lastFrameAt = DateTime.now().millisecondsSinceEpoch;
+      }
+      return frame;
+    } on Object {
+      return _lastFrame;
+    }
+  }
 
   Future<Map<String, dynamic>> _readJson(HttpRequest request) async {
     final bytes = await request.fold<List<int>>(
@@ -251,48 +460,24 @@ class TvLanPairingServer {
     'settings': '外观与播放设置',
   };
 
-  String _portalHtml(TvLanMode mode, String token) {
+  String _portalHtml(TvLanMode mode, String token) => switch (mode) {
+        TvLanMode.receive => _configPortalHtml(token),
+        TvLanMode.input => _inputPortalHtml(token),
+        TvLanMode.control => _controlPortalHtml(token),
+        TvLanMode.web => _webPortalHtml(token),
+      };
+
+  String _pageShell({
+    required String title,
+    required String body,
+    required String script,
+    String extraCss = '',
+  }) {
     final safeDevice = const HtmlEscape().convert(deviceName);
-    final safeToken = const HtmlEscape().convert(token);
-    final body = mode == TvLanMode.input
-        ? '''
-      <h1>扫码输入</h1>
-      <p>在手机上打字，点「发送文字」直接送到 $safeDevice。</p>
-      <textarea id="text" rows="5" placeholder="在这里输入要发送到电视的文字"></textarea>
-      <button id="send">发送文字</button>'''
-        : '''
-      <h1>发送到 $safeDevice</h1>
-      <p>选择要同步的内容，两台设备需在同一局域网。</p>
-      <div class="items">${[
-          for (final key in LcbBackup.categoryKeys)
-            '<label><input type="checkbox" name="cat" value="$key" checked> '
-                '${_categoryLabels[key] ?? key}</label>',
-        ].join('')}</div>
-      <button id="send">发送到电视</button>''';
-    final script = mode == TvLanMode.input
-        ? '''
-      document.getElementById('send').onclick = async () => {
-        const text = document.getElementById('text').value;
-        const r = await fetch('/api/input?t=' + encodeURIComponent('$safeToken'),
-          {method:'POST', headers:{'Content-Type':'application/json'},
-           body: JSON.stringify({text})});
-        const j = await r.json();
-        show(j.ok ? '已发送到电视' : (j.error || '发送失败'), j.ok);
-      };'''
-        : '''
-      document.getElementById('send').onclick = async () => {
-        const categories = [...document.querySelectorAll('input[name=cat]:checked')]
-          .map(e => e.value);
-        const r = await fetch('/api/config?t=' + encodeURIComponent('$safeToken'),
-          {method:'POST', headers:{'Content-Type':'application/json'},
-           body: JSON.stringify({categories})});
-        const j = await r.json();
-        show(j.ok ? '已发送 ' + categories.length + ' 项内容' : (j.error || '发送失败'), j.ok);
-      };''';
     return '''<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>$safeDevice · TV友好功能</title>
+<title>$title · $safeDevice</title>
 <style>
 body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
 background:#f5f5f7;color:#1c1c1e;margin:0;padding:24px;max-width:520px;margin:auto}
@@ -307,12 +492,227 @@ button{width:100%;padding:13px;border:0;border-radius:10px;background:#5b4bdb;
 color:#fff;font-size:16px;font-weight:600;cursor:pointer}
 #msg{margin-top:14px;font-size:14px;min-height:20px;color:#1a8a4a}
 #msg.bad{color:#d32f2f}
+$extraCss
 </style></head><body><div class="card">$body<div id="msg"></div></div>
 <script>
 function show(text, ok){const e=document.getElementById('msg');
 e.textContent=text;e.className=ok?'':'bad';}
 $script
 </script></body></html>''';
+  }
+
+  String _configPortalHtml(String token) {
+    final safeDevice = const HtmlEscape().convert(deviceName);
+    final safeToken = const HtmlEscape().convert(token);
+    return _pageShell(
+      title: '接收配置',
+      body: '''
+      <h1>发送到 $safeDevice</h1>
+      <p>选择要同步的内容，两台设备需在同一局域网。</p>
+      <div class="items">${[
+        for (final key in LcbBackup.categoryKeys)
+          '<label><input type="checkbox" name="cat" value="$key" checked> '
+              '${_categoryLabels[key] ?? key}</label>',
+      ].join('')}</div>
+      <button id="send">发送到电视</button>''',
+      script: '''
+      document.getElementById('send').onclick = async () => {
+        const categories = [...document.querySelectorAll('input[name=cat]:checked')]
+          .map(e => e.value);
+        const r = await fetch('/api/config?t=' + encodeURIComponent('$safeToken'),
+          {method:'POST', headers:{'Content-Type':'application/json'},
+           body: JSON.stringify({categories})});
+        const j = await r.json();
+        show(j.ok ? '已发送 ' + categories.length + ' 项内容' : (j.error || '发送失败'), j.ok);
+      };''',
+    );
+  }
+
+  String _inputPortalHtml(String token) {
+    final safeDevice = const HtmlEscape().convert(deviceName);
+    final safeToken = const HtmlEscape().convert(token);
+    return _pageShell(
+      title: '扫码输入',
+      body: '''
+      <h1>扫码输入</h1>
+      <p>在手机上打字，点「发送文字」直接送到 $safeDevice。</p>
+      <textarea id="text" rows="5" placeholder="在这里输入要发送到电视的文字"></textarea>
+      <button id="send">发送文字</button>''',
+      script: '''
+      document.getElementById('send').onclick = async () => {
+        const text = document.getElementById('text').value;
+        const r = await fetch('/api/input?t=' + encodeURIComponent('$safeToken'),
+          {method:'POST', headers:{'Content-Type':'application/json'},
+           body: JSON.stringify({text})});
+        const j = await r.json();
+        show(j.ok ? '已发送到电视' : (j.error || '发送失败'), j.ok);
+      };''',
+    );
+  }
+
+  String _controlPortalHtml(String token) {
+    final safeDevice = const HtmlEscape().convert(deviceName);
+    final safeToken = const HtmlEscape().convert(token);
+    return _pageShell(
+      title: '扫码控制',
+      extraCss: '''
+.stage{position:relative;width:100%;border-radius:12px;overflow:hidden;
+background:#1c1c1e;touch-action:none;margin:14px 0;aspect-ratio:16/9}
+.stage img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
+#overlay{position:absolute;inset:0;cursor:crosshair}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.pad button{padding:12px 0;font-size:15px;background:#efeff2;color:#1c1c1e}
+.pad button.primary{background:#5b4bdb;color:#fff}
+.row{display:flex;gap:8px;margin-top:10px}
+.row input{flex:1;min-width:0;padding:12px;border:1px solid #d1d1d6;
+border-radius:10px;font-size:15px}
+.row button{width:auto;padding:12px 18px;white-space:nowrap}''',
+      body: '''
+      <h1>扫码控制 · $safeDevice</h1>
+      <p>点画面直接操作，或滑动切换；下方方向键等同电视遥控器。两台设备需在同一局域网。</p>
+      <div class="stage"><img id="frame" alt="电视画面"><div id="overlay"></div></div>
+      <div class="pad">
+        <span></span><button data-key="up">▲ 上</button><span></span>
+        <button data-key="left">◀ 左</button><button class="primary" data-key="ok">确定</button>
+        <button data-key="right">▶ 右</button>
+        <span></span><button data-key="down">▼ 下</button><span></span>
+      </div>
+      <div class="row"><button data-key="back">返回</button>
+        <button data-key="home">主页</button><button data-key="menu">菜单</button></div>
+      <div class="row"><input id="text" placeholder="输入文字送到电视当前输入框">
+        <button id="send-text">发送文字</button></div>''',
+      script: '''
+      const T = '$safeToken';
+      const api = p => '/api/' + p + '?t=' + encodeURIComponent(T);
+      async function post(path, data, okMsg){
+        const r = await fetch(api(path), {method:'POST',
+          headers:{'Content-Type':'application/json'}, body: JSON.stringify(data)});
+        const j = await r.json();
+        show(j.ok ? (okMsg || '') : (j.error || '发送失败'), j.ok);
+        return j.ok;
+      }
+      let busy = false;
+      function refresh(){
+        if (busy) return;
+        busy = true;
+        const img = document.getElementById('frame');
+        img.onload = img.onerror = () => { busy = false; };
+        img.src = api('frame') + '&_=' + Date.now();
+      }
+      setInterval(refresh, 400); refresh();
+      const overlay = document.getElementById('overlay');
+      const norm = e => {
+        const r = overlay.getBoundingClientRect();
+        return {x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+                y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))};
+      };
+      let start = null;
+      overlay.addEventListener('pointerdown', e => {
+        start = norm(e); overlay.setPointerCapture(e.pointerId);
+      });
+      overlay.addEventListener('pointerup', e => {
+        if (!start) return;
+        const p = norm(e), dx = p.x - start.x, dy = p.y - start.y;
+        if (Math.hypot(dx, dy) > 0.04)
+          post('action', {type:'swipe', x:start.x, y:start.y, dx:dx, dy:dy});
+        else
+          post('action', {type:'tap', x:p.x, y:p.y});
+        start = null;
+      });
+      document.querySelectorAll('[data-key]').forEach(b =>
+        b.onclick = () => post('action', {type:'key', key:b.dataset.key}));
+      document.getElementById('send-text').onclick = () =>
+        post('action', {type:'text', text:document.getElementById('text').value}, '已发送文字');''',
+    );
+  }
+
+  String _webPortalHtml(String token) {
+    final safeDevice = const HtmlEscape().convert(deviceName);
+    final safeToken = const HtmlEscape().convert(token);
+    return _pageShell(
+      title: '网页端',
+      extraCss: '''
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.chip{padding:8px 14px;font-size:14px;background:#efeff2;color:#1c1c1e;border-radius:20px}
+.chip.active{background:#5b4bdb;color:#fff}
+.list{display:grid;gap:10px}
+.item{display:flex;gap:12px;padding:10px;border-radius:12px;background:#f5f5f7;align-items:center}
+.item img{width:54px;height:72px;object-fit:cover;border-radius:8px;flex:none;background:#e5e5ea}
+.item .info{flex:1;min-width:0}
+.item .title{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .meta{font-size:12px;color:#6e6e73;margin:4px 0 8px}
+.item .play{width:auto;padding:7px 14px;font-size:13px;border-radius:8px}
+h2{font-size:16px;margin:18px 0 8px}''',
+      body: '''
+      <h1>网页端 · $safeDevice</h1>
+      <p>浏览电视上的收藏与最近观看，点「在电视上播放」直接开播。两台设备需在同一局域网。</p>
+      <div class="chips" id="folders"></div>
+      <h2>收藏</h2><div class="list" id="favorites"></div>
+      <h2>最近观看</h2><div class="list" id="history"></div>''',
+      script: '''
+      const T = '$safeToken';
+      const api = p => '/api/' + p + '?t=' + encodeURIComponent(T);
+      let folder = null;
+      function card(item, isHistory){
+        const el = document.createElement('div'); el.className = 'item';
+        if (item.poster){
+          const img = document.createElement('img'); img.src = item.poster;
+          img.onerror = () => img.remove(); el.appendChild(img);
+        }
+        const info = document.createElement('div'); info.className = 'info';
+        const title = document.createElement('div'); title.className = 'title';
+        title.textContent = item.title || '未命名';
+        const meta = document.createElement('div'); meta.className = 'meta';
+        meta.textContent = item.latest || item.episode || '';
+        const btn = document.createElement('button'); btn.className = 'play';
+        btn.textContent = '在电视上播放';
+        btn.onclick = async () => {
+          const body = {key: item.key};
+          if (isHistory && typeof item.episodeIndex === 'number')
+            body.episodeIndex = item.episodeIndex;
+          const r = await fetch(api('play'), {method:'POST',
+            headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+          const j = await r.json();
+          show(j.ok ? '已开始在电视上播放：' + (item.title || '') : (j.error || '播放失败'), j.ok);
+        };
+        info.append(title, meta, btn); el.appendChild(info); return el;
+      }
+      function render(data){
+        const chips = document.getElementById('folders');
+        chips.textContent = '';
+        const all = document.createElement('button');
+        all.className = 'chip' + (folder === null ? ' active' : '');
+        all.textContent = '全部'; all.onclick = () => { folder = null; render(data); };
+        chips.appendChild(all);
+        for (const f of (data.folders || [])){
+          const b = document.createElement('button');
+          b.className = 'chip' + (folder === f.id ? ' active' : '');
+          b.textContent = f.name; b.onclick = () => { folder = f.id; render(data); };
+          chips.appendChild(b);
+        }
+        const favs = document.getElementById('favorites');
+        favs.textContent = '';
+        const items = (data.favorites || []).filter(i => folder === null || i.folderId === folder);
+        if (!items.length){
+          const p = document.createElement('p'); p.textContent = '这里还没有收藏'; favs.appendChild(p);
+        }
+        for (const i of items) favs.appendChild(card(i, false));
+        const his = document.getElementById('history');
+        his.textContent = '';
+        const recent = (data.history || []).slice(0, 20);
+        if (!recent.length){
+          const p = document.createElement('p'); p.textContent = '还没有观看记录'; his.appendChild(p);
+        }
+        for (const i of recent) his.appendChild(card(i, true));
+      }
+      async function load(){
+        try{
+          const r = await fetch(api('favorites'));
+          render(await r.json());
+        }catch(e){ show('读取电视收藏失败，请确认电视端还在等待', false); }
+      }
+      load();''',
+    );
   }
 }
 

@@ -166,4 +166,54 @@ void main() {
     expect(sentBundle?['favorites'], hasLength(1));
     expect(find.textContaining('已发送'), findsOneWidget);
   });
+
+  testWidgets('扫码控制显示镜像二维码与地址，关闭即停服', (tester) async {
+    final fake = _FakeTvLanServer(
+      Uri.parse('http://192.168.1.8:4321/?t=token123&m=control'),
+    );
+    await _pumpDialogHarness(
+      tester,
+      onOpen: (context, store) => showTvControlDialog(
+        context: context,
+        store: store,
+        server: fake,
+      ),
+    );
+
+    expect(find.text('扫码控制'), findsWidgets);
+    expect(
+      find.text('http://192.168.1.8:4321/?t=token123&m=control'),
+      findsOneWidget,
+    );
+    expect(find.text('手机扫码后即可看到电视画面并操作'), findsOneWidget);
+
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    expect(fake.stopped, isTrue);
+  });
+
+  testWidgets('网页端显示浏览器二维码与地址，关闭即停服', (tester) async {
+    final fake = _FakeTvLanServer(
+      Uri.parse('http://192.168.1.8:4321/?t=token123&m=web'),
+    );
+    await _pumpDialogHarness(
+      tester,
+      onOpen: (context, store) => showTvWebDialog(
+        context: context,
+        store: store,
+        server: fake,
+      ),
+    );
+
+    expect(find.text('网页端'), findsWidgets);
+    expect(
+      find.text('http://192.168.1.8:4321/?t=token123&m=web'),
+      findsOneWidget,
+    );
+    expect(find.text('在电脑浏览器打开地址，浏览收藏并播放'), findsOneWidget);
+
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    expect(fake.stopped, isTrue);
+  });
 }

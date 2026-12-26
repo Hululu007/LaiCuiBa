@@ -70,7 +70,11 @@ import '../page_header.dart';
 import '../cat_panel_launcher.dart' show openCatPanel;
 import '../widgets/cat_source_picker.dart' show showCatSourcePicker;
 import '../widgets/tv_pairing_dialog.dart'
-    show showTvReceiveDialog, showTvSendDialog;
+    show
+        showTvControlDialog,
+        showTvReceiveDialog,
+        showTvSendDialog,
+        showTvWebDialog;
 import '../widgets/badge_pack_import_dialog.dart' show showBadgePackImportDialog;
 import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
 import '../widgets/danmaku_source_dialogs.dart'
@@ -999,8 +1003,7 @@ class _SettingsPageState extends State<SettingsPage> {
     ),
   ];
 
-  /// 1.1.9「TV友好功能」五项：前三项共用局域网配对服务，后两项保留真实入口
-  /// 与诚实空态，待镜像控制 / 网页播放实现后再接线。
+  /// 1.1.9「TV友好功能」五项：共用同一套局域网配对服务与二维码弹框。
   List<Widget> _tvFriendlyRows(AppStore store) => [
         const _GroupLabel('多设备'),
         _Group(
@@ -1039,14 +1042,14 @@ class _SettingsPageState extends State<SettingsPage> {
               color: LcbColors.sysRed,
               title: '扫码控制',
               subtitle: '把电视的界面镜像到手机上，由手机操作',
-              onTap: () => _toast('扫码控制（画面镜像）尚未接入'),
+              onTap: () => showTvControlDialog(context: context, store: store),
             ),
             _Row(
               icon: CupertinoIcons.rectangle_on_rectangle,
               color: LcbColors.sysPurple,
               title: '网页端',
               subtitle: '在电脑浏览器里浏览收藏并播放',
-              onTap: () => _toast('网页端尚未接入'),
+              onTap: () => showTvWebDialog(context: context, store: store),
             ),
           ],
         ),
