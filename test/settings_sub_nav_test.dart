@@ -821,8 +821,14 @@ void main() {
     expect(find.text('TV友好功能'), findsOneWidget);
     await tester.tap(find.text('TV友好功能'));
     await tester.pumpAndSettle();
+    expect(find.text('多设备'), findsOneWidget);
+    expect(find.text('接收配置'), findsOneWidget);
+    expect(find.text('发送到其他设备'), findsOneWidget);
+    expect(find.text('扫码输入'), findsOneWidget);
+    expect(find.text('扫码控制'), findsOneWidget);
+    expect(find.text('网页端'), findsOneWidget);
     expect(
-      find.textContaining('扫码输入、扫码控制、同步配置与网页端依赖网关服务'),
+      find.textContaining('两台设备需在同一局域网'),
       findsOneWidget,
     );
     await tester.tap(find.byIcon(Icons.arrow_back));

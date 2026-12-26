@@ -52,6 +52,7 @@ import '../../services/store.dart';
 import '../../services/system_browser.dart' show openInSystemBrowser;
 import '../../services/tmdb_cache.dart';
 import '../../services/track_choice.dart';
+import '../../services/tv_lan_pairing.dart' show TvLanMode;
 import '../../services/tvbox_controller.dart' show tvboxController;
 import '../../services/webdav_sync.dart'
     show
@@ -68,6 +69,8 @@ import '../../services/widgets/widget_models.dart' show CustomPage;
 import '../page_header.dart';
 import '../cat_panel_launcher.dart' show openCatPanel;
 import '../widgets/cat_source_picker.dart' show showCatSourcePicker;
+import '../widgets/tv_pairing_dialog.dart'
+    show showTvReceiveDialog, showTvSendDialog;
 import '../widgets/badge_pack_import_dialog.dart' show showBadgePackImportDialog;
 import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
 import '../widgets/danmaku_source_dialogs.dart'
@@ -950,10 +953,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ];
       case 'TV友好功能':
-        return _infoRows(
-          'TV友好功能',
-          '扫码输入、扫码控制、同步配置与网页端依赖网关服务；当前没有已连接的设备。',
-        );
+        return _tvFriendlyRows(store);
       case lcbThirdPartyEnvSub:
         // 桌面端保持原样（TVBox 兼容环境入口卡）；手机端原生支持 TVBox，
         // 这里只留唯一能真正安装的 Node.js 环境卡。
@@ -998,6 +998,63 @@ class _SettingsPageState extends State<SettingsPage> {
       ],
     ),
   ];
+
+  /// 1.1.9「TV友好功能」五项：前三项共用局域网配对服务，后两项保留真实入口
+  /// 与诚实空态，待镜像控制 / 网页播放实现后再接线。
+  List<Widget> _tvFriendlyRows(AppStore store) => [
+        const _GroupLabel('多设备'),
+        _Group(
+          rows: [
+            _Row(
+              icon: CupertinoIcons.qrcode,
+              color: LcbColors.sysGreen,
+              title: '接收配置',
+              subtitle: '显示二维码，等待其他设备发送',
+              onTap: () => showTvReceiveDialog(
+                context: context,
+                store: store,
+                mode: TvLanMode.receive,
+              ),
+            ),
+            _Row(
+              icon: CupertinoIcons.arrow_up_arrow_down_circle,
+              color: LcbColors.sysBlue,
+              title: '发送到其他设备',
+              subtitle: '扫描对方的二维码，选择要同步的内容',
+              onTap: () => showTvSendDialog(context: context, store: store),
+            ),
+            _Row(
+              icon: CupertinoIcons.keyboard,
+              color: LcbColors.sysOrange,
+              title: '扫码输入',
+              subtitle: '手机扫电视上的二维码，直接在手机上打字',
+              onTap: () => showTvReceiveDialog(
+                context: context,
+                store: store,
+                mode: TvLanMode.input,
+              ),
+            ),
+            _Row(
+              icon: CupertinoIcons.game_controller,
+              color: LcbColors.sysRed,
+              title: '扫码控制',
+              subtitle: '把电视的界面镜像到手机上，由手机操作',
+              onTap: () => _toast('扫码控制（画面镜像）尚未接入'),
+            ),
+            _Row(
+              icon: CupertinoIcons.rectangle_on_rectangle,
+              color: LcbColors.sysPurple,
+              title: '网页端',
+              subtitle: '在电脑浏览器里浏览收藏并播放',
+              onTap: () => _toast('网页端尚未接入'),
+            ),
+          ],
+        ),
+        const _Note(
+          '电视上不方便输入地址：在电视上选「接收配置」显示二维码，'
+          '再用手机选「发送到其他设备」扫码即可，两台设备需在同一局域网。',
+        ),
+      ];
 
   /// 安卓端「第三方环境插件配置」入口页：只留有真实安装与探测逻辑的
   /// Node.js（猫源 / DS 依赖，装好后状态变「已安装」）。磁力播放与 PHP 在

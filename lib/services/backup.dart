@@ -413,6 +413,33 @@ class LcbBackup {
     return out;
   }
 
+  /// Overlays only [categories] from [bundle] onto the current store, so
+  /// unselected sources / history / favourites survive a partial restore.
+  ///
+  /// [AppStore.importBundle] replaces every list whose key is present and clears
+  /// the list when the key is absent, so the overlay has to start from
+  /// `store.exportBundle()` and keep device-only settings intact.
+  static Future<void> applySelectedCategories(
+    AppStore store,
+    Map<String, dynamic> bundle,
+    Set<String> categories,
+  ) async {
+    final picked = filterBundle(bundle, categories);
+    final merged = <String, dynamic>{
+      ...store.exportBundle(),
+      ...picked,
+    };
+    if (picked.containsKey('settings')) {
+      merged['settings'] = {
+        ...store.settings.toJson(),
+        ..._asStringMap(picked['settings']),
+      };
+    } else {
+      merged.remove('settings');
+    }
+    await store.importBundle(merged);
+  }
+
   /// Decodes and validates a bundle held in memory (e.g. downloaded from
   /// WebDAV), without touching a local scratch file.
   static Future<void> restoreBytes(AppStore store, List<int> bytes) async {

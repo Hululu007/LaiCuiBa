@@ -245,33 +245,11 @@ class WebDavBackup {
         await store.importBundle(bundle);
         return;
       }
-      // [AppStore.importBundle] replaces every list whose key is present and
-      // clears the list when the key is absent. A selective restore therefore
-      // has to start from the current local dataset and overlay only the chosen
-      // categories, otherwise unselected sources / history / favourites vanish.
-      final picked = LcbBackup.filterBundle(bundle, categories);
-      final merged = <String, dynamic>{
-        ...store.exportBundle(),
-        ...picked,
-      };
-      if (picked.containsKey('settings')) {
-        // exportBundle strips device-only settings (proxy / API keys / font);
-        // start from the live settings so those survive a partial settings restore.
-        merged['settings'] = {
-          ...store.settings.toJson(),
-          ..._stringMapOf(picked['settings']),
-        };
-      } else {
-        merged.remove('settings');
-      }
-      await store.importBundle(merged);
+      await LcbBackup.applySelectedCategories(store, bundle, categories);
     } finally {
       client.close();
     }
   }
-
-  static Map<String, dynamic> _stringMapOf(Object? raw) =>
-      raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
 }
 
 /// Transport or protocol error, already translated into a user-facing message.
