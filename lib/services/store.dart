@@ -273,6 +273,17 @@ class AppStore extends ChangeNotifier {
   /// markers are already set on installed devices and would skip it.
   static const _kLocalScriptDirMigrated = 'localScriptDirMigrated';
 
+  /// Set once the single-site `api` of local py/js sources has been checked
+  /// against the script copy `url` actually points at.
+  ///
+  /// The move into `py_local/` compared a site's `api` with `source.url` as
+  /// raw strings. A record whose site still carried the bare old path while
+  /// `url` had already gained a `pyfile:` prefix did not match, so the site
+  /// kept the legacy `pysrc/local/` address and the sweep then deleted that
+  /// copy. Those installed devices already have the move marker set, so this
+  /// repair needs its own one-time marker.
+  static const _kLocalSiteApiRepaired = 'localSiteApiRepaired';
+
   /// Set once the imported ZIP packages have been moved out of `imported/`
   /// into the original's `source_packs/<md5>/` layout.
   ///
@@ -441,6 +452,9 @@ class AppStore extends ChangeNotifier {
     // Move the local py/js copies into the content-addressed `py_local/`
     // directory the original uses, and repoint the records at them.
     final scriptDirs = await _migrateLocalScriptDirectory(sources, prefs);
+    // Earlier runs of that move could leave a site pointing at the legacy
+    // `pysrc/local/` path (bare path vs. `pyfile:` url) that was then swept.
+    final siteApisRepaired = await _repairLocalSiteApis(sources, prefs);
     // Move ZIP packages imported before `source_packs/` existed into the
     // original's layout, archive kept beside the extracted files, and repoint
     // the records at the new directory.
@@ -522,6 +536,7 @@ class AppStore extends ChangeNotifier {
         scriptsStaged ||
         localSchemes ||
         scriptDirs ||
+        siteApisRepaired ||
         sourcePacks ||
         liveCounts ||
         liveGroupsFixed) {
@@ -4224,7 +4239,9 @@ static String relocateDataRootPath(
             ? [SiteInfo(key: source.id, name: source.name, api: address)]
             : [
                 for (final site in source.sites)
-                  site.api == url ? site.copyWith(api: address) : site,
+                  _sameLocalFile(site.api, localPath)
+                      ? site.copyWith(api: address)
+                      : site,
               ],
       );
       movedFrom.add(localPath);
@@ -4232,12 +4249,16 @@ static String relocateDataRootPath(
     }
 
     if (movedFrom.isNotEmpty) {
+      // Every address the record still mentions counts as a reference, not
+      // just `url`: a site entry left pointing at the old copy must keep it
+      // alive rather than lose the file to the sweep.
       final stillUsed = <String>{
         for (final source in sources)
-          LocalFileScheme.pathOf(source.url.trim()) ?? source.url.trim(),
+          for (final address in _relocatableAddresses(source))
+            p.normalize(_localAddressPath(address)),
       };
       for (final path in movedFrom) {
-        if (stillUsed.contains(path)) continue;
+        if (stillUsed.contains(p.normalize(path))) continue;
         try {
           File(path).deleteSync();
         } on Object {
@@ -4250,6 +4271,55 @@ static String relocateDataRootPath(
 
     await prefs.setBool(_kLocalScriptDirMigrated, true);
     return changed;
+  }
+
+  /// Points a one-script source's synthesized site back at the copy its `url`
+  /// already uses when the site was left on the deleted `pysrc/local/` path.
+  static Future<bool> _repairLocalSiteApis(
+    List<SourceInfo> sources,
+    SharedPreferences prefs,
+  ) async {
+    if (prefs.getBool(_kLocalSiteApiRepaired) ?? false) return false;
+    final legacyRoot = legacyLocalScriptDirectory().path;
+    var changed = false;
+    for (var index = 0; index < sources.length; index++) {
+      final source = sources[index];
+      if (source.type != 'py' && source.type != 'js') continue;
+      if (source.sites.length != 1) continue;
+      final site = source.sites.single;
+      // Only the site synthesized for the source itself; a hand-configured
+      // site or a multi-site aggregate source is left untouched.
+      if (site.key != source.id) continue;
+      final url = source.url.trim();
+      final scriptPath = _localAddressPath(url);
+      if (scriptPath.isEmpty || !File(scriptPath).existsSync()) continue;
+      final apiPath = _localAddressPath(site.api.trim());
+      if (!_isUnder(apiPath, legacyRoot)) continue;
+      sources[index] = source.copyWith(sites: [site.copyWith(api: url)]);
+      changed = true;
+    }
+    await prefs.setBool(_kLocalSiteApiRepaired, true);
+    return changed;
+  }
+
+  /// A stored local address with its scheme stripped, or the trimmed value
+  /// itself when it carries none.
+  static String _localAddressPath(String address) =>
+      LocalFileScheme.pathOf(address) ?? address;
+
+  /// Whether [address] names the same on-disk file as [localPath], ignoring a
+  /// `pyfile:`-style prefix on one side or normalization differences.
+  static bool _sameLocalFile(String address, String localPath) {
+    final trimmed = address.trim();
+    if (trimmed.isEmpty) return false;
+    try {
+      return p.equals(
+        p.normalize(_localAddressPath(trimmed)),
+        p.normalize(localPath),
+      );
+    } on Object {
+      return false;
+    }
   }
 
   /// Moves packages imported under `imported/<name>/` into the original's

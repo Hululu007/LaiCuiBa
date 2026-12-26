@@ -32,10 +32,14 @@ void main() {
     if (temp.existsSync()) temp.deleteSync(recursive: true);
   });
 
-  Future<void> seed(List<SourceInfo> sources) async {
+  Future<void> seed(
+    List<SourceInfo> sources, {
+    Map<String, Object> extra = const {},
+  }) async {
     SharedPreferences.setMockInitialValues({
       'seeded': true,
       'sources': jsonEncode(sources.map((s) => s.toJson()).toList()),
+      ...extra,
     });
   }
 
@@ -178,6 +182,122 @@ void main() {
       // 旧副本没人引用了，随旧目录一起清掉。
       expect(legacyFile.existsSync(), isFalse);
       expect(legacyDir.existsSync(), isFalse);
+    });
+
+    test('站点仍是裸旧路径时也要随副本一起改到新地址', () async {
+      appDataDirectoryOverride = temp;
+      AppStore.localScriptDirOverride = null;
+
+      final legacyDir = Directory(
+        '${temp.path}${Platform.pathSeparator}pysrc'
+        '${Platform.pathSeparator}local',
+      )..createSync(recursive: true);
+      final legacyFile = File(
+        '${legacyDir.path}${Platform.pathSeparator}咕噜咕噜_e824bc7a.py',
+      )..writeAsStringSync('y = 2\n');
+
+      await seed([
+        SourceInfo(
+          id: 'py-bare-site',
+          type: 'py',
+          name: '咕噜咕噜',
+          // url 已带 pyfile: 前缀，site.api 还是没前缀的旧裸路径；旧迁移按
+          // 字符串相等比较会漏掉它，然后把旧副本当无引用文件删掉。
+          url: 'pyfile:${legacyFile.path}',
+          sites: [
+            SiteInfo(key: 'py-bare-site', name: '咕噜咕噜', api: legacyFile.path),
+          ],
+        ),
+      ]);
+
+      final source = (await AppStore.load()).sources.single;
+
+      expect(source.url, contains('py_local'));
+      expect(source.sites.single.api, source.url);
+      expect(File(LocalFileScheme.pathOf(source.url)!).existsSync(), isTrue);
+      expect(legacyFile.existsSync(), isFalse);
+      expect(legacyDir.existsSync(), isFalse);
+    });
+
+    test('已迁移过的设备：站点还指旧路径时启动修复为 url 的副本', () async {
+      appDataDirectoryOverride = temp;
+      AppStore.localScriptDirOverride = null;
+
+      final copy = File(
+        '${temp.path}${Platform.pathSeparator}py_local'
+        '${Platform.pathSeparator}f32d5997b4d530883a556e1781434c57'
+        '${Platform.pathSeparator}spider.py',
+      )..createSync(recursive: true);
+      copy.writeAsStringSync('z = 3\n');
+      final staleApi = '${temp.path}${Platform.pathSeparator}pysrc'
+          '${Platform.pathSeparator}local'
+          '${Platform.pathSeparator}咕噜咕噜_e824bc7a.py';
+
+      await seed(
+        [
+          SourceInfo(
+            id: '1796967477127313-0',
+            type: 'py',
+            name: '咕噜咕噜',
+            url: 'pyfile:${copy.path}',
+            sites: [
+              SiteInfo(
+                key: '1796967477127313-0',
+                name: '咕噜咕噜',
+                api: staleApi,
+              ),
+            ],
+          ),
+        ],
+        extra: const {
+          'localScriptsStaged': true,
+          'localFileSchemeMigrated': true,
+          'localScriptDirMigrated': true,
+        },
+      );
+
+      final first = (await AppStore.load()).sources.single;
+      expect(first.sites.single.api, first.url);
+      expect(File(LocalFileScheme.pathOf(first.url)!).existsSync(), isTrue);
+
+      final second = (await AppStore.load()).sources.single;
+      expect(second.toJson(), first.toJson());
+    });
+
+    test('非自动生成的站点或脚本副本无效时不改', () async {
+      appDataDirectoryOverride = temp;
+      AppStore.localScriptDirOverride = null;
+
+      final copy = File(
+        '${temp.path}${Platform.pathSeparator}py_local'
+        '${Platform.pathSeparator}abc${Platform.pathSeparator}spider.py',
+      )..createSync(recursive: true);
+      copy.writeAsStringSync('w = 4\n');
+      final staleApi = '${temp.path}${Platform.pathSeparator}pysrc'
+          '${Platform.pathSeparator}local${Platform.pathSeparator}custom.py';
+
+      await seed(
+        [
+          SourceInfo(
+            id: 'py-custom-site',
+            type: 'py',
+            name: '多站点源',
+            url: 'pyfile:${copy.path}',
+            sites: [
+              SiteInfo(key: 'another-key', name: '自定义', api: staleApi),
+              SiteInfo(key: 'second', name: '第二', api: staleApi),
+            ],
+          ),
+        ],
+        extra: const {
+          'localScriptsStaged': true,
+          'localFileSchemeMigrated': true,
+          'localScriptDirMigrated': true,
+        },
+      );
+
+      final source = (await AppStore.load()).sources.single;
+      expect(source.sites.every((site) => site.api == staleApi), isTrue);
     });
 
     test('不在旧目录里的记录不动', () async {
