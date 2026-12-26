@@ -1,0 +1,346 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' show Size;
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:lai_cui_ba/services/tv_lan_pairing.dart';
+
+void main() {
+  group('配对地址解析', () {
+    test('接受带 token 的完整地址与裸地址，拒绝无 token 的链接', () {
+      expect(
+        TvLanClient.parsePairingUri('http://192.168.1.9:4567/?t=abc123&m=receive')
+            ?.queryParameters['t'],
+        'abc123',
+      );
+      expect(
+        TvLanClient.parsePairingUri('192.168.1.9:4567/?t=abc123')?.host,
+        '192.168.1.9',
+      );
+      expect(TvLanClient.parsePairingUri('http://192.168.1.9:4567/'), isNull);
+      expect(TvLanClient.parsePairingUri('ftp://x/?t=abc'), isNull);
+      expect(TvLanClient.parsePairingUri(''), isNull);
+    });
+  });
+
+  group('局域网配对服务', () {
+    late TvLanPairingServer server;
+    late Uri uri;
+
+    setUp(() async {
+      server = TvLanPairingServer();
+      uri = await server.start(
+        mode: TvLanMode.receive,
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(server.stop);
+    });
+
+    test('二维码页面带 token，token 错误时拒绝配置与文字请求', () async {
+      final client = HttpClient();
+      addTearDown(client.close);
+
+      final page = await client.getUrl(uri).then((r) => r.close());
+      expect(page.statusCode, 200);
+      expect(page.headers.contentType?.mimeType, 'text/html');
+      final html = await utf8.decodeStream(page);
+      expect(html, contains(server.token));
+      expect(html, contains('发送到 LaiCuiBa'));
+      expect(html, contains('/api/config'));
+
+      final infoRequest = await client.getUrl(
+        Uri.parse('http://127.0.0.1:${uri.port}/api/info?t=${server.token}'),
+      );
+      final infoResponse = await infoRequest.close();
+      expect(infoResponse.statusCode, 200);
+      final info = jsonDecode(await utf8.decodeStream(infoResponse)) as Map;
+      expect(info['mode'], 'receive');
+      expect(info['categories'], contains('favorites'));
+
+      final missing = await client
+          .getUrl(Uri.parse('http://127.0.0.1:${uri.port}/nope'))
+          .then((r) => r.close());
+      expect(missing.statusCode, 404);
+
+      final noToken = await client
+          .postUrl(Uri.parse('http://127.0.0.1:${uri.port}/api/config'))
+          .then((r) async {
+        r.headers.contentType = ContentType.json;
+        r.write(jsonEncode({
+          'categories': ['favorites'],
+          'bundle': {'favorites': []},
+        }));
+        return r.close();
+      });
+      expect(noToken.statusCode, 401);
+    });
+
+    test('发送到其他设备：仅接收选中类别并回调完整 bundle', () async {
+      Set<String>? receivedCategories;
+      Map<String, dynamic>? receivedBundle;
+      server.onConfig = (categories, bundle) {
+        receivedCategories = categories;
+        receivedBundle = bundle;
+      };
+
+      final bundle = {
+        'favorites': [
+          {'key': 'src|site|a', 'title': '收藏 A'},
+        ],
+        'history': [
+          {'key': 'src|site|b', 'title': '历史 B'},
+        ],
+      };
+      await TvLanClient.sendConfig(uri, bundle, {'favorites'});
+
+      expect(receivedCategories, {'favorites'});
+      expect(receivedBundle, bundle);
+    });
+
+    test('扫码输入：发送文字到电视，空文字被拒绝', () async {
+      final inputServer = TvLanPairingServer();
+      final inputUri = await inputServer.start(
+        mode: TvLanMode.input,
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(inputServer.stop);
+      final texts = <String>[];
+      inputServer.onInput = texts.add;
+
+      await TvLanClient.sendInput(inputUri, '在手机上打的中文');
+      expect(texts, ['在手机上打的中文']);
+
+      await expectLater(
+        TvLanClient.sendInput(inputUri, '   '),
+        throwsA(isA<TvLanException>()),
+      );
+      expect(texts, hasLength(1));
+    });
+
+    test('关闭服务后端口释放，再发送会给出明确错误', () async {
+      await server.stop();
+      expect(server.isRunning, isFalse);
+      await expectLater(
+        TvLanClient.sendInput(uri, 'hello'),
+        throwsA(isA<TvLanException>()),
+      );
+    });
+  });
+
+  group('扫码控制（画面镜像）', () {
+    late TvLanPairingServer server;
+    late Uri uri;
+    final frame = Uint8List.fromList([137, 80, 78, 71, 1, 2, 3]);
+    final actions = <TvLanAction>[];
+
+    setUp(() async {
+      actions.clear();
+      server = TvLanPairingServer(
+        frameProvider: () async => frame,
+        screenSizeProvider: () => const Size(1920, 1080),
+        onAction: actions.add,
+      );
+      uri = await server.start(
+        mode: TvLanMode.control,
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(server.stop);
+    });
+
+    test('镜像页带 token，并提供画面帧与屏幕尺寸', () async {
+      final client = HttpClient();
+      addTearDown(client.close);
+      final base = 'http://127.0.0.1:${uri.port}';
+
+      final page = await client
+          .getUrl(uri)
+          .then((r) => r.close());
+      final html = await utf8.decodeStream(page);
+      expect(html, contains('id="frame"'));
+      expect(html, contains('id="overlay"'));
+      expect(html, contains('data-key="up"'));
+      expect(html, contains("api('frame')"));
+      expect(html, contains("post('action'"));
+      expect(html, contains(server.token));
+
+      final infoResponse = await client
+          .getUrl(Uri.parse('$base/api/info?t=${server.token}'))
+          .then((r) => r.close());
+      final info = jsonDecode(await utf8.decodeStream(infoResponse)) as Map;
+      expect(info['mode'], 'control');
+      expect(info['screen'], {'width': 1920, 'height': 1080});
+
+      final frameResponse = await client
+          .getUrl(Uri.parse('$base/api/frame?t=${server.token}'))
+          .then((r) => r.close());
+      expect(frameResponse.statusCode, 200);
+      expect(frameResponse.headers.contentType?.mimeType, 'image/png');
+      expect(await frameResponse.fold<List<int>>(<int>[], (p, c) => p..addAll(c)), frame);
+
+      final noToken = await client
+          .getUrl(Uri.parse('$base/api/frame'))
+          .then((r) => r.close());
+      expect(noToken.statusCode, 401);
+    });
+
+    test('点击、滑动与方向键动作按 token 校验后回调，非法动作被拒绝', () async {
+      final client = HttpClient();
+      addTearDown(client.close);
+      final base = 'http://127.0.0.1:${uri.port}';
+      final actionUrl = Uri.parse('$base/api/action?t=${server.token}');
+
+      final tap = await _postJson(client, actionUrl, {
+        'type': 'tap',
+        'x': 0.25,
+        'y': 0.5,
+      });
+      expect(tap.statusCode, 200);
+      final swipe = await _postJson(client, actionUrl, {
+        'type': 'swipe',
+        'x': 0.8,
+        'y': 0.2,
+        'dx': -0.5,
+        'dy': 0.3,
+      });
+      expect(swipe.statusCode, 200);
+      final key = await _postJson(client, actionUrl, {
+        'type': 'key',
+        'key': 'down',
+      });
+      expect(key.statusCode, 200);
+
+      expect(actions.map((a) => a.type), [
+        TvLanActionType.tap,
+        TvLanActionType.swipe,
+        TvLanActionType.key,
+      ]);
+      expect(actions[0].x, 0.25);
+      expect(actions[1].dx, -0.5);
+      expect(actions[2].key, 'down');
+
+      final bad = await _postJson(
+        client,
+        actionUrl,
+        {'type': 'tap', 'x': 2.0, 'y': 0.5},
+      );
+      expect(bad.statusCode, 400);
+      final noToken = await _postJson(
+        client,
+        Uri.parse('$base/api/action'),
+        {'type': 'key', 'key': 'ok'},
+      );
+      expect(noToken.statusCode, 401);
+
+      // 控制模式不接受配置推送。
+      final wrongMode = await _postJson(
+        client,
+        Uri.parse('$base/api/config?t=${server.token}'),
+        {'categories': ['favorites'], 'bundle': {}},
+      );
+      expect(wrongMode.statusCode, 404);
+    });
+  });
+
+  group('网页端（浏览收藏并播放）', () {
+    late TvLanPairingServer server;
+    late Uri uri;
+    final played = <(String, int?)>[];
+
+    setUp(() async {
+      played.clear();
+      server = TvLanPairingServer(
+        onFavorites: () => {
+          'folders': [
+            {'id': 'f1', 'name': '电影'},
+          ],
+          'favorites': [
+            {
+              'key': 'src|site|a',
+              'title': '收藏 A',
+              'poster': '',
+              'latest': '共 2 集',
+              'folderId': 'f1',
+            },
+          ],
+          'history': [
+            {
+              'key': 'src|site|b',
+              'title': '历史 B',
+              'episode': '第 3 集',
+              'episodeIndex': 2,
+            },
+          ],
+        },
+        onPlay: (key, episodeIndex) => played.add((key, episodeIndex)),
+      );
+      uri = await server.start(
+        mode: TvLanMode.web,
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(server.stop);
+    });
+
+    test('网页端提供收藏列表并在点播放时回调电视播放', () async {
+      final client = HttpClient();
+      addTearDown(client.close);
+      final base = 'http://127.0.0.1:${uri.port}';
+
+      final page = await client.getUrl(uri).then((r) => r.close());
+      final html = await utf8.decodeStream(page);
+      expect(html, contains('id="favorites"'));
+      expect(html, contains('在电视上播放'));
+      expect(html, contains("api('favorites')"));
+      expect(html, contains("api('play')"));
+      expect(html, contains(server.token));
+
+      final favResponse = await client
+          .getUrl(Uri.parse('$base/api/favorites?t=${server.token}'))
+          .then((r) => r.close());
+      expect(favResponse.statusCode, 200);
+      final favs = jsonDecode(await utf8.decodeStream(favResponse)) as Map;
+      expect((favs['favorites'] as List).first['title'], '收藏 A');
+      expect((favs['folders'] as List).first['name'], '电影');
+
+      final playUrl = Uri.parse('$base/api/play?t=${server.token}');
+      final ok = await _postJson(client, playUrl, {
+        'key': 'src|site|a',
+      });
+      expect(ok.statusCode, 200);
+      final okHistory = await _postJson(client, playUrl, {
+        'key': 'src|site|b',
+        'episodeIndex': 2,
+      });
+      expect(okHistory.statusCode, 200);
+      expect(played, [
+        ('src|site|a', null),
+        ('src|site|b', 2),
+      ]);
+
+      final missingKey = await _postJson(client, playUrl, {});
+      expect(missingKey.statusCode, 400);
+      final noToken = await _postJson(client, Uri.parse('$base/api/play'), {
+        'key': 'src|site|a',
+      });
+      expect(noToken.statusCode, 401);
+      final wrongMode = await _postJson(
+        client,
+        Uri.parse('$base/api/input?t=${server.token}'),
+        {'text': 'hello'},
+      );
+      expect(wrongMode.statusCode, 404);
+    });
+  });
+}
+
+Future<HttpClientResponse> _postJson(
+  HttpClient client,
+  Uri uri,
+  Map<String, dynamic> body,
+) async {
+  final request = await client.postUrl(uri);
+  request.headers.contentType = ContentType.json;
+  request.write(jsonEncode(body));
+  return request.close();
+}

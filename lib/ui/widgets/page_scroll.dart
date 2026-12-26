@@ -8,31 +8,12 @@ library;
 
 import 'package:flutter/material.dart';
 
-import 'remote_focusable.dart' show RemoteFocusRegistry;
+import 'remote_focusable.dart' show RemoteFocusRegistry, findPageScrollable;
+
+export 'remote_focusable.dart' show findPageScrollable;
 
 const _pageFraction = 0.8;
 const _duration = Duration(milliseconds: 180);
-
-/// 深度优先找 [context] 下第一个挂载的滚动容器。
-///
-/// 页面区域里通常只有主体那一个 Scrollable；首页内联网格里的 GridView 明确
-/// 关掉了自己的滚动，GridPage 自己的 CustomScrollView 也是先于卡片被遍历到，
-/// 所以「第一个」就是用户正在看的那个列表。
-ScrollableState? findPageScrollable(BuildContext context) {
-  ScrollableState? found;
-  void visit(Element element) {
-    if (found != null) return;
-    final state = element is StatefulElement ? element.state : null;
-    if (state is ScrollableState) {
-      found = state;
-      return;
-    }
-    element.visitChildren(visit);
-  }
-
-  visit(context as Element);
-  return found;
-}
 
 bool _primaryFocusInEditableText() {
   final focusContext = FocusManager.instance.primaryFocus?.context;

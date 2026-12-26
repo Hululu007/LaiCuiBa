@@ -10,9 +10,9 @@ abstract final class LcbAppInfo {
   /// local runs and tests fall back to the release version.
   static const version = String.fromEnvironment(
     'LCB_VERSION',
-    defaultValue: '0.5.9',
+    defaultValue: '0.6.0',
   );
-  static const build = 35;
+  static const build = 36;
 
   /// 「设置 → 关于 → 联系我们」的 QQ 群，对齐 1.1.9 的点击加群 / 长按复制群号。
   /// 两个值必须成对维护：副标题显示群号，点击打开对应的邀请链接。

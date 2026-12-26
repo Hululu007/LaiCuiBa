@@ -16,6 +16,7 @@ import 'package:lai_cui_ba/services/track_choice.dart';
 
 HistoryEntry _entry({
   String key = 'src|nodejs_jianpian|1',
+  String sourceId = 'src',
   String title = '尚公主',
   bool favorite = false,
   bool following = false,
@@ -25,7 +26,7 @@ HistoryEntry _entry({
 }) {
   return HistoryEntry(
     key: key,
-    sourceId: 'src',
+    sourceId: sourceId,
     title: title,
     poster: '',
     episode: '第${episodeIndex + 1}集',
@@ -504,6 +505,47 @@ void main() {
 
       await store.clearHistory();
       expect(store.continueWatching, isEmpty);
+    });
+
+    test('continueWatching only keeps rows of the active source', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await AppStore.load();
+      final firstSource = store.currentSourceId!;
+      expect(store.continueWatching.single.media.title, '尚公主');
+
+      await store.addSource(
+        const SourceInfo(
+          id: 'second-src',
+          type: 'tvbox',
+          name: '第二个源',
+          url: '',
+          sites: [
+            SiteInfo(key: 's1', name: '甲站'),
+            SiteInfo(key: 's2', name: '乙站'),
+          ],
+          homeSite: 's1',
+        ),
+      );
+      await store.putHistory(
+        _entry(
+          key: 'second-src|s1|2',
+          sourceId: 'second-src',
+          title: '第二个源的片',
+        ),
+      );
+      // 新源的历史不影响当前源首页。
+      expect(store.continueWatching.single.media.title, '尚公主');
+
+      await store.selectSource('second-src');
+      expect(store.continueWatching.single.media.title, '第二个源的片');
+
+      // 同一个源内换平台（站点），继续观看仍然保留。
+      await store.selectHomeSite('s2');
+      expect(store.continueWatching.single.media.title, '第二个源的片');
+
+      await store.selectSource(firstSource);
+      expect(store.continueWatching.single.media.title, '尚公主');
+      expect(store.continueWatching.single.media.title, isNot('第二个源的片'));
     });
 
     test('updateSettings persists and survives reload', () async {

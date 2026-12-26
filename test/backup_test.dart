@@ -217,4 +217,24 @@ void main() {
       reason: '缺 key 的旧备份不该丢掉已有短剧追更',
     );
   });
+
+  test('按多个类别过滤备份时，未选类别在本机保持不变', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    final bundle = LcbBackup.buildBundle(store);
+
+    final picked = LcbBackup.filterBundle(bundle, {'favorites', 'history'});
+    expect(picked.containsKey('sources'), isFalse);
+    expect(picked.containsKey('current'), isFalse);
+    expect(picked['favorites'], bundle['favorites']);
+    expect(picked['history'], bundle['history']);
+    // 外观设置属于 settings 类，未勾选时不能混进来。
+    expect(picked.containsKey('settings'), isFalse);
+
+    await store.clearHistory();
+    // 部分恢复必须以本机现状作底，未勾选的键不能交给 importBundle 清空。
+    await store.importBundle({...bundle, ...picked});
+    expect(store.history, isNotEmpty);
+    expect(store.sources, hasLength(1));
+  });
 }

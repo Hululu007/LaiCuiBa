@@ -1,0 +1,273 @@
+/// 1.1.9「TV友好功能」的画面镜像与局域网控制桥接。
+///
+/// Shell 用 [TvMirrorController.boundaryKey] 包住整个界面，手机端通过
+/// [TvLanBridge] 创建的局域网服务取 JPEG 帧并回传点击/滑动/按键/文字；
+/// 所有操作都重新注入 Flutter 的指针与键盘事件管线，因此和直接操作电视
+/// 走的是同一套手势、焦点与快捷键逻辑，而不是另写一套模拟点击。
+library;
+
+import 'dart:async';
+import 'dart:ui' show ImageByteFormat;
+
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/services.dart';
+
+import '../core/app_info.dart';
+import 'tv_lan_pairing.dart' show TvLanAction, TvLanActionType, TvLanPairingServer;
+
+abstract final class TvMirrorController {
+  /// Shell 内容树的 RepaintBoundary：抓帧和归一化坐标都相对它。
+  static final GlobalKey boundaryKey = GlobalKey(
+    debugLabel: 'lcb-tv-mirror-boundary',
+  );
+
+  static Uint8List? _lastFrame;
+  static int _lastFrameAt = 0;
+  static Future<Uint8List?>? _capturing;
+  static int _pointerId = 0x1000;
+
+  /// 当前电视画面的逻辑尺寸；未挂载时返回 null。
+  static Size? screenSize() {
+    final box = boundaryKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return box.size;
+  }
+
+  /// 抓取一帧 JPEG。手机轮询镜像时做节流与并发合并，避免重复 toImage。
+  static Future<Uint8List?> captureFrame({
+    double maxWidth = 800,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (_lastFrame != null && now - _lastFrameAt < 120) return _lastFrame;
+    final pending = _capturing;
+    if (pending != null) return pending;
+    final task = _capture(maxWidth);
+    _capturing = task;
+    try {
+      return await task;
+    } finally {
+      if (identical(_capturing, task)) _capturing = null;
+    }
+  }
+
+  static Future<Uint8List?> _capture(double maxWidth) async {
+    final box = boundaryKey.currentContext?.findRenderObject();
+    if (box is! RenderRepaintBoundary || !box.attached || !box.hasSize) {
+      return _lastFrame;
+    }
+    final width = box.size.width;
+    if (width <= 0 || box.size.height <= 0) return _lastFrame;
+    final pixelRatio = (maxWidth / width).clamp(0.25, 1.0);
+    try {
+      final image = await box.toImage(pixelRatio: pixelRatio);
+      final data = await image.toByteData(format: ImageByteFormat.png);
+      image.dispose();
+      if (data == null) return _lastFrame;
+      final frame = data.buffer.asUint8List();
+      _lastFrame = frame;
+      _lastFrameAt = DateTime.now().millisecondsSinceEpoch;
+      return frame;
+    } on Object {
+      // 无 GPU 的测试环境或窗口正在重建时保留上一帧，不让服务报错。
+      return _lastFrame;
+    }
+  }
+
+  /// 把手机端动作注入电视界面。
+  static void dispatchAction(TvLanAction action) {
+    switch (action.type) {
+      case TvLanActionType.tap:
+        if (action.x != null && action.y != null) {
+          _tap(action.x!, action.y!);
+        }
+      case TvLanActionType.swipe:
+        if (action.x != null && action.y != null) {
+          _swipe(
+            action.x!,
+            action.y!,
+            action.dx ?? 0,
+            action.dy ?? 0,
+          );
+        }
+      case TvLanActionType.key:
+        if (action.key != null) dispatchKey(action.key!);
+      case TvLanActionType.text:
+        if (action.text != null) dispatchText(action.text!);
+    }
+  }
+
+  static Offset _position(double x, double y) {
+    final size = screenSize();
+    if (size == null) return Offset.zero;
+    return Offset(
+      x.clamp(0.0, 1.0) * size.width,
+      y.clamp(0.0, 1.0) * size.height,
+    );
+  }
+
+  static int _nextPointer() {
+    _pointerId++;
+    if (_pointerId > 0x7fff) _pointerId = 0x1000;
+    return _pointerId;
+  }
+
+  static void _tap(double x, double y) {
+    final pos = _position(x, y);
+    final pointer = _nextPointer();
+    final downAt = _now();
+    final binding = WidgetsBinding.instance;
+    binding.handlePointerEvent(
+      PointerDownEvent(
+        pointer: pointer,
+        position: pos,
+        kind: PointerDeviceKind.touch,
+        pressure: 1,
+        timeStamp: downAt,
+      ),
+    );
+    binding.handlePointerEvent(
+      PointerUpEvent(
+        pointer: pointer,
+        position: pos,
+        kind: PointerDeviceKind.touch,
+        pressure: 0,
+        timeStamp: downAt + const Duration(milliseconds: 40),
+      ),
+    );
+  }
+
+  static void _swipe(double x, double y, double dx, double dy) {
+    final start = _position(x, y);
+    final end = _position(x + dx, y + dy);
+    final pointer = _nextPointer();
+    final downAt = _now();
+    final binding = WidgetsBinding.instance;
+    binding.handlePointerEvent(
+      PointerDownEvent(
+        pointer: pointer,
+        position: start,
+        kind: PointerDeviceKind.touch,
+        pressure: 1,
+        timeStamp: downAt,
+      ),
+    );
+    const steps = 8;
+    for (var i = 1; i <= steps; i++) {
+      final t = i / steps;
+      final pos = Offset.lerp(start, end, t)!;
+      binding.handlePointerEvent(
+        PointerMoveEvent(
+          pointer: pointer,
+          position: pos,
+          delta: pos - Offset.lerp(start, end, (i - 1) / steps)!,
+          kind: PointerDeviceKind.touch,
+          pressure: 1,
+          timeStamp: downAt + Duration(milliseconds: 16 * i),
+        ),
+      );
+    }
+    binding.handlePointerEvent(
+      PointerUpEvent(
+        pointer: pointer,
+        position: end,
+        kind: PointerDeviceKind.touch,
+        pressure: 0,
+        timeStamp: downAt + const Duration(milliseconds: 144),
+      ),
+    );
+  }
+
+  static const _keys = <String, (PhysicalKeyboardKey, LogicalKeyboardKey)>{
+    'up': (PhysicalKeyboardKey.arrowUp, LogicalKeyboardKey.arrowUp),
+    'down': (PhysicalKeyboardKey.arrowDown, LogicalKeyboardKey.arrowDown),
+    'left': (PhysicalKeyboardKey.arrowLeft, LogicalKeyboardKey.arrowLeft),
+    'right': (PhysicalKeyboardKey.arrowRight, LogicalKeyboardKey.arrowRight),
+    'ok': (PhysicalKeyboardKey.enter, LogicalKeyboardKey.enter),
+    'back': (PhysicalKeyboardKey.escape, LogicalKeyboardKey.escape),
+    'home': (PhysicalKeyboardKey.home, LogicalKeyboardKey.home),
+    'menu': (PhysicalKeyboardKey.contextMenu, LogicalKeyboardKey.contextMenu),
+  };
+
+  /// 通过 HardwareKeyboard 派发按键，走与真实遥控器/键盘完全一致的管线。
+  static bool dispatchKey(String name) {
+    final pair = _keys[name];
+    if (pair == null) return false;
+    final at = _now();
+    final down = KeyDownEvent(
+      physicalKey: pair.$1,
+      logicalKey: pair.$2,
+      timeStamp: at,
+      synthesized: true,
+    );
+    final up = KeyUpEvent(
+      physicalKey: pair.$1,
+      logicalKey: pair.$2,
+      timeStamp: at + const Duration(milliseconds: 40),
+      synthesized: true,
+    );
+    // 与引擎收键顺序一致：先更新 HardwareKeyboard 的按下状态，再通过焦点系统
+    // 注册的消息入口交给 Shortcuts / Focus.onKeyEvent / RemoteFocusable。
+    // ignore: deprecated_member_use
+    final dispatcher = ServicesBinding.instance.keyEventManager.keyMessageHandler;
+    HardwareKeyboard.instance.handleKeyEvent(down);
+    // ignore: deprecated_member_use
+    dispatcher?.call(KeyMessage([down], null));
+    HardwareKeyboard.instance.handleKeyEvent(up);
+    // ignore: deprecated_member_use
+    dispatcher?.call(KeyMessage([up], null));
+    return dispatcher != null;
+  }
+
+  /// 往当前聚焦的输入框插入文字；未聚焦输入框时返回 false。
+  static bool dispatchText(String text) {
+    if (text.isEmpty) return false;
+    final context = FocusManager.instance.primaryFocus?.context;
+    final state = context?.findAncestorStateOfType<EditableTextState>();
+    if (state == null) return false;
+    final controller = state.widget.controller;
+    final value = controller.value;
+    final selection = value.selection;
+    final start = selection.start;
+    final end = selection.end;
+    final nextText = value.text.replaceRange(start, end, text);
+    final caret = start + text.length;
+    controller.value = value.copyWith(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: caret),
+      composing: TextRange.empty,
+    );
+    return true;
+  }
+
+  static Duration _now() =>
+      Duration(microseconds: DateTime.now().microsecondsSinceEpoch);
+}
+
+/// Shell 与「扫码控制 / 网页端」弹框之间的解耦桥：
+/// Shell 注册真实能力，弹框创建服务时读取，避免设置页直接依赖 Shell。
+abstract final class TvLanBridge {
+  static void Function(TvLanAction action)? onAction;
+  static void Function(String key, int? episodeIndex)? onPlay;
+  static Map<String, dynamic> Function()? favoritesProvider;
+  static Future<Uint8List?> Function()? frameProvider;
+  static Size? Function()? screenSizeProvider;
+
+  static TvLanPairingServer createServer() => TvLanPairingServer(
+        deviceName: LcbAppInfo.name,
+        onAction: onAction,
+        onPlay: onPlay,
+        onFavorites: favoritesProvider,
+        frameProvider: frameProvider,
+        screenSizeProvider: screenSizeProvider,
+      );
+
+  static void clear() {
+    onAction = null;
+    onPlay = null;
+    favoritesProvider = null;
+    frameProvider = null;
+    screenSizeProvider = null;
+  }
+}

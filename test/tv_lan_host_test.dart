@@ -1,0 +1,139 @@
+// 常驻被控服务、控制端会话与客户端控制指令的端到端验证（真实 loopback HTTP）。
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' show Size;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:lai_cui_ba/services/tv_lan_control_session.dart';
+import 'package:lai_cui_ba/services/tv_lan_host.dart';
+import 'package:lai_cui_ba/services/tv_lan_pairing.dart';
+import 'package:lai_cui_ba/services/tv_mirror.dart';
+
+void main() {
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await TvLanHost.instance.stop();
+    TvLanControlSession.instance.disconnect();
+  });
+
+  tearDown(() async {
+    await TvLanHost.instance.stop();
+    TvLanControlSession.instance.disconnect();
+  });
+
+  test('被控服务常驻宿主：重复开启复用、切换模式先停旧服务、停止释放', () async {
+    final controlServer = TvLanPairingServer(
+      frameProvider: () async => Uint8List.fromList([137, 80, 78, 71]),
+      screenSizeProvider: () => const Size(1280, 720),
+      onAction: (_) {},
+    );
+    final webServer = TvLanPairingServer();
+
+    final first = await TvLanHost.instance.start(
+      TvLanMode.control,
+      bindAddress: InternetAddress.loopbackIPv4,
+      server: controlServer,
+    );
+    expect(TvLanHost.instance.isRunning(TvLanMode.control), isTrue);
+    expect(TvLanHost.instance.uri, first);
+
+    final again = await TvLanHost.instance.start(
+      TvLanMode.control,
+      server: controlServer,
+    );
+    expect(again, first);
+
+    await TvLanHost.instance.start(
+      TvLanMode.web,
+      bindAddress: InternetAddress.loopbackIPv4,
+      server: webServer,
+    );
+    expect(TvLanHost.instance.isRunning(TvLanMode.control), isFalse);
+    expect(TvLanHost.instance.isRunning(TvLanMode.web), isTrue);
+    expect(first.port, isNot(TvLanHost.instance.uri!.port));
+
+    await TvLanHost.instance.stop();
+    expect(TvLanHost.instance.server, isNull);
+    expect(TvLanHost.instance.uri, isNull);
+  });
+
+  test('扫码输入服务可由常驻宿主持有，切换回控制会替换旧模式', () async {
+    final inputServer = TvLanPairingServer();
+    final controlServer = TvLanPairingServer();
+
+    final inputUri = await TvLanHost.instance.start(
+      TvLanMode.input,
+      bindAddress: InternetAddress.loopbackIPv4,
+      server: inputServer,
+    );
+    expect(TvLanHost.instance.isRunning(TvLanMode.input), isTrue);
+    expect(TvLanHost.instance.uri, inputUri);
+
+    final controlUri = await TvLanHost.instance.start(
+      TvLanMode.control,
+      bindAddress: InternetAddress.loopbackIPv4,
+      server: controlServer,
+    );
+    expect(TvLanHost.instance.isRunning(TvLanMode.input), isFalse);
+    expect(TvLanHost.instance.isRunning(TvLanMode.control), isTrue);
+    expect(controlUri, isNot(inputUri));
+  });
+
+  test('控制端扫码连接后拉帧、发送指令，并记住设备便于下次重连', () async {
+    final actions = <TvLanAction>[];
+    TvLanBridge.onAction = actions.add;
+    addTearDown(TvLanBridge.clear);
+
+    final controlled = TvLanPairingServer(
+      deviceName: '客厅电视',
+      frameProvider: () async => Uint8List.fromList([137, 80, 78, 71, 9]),
+      screenSizeProvider: () => const Size(1280, 720),
+      onAction: TvLanBridge.onAction,
+    );
+    final uri = await TvLanHost.instance.start(
+      TvLanMode.control,
+      bindAddress: InternetAddress.loopbackIPv4,
+      server: controlled,
+    );
+
+    final session = TvLanControlSession.instance;
+    await session.loadRemembered();
+    expect(await session.connect(uri.toString()), isTrue);
+    expect(session.isConnected, isTrue);
+    expect(session.deviceName, '客厅电视');
+    expect(session.remembered.map((e) => e.name), contains('客厅电视'));
+
+    session.startPolling();
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(session.frame, [137, 80, 78, 71, 9]);
+    session.stopPolling();
+
+    await session.sendAction(
+      const TvLanAction(type: TvLanActionType.tap, x: 0.2, y: 0.4),
+    );
+    await session.sendAction(
+      const TvLanAction(type: TvLanActionType.key, key: 'down'),
+    );
+    expect(actions.map((a) => a.type), [
+      TvLanActionType.tap,
+      TvLanActionType.key,
+    ]);
+    expect(actions.last.key, 'down');
+
+    // 重新加载本机记住的设备列表后可用设备名直接重连。
+    session.disconnect();
+    await session.loadRemembered();
+    expect(session.remembered.single.name, '客厅电视');
+    expect(await session.connect(session.remembered.single.uri.toString()), isTrue);
+    expect(session.deviceName, '客厅电视');
+
+    // 忘记设备：断开当前连接、清空记忆并落盘，重新加载后不再出现。
+    await session.forget(session.remembered.single);
+    expect(session.remembered, isEmpty);
+    expect(session.isConnected, isFalse);
+    await session.loadRemembered();
+    expect(session.remembered, isEmpty);
+  });
+}

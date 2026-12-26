@@ -12,7 +12,9 @@ import '../models/models.dart';
 import '../models/node_project.dart';
 import 'background_images.dart';
 import 'cms_source.dart';
+import 'collection_sync.dart';
 import 'config_fetcher.dart';
+import 'credential_backup.dart';
 import 'custom_fonts.dart';
 import 'danmaku/danmaku_api.dart';
 import 'danmaku/source_danmaku.dart';
@@ -39,6 +41,7 @@ import 'source_catalogue.dart';
 import 'source_probe.dart';
 import 'site_probe.dart';
 import 'detail_cache.dart';
+import 'history_sync.dart';
 import 'home_feed_cache.dart';
 import 'media_mount.dart';
 import 'node_project_manager.dart';
@@ -52,6 +55,7 @@ import 'spider_client.dart' show SpiderClass, SpiderHome, SpiderList;
 import 'tvbox_catalogue.dart';
 import 'tvbox_source.dart';
 import 'webdav_client.dart';
+import 'webdav_sync.dart';
 import 'spider_session.dart';
 import 'track_choice.dart';
 import 'video_codec_guard.dart';
@@ -74,7 +78,8 @@ typedef SiteProbeFn = Future<SiteProbeReport> Function(
 /// store, matching the original's `flutter.favorites` + `flutter.favoriteFolders`),
 /// the source list and the active source. The on-disk format mirrors the
 /// original's `shared_preferences` keys so behaviour stays comparable.
-class AppStore extends ChangeNotifier {
+class AppStore extends ChangeNotifier
+    implements HistorySyncStore, CredentialBackupStore, CollectionSyncStore {
   AppStore._(
     this._prefs,
     this._history,
@@ -95,7 +100,19 @@ class AppStore extends ChangeNotifier {
     // Cold start restores last session's real home rails so the first frame is
     // filled before any source asks for a fresh (slow) answer.
     homeFeed.bind(_prefs);
+    webdavConfig = WebDavSyncConfigStore(_prefs);
+    historySync = HistorySyncService(this, _prefs);
+    collectionSync = CollectionSyncService(this, _prefs);
   }
+
+  /// Local-only WebDAV account (never part of [exportBundle]).
+  late final WebDavSyncConfigStore webdavConfig;
+
+  /// Two-way watch-history sync against `history-sync.json`.
+  late final HistorySyncService historySync;
+
+  /// Two-way favorites and follow sync against `collection-sync.json`.
+  late final CollectionSyncService collectionSync;
 
   final SharedPreferences _prefs;
 
@@ -288,6 +305,17 @@ class AppStore extends ChangeNotifier {
   /// markers are already set on installed devices and would skip it.
   static const _kLocalScriptDirMigrated = 'localScriptDirMigrated';
 
+  /// Set once the single-site `api` of local py/js sources has been checked
+  /// against the script copy `url` actually points at.
+  ///
+  /// The move into `py_local/` compared a site's `api` with `source.url` as
+  /// raw strings. A record whose site still carried the bare old path while
+  /// `url` had already gained a `pyfile:` prefix did not match, so the site
+  /// kept the legacy `pysrc/local/` address and the sweep then deleted that
+  /// copy. Those installed devices already have the move marker set, so this
+  /// repair needs its own one-time marker.
+  static const _kLocalSiteApiRepaired = 'localSiteApiRepaired';
+
   /// Set once the imported ZIP packages have been moved out of `imported/`
   /// into the original's `source_packs/<md5>/` layout.
   ///
@@ -456,6 +484,9 @@ class AppStore extends ChangeNotifier {
     // Move the local py/js copies into the content-addressed `py_local/`
     // directory the original uses, and repoint the records at them.
     final scriptDirs = await _migrateLocalScriptDirectory(sources, prefs);
+    // Earlier runs of that move could leave a site pointing at the legacy
+    // `pysrc/local/` path (bare path vs. `pyfile:` url) that was then swept.
+    final siteApisRepaired = await _repairLocalSiteApis(sources, prefs);
     // Move ZIP packages imported before `source_packs/` existed into the
     // original's layout, archive kept beside the extracted files, and repoint
     // the records at the new directory.
@@ -537,6 +568,7 @@ class AppStore extends ChangeNotifier {
         scriptsStaged ||
         localSchemes ||
         scriptDirs ||
+        siteApisRepaired ||
         sourcePacks ||
         liveCounts ||
         liveGroupsFixed) {
@@ -590,7 +622,7 @@ class AppStore extends ChangeNotifier {
       }
     }
 
-    return AppStore._(
+    final store = AppStore._(
       prefs,
       history,
       favorites,
@@ -605,6 +637,9 @@ class AppStore extends ChangeNotifier {
       codecCompat,
       codecNoticePending: codecNoticePending,
     );
+    await store.historySync.reloadConfig();
+    await store.collectionSync.reloadConfig();
+    return store;
   }
 
   static Map<String, dynamic> _decodeMap(String? raw) {
@@ -693,25 +728,36 @@ class AppStore extends ChangeNotifier {
     );
   }
 
+  @override
   List<HistoryEntry> get history => List.unmodifiable(_history);
 
   /// The home "继续观看" rail, derived from watch history (most recent first).
   /// Ties the home feed to the same store the history page reads, so clearing
   /// history also empties the rail — the Phase 1 data-loop goal.
   ///
+  /// Only rows recorded under the active source are shown: switching source
+  /// makes the old rows meaningless on the home page, while changing platform
+  /// (站点) inside the same source keeps them. The history page still reads the
+  /// full [history] list.
+  ///
   /// Each card is the history row's own record, so it carries the real vod id
   /// (detail lookups work) and the episode that was being watched (the card
   /// reopens that episode, not 第1集).
-  List<ContinueWatching> get continueWatching => [
-    for (final e in _history)
-      ContinueWatching(
-        media: e.toMediaItem(),
-        episodeLabel: e.episode,
-        episodeIndex: e.episodeIndex,
-        positionMs: e.positionMs,
-        durationMs: e.durationMs,
-      ),
-  ];
+  List<ContinueWatching> get continueWatching {
+    final sourceId = currentSource?.id;
+    if (sourceId == null) return const [];
+    return [
+      for (final e in _history)
+        if (e.sourceId == sourceId)
+          ContinueWatching(
+            media: e.toMediaItem(),
+            episodeLabel: e.episode,
+            episodeIndex: e.episodeIndex,
+            positionMs: e.positionMs,
+            durationMs: e.durationMs,
+          ),
+    ];
+  }
 
   /// The history row for [item], if it has been watched.
   ///
@@ -754,10 +800,100 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> clearHistory() async {
+    final removed = [for (final entry in _history) entry.key];
     _history.clear();
     await _persistHistory();
     notifyListeners();
+    historySync.onHistoryChanged(removedKeys: removed);
   }
+
+  /// Replaces the whole history list with the merged result from WebDAV.
+  /// Persists once and skips notification when nothing changed.
+  @override
+  Future<void> applyHistorySync(List<HistoryEntry> entries) async {
+    if (_history.length == entries.length) {
+      var same = true;
+      for (var i = 0; i < entries.length; i++) {
+        if (_history[i].key != entries[i].key ||
+            _history[i].updatedAt != entries[i].updatedAt) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return;
+    }
+    _history
+      ..clear()
+      ..addAll(entries);
+    await _persistHistory();
+    notifyListeners();
+  }
+
+  /// Applies one restored credential record to the matching source, leaving all
+  /// other source fields and unmatched sources untouched.
+  @override
+  Future<void> applyCredentials(CredentialBackupEntry entry) async {
+    final i = _sources.indexWhere((s) => s.id == entry.sourceId);
+    if (i < 0) return;
+    final current = _sources[i];
+    if (current.username == entry.username &&
+        current.password == entry.password &&
+        current.token == entry.token &&
+        current.tokenUserId == entry.tokenUserId) {
+      return;
+    }
+    _sources[i] = current.copyWith(
+      username: entry.username,
+      password: entry.password,
+      token: entry.token,
+      tokenUserId: entry.tokenUserId,
+    );
+    await _persistSources();
+    notifyListeners();
+  }
+
+  /// Applies a merged collection snapshot in one pass. Follow account tokens
+  /// and every other store field stay untouched.
+  @override
+  Future<void> applyCollectionSync(CollectionSnapshot snapshot) async {
+    final changed = _encodeCollectionState() !=
+        jsonEncode([
+          for (final e in snapshot.favorites) e.toJson(),
+          for (final e in snapshot.folders) e.toJson(),
+          for (final e in snapshot.follows) e.toJson(),
+          for (final e in snapshot.shortDramaFollows) e.toJson(),
+        ]);
+    if (!changed) return;
+    _favorites
+      ..clear()
+      ..addAll(snapshot.favorites);
+    _favoriteFolders
+      ..clear()
+      ..addAll(snapshot.folders);
+    _follows
+      ..clear()
+      ..addAll(snapshot.follows);
+    _shortDramaFollows
+      ..clear()
+      ..addAll(snapshot.shortDramaFollows);
+    // The active folder filter may point at a folder removed on another device.
+    if (favoriteFolderId != null &&
+        !_favoriteFolders.any((f) => f.id == favoriteFolderId)) {
+      favoriteFolderId = null;
+    }
+    await _persistFavorites();
+    await _persistFolders();
+    await _persistFollows();
+    await _persistShortDramaFollows();
+    notifyListeners();
+  }
+
+  String _encodeCollectionState() => jsonEncode([
+    for (final e in _favorites) e.toJson(),
+    for (final e in _favoriteFolders) e.toJson(),
+    for (final e in _follows) e.toJson(),
+    for (final e in _shortDramaFollows) e.toJson(),
+  ]);
 
   /// Upserts a history entry (the original records one row per watch).
   Future<void> putHistory(HistoryEntry entry) async {
@@ -769,6 +905,7 @@ class AppStore extends ChangeNotifier {
     }
     await _persistHistory();
     notifyListeners();
+    historySync.onHistoryChanged();
   }
 
   /// Removes a single history entry by key. No-op if absent.
@@ -778,6 +915,7 @@ class AppStore extends ChangeNotifier {
     if (_history.length == before) return;
     await _persistHistory();
     notifyListeners();
+    historySync.onHistoryChanged(removedKeys: [key]);
   }
 
   /// 历史页右键进入的批量选择模式。选择状态只在内存里，退出即清空。
@@ -828,19 +966,23 @@ class AppStore extends ChangeNotifier {
       exitHistorySelection();
       return;
     }
+    final removed = [for (final e in _history) if (_selectedHistoryKeys.contains(e.key)) e.key];
     _history.removeWhere((e) => _selectedHistoryKeys.contains(e.key));
     _selectedHistoryKeys.clear();
     historySelecting = false;
     await _persistHistory();
     notifyListeners();
+    historySync.onHistoryChanged(removedKeys: removed);
   }
 
   // -------------------------------------------------------------------------
   // Favourites (own store, matching flutter.favorites / flutter.favoriteFolders)
   // -------------------------------------------------------------------------
 
+  @override
   List<FavoriteEntry> get favorites => List.unmodifiable(_favorites);
 
+  @override
   List<FavoriteFolder> get favoriteFolders =>
       List.unmodifiable(_favoriteFolders);
 
@@ -957,6 +1099,7 @@ class AppStore extends ChangeNotifier {
     }
     await _persistFavorites();
     notifyListeners();
+    collectionSync.kick();
   }
 
   /// Moves one favourite to another folder (null = uncategorised) and
@@ -968,6 +1111,7 @@ class AppStore extends ChangeNotifier {
     _favorites[i] = _favorites[i].copyWithFolder(folderId);
     await _persistFavorites();
     notifyListeners();
+    collectionSync.kick();
   }
 
   /// Creates a folder and persists it. The id mirrors the original's
@@ -981,6 +1125,7 @@ class AppStore extends ChangeNotifier {
     );
     await _persistFolders();
     notifyListeners();
+    collectionSync.kick();
   }
 
   /// Moves a folder to a new position. Mirrors 1.1.9's drag handle in the
@@ -997,6 +1142,7 @@ class AppStore extends ChangeNotifier {
     _favoriteFolders.insert(newIndex, folder);
     await _persistFolders();
     notifyListeners();
+    collectionSync.kick();
   }
 
   /// Renames a folder in place. No-op if the id is unknown.
@@ -1006,6 +1152,7 @@ class AppStore extends ChangeNotifier {
     _favoriteFolders[i] = FavoriteFolder(id: id, name: name);
     await _persistFolders();
     notifyListeners();
+    collectionSync.kick();
   }
 
   /// Deletes a folder and returns its favourites to the uncategorised pool
@@ -1025,6 +1172,7 @@ class AppStore extends ChangeNotifier {
     await _persistFolders();
     await _persistFavorites();
     notifyListeners();
+    collectionSync.kick();
   }
 
   // -------------------------------------------------------------------------
@@ -2904,6 +3052,7 @@ class AppStore extends ChangeNotifier {
     return FollowPlatform.none;
   }
 
+  @override
   List<FollowEntry> get follows => List.unmodifiable(_follows);
 
   bool isFollowed(String key) => _follows.any((entry) => entry.key == key);
@@ -2938,6 +3087,7 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
     await _persistFollowAccounts();
     await _persistFollows();
+    collectionSync.kick();
   }
 
   /// 加入追更：本地去重，真实平台写入由 FollowClient 完成后再调这里。
@@ -2946,6 +3096,7 @@ class AppStore extends ChangeNotifier {
     _follows.insert(0, entry);
     notifyListeners();
     await _persistFollows();
+    collectionSync.kick();
   }
 
   Future<void> removeFollow(String key) async {
@@ -2954,6 +3105,7 @@ class AppStore extends ChangeNotifier {
     if (_follows.length == before) return;
     notifyListeners();
     await _persistFollows();
+    collectionSync.kick();
   }
 
   /// 用服务端返回的真实列表覆盖本地追更缓存。
@@ -2963,12 +3115,14 @@ class AppStore extends ChangeNotifier {
       ..addAll(entries);
     notifyListeners();
     await _persistFollows();
+    collectionSync.kick();
   }
 
   // -------------------------------------------------------------------------
   // 短剧追更（从原资源跟踪季集，不依赖云预约）
   // -------------------------------------------------------------------------
 
+  @override
   List<ShortDramaFollow> get shortDramaFollows =>
       List.unmodifiable(_shortDramaFollows);
 
@@ -2984,6 +3138,7 @@ class AppStore extends ChangeNotifier {
     _shortDramaFollows.insert(0, entry);
     notifyListeners();
     await _persistShortDramaFollows();
+    collectionSync.kick();
   }
 
   Future<void> removeShortDramaFollow(String key) async {
@@ -2992,6 +3147,7 @@ class AppStore extends ChangeNotifier {
     if (_shortDramaFollows.length == before) return;
     notifyListeners();
     await _persistShortDramaFollows();
+    collectionSync.kick();
   }
 
   /// 检查完成后写回新快照；[markRead] 为 true 时同时清掉红点。
@@ -3006,6 +3162,7 @@ class AppStore extends ChangeNotifier {
           : entries);
     notifyListeners();
     await _persistShortDramaFollows();
+    collectionSync.kick();
   }
 
   /// 进入追剧页后的红点已读：只清未读标记，不改快照/检查时刻/更新文案。
@@ -3021,6 +3178,7 @@ class AppStore extends ChangeNotifier {
     }
     notifyListeners();
     await _persistShortDramaFollows();
+    collectionSync.kick();
   }
 
   Future<void> _persistShortDramaFollows() async {
@@ -3048,6 +3206,7 @@ class AppStore extends ChangeNotifier {
   // Sources
   // -------------------------------------------------------------------------
 
+  @override
   List<SourceInfo> get sources => List.unmodifiable(_sources);
 
   /// Sources that can actually take part in a keyword search.
@@ -4378,7 +4537,9 @@ static String relocateDataRootPath(
             ? [SiteInfo(key: source.id, name: source.name, api: address)]
             : [
                 for (final site in source.sites)
-                  site.api == url ? site.copyWith(api: address) : site,
+                  _sameLocalFile(site.api, localPath)
+                      ? site.copyWith(api: address)
+                      : site,
               ],
       );
       movedFrom.add(localPath);
@@ -4386,12 +4547,16 @@ static String relocateDataRootPath(
     }
 
     if (movedFrom.isNotEmpty) {
+      // Every address the record still mentions counts as a reference, not
+      // just `url`: a site entry left pointing at the old copy must keep it
+      // alive rather than lose the file to the sweep.
       final stillUsed = <String>{
         for (final source in sources)
-          LocalFileScheme.pathOf(source.url.trim()) ?? source.url.trim(),
+          for (final address in _relocatableAddresses(source))
+            p.normalize(_localAddressPath(address)),
       };
       for (final path in movedFrom) {
-        if (stillUsed.contains(path)) continue;
+        if (stillUsed.contains(p.normalize(path))) continue;
         try {
           File(path).deleteSync();
         } on Object {
@@ -4404,6 +4569,55 @@ static String relocateDataRootPath(
 
     await prefs.setBool(_kLocalScriptDirMigrated, true);
     return changed;
+  }
+
+  /// Points a one-script source's synthesized site back at the copy its `url`
+  /// already uses when the site was left on the deleted `pysrc/local/` path.
+  static Future<bool> _repairLocalSiteApis(
+    List<SourceInfo> sources,
+    SharedPreferences prefs,
+  ) async {
+    if (prefs.getBool(_kLocalSiteApiRepaired) ?? false) return false;
+    final legacyRoot = legacyLocalScriptDirectory().path;
+    var changed = false;
+    for (var index = 0; index < sources.length; index++) {
+      final source = sources[index];
+      if (source.type != 'py' && source.type != 'js') continue;
+      if (source.sites.length != 1) continue;
+      final site = source.sites.single;
+      // Only the site synthesized for the source itself; a hand-configured
+      // site or a multi-site aggregate source is left untouched.
+      if (site.key != source.id) continue;
+      final url = source.url.trim();
+      final scriptPath = _localAddressPath(url);
+      if (scriptPath.isEmpty || !File(scriptPath).existsSync()) continue;
+      final apiPath = _localAddressPath(site.api.trim());
+      if (!_isUnder(apiPath, legacyRoot)) continue;
+      sources[index] = source.copyWith(sites: [site.copyWith(api: url)]);
+      changed = true;
+    }
+    await prefs.setBool(_kLocalSiteApiRepaired, true);
+    return changed;
+  }
+
+  /// A stored local address with its scheme stripped, or the trimmed value
+  /// itself when it carries none.
+  static String _localAddressPath(String address) =>
+      LocalFileScheme.pathOf(address) ?? address;
+
+  /// Whether [address] names the same on-disk file as [localPath], ignoring a
+  /// `pyfile:`-style prefix on one side or normalization differences.
+  static bool _sameLocalFile(String address, String localPath) {
+    final trimmed = address.trim();
+    if (trimmed.isEmpty) return false;
+    try {
+      return p.equals(
+        p.normalize(_localAddressPath(trimmed)),
+        p.normalize(localPath),
+      );
+    } on Object {
+      return false;
+    }
   }
 
   /// Moves packages imported under `imported/<name>/` into the original's
