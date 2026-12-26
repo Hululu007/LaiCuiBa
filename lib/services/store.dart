@@ -12,6 +12,7 @@ import '../models/models.dart';
 import 'background_images.dart';
 import 'cms_source.dart';
 import 'config_fetcher.dart';
+import 'credential_backup.dart';
 import 'custom_fonts.dart';
 import 'danmaku/danmaku_api.dart';
 import 'danmaku/source_danmaku.dart';
@@ -74,7 +75,8 @@ typedef SiteProbeFn = Future<SiteProbeReport> Function(
 /// store, matching the original's `flutter.favorites` + `flutter.favoriteFolders`),
 /// the source list and the active source. The on-disk format mirrors the
 /// original's `shared_preferences` keys so behaviour stays comparable.
-class AppStore extends ChangeNotifier implements HistorySyncStore {
+class AppStore extends ChangeNotifier
+    implements HistorySyncStore, CredentialBackupStore {
   AppStore._(
     this._prefs,
     this._history,
@@ -803,6 +805,29 @@ class AppStore extends ChangeNotifier implements HistorySyncStore {
       ..clear()
       ..addAll(entries);
     await _persistHistory();
+    notifyListeners();
+  }
+
+  /// Applies one restored credential record to the matching source, leaving all
+  /// other source fields and unmatched sources untouched.
+  @override
+  Future<void> applyCredentials(CredentialBackupEntry entry) async {
+    final i = _sources.indexWhere((s) => s.id == entry.sourceId);
+    if (i < 0) return;
+    final current = _sources[i];
+    if (current.username == entry.username &&
+        current.password == entry.password &&
+        current.token == entry.token &&
+        current.tokenUserId == entry.tokenUserId) {
+      return;
+    }
+    _sources[i] = current.copyWith(
+      username: entry.username,
+      password: entry.password,
+      token: entry.token,
+      tokenUserId: entry.tokenUserId,
+    );
+    await _persistSources();
     notifyListeners();
   }
 
@@ -2954,6 +2979,7 @@ class AppStore extends ChangeNotifier implements HistorySyncStore {
   // Sources
   // -------------------------------------------------------------------------
 
+  @override
   List<SourceInfo> get sources => List.unmodifiable(_sources);
 
   /// Sources that can actually take part in a keyword search.

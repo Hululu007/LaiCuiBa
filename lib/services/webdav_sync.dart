@@ -21,6 +21,7 @@ class WebDavSyncConfig {
     this.folder = 'LaiCuiBa',
     this.autoSyncHistory = false,
     this.credentialBackup = false,
+    this.credentialPassphrase = '',
   });
 
   final String url;
@@ -31,9 +32,14 @@ class WebDavSyncConfig {
   final String folder;
   final bool autoSyncHistory;
 
-  /// Reserved for the later credential-backup phase; stored now so enabling it
-  /// does not require a preferences migration.
+  /// Whether manual uploads also write an encrypted credentials file and
+  /// strip plaintext mount credentials from the main bundle.
   final bool credentialBackup;
+
+  /// Encrypt credentials with this passphrase; empty falls back to the WebDAV
+  /// account password so two devices sharing the same WebDAV account can
+  /// decrypt each other's credential file without a second secret.
+  final String credentialPassphrase;
 
   bool get isConfigured =>
       url.trim().isNotEmpty &&
@@ -89,6 +95,7 @@ class WebDavSyncConfig {
     String? folder,
     bool? autoSyncHistory,
     bool? credentialBackup,
+    String? credentialPassphrase,
   }) => WebDavSyncConfig(
     url: url ?? this.url,
     username: username ?? this.username,
@@ -96,6 +103,7 @@ class WebDavSyncConfig {
     folder: folder ?? this.folder,
     autoSyncHistory: autoSyncHistory ?? this.autoSyncHistory,
     credentialBackup: credentialBackup ?? this.credentialBackup,
+    credentialPassphrase: credentialPassphrase ?? this.credentialPassphrase,
   );
 
   Map<String, dynamic> toJson() => {
@@ -105,6 +113,7 @@ class WebDavSyncConfig {
     'folder': folder,
     'autoSyncHistory': autoSyncHistory,
     'credentialBackup': credentialBackup,
+    'credentialPassphrase': credentialPassphrase,
   };
 
   static WebDavSyncConfig fromJson(Object? raw) {
@@ -117,6 +126,10 @@ class WebDavSyncConfig {
       folder: map['folder'] is String ? map['folder'] as String : 'LaiCuiBa',
       autoSyncHistory: map['autoSyncHistory'] == true,
       credentialBackup: map['credentialBackup'] == true,
+      credentialPassphrase:
+          map['credentialPassphrase'] is String
+              ? map['credentialPassphrase'] as String
+              : '',
     );
   }
 }
@@ -168,17 +181,19 @@ class WebDavBackup {
     WebDavSyncConfig config, {
     Set<String>? categories,
     Set<String>? excluded,
+    Map<String, dynamic>? bundle,
   }) async {
     final client = WebDavSyncClient(config: config);
     try {
       await client.ensureFolder();
       final name = LcbBackup.suggestedFileName();
-      final bundle = LcbBackup.buildBundle(
-        store,
-        categories: categories,
-        excluded: excluded,
-      );
-      final bytes = utf8.encode(const JsonEncoder.withIndent('  ').convert(bundle));
+      final payload = bundle ??
+          LcbBackup.buildBundle(
+            store,
+            categories: categories,
+            excluded: excluded,
+          );
+      final bytes = utf8.encode(const JsonEncoder.withIndent('  ').convert(payload));
       await client.writeFile(name, bytes);
       return WebDavSyncFile(name: name, size: bytes.length, modified: DateTime.now());
     } finally {

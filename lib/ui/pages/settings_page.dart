@@ -32,6 +32,8 @@ import '../../services/app_update.dart' show AppUpdateChecker;
 import '../../services/badge_images.dart';
 import '../../services/badge_rule.dart';
 import '../../services/background_images.dart';
+import '../../services/credential_backup.dart'
+    show CredentialBackup, CredentialDecryptException;
 import '../../services/custom_fonts.dart';
 import '../../services/danmaku/danmaku_api.dart';
 import '../../services/data_locale.dart';
@@ -5420,7 +5422,7 @@ class _DanmakuSourceEmptyState extends StatelessWidget {
 }
 
 /// 1.1.9「备份与恢复」子页：逐类展开、逐项勾选导出、从文件恢复，下面接
-/// WebDAV 手动备份与观看历史单文件同步。网盘凭据加密备份留待后续阶段。
+/// WebDAV 手动备份、网盘凭据加密备份与观看历史单文件同步。
 class _BackupRestoreSection extends StatefulWidget {
   const _BackupRestoreSection({required this.store});
 
@@ -5568,8 +5570,6 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
     );
   }
 
-  void _notReady() => _toast('网盘凭据备份尚未接入');
-
   Future<void> _openWebdavConfig() async {
     final updated = await showRemoteDialog<WebDavSyncConfig>(
       context: context,
@@ -5596,14 +5596,38 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
       _error = null;
     });
     try {
-      final file = await WebDavBackup.upload(
+      final bundle = LcbBackup.buildBundle(
         widget.store,
-        _webdav,
         categories: _selected,
         excluded: _excluded,
       );
+      // When credential backup is on, mount credentials live only in the
+      // encrypted file, never in the plain backup bundle.
+      final payload = _webdav.credentialBackup
+          ? CredentialBackup.stripCredentials(bundle)
+          : bundle;
+      final file = await WebDavBackup.upload(
+        widget.store,
+        _webdav,
+        bundle: payload,
+      );
+      var credentials = 0;
+      if (_webdav.credentialBackup) {
+        credentials = await CredentialBackup.upload(
+          widget.store,
+          _webdav,
+          CredentialBackup.passphraseOf(_webdav),
+        );
+      }
       if (!mounted) return;
-      _toast('已上传 ${file.name}（${_fmtBytes(file.size)}）');
+      _toast(
+        credentials > 0
+            ? '已上传 ${file.name}（${_fmtBytes(file.size)}），并加密备份 $credentials 个凭据'
+            : '已上传 ${file.name}（${_fmtBytes(file.size)}）',
+      );
+    } on CredentialDecryptException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '凭据备份失败：${e.message}');
     } on WebDavSyncException catch (e) {
       if (!mounted) return;
       setState(() => _error = '上传失败：${e.message}');
@@ -5694,6 +5718,55 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
     } on Object catch (e) {
       if (!mounted) return;
       setState(() => _error = '恢复失败：$e');
+    } finally {
+      if (mounted) setState(() => _webdavBusy = false);
+    }
+  }
+
+  Future<void> _toggleCredentialBackup(bool value) async {
+    if (value && !_requireWebdav()) return;
+    final updated = _webdav.copyWith(credentialBackup: value);
+    await widget.store.historySync.setConfig(updated);
+    if (!mounted) return;
+    setState(() => _webdav = updated);
+    _toast(
+      value
+          ? '已开启网盘凭据加密备份，上传时主备份将不含明文凭据'
+          : '已关闭网盘凭据加密备份',
+    );
+  }
+
+  Future<void> _restoreCredentials() async {
+    if (_webdavBusy || !_requireWebdav()) return;
+    final confirmed = await showLcbConfirmDialog(
+      context: context,
+      title: '从 WebDAV 恢复网盘凭据？',
+      message: '将用当前服务器配置的凭据备份密码解密，'
+          '并把 lcb-credentials.json 里的账号、密码与 Token 写回对应资源。',
+      confirmLabel: '恢复',
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _webdavBusy = true;
+      _error = null;
+    });
+    try {
+      final count = await CredentialBackup.restore(
+        widget.store,
+        _webdav,
+        CredentialBackup.passphraseOf(_webdav),
+      );
+      if (!mounted) return;
+      _toast('已从 WebDAV 恢复 $count 个网盘凭据');
+    } on CredentialDecryptException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '恢复凭据失败：${e.message}');
+    } on WebDavSyncException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '恢复凭据失败：${e.message}');
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '恢复凭据失败：$e');
     } finally {
       if (mounted) setState(() => _webdavBusy = false);
     }
@@ -5859,21 +5932,23 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
               icon: CupertinoIcons.lock_shield,
               color: LcbColors.sysOrange,
               title: '网盘凭据备份',
-              subtitle: '上传备份时一并加密备份各网的 Cookie / Token',
+              subtitle: '上传备份时加密备份各网账号、密码与 Token，主备份不留明文',
               toggle: true,
-              toggleValue: false,
-              onToggle: (_) => _notReady(),
+              toggleValue: _webdav.credentialBackup,
+              onToggle: _toggleCredentialBackup,
             ),
             _Row(
               icon: CupertinoIcons.arrow_up_circle,
               color: LcbColors.sysBlue,
               title: '从 WebDAV 恢复网盘凭据',
-              onTap: _notReady,
+              onTap: _restoreCredentials,
             ),
           ],
         ),
         const _Note(
-          '使用上方勾选的类别上传备份；恢复时仍可单独选择类别。WebDAV 账号只保存在本机。',
+          '使用上方勾选的类别上传备份；恢复时仍可单独选择类别。WebDAV 账号只保存在本机。'
+          '开启「网盘凭据备份」后，凭据以 AES-256-GCM 存成 lcb-credentials.json，'
+          '加密密码留空时沿用 WebDAV 密码，换设备填同一个账号即可恢复。',
         ),
         const SizedBox(height: 10),
         const _GroupLabel('观看历史自动同步'),
@@ -6394,6 +6469,9 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
   late final TextEditingController _folder = TextEditingController(
     text: widget.current.folder,
   );
+  late final TextEditingController _credentialPassphrase = TextEditingController(
+    text: widget.current.credentialPassphrase,
+  );
   bool _testing = false;
   String? _status;
 
@@ -6403,6 +6481,7 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
     _username.dispose();
     _password.dispose();
     _folder.dispose();
+    _credentialPassphrase.dispose();
     super.dispose();
   }
 
@@ -6413,6 +6492,7 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
     folder: _folder.text.trim().isEmpty ? 'LaiCuiBa' : _folder.text.trim(),
     autoSyncHistory: widget.current.autoSyncHistory,
     credentialBackup: widget.current.credentialBackup,
+    credentialPassphrase: _credentialPassphrase.text,
   );
 
   Widget _field(
@@ -6471,6 +6551,13 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
         _field(_password, '密码 / 应用密码', obscure: true, key: const Key('webdav_password')),
         const SizedBox(height: 10),
         _field(_folder, '备份目录，默认 LaiCuiBa', key: const Key('webdav_folder')),
+        const SizedBox(height: 10),
+        _field(
+          _credentialPassphrase,
+          '凭据加密密码（留空用 WebDAV 密码）',
+          obscure: true,
+          key: const Key('webdav_credential_passphrase'),
+        ),
         if (_status != null) ...[
           const SizedBox(height: 10),
           LText(

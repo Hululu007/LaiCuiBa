@@ -43,6 +43,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('WebDAV 服务器配置'), findsOneWidget);
+    expect(find.byKey(const Key('webdav_credential_passphrase')), findsOneWidget);
     await tester.enterText(
       find.byKey(const Key('webdav_url')),
       'https://dav.example.com/dav/',
@@ -67,9 +68,14 @@ void main() {
     await tester.pumpAndSettle();
     expect((await store.webdavConfig.load()).autoSyncHistory, isTrue);
 
-    // Deliberately honest about key-only merge; credential rows are later phase.
+    await tester.ensureVisible(find.text('网盘凭据备份'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('网盘凭据备份'));
+    await tester.pumpAndSettle();
+    expect((await store.webdavConfig.load()).credentialBackup, isTrue);
+
+    // Deliberately honest about key-only merge.
     expect(find.textContaining('按片名搜索'), findsNothing);
-    expect(find.text('网盘凭据备份尚未接入'), findsNothing);
   });
 
   testWidgets('未配置服务器时各入口给出明确提示', (tester) async {
