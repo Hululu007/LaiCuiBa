@@ -25,21 +25,54 @@ class LcbQrScanResult {
   final bool manual;
 }
 
+/// 扫码页的文案与目标模式，默认对应「扫码控制 → 控制（本机扫码）」。
+///
+/// 扫码输入页复用同一个相机扫码页，只替换标题/提示与期望的二维码模式。
+class LcbQrScanConfig {
+  const LcbQrScanConfig({
+    this.title = '扫描被控二维码',
+    this.invalidNotice = '这不是「扫码控制」的二维码，请对准被控设备上的二维码',
+    this.hint = '对准被控设备「扫码控制 → 被控」的二维码',
+    this.manualLabel = '输入地址',
+    this.manualFallbackLabel = '输入被控地址',
+    this.permissionDetail = '请在系统设置里允许本应用使用相机，或改为手动输入被控地址。',
+    this.unavailableDetail =
+        '这台设备没有可用的相机，或相机暂时打不开。可以改为手动输入被控地址。',
+    this.expectedMode,
+  });
+
+  final String title;
+  final String invalidNotice;
+  final String hint;
+  final String manualLabel;
+  final String manualFallbackLabel;
+  final String permissionDetail;
+  final String unavailableDetail;
+
+  /// 二维码地址里 `m` 参数必须匹配的模式；为空时不在这里校验，交给调用方。
+  final String? expectedMode;
+}
+
 /// 测试缝：widget 测试不能启动真实相机。设置后 [showLcbQrScanner] 直接返回
 /// 它的结果，用来验证调用方是按平台进扫码还是弹输入框。
 @visibleForTesting
 Future<LcbQrScanResult?> Function(BuildContext context)? debugQrScanOverride;
 
-Future<LcbQrScanResult?> showLcbQrScanner(BuildContext context) {
+Future<LcbQrScanResult?> showLcbQrScanner(
+  BuildContext context, {
+  LcbQrScanConfig config = const LcbQrScanConfig(),
+}) {
   final override = debugQrScanOverride;
   if (override != null) return override(context);
   return Navigator.of(context, rootNavigator: true).push<LcbQrScanResult>(
-    MaterialPageRoute(builder: (_) => const LcbQrScannerPage()),
+    MaterialPageRoute(builder: (_) => LcbQrScannerPage(config: config)),
   );
 }
 
 class LcbQrScannerPage extends StatefulWidget {
-  const LcbQrScannerPage({super.key});
+  const LcbQrScannerPage({super.key, this.config = const LcbQrScanConfig()});
+
+  final LcbQrScanConfig config;
 
   @override
   State<LcbQrScannerPage> createState() => _LcbQrScannerPageState();
@@ -79,27 +112,32 @@ class _LcbQrScannerPageState extends State<LcbQrScannerPage> {
 
   void _onDetect(BarcodeCapture capture) {
     if (_finished || !mounted) return;
+    final config = widget.config;
     String? invalid;
     for (final barcode in capture.barcodes) {
       final raw = barcode.rawValue?.trim() ?? '';
       if (raw.isEmpty) continue;
-      if (TvLanClient.parsePairingUri(raw) != null) {
+      final uri = TvLanClient.parsePairingUri(raw);
+      final mode = uri?.queryParameters['m'];
+      final modeOk = config.expectedMode == null ||
+          mode == null ||
+          mode == config.expectedMode;
+      if (uri != null && modeOk) {
         _finish(LcbQrScanResult.scanned(raw));
         return;
       }
       invalid ??= raw;
     }
     if (invalid != null && _notice == null) {
-      setState(() => _notice = '这不是「扫码控制」的二维码，请对准被控设备上的二维码');
+      setState(() => _notice = config.invalidNotice);
     }
   }
 
   Widget _buildError(BuildContext context, MobileScannerException error) {
+    final config = widget.config;
     final denied = error.errorCode == MobileScannerErrorCode.permissionDenied;
     final title = denied ? '没有相机权限' : '无法使用相机';
-    final detail = denied
-        ? '请在系统设置里允许本应用使用相机，或改为手动输入被控地址。'
-        : '这台设备没有可用的相机，或相机暂时打不开。可以改为手动输入被控地址。';
+    final detail = denied ? config.permissionDetail : config.unavailableDetail;
     return ColoredBox(
       color: const Color(0xFF111114),
       child: Center(
@@ -148,9 +186,9 @@ class _LcbQrScannerPageState extends State<LcbQrScannerPage> {
                       color: LcbColors.primaryDim,
                       borderRadius: BorderRadius.circular(LcbRadius.card),
                     ),
-                    child: const Text(
-                      '输入被控地址',
-                      style: TextStyle(
+                    child: Text(
+                      config.manualFallbackLabel,
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
@@ -219,10 +257,10 @@ class _LcbQrScannerPageState extends State<LcbQrScannerPage> {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    const IgnorePointer(
+                    IgnorePointer(
                       child: Text(
-                        '扫描被控二维码',
-                        style: TextStyle(
+                        widget.config.title,
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 17,
                           fontWeight: FontWeight.w600,
@@ -253,14 +291,14 @@ class _LcbQrScannerPageState extends State<LcbQrScannerPage> {
                             behavior: HitTestBehavior.opaque,
                             onTap: () =>
                                 _finish(const LcbQrScanResult.manual()),
-                            child: const Padding(
-                              padding: EdgeInsets.symmetric(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
                                 horizontal: 12,
                                 vertical: 10,
                               ),
                               child: Text(
-                                '输入地址',
-                                style: TextStyle(
+                                widget.config.manualLabel,
+                                style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w500,
@@ -306,7 +344,7 @@ class _LcbQrScannerPageState extends State<LcbQrScannerPage> {
                       const SizedBox(height: 12),
                     ],
                     Text(
-                      '对准被控设备「扫码控制 → 被控」的二维码',
+                      widget.config.hint,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.86),

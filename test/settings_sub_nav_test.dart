@@ -18,6 +18,8 @@ import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/services/tv_lan_control_session.dart'
     show TvLanControlSession, TvLanDevice;
 import 'package:lai_cui_ba/services/tv_lan_host.dart' show TvLanHost;
+import 'package:lai_cui_ba/services/tv_lan_input_settings.dart'
+    show TvLanInputSettings;
 import 'package:lai_cui_ba/services/tv_lan_pairing.dart'
     show TvLanMode, TvLanPairingServer;
 import 'package:lai_cui_ba/services/tvbox_host.dart'
@@ -1050,6 +1052,199 @@ void main() {
     expect(find.text('已删除被控设备「LaiCuiBa」'), findsOneWidget);
   });
 
+  testWidgets('扫码输入页：本机接收输入卡片、二维码与两个开关', (tester) async {
+    final uri = Uri.parse('http://192.168.1.8:4321/?t=token123&m=input');
+    final fake = _FakeInputServer(uri);
+    await TvLanHost.instance.start(TvLanMode.input, server: fake);
+    addTearDown(TvLanHost.instance.stop);
+
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('扫码输入'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('本机接收输入'), findsOneWidget);
+    expect(find.text('用本机打字'), findsOneWidget);
+    expect(find.text('用手机扫码，给本机打字'), findsOneWidget);
+    expect(find.textContaining('本机出现输入框（搜索、填地址、登录…）时'), findsOneWidget);
+    expect(find.textContaining('手机上用本应用扫：之后本机一出现输入框'), findsOneWidget);
+    expect(find.textContaining('没装本应用的手机用微信或相机扫'), findsOneWidget);
+    expect(find.text('输入时显示二维码'), findsOneWidget);
+    expect(find.text('关闭后仍可在这个页面扫码配对'), findsOneWidget);
+    expect(find.text('重置二维码'), findsOneWidget);
+    expect(find.text('之前扫过码的手机全部失效，需要重新扫'), findsOneWidget);
+
+    // 卡片与扫码控制同款：定高 308、二维码在左槽居中、标题与卡片左侧的
+    // 距离和原版一致（44 左内边距 + 140 二维码槽 + 44 间隔）。
+    final card = tester.getRect(find.byKey(const Key('tv_input_card')));
+    final qr = tester.getRect(find.byKey(const Key('tv_input_qr')));
+    final title = tester.getRect(find.text('用手机扫码，给本机打字'));
+    expect(card.height, 308);
+    expect(qr.width, 128);
+    expect(qr.left, greaterThan(card.left));
+    expect(qr.right, lessThan(title.left));
+    expect(title.left - card.left, 228);
+    expect(qr.top, greaterThan(card.top + 60));
+    expect(qr.bottom, lessThan(card.bottom - 60));
+
+    // 输入时显示二维码：默认开，点一下落盘为关。
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(TvLanInputSettings.showQrKey), isNull);
+    await tester.tap(find.byKey(const Key('tv_input_show_qr_row')));
+    await tester.pumpAndSettle();
+    expect(prefs.getBool(TvLanInputSettings.showQrKey), isFalse);
+
+    // 重置二维码：确认弹框；取消不重启，确认后重新生成（旧二维码失效）。
+    await tester.tap(find.byKey(const Key('tv_input_reset_row')));
+    await tester.pumpAndSettle();
+    expect(find.text('重置二维码？'), findsOneWidget);
+    expect(find.text('之前扫过码的手机全部失效，需要重新扫。'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(fake.starts, 1);
+
+    await tester.tap(find.byKey(const Key('tv_input_reset_row')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重置'));
+    await tester.pumpAndSettle();
+    expect(fake.starts, 2);
+    expect(fake.stops, greaterThanOrEqualTo(1));
+    expect(find.text('二维码已重置，请重新扫码'), findsOneWidget);
+    expect(find.byKey(const Key('tv_input_qr')), findsOneWidget);
+
+    // 用本机打字：两行 + 底部说明，自动触发开关默认开且可关闭。
+    await tester.tap(find.byKey(const Key('tv_input_tab:1')));
+    await tester.pumpAndSettle();
+    expect(find.text('扫码'), findsOneWidget);
+    expect(find.text('扫电视上的二维码，直接在手机上打字'), findsOneWidget);
+    expect(find.text('局域网自动触发'), findsOneWidget);
+    expect(find.text('扫过码的电视一出现输入框，本机在前台时自动弹出输入窗口'), findsOneWidget);
+    expect(
+      find.text('在电视上打开搜索或任意输入框，扫它旁边的二维码；也可以在电视的这个页面里选“本机接收输入”显示二维码。'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('tv_input_auto_trigger_row')));
+    await tester.pumpAndSettle();
+    expect(prefs.getBool(TvLanInputSettings.autoTriggerKey), isFalse);
+  });
+
+  testWidgets('扫码输入页无局域网：显示天线图标与提示，不出二维码', (tester) async {
+    // 假服务没有局域网地址：模拟只有移动数据/VPN，不启动真实服务。
+    final fake = _FakeControlServer(
+      Uri.parse('http://127.0.0.1:4321/?t=token123&m=input'),
+    );
+    await TvLanHost.instance.start(TvLanMode.input, server: fake);
+    addTearDown(TvLanHost.instance.stop);
+
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('扫码输入'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('tv_input_card')), findsOneWidget);
+    expect(find.byKey(const Key('tv_input_qr')), findsNothing);
+    expect(
+      find.byIcon(CupertinoIcons.antenna_radiowaves_left_right),
+      findsOneWidget,
+    );
+    expect(find.textContaining('没有连到局域网'), findsOneWidget);
+    expect(TvLanHost.instance.isRunning(TvLanMode.input), isFalse);
+  });
+
+  testWidgets('用本机打字：电脑弹输入地址，手机调扫码并校验二维码模式', (tester) async {
+    final uri = Uri.parse('http://192.168.1.8:4321/?t=token123&m=input');
+    await TvLanHost.instance.start(
+      TvLanMode.input,
+      server: _FakeLanControlServer(uri),
+    );
+    addTearDown(TvLanHost.instance.stop);
+
+    Future<void> openTypingTab() async {
+      await _pumpApp(tester);
+      await tester.tap(find.text('设置').first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('TV友好功能'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('TV友好功能'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('扫码输入'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('tv_input_tab:1')));
+      await tester.pumpAndSettle();
+    }
+
+    var scannerCalls = 0;
+    debugQrScanOverride = (context) async {
+      scannerCalls++;
+      return null;
+    };
+    addTearDown(() => debugQrScanOverride = null);
+
+    // 电脑端无相机扫码通道：点「扫码」直接弹手动输入电视地址。
+    await openTypingTab();
+    await tester.tap(find.byKey(const Key('tv_input_scan_row')));
+    await tester.pumpAndSettle();
+    expect(scannerCalls, 0);
+    expect(find.text('输入电视地址'), findsOneWidget);
+    expect(find.byType(LcbInputDialog), findsOneWidget);
+    Navigator.of(tester.element(find.byType(LcbInputDialog))).pop();
+    await tester.pumpAndSettle();
+
+    // 手机端：点「扫码」调用相机扫码，取消后不弹输入框。
+    debugPlatformOverride = LcbPlatform.android;
+    addTearDown(() => debugPlatformOverride = null);
+    await tester.tap(find.byKey(const Key('tv_input_scan_row')));
+    await tester.pumpAndSettle();
+    expect(scannerCalls, 1);
+    expect(find.byType(LcbInputDialog), findsNothing);
+
+    // 扫码页回退手动输入：打开输入电视地址弹框。
+    debugQrScanOverride = (context) async => const LcbQrScanResult.manual();
+    await tester.tap(find.byKey(const Key('tv_input_scan_row')));
+    await tester.pumpAndSettle();
+    expect(find.text('输入电视地址'), findsOneWidget);
+    Navigator.of(tester.element(find.byType(LcbInputDialog))).pop();
+    await tester.pumpAndSettle();
+
+    // 扫到扫码控制的二维码：提示不是扫码输入地址，不打开打字窗。
+    debugQrScanOverride = (context) async => const LcbQrScanResult.scanned(
+      'http://192.168.1.8:4321/?t=token&m=control',
+    );
+    await tester.tap(find.byKey(const Key('tv_input_scan_row')));
+    await tester.pumpAndSettle();
+    expect(find.text('这个二维码不是「扫码输入」的地址'), findsOneWidget);
+    expect(find.byKey(const Key('tv_input_typing_field')), findsNothing);
+
+    // 扫到扫码输入的二维码：打开打字窗，输入框与发送按钮就绪。
+    debugQrScanOverride = (context) async => const LcbQrScanResult.scanned(
+      'http://192.168.1.8:4321/?t=token&m=input',
+    );
+    await tester.tap(find.byKey(const Key('tv_input_scan_row')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tv_input_typing_field')), findsOneWidget);
+    expect(find.byKey(const Key('tv_input_typing_send')), findsOneWidget);
+    expect(find.textContaining('已连上电视 192.168.1.8'), findsOneWidget);
+    // 空文字不发送，提示先输入。
+    await tester.tap(find.byKey(const Key('tv_input_typing_send')));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入要发送的文字'), findsOneWidget);
+    Navigator.of(
+      tester.element(find.byKey(const Key('tv_input_typing_field'))),
+    ).pop();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tv_input_typing_field')), findsNothing);
+  });
+
   testWidgets('控制页遥控布局：方向键成十字三列，返回主页菜单同一行', (tester) async {
     final uri = Uri.parse('http://127.0.0.1:9/?t=token123&m=control');
     await TvLanHost.instance.start(
@@ -1922,4 +2117,26 @@ class _FakeLanControlServer extends _FakeControlServer {
 
   @override
   List<String> get addresses => const ['192.168.1.8'];
+}
+
+class _FakeInputServer extends _FakeLanControlServer {
+  _FakeInputServer(super.fixedUri);
+
+  int starts = 0;
+  int stops = 0;
+
+  @override
+  Future<Uri> start({
+    TvLanMode mode = TvLanMode.receive,
+    InternetAddress? bindAddress,
+    int port = 0,
+  }) async {
+    starts++;
+    return super.start(mode: mode, bindAddress: bindAddress, port: port);
+  }
+
+  @override
+  Future<void> stop() async {
+    stops++;
+  }
 }

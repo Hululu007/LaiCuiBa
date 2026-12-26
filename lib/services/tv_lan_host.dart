@@ -1,9 +1,9 @@
-/// 「扫码控制 / 网页端」的常驻局域网服务宿主。
+/// 「扫码控制 / 网页端 / 扫码输入」的常驻局域网服务宿主。
 ///
-/// 这两项不是一次性配对动作：电视开启后，用户要关掉二维码弹框继续正常看片、
-/// 用手机操作或让电脑浏览器随时浏览收藏，因此服务生命周期由 [TvLanHost] 持有，
-/// 与弹框解耦；关闭弹框或离开设置页都不停止服务，直到切换模式或退出应用。
-/// 「接收配置 / 扫码输入」仍是一次性弹框服务，不经过这里。
+/// 这几项不是一次性配对动作：电视开启后，用户要关掉二维码弹框继续正常看片、
+/// 用手机操作、扫码输入文字或让电脑浏览器随时浏览收藏，因此服务生命周期由
+/// [TvLanHost] 持有，与弹框解耦；关闭弹框或离开设置页都不停止服务，直到切换
+/// 模式或退出应用。「接收配置」仍是一次性弹框服务，不经过这里。
 library;
 
 import 'dart:async';
@@ -48,8 +48,10 @@ class TvLanHost extends ChangeNotifier {
     TvLanPairingServer? server,
   }) async {
     assert(
-      value == TvLanMode.control || value == TvLanMode.web,
-      '常驻服务仅用于扫码控制与网页端',
+      value == TvLanMode.control ||
+          value == TvLanMode.web ||
+          value == TvLanMode.input,
+      '常驻服务仅用于扫码控制、网页端与扫码输入',
     );
     final generation = ++_generation;
     if (_running && this.server != null) {

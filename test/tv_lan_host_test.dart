@@ -59,6 +59,28 @@ void main() {
     expect(TvLanHost.instance.uri, isNull);
   });
 
+  test('扫码输入服务可由常驻宿主持有，切换回控制会替换旧模式', () async {
+    final inputServer = TvLanPairingServer();
+    final controlServer = TvLanPairingServer();
+
+    final inputUri = await TvLanHost.instance.start(
+      TvLanMode.input,
+      bindAddress: InternetAddress.loopbackIPv4,
+      server: inputServer,
+    );
+    expect(TvLanHost.instance.isRunning(TvLanMode.input), isTrue);
+    expect(TvLanHost.instance.uri, inputUri);
+
+    final controlUri = await TvLanHost.instance.start(
+      TvLanMode.control,
+      bindAddress: InternetAddress.loopbackIPv4,
+      server: controlServer,
+    );
+    expect(TvLanHost.instance.isRunning(TvLanMode.input), isFalse);
+    expect(TvLanHost.instance.isRunning(TvLanMode.control), isTrue);
+    expect(controlUri, isNot(inputUri));
+  });
+
   test('控制端扫码连接后拉帧、发送指令，并记住设备便于下次重连', () async {
     final actions = <TvLanAction>[];
     TvLanBridge.onAction = actions.add;
