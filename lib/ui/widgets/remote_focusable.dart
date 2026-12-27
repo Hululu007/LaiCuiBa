@@ -12,7 +12,13 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey, SystemMouseCursors;
+    show
+        HardwareKeyboard,
+        KeyDownEvent,
+        KeyEvent,
+        KeyRepeatEvent,
+        LogicalKeyboardKey,
+        SystemMouseCursors;
 
 import '../../services/player/focus_navigation.dart' show isActivateKey;
 import 'focus_ring.dart' show showFocusRing;
@@ -296,14 +302,17 @@ class RemoteFocusRegistry {
   /// 返回是否真的滚动了。
   static bool scrollContentForFocus(
     FocusNode from,
-    TraversalDirection direction,
-  ) {
+    TraversalDirection direction, {
+    bool accelerated = false,
+  }) {
     final state = contentScrollable();
     if (state == null || !state.position.hasPixels) return false;
     final position = state.position;
     if (position.maxScrollExtent <= position.minScrollExtent) return false;
     final down = direction == TraversalDirection.down;
-    const fraction = 0.8;
+    // 长按连发（KeyRepeatEvent）一次翻一整屏，比单击的 0.8 屏更快；
+    // 焦点随屏落到新露出的首/末项，不会退到左侧菜单。
+    final fraction = accelerated ? 1.0 : 0.8;
     final delta = position.viewportDimension * fraction * (down ? 1 : -1);
     final target = (position.pixels + delta).clamp(
       position.minScrollExtent,
@@ -397,9 +406,12 @@ class RemoteFocusRegistry {
       }
     }
     if (candidates.isEmpty) return false;
+    // 顶栏是一行横条：按从左到右的阅读顺序落点。搜索钮铺满 60px 顶栏高度，
+    // 源/平台 chip 只有 32px 高，按 top 排序会先落到最右侧的搜索钮，
+    // 让「切换源 / 切换平台」在遥控器上难以到达。
     candidates.sort((a, b) {
-      final byTop = a.rect.top.compareTo(b.rect.top);
-      return byTop != 0 ? byTop : a.rect.left.compareTo(b.rect.left);
+      final byLeft = a.rect.left.compareTo(b.rect.left);
+      return byLeft != 0 ? byLeft : a.rect.top.compareTo(b.rect.top);
     });
     _pendingContentFocus = false;
     _requestNode(candidates.first);
@@ -426,6 +438,13 @@ class RemoteFocusRegistry {
     _pendingContentFocus = false;
     _requestNode(fallback, alignment: alignment);
     return true;
+  }
+
+  /// 侧栏右键：优先进内容区；首页空态/加载中还没有可聚焦内容时改落顶栏，
+  /// 否则遥控器在侧栏按右没反应，顶栏的「切换源 / 切换平台」也到不了。
+  static bool focusContentOrHeader() {
+    if (focusContent()) return true;
+    return focusHeader();
   }
 
   /// 兼容旧调用：优先内容区，fallback 到首个挂载节点。
@@ -509,7 +528,11 @@ class _RemoteFocusableState extends State<RemoteFocusable> {
   }
 
   KeyEventResult _onKey(BuildContext context, FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    // Android TV 长按方向键发的是 KeyRepeatEvent（不是 repeated: true 的
+    // KeyDownEvent）。若在这里忽略，事件会冒泡到 shell 的 CallbackShortcuts，
+    // 于是「右边长按下键」被当成侧栏下键，焦点突然跳到左边菜单。
+    final repeat = event is KeyRepeatEvent;
+    if (event is! KeyDownEvent && !repeat) return KeyEventResult.ignored;
     // Ctrl/Alt/Meta 组合键属于全局快捷键（例如 Ctrl+K 搜索），不能在这里被
     // 当成"确认"消费掉。
     if (HardwareKeyboard.instance.isControlPressed ||
@@ -527,9 +550,26 @@ class _RemoteFocusableState extends State<RemoteFocusable> {
           !inContent &&
           !node.rect.isEmpty &&
           node.rect.top < content.top;
-      // 顶栏是单行横条：按下键直接进内容区，避免按几何遍历落到左侧的侧栏项。
+      // 顶栏是单行横条：按下键直接进内容区，避免按几何遍历落到左侧的侧栏项；
+      // 按上键已经到顶，吞掉事件，免得被铺满顶栏高度的搜索钮抢走焦点。
       if (inHeader && direction == TraversalDirection.down) {
         RemoteFocusRegistry.focusContent();
+        return KeyEventResult.handled;
+      }
+      if (inHeader && direction == TraversalDirection.up) {
+        return KeyEventResult.handled;
+      }
+      // 长按连发：在内容区直接整屏加速翻页，焦点接到新露出的项；到底/到顶
+      // 也吞掉事件，绝不冒泡给侧栏的 CallbackShortcuts。
+      if (repeat &&
+          inContent &&
+          (direction == TraversalDirection.down ||
+              direction == TraversalDirection.up)) {
+        RemoteFocusRegistry.scrollContentForFocus(
+          node,
+          direction,
+          accelerated: true,
+        );
         return KeyEventResult.handled;
       }
       // 行优先几何：先锁定最近一行/列，再对齐次轴。默认 DirectionalFocusIntent
@@ -602,7 +642,7 @@ class _RemoteFocusableState extends State<RemoteFocusable> {
     }
 
     final onTap = widget.onTap;
-    if (onTap != null && isActivateKey(event.logicalKey)) {
+    if (onTap != null && !repeat && isActivateKey(event.logicalKey)) {
       onTap();
       return KeyEventResult.handled;
     }

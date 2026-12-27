@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
+    show HardwareKeyboard, KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:window_manager/window_manager.dart';
 
 import '../core/detail_nav.dart';
@@ -1375,7 +1375,8 @@ class _ShellState extends State<Shell> {
   /// 输入框里的 PageUp/PageDown 会失效。这里在门控不过时返回 ignored，让
   /// 事件继续冒泡给输入框自己的文本编辑快捷键。
   KeyEventResult _onPageScrollKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final repeat = event is KeyRepeatEvent;
+    if (event is! KeyDownEvent && !repeat) return KeyEventResult.ignored;
     final down = event.logicalKey == LogicalKeyboardKey.pageDown;
     final up = event.logicalKey == LogicalKeyboardKey.pageUp;
     if (down || up) {
@@ -1419,6 +1420,17 @@ class _ShellState extends State<Shell> {
       Actions.invoke(context, intent);
     }
     if (FocusManager.instance.primaryFocus != before) {
+      return KeyEventResult.handled;
+    }
+    // 长按连发时整屏加速翻页；到底/到顶也吞掉事件，不让重复键冒泡到侧栏。
+    if (repeat &&
+        (direction == TraversalDirection.down ||
+            direction == TraversalDirection.up)) {
+      RemoteFocusRegistry.scrollContentForFocus(
+        focused,
+        direction,
+        accelerated: true,
+      );
       return KeyEventResult.handled;
     }
     // 原生按钮/输入框到可视上下边界时也滚一屏，与 RemoteFocusable 行为一致。
@@ -1639,7 +1651,7 @@ class _ShellState extends State<Shell> {
                           // 右键不在侧栏内循环，而是直接进入当前页内容区的
                           // 第一个可聚焦项（顶栏仍可从内容区按上到达）。
                           const SingleActivator(LogicalKeyboardKey.arrowRight):
-                              RemoteFocusRegistry.focusContent,
+                              RemoteFocusRegistry.focusContentOrHeader,
                         },
                       },
                       child: Focus(

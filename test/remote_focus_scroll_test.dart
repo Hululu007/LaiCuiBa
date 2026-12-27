@@ -1,12 +1,22 @@
 // TV 遥控器在需要翻页的长列表里持续按方向键：到可视边界时先滚一屏，
 // 再把焦点接到新露出的项上，而不是停在最后一行「按了没反应」。
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+// ignore_for_file: deprecated_member_use
+
+import 'package:flutter/services.dart'
+    show
+        KeyMessage,
+        KeyRepeatEvent,
+        LogicalKeyboardKey,
+        PhysicalKeyboardKey,
+        ServicesBinding;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/services/tvbox_host.dart'
+    show TvBoxHost, TvBoxPhase, TvBoxStatus;
 import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
 
 void main() {
@@ -125,5 +135,102 @@ void main() {
       startsWith('settings-row:'),
       reason: '翻页后焦点应继续留在设置行上，实际 $label',
     );
+  });
+
+  testWidgets('首页切换源与平台按钮遥控器可达并确认打开弹框', (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    AppStore.seedSampleSource = true;
+    addTearDown(() => AppStore.seedSampleSource = false);
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+
+    // 首页空态/加载中内容区还没有可聚焦卡片：侧栏右键应落到顶栏切换源按钮。
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    final sourceFocus = FocusManager.instance.primaryFocus!;
+    expect(
+      tester.getRect(find.byKey(const ValueKey('home-source-button'))).contains(
+        sourceFocus.rect.center,
+      ),
+      isTrue,
+      reason: '侧栏右键应能到达切换源按钮，实际 ${sourceFocus.rect}',
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(find.text('切换资源'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    // 顶栏右键到切换平台按钮，确认键打开平台弹框。
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    final platformFocus = FocusManager.instance.primaryFocus!;
+    expect(
+      tester
+          .getRect(find.byKey(const ValueKey('home-platform-button')))
+          .contains(platformFocus.rect.center),
+      isTrue,
+      reason: '顶栏右键应能到达切换平台按钮，实际 ${platformFocus.rect}',
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(find.text('切换平台'), findsOneWidget);
+  });
+
+  testWidgets('右侧长按下键（KeyRepeatEvent）加速翻页，不跳回左侧菜单', (tester) async {
+    TvBoxHost.debugProbedStatus = const TvBoxStatus(
+      phase: TvBoxPhase.notInstalled,
+    );
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+
+    await tester.pumpWidget(LcbApp(store: store));
+    await tester.pump(const Duration(milliseconds: 900));
+
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      'settings-row:外观',
+    );
+
+    final scrollable = RemoteFocusRegistry.contentScrollable();
+
+    // 模拟 Android TV 长按连发：每次都是 KeyRepeatEvent，绝不能冒泡到
+    // shell 的侧栏方向键快捷键，否则焦点会跳到左边菜单。
+    for (var i = 0; i < 8; i++) {
+      ServicesBinding.instance.keyEventManager.keyMessageHandler!(
+        const KeyMessage(
+          [
+            KeyRepeatEvent(
+              physicalKey: PhysicalKeyboardKey.arrowDown,
+              logicalKey: LogicalKeyboardKey.arrowDown,
+              timeStamp: Duration.zero,
+            ),
+          ],
+          null,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        startsWith('settings-row:'),
+        reason: '长按下键焦点应始终留在右侧设置列表，第 ${i + 1} 次连发跳到了 ${FocusManager.instance.primaryFocus?.debugLabel}',
+      );
+    }
+    final label = FocusManager.instance.primaryFocus?.debugLabel ?? '';
+    expect(label, isNot('settings-row:外观'), reason: '长按应向下翻页');
+    expect(find.text('外观'), findsNothing, reason: '长按应滚动越过首屏');
+    expect(scrollable!.position.pixels, greaterThan(600));
   });
 }
