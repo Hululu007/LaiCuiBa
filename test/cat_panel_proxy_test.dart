@@ -304,6 +304,112 @@ export default demo;
     expect(uploads, 0);
   });
 
+  test('skips a mirror that answers 200 with an error page for index.json',
+      () async {
+    final js = utf8.encode('var meta = { key: "demo", name: "演示", type: 3 };');
+    final item = entry('demo', 'demo.js', js);
+    final validManifest = manifest([item]);
+    var badHits = 0;
+    var goodHits = 0;
+    final mirror = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() async => mirror.close(force: true));
+    mirror.listen((request) async {
+      if (request.uri.path.startsWith('/bad')) {
+        badHits++;
+        request.response.write('<html><body>mirror rate limited</body></html>');
+      } else {
+        goodHits++;
+        request.response.add(validManifest);
+      }
+      await request.response.close();
+    });
+    await startUpstream((request) async {
+      final response = request.response;
+      if (request.uri.path == '/website/local-js/list') {
+        response.write(jsonEncode({'code': 0, 'data': {'files': []}}));
+      } else {
+        response.statusCode = 502;
+        response.write(jsonEncode({'message': 'timeout'}));
+      }
+      await response.close();
+    });
+    proxy = CatPanelProxy(
+      mirrorCandidates: (_) => [
+        'http://127.0.0.1:${mirror.port}/bad/index.json',
+        'http://127.0.0.1:${mirror.port}/good/index.json',
+      ],
+    );
+
+    final repo = await get('/website/local-js/repository');
+    expect(repo['status'], 200);
+    expect((repo['body']['data'] as List).single['key'], 'demo');
+    expect(badHits, 1, reason: '第一个镜像返回了 200 错误页，仍应尝试下一个');
+    expect(goodHits, 1);
+  });
+
+  test('skips a mirror that answers 200 with error HTML for a source file',
+      () async {
+    final js = utf8.encode('''
+import _axios from "axios";
+var demo = {
+  meta: {
+    key: "demo",
+    name: "演示",
+    type: 3
+  }
+};
+export default demo;
+''');
+    final item = entry('demo', 'demo.js', js);
+    final uploaded = <String, List<int>>{};
+    var badHits = 0;
+    var goodHits = 0;
+    final mirror = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() async => mirror.close(force: true));
+    mirror.listen((request) async {
+      if (request.uri.path.startsWith('/bad')) {
+        badHits++;
+        request.response.write('<html><body>rate limited</body></html>');
+      } else {
+        goodHits++;
+        request.response.add(js);
+      }
+      await request.response.close();
+    });
+    await startUpstream((request) async {
+      final response = request.response;
+      if (request.uri.path == '/website/local-js/repository/import') {
+        response.statusCode = 502;
+        response.write(jsonEncode({'message': 'timeout of 20000ms exceeded'}));
+      } else if (request.uri.path == '/website/local-js/list') {
+        response.write(jsonEncode({'code': 0, 'data': {'files': []}}));
+      } else if (request.uri.path == '/website/local-js/upload') {
+        final bytes = await request.fold<List<int>>(
+          <int>[],
+          (acc, chunk) => acc..addAll(chunk),
+        );
+        uploaded[request.uri.toString()] = bytes;
+        response.write(jsonEncode({'code': 0}));
+      } else {
+        response.statusCode = 404;
+      }
+      await response.close();
+    });
+    proxy = CatPanelProxy(
+      mirrorCandidates: (_) => [
+        'http://127.0.0.1:${mirror.port}/bad/demo.js',
+        'http://127.0.0.1:${mirror.port}/good/demo.js',
+      ],
+    );
+
+    final res = await post('/website/local-js/repository/import', item);
+    expect(res['status'], 200);
+    expect(res['body']['code'], 0);
+    expect(badHits, 1);
+    expect(goodHits, 1);
+    expect(uploaded.values.single, js);
+  });
+
   test('rejects a manifest with duplicate keys', () async {
     final item = {
       'key': 'demo',

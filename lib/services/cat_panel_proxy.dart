@@ -31,6 +31,7 @@ class CatPanelProxy {
   CatPanelProxy({
     this.upstreamTimeout = const Duration(seconds: 4),
     this._mirrorFetcher,
+    this._mirrorCandidates,
   });
 
   /// One proxy per app process is enough: the runtime holds one source at a
@@ -38,6 +39,10 @@ class CatPanelProxy {
   static final instance = CatPanelProxy();
 
   final CatPanelMirrorFetcher? _mirrorFetcher;
+
+  /// Test hook for trying several mirror addresses in order; defaults to
+  /// [GitHubMirrors.documentUrls].
+  final List<String> Function(String url)? _mirrorCandidates;
 
   /// How long to wait for the panel's own repository handler before falling
   /// back to the app's mirror downloader. Short enough that a direct GitHub
@@ -266,35 +271,24 @@ class CatPanelProxy {
   /// Rebuilds the panel's repository listing when the panel's own GitHub
   /// fetch fails, using the app's mirror list plus the panel's local file list.
   Future<_JsonReply> _buildRepositoryResponse() async {
-    final manifest = await _fetchMirrorFile('index.json', _maxManifestBytes);
+    List<Map<String, dynamic>>? parsed;
+    final manifest = await _fetchMirrorFile(
+      'index.json',
+      _maxManifestBytes,
+      validate: (bytes) {
+        parsed = _parseManifest(bytes);
+        return parsed == null ? '源仓库清单格式无效或包含重复条目' : null;
+      },
+    );
     if (manifest.error != null) {
-      return _error(502, '下载 index.json 失败：${manifest.error}');
+      return _error(
+        502,
+        manifest.invalidContent
+            ? manifest.error!
+            : '下载 index.json 失败：${manifest.error}',
+      );
     }
-    List<dynamic> parsed;
-    try {
-      final decoded = jsonDecode(utf8.decode(manifest.bytes!));
-      if (decoded is! List) throw const FormatException('not a list');
-      parsed = decoded;
-    } on Object {
-      return _error(502, '源仓库清单格式无效或包含重复条目');
-    }
-    if (parsed.length > 500) {
-      return _error(502, '源仓库清单格式无效或包含重复条目');
-    }
-    final entries = <Map<String, dynamic>>[];
-    final keys = <String>{};
-    final filenames = <String>{};
-    for (final raw in parsed) {
-      final entry = _validateEntry(raw);
-      if (entry == null) {
-        return _error(502, '源仓库清单格式无效或包含重复条目');
-      }
-      if (!keys.add(entry['key'] as String) ||
-          !filenames.add((entry['filename'] as String).toLowerCase())) {
-        return _error(502, '源仓库清单格式无效或包含重复条目');
-      }
-      entries.add(entry);
-    }
+    final entries = parsed!;
 
     final installed = await _fetchInstalled();
     final data = [
@@ -328,27 +322,42 @@ class CatPanelProxy {
     }
     if (entry == null) return _error(400, '源仓库条目无效，请刷新清单');
 
-    final filename = entry['filename'] as String;
-    final file = await _fetchMirrorFile(filename, _maxSourceBytes);
+    final Map<String, dynamic> entryValue = entry;
+    final filename = entryValue['filename'] as String;
+    final revision = entryValue['revision'] as String;
+    final key = entryValue['key'] as String;
+    final type = entryValue['type'] as int;
+    final file = await _fetchMirrorFile(
+      filename,
+      _maxSourceBytes,
+      validate: (bytes) {
+        final digest = crypto.sha256.convert(bytes).toString().substring(0, 16);
+        if (digest != revision) {
+          return 'JS 内容与清单版本不一致，请刷新清单后重试';
+        }
+        final meta = _parseMeta(utf8.decode(bytes, allowMalformed: true));
+        if (meta == null || meta.$1 != key || meta.$2 != type) {
+          return 'JS 源标识与清单不一致';
+        }
+        return null;
+      },
+    );
     if (file.error != null) {
-      return _error(502, '下载 $filename 失败：${file.error}');
+      return _error(
+        502,
+        file.invalidContent
+            ? file.error!
+            : '下载 $filename 失败：${file.error}',
+      );
     }
     final bytes = file.bytes!;
-    final digest = crypto.sha256.convert(bytes).toString().substring(0, 16);
-    if (digest != entry['revision']) {
-      return _error(502, 'JS 内容与清单版本不一致，请刷新清单后重试');
-    }
-    final meta = _parseMeta(utf8.decode(bytes, allowMalformed: true));
-    if (meta == null || meta.$1 != entry['key'] || meta.$2 != entry['type']) {
-      return _error(502, 'JS 源标识与清单不一致');
-    }
 
     final installed = await _fetchInstalled();
     final matches = installed
         .where(
           (f) =>
-              f['sourceKey'] == entry!['key'] &&
-              f['sourceType'] == entry['type'],
+              f['sourceKey'] == entryValue['key'] &&
+              f['sourceType'] == entryValue['type'],
         )
         .toList();
     if (matches.length > 1) {
@@ -428,16 +437,24 @@ class CatPanelProxy {
     }
   }
 
-  Future<_BytesResult> _fetchMirrorFile(String filename, int maxBytes) async {
+  Future<_BytesResult> _fetchMirrorFile(
+    String filename,
+    int maxBytes, {
+    String? Function(List<int> bytes)? validate,
+  }) async {
     final custom = _mirrorFetcher;
     if (custom != null) {
       final bytes = await custom(filename, maxBytes);
-      return bytes == null
-          ? const _BytesResult(error: '镜像下载失败')
-          : _BytesResult(bytes: bytes);
+      if (bytes == null) return const _BytesResult(error: '镜像下载失败');
+      final reason = validate?.call(bytes);
+      if (reason != null) {
+        return _BytesResult(error: reason, invalidContent: true);
+      }
+      return _BytesResult(bytes: bytes);
     }
     final upstream = '$_repositoryBase${Uri.encodeComponent(filename)}';
-    final candidates = GitHubMirrors.documentUrls(upstream);
+    final candidates =
+        (_mirrorCandidates ?? GitHubMirrors.documentUrls)(upstream);
     _BytesResult? failure;
     for (var i = 0; i < candidates.length; i++) {
       final isLast = i == candidates.length - 1;
@@ -446,7 +463,16 @@ class CatPanelProxy {
         Duration(seconds: isLast ? 15 : 8),
         maxBytes,
       );
-      if (result.error == null) return result;
+      if (result.error == null) {
+        // A mirror can answer HTTP 200 with its own HTML error/rate-limit page.
+        // Content checks belong inside the candidate loop: rejecting only
+        // after the loop would turn a bad mirror's 200 into a hard failure
+        // instead of trying the next candidate.
+        final reason = validate?.call(result.bytes!);
+        if (reason == null) return result;
+        failure = _BytesResult(error: reason, invalidContent: true);
+        continue;
+      }
       failure = result;
     }
     return failure ?? const _BytesResult(error: '没有可用的下载地址');
@@ -480,6 +506,28 @@ class CatPanelProxy {
       return _BytesResult(error: '$e');
     } finally {
       client.close(force: true);
+    }
+  }
+
+  static List<Map<String, dynamic>>? _parseManifest(List<int> bytes) {
+    try {
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is! List || decoded.length > 500) return null;
+      final entries = <Map<String, dynamic>>[];
+      final keys = <String>{};
+      final filenames = <String>{};
+      for (final raw in decoded) {
+        final entry = _validateEntry(raw);
+        if (entry == null) return null;
+        if (!keys.add(entry['key'] as String) ||
+            !filenames.add((entry['filename'] as String).toLowerCase())) {
+          return null;
+        }
+        entries.add(entry);
+      }
+      return entries;
+    } on Object {
+      return null;
     }
   }
 
@@ -552,8 +600,15 @@ class _JsonReply {
 }
 
 class _BytesResult {
-  const _BytesResult({this.bytes, this.error});
+  const _BytesResult({
+    this.bytes,
+    this.error,
+    this.invalidContent = false,
+  });
 
   final List<int>? bytes;
   final String? error;
+
+  /// The download succeeded at HTTP level but failed content validation.
+  final bool invalidContent;
 }
