@@ -26,6 +26,7 @@ void main() {
     RemoteFocusRegistry.contentKey = null;
     RemoteFocusRegistry.cancelPendingContentFocus();
     RemoteFocusRegistry.unregisterSidebar();
+    RemoteFocusRegistry.resetScrollThrottle();
   });
 
   testWidgets('长列表按下键能翻页到达视口外的项，按上键能滚回去', (tester) async {
@@ -182,6 +183,83 @@ void main() {
     expect(find.text('切换平台'), findsOneWidget);
   });
 
+  testWidgets('懒加载列表长按连发回收聚焦项后不丢焦点也不抛异常', (tester) async {
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final contentKey = GlobalKey();
+    RemoteFocusRegistry.contentKey = contentKey;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              Expanded(
+                key: contentKey,
+                child: ListView.builder(
+                  itemCount: 40,
+                  itemBuilder: (context, i) => RemoteFocusable(
+                    debugLabel: 'lazy-$i',
+                    autofocus: i == 0,
+                    child: SizedBox(
+                      height: 80,
+                      child: Center(child: Text('懒加载 $i')),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'lazy-0');
+
+    final scrollable = RemoteFocusRegistry.contentScrollable()!;
+    var now = DateTime(2026);
+    RemoteFocusRegistry.debugScrollClock = () => now;
+    void sendRepeatDown() {
+      ServicesBinding.instance.keyEventManager.keyMessageHandler!(
+        const KeyMessage(
+          [
+            KeyRepeatEvent(
+              physicalKey: PhysicalKeyboardKey.arrowDown,
+              logicalKey: LogicalKeyboardKey.arrowDown,
+              timeStamp: Duration.zero,
+            ),
+          ],
+          null,
+        ),
+      );
+    }
+
+    // 第一次连发整屏跳跃后，列表项 0 会被移出缓存区并销毁；修复前帧回调
+    // 仍访问已失效节点抛异常，焦点掉到页面根作用域。
+    now = now.add(const Duration(milliseconds: 150));
+    sendRepeatDown();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final focused = FocusManager.instance.primaryFocus;
+    expect(focused?.debugLabel, startsWith('lazy-'));
+    expect(focused?.debugLabel, isNot('lazy-0'));
+    expect(RemoteFocusRegistry.isInContent(focused!), isTrue);
+    final firstScroll = scrollable.position.pixels;
+    expect(firstScroll, greaterThan(0));
+
+    // 冷却期内再次连发不应继续滚动；超过冷却后才翻下一屏。
+    sendRepeatDown();
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, firstScroll);
+    now = now.add(const Duration(milliseconds: 150));
+    sendRepeatDown();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(scrollable.position.pixels, greaterThan(firstScroll));
+    expect(FocusManager.instance.primaryFocus?.debugLabel, startsWith('lazy-'));
+  });
+
   testWidgets('右侧长按下键（KeyRepeatEvent）加速翻页，不跳回左侧菜单', (tester) async {
     TvBoxHost.debugProbedStatus = const TvBoxStatus(
       phase: TvBoxPhase.notInstalled,
@@ -208,7 +286,10 @@ void main() {
 
     // 模拟 Android TV 长按连发：每次都是 KeyRepeatEvent，绝不能冒泡到
     // shell 的侧栏方向键快捷键，否则焦点会跳到左边菜单。
+    var now = DateTime(2026);
+    RemoteFocusRegistry.debugScrollClock = () => now;
     for (var i = 0; i < 8; i++) {
+      now = now.add(const Duration(milliseconds: 150));
       ServicesBinding.instance.keyEventManager.keyMessageHandler!(
         const KeyMessage(
           [

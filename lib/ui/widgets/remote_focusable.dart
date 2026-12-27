@@ -294,6 +294,23 @@ class RemoteFocusRegistry {
     return findPageScrollable(context);
   }
 
+  /// 长按连发的最小间隔：Android TV / 桌面键盘每秒约 20–30 次连发，
+  /// 不节流时按住半秒就会翻十几屏，直接冲过目标。
+  static const _acceleratedCooldown = Duration(milliseconds: 140);
+
+  static DateTime? _lastAcceleratedScrollAt;
+
+  /// 测试用时钟；null 时取真实时间。长按连发的冷却依赖它，widget test
+  /// 的假时钟不会推进 DateTime.now。
+  @visibleForTesting
+  static DateTime Function()? debugScrollClock;
+
+  @visibleForTesting
+  static void resetScrollThrottle() {
+    _lastAcceleratedScrollAt = null;
+    debugScrollClock = null;
+  }
+
   /// 方向键到可视边界时滚一屏，并把焦点接到新露出的项上。
   ///
   /// 懒加载 ListView 不会预先挂载视口外的行，方向遍历找不到下方节点；
@@ -313,6 +330,15 @@ class RemoteFocusRegistry {
     // 长按连发（KeyRepeatEvent）一次翻一整屏，比单击的 0.8 屏更快；
     // 焦点随屏落到新露出的首/末项，不会退到左侧菜单。
     final fraction = accelerated ? 1.0 : 0.8;
+    final now = (debugScrollClock ?? DateTime.now)();
+    if (accelerated) {
+      final last = _lastAcceleratedScrollAt;
+      if (last != null &&
+          !now.isBefore(last) &&
+          now.difference(last) < _acceleratedCooldown) {
+        return false;
+      }
+    }
     final delta = position.viewportDimension * fraction * (down ? 1 : -1);
     final target = (position.pixels + delta).clamp(
       position.minScrollExtent,
@@ -320,32 +346,27 @@ class RemoteFocusRegistry {
     ).toDouble();
     if (target == position.pixels) return false;
     position.jumpTo(target);
+    if (accelerated) _lastAcceleratedScrollAt = now;
+    // 懒加载列表会在 jumpTo 后的布局阶段回收视口外的列表项，原聚焦节点
+    // 的 Element / RenderObject 可能已经失效；帧回调里绝不能再访问 from，
+    // 落点完全按滚动后的可见节点重新选。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (from.context == null || dialogDepth > 0) return;
-      _focusAfterScroll(from, direction);
+      if (dialogDepth > 0) return;
+      _focusAfterScroll(direction);
     });
     return true;
   }
 
-  static void _focusAfterScroll(FocusNode from, TraversalDirection direction) {
+  static void _focusAfterScroll(TraversalDirection direction) {
     final visible = _visibleContentNodes();
     if (visible.isEmpty) return;
-    final down = direction == TraversalDirection.down;
-    final originY = from.rect.center.dy;
-    final candidates = visible
-        .where(
-          (node) => node != from &&
-              (down
-                  ? node.rect.center.dy > originY
-                  : node.rect.center.dy < originY),
-        )
-        .toList();
-    if (candidates.isEmpty) return;
-    final preferred = candidates
+    final preferred = visible
         .where((node) => !_isSectionMore(node))
         .toList();
-    final pool = preferred.isEmpty ? candidates : preferred;
-    _requestNode(down ? pool.first : pool.last);
+    final pool = preferred.isEmpty ? visible : preferred;
+    _requestNode(
+      direction == TraversalDirection.down ? pool.first : pool.last,
+    );
   }
 
   /// 焦点落到内容区第一个可见可聚焦项（阅读顺序：上→下、左→右）。
@@ -398,20 +419,35 @@ class RemoteFocusRegistry {
         candidates.add(node);
       }
     } else {
-      // 未登记内容视口的老测试场景：按注册节点推断顶栏候选。
+      // 未登记内容视口的老测试场景：按注册节点推断顶栏候选，排除侧栏。
+      final side = sidebar.toSet();
       for (final node in nodes) {
         if (node.parent == null || node.context == null) continue;
+        if (side.contains(node)) continue;
         final rect = node.rect;
         if (!rect.isEmpty) candidates.add(node);
       }
     }
     if (candidates.isEmpty) return false;
-    // 顶栏是一行横条：按从左到右的阅读顺序落点。搜索钮铺满 60px 顶栏高度，
-    // 源/平台 chip 只有 32px 高，按 top 排序会先落到最右侧的搜索钮，
-    // 让「切换源 / 切换平台」在遥控器上难以到达。
+    // 顶栏是横条（窄窗口会折成两行）：按行带从上到下，行内从左到右。
+    // 纯按 left 排序会在折行时按列交叉跳；纯按 top 排序又会让铺满 60px
+    // 高度的搜索钮压过 32px 高的源/平台 chip。
+    final sortedByY = [...candidates]
+      ..sort((a, b) => a.rect.center.dy.compareTo(b.rect.center.dy));
+    final rowOf = <FocusNode, int>{};
+    var row = 0;
+    double? rowCenter;
+    for (final node in sortedByY) {
+      final center = node.rect.center.dy;
+      if (rowCenter == null || (center - rowCenter).abs() > 24) {
+        row++;
+        rowCenter = center;
+      }
+      rowOf[node] = row;
+    }
     candidates.sort((a, b) {
-      final byLeft = a.rect.left.compareTo(b.rect.left);
-      return byLeft != 0 ? byLeft : a.rect.top.compareTo(b.rect.top);
+      final byRow = rowOf[a]!.compareTo(rowOf[b]!);
+      return byRow != 0 ? byRow : a.rect.left.compareTo(b.rect.left);
     });
     _pendingContentFocus = false;
     _requestNode(candidates.first);
@@ -442,8 +478,18 @@ class RemoteFocusRegistry {
 
   /// 侧栏右键：优先进内容区；首页空态/加载中还没有可聚焦内容时改落顶栏，
   /// 否则遥控器在侧栏按右没反应，顶栏的「切换源 / 切换平台」也到不了。
+  ///
+  /// 落到顶栏时故意不保留排队的内容自动聚焦：用户已经在操作顶栏，
+  /// 内容稍后加载完不该把焦点从顶栏抢走。
   static bool focusContentOrHeader() {
-    if (focusContent()) return true;
+    if (dialogDepth > 0) return false;
+    final node = _firstContentNode();
+    if (node != null) {
+      _pendingContentFocus = false;
+      _requestNode(node);
+      return true;
+    }
+    _pendingContentFocus = false;
     return focusHeader();
   }
 
