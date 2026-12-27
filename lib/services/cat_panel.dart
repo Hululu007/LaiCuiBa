@@ -96,11 +96,27 @@ class CatPanelSync {
   static Future<int> syncIfNeeded(AppStore store) async {
     final id = pendingSourceId;
     if (id == null) return 0;
-    pendingSourceId = null;
-    for (final source in store.sources) {
-      if (source.id != id || store.spiderAddressOf(source) == null) continue;
-      return store.syncCatPanelSites(source);
+    final matches = [for (final source in store.sources) if (source.id == id) source];
+    if (matches.isEmpty || store.spiderAddressOf(matches.first) == null) {
+      // The source no longer exists or is not panel-capable: retrying on every
+      // resume would never succeed, so drop the flag.
+      if (pendingSourceId == id) pendingSourceId = null;
+      return 0;
     }
-    return 0;
+    try {
+      final count = await store.syncCatPanelSites(matches.first);
+      if (count == null) {
+        // Runtime/list unavailable right now (not loaded, route absent, ...):
+        // keep pending so the next resume retries instead of silently losing
+        // the edits made in the panel.
+        return 0;
+      }
+      if (pendingSourceId == id) pendingSourceId = null;
+      return count;
+    } on Object {
+      // A sync failure (or even a store/spider exception) must never escape
+      // into the lifecycle callback; keep pending for the next resume.
+      return 0;
+    }
   }
 }

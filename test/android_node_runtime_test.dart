@@ -48,7 +48,8 @@ void main() {
     test('passes the message bridge port to cat_host.js', () {
       final source = runtime.readAsStringSync();
       expect(source, contains('"setMessageBridge"'));
-      expect(source, contains('messagePort = call.argument<Int>("port")'));
+      expect(source, contains('val port = call.argument<Int>("port")'));
+      expect(source, contains('token.isNotEmpty()'));
       final start = source.indexOf('private fun ensureStarted');
       final argv = source.indexOf('val argv = arrayOf(', start);
       final tail = source.substring(argv, source.indexOf('val rc = nativeStart', argv));

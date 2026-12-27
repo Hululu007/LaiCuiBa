@@ -78,8 +78,17 @@ object NodeRuntime {
         "setMessageBridge" -> {
             // Called before the first `load` (and therefore before Node boots),
             // so cat_host.js forwards messageToDart events to Flutter's bridge.
-            messagePort = call.argument<Int>("port") ?: 0
-            messageToken = call.argument<String>("token") ?: ""
+            // Reject an empty/blank token: accepting it as a shared password
+            // would let any local process forge messages.
+            val port = call.argument<Int>("port") ?: 0
+            val token = call.argument<String>("token")?.trim() ?: ""
+            if (port > 0 && token.isNotEmpty()) {
+                messagePort = port
+                messageToken = token
+            } else {
+                messagePort = 0
+                messageToken = ""
+            }
             true
         }
         "load" -> {

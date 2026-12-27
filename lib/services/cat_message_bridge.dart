@@ -59,7 +59,9 @@ class CatMessageBridge {
   Future<int> start() async {
     final existing = _server;
     if (existing != null) return existing.port;
-    token ??= _randomToken();
+    // An empty/blank token must never be accepted as a valid password:
+    // treat it like an omitted one and generate a real random token.
+    if (token == null || token!.trim().isEmpty) token = _randomToken();
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     _server = server;
     server.listen(_handle);
@@ -85,7 +87,9 @@ class CatMessageBridge {
       final expected = token;
       if (request.method != 'POST' ||
           request.uri.path != '/msg' ||
-          (expected != null && request.headers.value('x-token') != expected)) {
+          expected == null ||
+          expected.isEmpty ||
+          request.headers.value('x-token') != expected) {
         response.statusCode = 403;
         await response.close();
         return;

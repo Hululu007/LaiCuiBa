@@ -508,8 +508,10 @@ class SpiderClient {
   /// the other ~50 are imported as single JS files and enabled in the panel,
   /// then stored in the source's own DB. They use the same
   /// `/spider/<key>/<type>/<action>` protocol as static sites, they just never
-  /// appear in the bundle source. Returns null when the route is absent or
-  /// panel auth blocks it, so callers keep the static list.
+  /// appear in the bundle source. Returns null only when the route is absent,
+  /// panel auth blocks it, or the reply is malformed, so callers keep the
+  /// static list; a valid empty list means the panel really has no content
+  /// sites and must not be mistaken for "route unavailable".
   Future<List<SiteInfo>?> siteList() async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 5);
@@ -543,7 +545,7 @@ class SpiderClient {
           ),
         );
       }
-      return sites.isEmpty ? null : sites;
+      return sites;
     } on Object {
       return null;
     } finally {

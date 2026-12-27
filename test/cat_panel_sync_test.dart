@@ -81,6 +81,27 @@ void main() {
       addTearDown(() => server.close(force: true));
       expect(await SpiderClient(server.port).siteList(), isNull);
     });
+
+    test('returns an empty list when the panel really has no content sites',
+        () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(jsonEncode({
+          'code': 0,
+          'data': [
+            {'key': 'nodejs_baseset', 'name': '配置', 'type': 3},
+            {'key': 'nodejs_webpage', 'name': '网页入口', 'type': 7},
+          ],
+        }));
+        await request.response.close();
+      });
+      addTearDown(() => server.close(force: true));
+
+      final sites = await SpiderClient(server.port).siteList();
+      expect(sites, isNotNull);
+      expect(sites, isEmpty);
+    });
   });
 
   group('CatMessageBridge', () {
@@ -163,6 +184,48 @@ void main() {
       expect(bridge.token!.length, 32);
       expect(await bridge.start(), port);
       expect(bridge.token!.length, 32);
+    });
+
+    test('treats an empty token as no token and rejects forged requests',
+        () async {
+      final toasts = <String>[];
+      final bridge = CatMessageBridge(token: '', onToast: toasts.add);
+      final port = await bridge.start();
+      addTearDown(bridge.stop);
+      expect(bridge.token, isNotNull);
+      expect(bridge.token!.trim(), isNotEmpty);
+      expect(bridge.token!.length, 32);
+
+      Future<int> postWithoutToken() async {
+        final client = HttpClient();
+        try {
+          final request = await client.postUrl(
+            Uri.parse('http://127.0.0.1:$port/msg'),
+          );
+          request.add(utf8.encode(jsonEncode({
+            'action': 'toast',
+            'opt': {'message': 'spoofed'},
+          })));
+          final response = await request.close();
+          await response.drain<void>();
+          return response.statusCode;
+        } finally {
+          client.close(force: true);
+        }
+      }
+
+      expect(await postWithoutToken(), 403);
+      // Even if the token is somehow cleared after start, an empty password
+      // must never authenticate a request.
+      bridge.token = '';
+      expect(await postWithoutToken(), 403);
+      expect(toasts, isEmpty);
+
+      final blank = CatMessageBridge(token: '   ');
+      await blank.start();
+      addTearDown(blank.stop);
+      expect(blank.token!.trim(), isNotEmpty);
+      expect(blank.token!.length, 32);
     });
   });
 
@@ -254,15 +317,138 @@ void main() {
         isFalse,
       );
     });
+
+    test('a panel with no content sites clears sites and homeSite', () async {
+      final store = await AppStore.load();
+      const source = SourceInfo(
+        id: 'douer',
+        type: 'cat',
+        name: '豆儿猫源',
+        url: 'https://gh-proxy.org/raw.githubusercontent.com/woleigedouer/CatPawOpen/main/dist/index.js.md5',
+        sites: [
+          SiteInfo(key: 'nodejs_myquark', name: '「盘」夸克', type: '3'),
+        ],
+        homeSite: 'nodejs_myquark',
+      );
+      await store.addSource(source);
+      store.spider = _FakeRuntimeSession(sites: const []);
+
+      final count = await store.syncCatPanelSites(source);
+      expect(count, 0, reason: '空清单也是面板给出的有效答案，不能返回 null 回退静态列表');
+      final updated = store.sources.singleWhere((s) => s.id == 'douer');
+      expect(updated.sites, isEmpty);
+      expect(updated.homeSite, isEmpty);
+    });
+
+    test('returns null when the runtime exposes no site list', () async {
+      final store = await AppStore.load();
+      const source = SourceInfo(
+        id: 'douer',
+        type: 'cat',
+        name: '豆儿猫源',
+        url: 'https://gh-proxy.org/raw.githubusercontent.com/woleigedouer/CatPawOpen/main/dist/index.js.md5',
+        sites: [
+          SiteInfo(key: 'nodejs_myquark', name: '「盘」夸克', type: '3'),
+        ],
+      );
+      await store.addSource(source);
+      store.spider = _FakeRuntimeSession(sites: const [], unavailable: true);
+
+      expect(await store.syncCatPanelSites(source), isNull);
+      expect(
+        store.sources.singleWhere((s) => s.id == 'douer').sites.single.key,
+        'nodejs_myquark',
+      );
+    });
+
+    test('homeSite fallback never picks a site that is disabled in merged list',
+        () async {
+      final store = await AppStore.load();
+      const source = SourceInfo(
+        id: 'douer',
+        type: 'cat',
+        name: '豆儿猫源',
+        url: 'https://gh-proxy.org/raw.githubusercontent.com/woleigedouer/CatPawOpen/main/dist/index.js.md5',
+        sites: [
+          SiteInfo(key: 'nodejs_local_off', name: '本地禁用', enabled: false),
+        ],
+        homeSite: 'nodejs_gone',
+      );
+      await store.addSource(source);
+      store.spider = _FakeRuntimeSession(
+        sites: const [
+          SiteInfo(key: 'nodejs_local_off', name: '本地禁用', type: '3'),
+          SiteInfo(key: 'nodejs_ok', name: '可用站点', type: '3'),
+        ],
+      );
+
+      expect(await store.syncCatPanelSites(source), 2);
+      final updated = store.sources.singleWhere((s) => s.id == 'douer');
+      expect(updated.homeSite, 'nodejs_ok');
+
+      // All sites disabled -> clear the field instead of pointing at a disabled one.
+      store.spider = _FakeRuntimeSession(
+        sites: const [
+          SiteInfo(key: 'nodejs_local_off', name: '本地禁用', type: '3'),
+        ],
+      );
+      await store.syncCatPanelSites(
+        store.sources.singleWhere((s) => s.id == 'douer'),
+      );
+      final allOff = store.sources.singleWhere((s) => s.id == 'douer');
+      expect(allOff.homeSite, isEmpty);
+    });
+
+    test('syncIfNeeded keeps pending flag on failure or exception and retries',
+        () async {
+      final store = await AppStore.load();
+      const source = SourceInfo(
+        id: 'douer',
+        type: 'cat',
+        name: '豆儿猫源',
+        url: 'https://gh-proxy.org/raw.githubusercontent.com/woleigedouer/CatPawOpen/main/dist/index.js.md5',
+        sites: [
+          SiteInfo(key: 'nodejs_myquark', name: '「盘」夸克', type: '3'),
+        ],
+      );
+      await store.addSource(source);
+      CatPanelSync.markOpened('douer');
+
+      store.spider = _FakeRuntimeSession(sites: const [], unavailable: true);
+      expect(await CatPanelSync.syncIfNeeded(store), 0);
+      expect(CatPanelSync.pendingSourceId, 'douer');
+
+      store.spider = _FakeRuntimeSession(sites: const [], throwOnResolve: true);
+      expect(await CatPanelSync.syncIfNeeded(store), 0);
+      expect(CatPanelSync.pendingSourceId, 'douer');
+
+      store.spider = _FakeRuntimeSession(
+        sites: const [
+          SiteInfo(key: 'nodejs_dmbus', name: '动漫巴士', type: '3'),
+        ],
+      );
+      expect(await CatPanelSync.syncIfNeeded(store), 1);
+      expect(CatPanelSync.pendingSourceId, isNull);
+      expect(
+        store.sources.singleWhere((s) => s.id == 'douer').sites.single.key,
+        'nodejs_dmbus',
+      );
+    });
   });
 }
 
 class _FakeRuntimeSession extends SpiderSession {
-  _FakeRuntimeSession({required this.sites, this.disabledKeys = const {}})
-      : super(nodePath: '', hostScript: '', bundleRoot: Directory.systemTemp);
+  _FakeRuntimeSession({
+    required this.sites,
+    this.disabledKeys = const {},
+    this.unavailable = false,
+    this.throwOnResolve = false,
+  }) : super(nodePath: '', hostScript: '', bundleRoot: Directory.systemTemp);
 
   final List<SiteInfo> sites;
   final Set<String> disabledKeys;
+  final bool unavailable;
+  final bool throwOnResolve;
 
   @override
   Future<bool> ensureLoaded({
@@ -273,9 +459,13 @@ class _FakeRuntimeSession extends SpiderSession {
       true;
 
   @override
-  Future<List<SiteInfo>?> resolveRuntimeSites() async => sites
-      .map((s) => disabledKeys.contains(s.key)
-          ? s.copyWith(enabled: false)
-          : s)
-      .toList(growable: false);
+  Future<List<SiteInfo>?> resolveRuntimeSites() async {
+    if (throwOnResolve) throw StateError('panel sites failed');
+    if (unavailable) return null;
+    return sites
+        .map((s) => disabledKeys.contains(s.key)
+            ? s.copyWith(enabled: false)
+            : s)
+        .toList(growable: false);
+  }
 }

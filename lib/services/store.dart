@@ -3365,15 +3365,17 @@ class AppStore extends ChangeNotifier
   /// `GET /website/sites/list`, not in `index.js`. Reading them here is what
   /// makes sites added/enabled in the config panel show up in search and home.
   /// A site the panel disables is disabled here too, while a site the user
-  /// disabled locally keeps that choice across a resync; returns 0 when the
-  /// runtime has no such list (so static parsing remains the fallback).
-  Future<int> syncCatPanelSites(SourceInfo source) async {
+  /// disabled locally keeps that choice across a resync. Returns null when the
+  /// runtime exposes no site list at all (so static parsing remains the
+  /// fallback); a non-null count is authoritative, including 0 for a panel
+  /// that genuinely has no content sites.
+  Future<int?> syncCatPanelSites(SourceInfo source) async {
     final session = spider;
     final md5Url = spiderAddressOf(source);
-    if (session == null || md5Url == null || md5Url.isEmpty) return 0;
-    if (!await session.ensureLoaded(id: source.id, md5Url: md5Url)) return 0;
+    if (session == null || md5Url == null || md5Url.isEmpty) return null;
+    if (!await session.ensureLoaded(id: source.id, md5Url: md5Url)) return null;
     final runtime = await session.resolveRuntimeSites();
-    if (runtime == null || runtime.isEmpty) return 0;
+    if (runtime == null) return null;
     // A site disabled in the panel must stay disabled here, but a site the
     // user turned off in this app must not be re-enabled by a plain resync;
     // otherwise tapping 检测 would undo a local 静音/禁用.
@@ -3389,13 +3391,23 @@ class AppStore extends ChangeNotifier
     final index = _sources.indexWhere((s) => s.id == source.id);
     if (index >= 0) {
       final current = _sources[index];
-      if (current.homeSite.isNotEmpty &&
-          !merged.any((s) => s.key == current.homeSite)) {
-        final first = runtime.firstWhere(
-          (s) => s.enabled,
-          orElse: () => runtime.first,
-        );
-        _sources[index] = current.copyWith(homeSite: first.key);
+      final home = current.homeSite;
+      final homeStillEnabled = home.isNotEmpty &&
+          merged.any((s) => s.key == home && s.enabled);
+      if (home.isNotEmpty && !homeStillEnabled) {
+        // The old home site is gone or disabled in the merged list: fall back
+        // to the first enabled site in [merged], never to a disabled site
+        // (which could happen when picking straight from the panel's runtime
+        // list before local disables were applied). No enabled site -> clear
+        // the field so the store can pick again once something is enabled.
+        var replacement = '';
+        for (final site in merged) {
+          if (site.enabled) {
+            replacement = site.key;
+            break;
+          }
+        }
+        _sources[index] = current.copyWith(homeSite: replacement);
         await _persistSources();
         notifyListeners();
       }
@@ -3462,7 +3474,7 @@ class AppStore extends ChangeNotifier
     var effective = source;
     if (md5Url.isNotEmpty) {
       final runtimeCount = await syncCatPanelSites(effective);
-      if (runtimeCount > 0) {
+      if (runtimeCount != null) {
         final index = _sources.indexWhere((s) => s.id == effective.id);
         if (index >= 0) effective = _sources[index];
       } else {

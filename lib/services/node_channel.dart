@@ -83,6 +83,7 @@ class NodeChannel {
   /// [CatMessageBridge] before it starts, so `messageToDart` callbacks
   /// (panel toasts, `openInternalWebview`) reach Flutter on Android too.
   Future<void> setMessageBridge(int port, String token) async {
+    if (port <= 0 || token.trim().isEmpty) return;
     await _invoke<dynamic>(
       'setMessageBridge',
       {'port': port, 'token': token},
@@ -188,8 +189,12 @@ class AndroidCatHost implements CatControl {
             : '这台设备的架构（${state.abi}）没有对应的 Node.js',
       );
     }
-    if (bridge != null && bridge!.port > 0 && bridge!.token != null) {
-      await _channel.setMessageBridge(bridge!.port, bridge!.token!);
+    final bridgeToken = bridge?.token;
+    if (bridge != null &&
+        bridge!.port > 0 &&
+        bridgeToken != null &&
+        bridgeToken.isNotEmpty) {
+      await _channel.setMessageBridge(bridge!.port, bridgeToken);
     }
     return controlPort; // Native picks its own control port; value unused.
   }
