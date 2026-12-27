@@ -107,7 +107,7 @@ class CatBundle {
   /// without depending on a public proxy being up.
   final List<String> Function(String url) _candidates;
 
-  static const _maxBytes = 16 * 1024 * 1024;
+  static const _maxBytes = 32 * 1024 * 1024;
 
   /// Resolves (and downloads if needed) the bundle for [md5Url], returning the
   /// directory that now holds `index.js`. Idempotent: a matching cached copy
@@ -475,7 +475,9 @@ class CatBundle {
       await for (final chunk in response.timeout(timeout)) {
         bytes.addAll(chunk);
         if (bytes.length > _maxBytes) {
-          return const _Bytes(error: '内容过大');
+          return const _Bytes(
+            error: '内容超过 ${_maxBytes ~/ (1024 * 1024)} MB',
+          );
         }
       }
       return _Bytes(bytes: bytes);

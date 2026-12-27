@@ -165,6 +165,54 @@ void main() {
     );
   });
 
+  test('a bundle above 16 MiB still downloads under the 32 MiB cap', () async {
+    final jsBytes = List<int>.filled(17 * 1024 * 1024, 0x20);
+    final md5 = crypto.md5.convert(jsBytes).toString();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) async {
+      if (req.uri.path == '/index.js.md5') {
+        req.response.write(md5);
+      } else if (req.uri.path == '/index.js') {
+        req.response.add(jsBytes);
+      } else {
+        req.response.statusCode = 404;
+      }
+      await req.response.close();
+    });
+    addTearDown(() async => server.close());
+
+    final url = 'http://127.0.0.1:${server.port}/index.js.md5';
+    final result = await CatBundle(rootDir: root).ensure(url);
+
+    expect(result.ok, isTrue, reason: result.error);
+    expect(File(p.join(result.dir, 'index.js')).lengthSync(), jsBytes.length);
+  });
+
+  test('a bundle above 32 MiB is rejected with the limit in the error', () async {
+    final chunk = List<int>.filled(1024 * 1024, 0x20);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) async {
+      if (req.uri.path == '/index.js.md5') {
+        req.response.write('0' * 32);
+      } else if (req.uri.path == '/index.js') {
+        for (var i = 0; i < 33; i++) {
+          req.response.add(chunk);
+        }
+      } else {
+        req.response.statusCode = 404;
+      }
+      await req.response.close();
+    });
+    addTearDown(() async => server.close());
+
+    final result = await CatBundle(rootDir: root).ensure(
+      'http://127.0.0.1:${server.port}/index.js.md5',
+    );
+
+    expect(result.ok, isFalse);
+    expect(result.error, '内容超过 32 MB');
+  });
+
   test('a bundle directory is named after its index.js URL, not its bytes',
       () async {
     // Same rule as the original app: `cat/<md5(base + '/index.js')>/`.
