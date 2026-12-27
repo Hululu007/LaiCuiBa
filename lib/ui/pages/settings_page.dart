@@ -78,7 +78,7 @@ import '../page_header.dart';
 import '../cat_panel_launcher.dart' show openCatPanel;
 import '../widgets/cat_source_picker.dart' show showCatSourcePicker;
 import '../widgets/tv_pairing_dialog.dart'
-    show showTvReceiveDialog, showTvSendDialog, showTvWebDialog;
+    show showTvReceiveDialog, showTvSendFlow, showTvWebDialog;
 import '../widgets/badge_pack_import_dialog.dart'
     show showBadgePackImportDialog;
 import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
@@ -1023,7 +1023,7 @@ class _SettingsPageState extends State<SettingsPage> {
           color: LcbColors.sysBlue,
           title: '发送到其他设备',
           subtitle: '扫描对方的二维码，选择要同步的内容',
-          onTap: () => showTvSendDialog(context: context, store: store),
+          onTap: () => showTvSendFlow(context: context, store: store),
         ),
         _Row(
           icon: CupertinoIcons.keyboard,
@@ -7661,8 +7661,8 @@ class _TvInputSectionState extends State<_TvInputSection> {
       );
       return;
     }
-    final mode = uri.queryParameters['m'];
-    if (mode != null && mode != TvLanMode.input.name) {
+    final mode = TvLanClient.modeOf(uri);
+    if (mode != null && mode != TvLanMode.input) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('这个二维码不是「扫码输入」的地址')),
       );
@@ -7770,6 +7770,7 @@ class _TvInputSectionState extends State<_TvInputSection> {
     // 有局域网直接显示二维码；连不上局域网时才回退到天线图标与提示。
     final hasLan = running && (host.server?.addresses.isNotEmpty ?? false);
     final showQr = hasLan && uri != null;
+    final link = uri == null ? '' : TvLanClient.pairingLink(uri);
     const leftPad = 44.0;
     const qrWidth = 140.0;
     const gap = 44.0;
@@ -7782,7 +7783,7 @@ class _TvInputSectionState extends State<_TvInputSection> {
         borderRadius: BorderRadius.circular(LcbRadius.card),
       ),
       child: QrImageView(
-        data: uri.toString(),
+        data: link,
         key: const Key('tv_input_qr'),
         size: qrSize,
         version: QrVersions.auto,
@@ -8277,12 +8278,13 @@ class _TvControlSectionState extends State<_TvControlSection> {
     // 有局域网直接显示二维码；连不上局域网时才回退到投屏图标与提示。
     final hasLan = running && (host.server?.addresses.isNotEmpty ?? false);
     final showQr = hasLan && uri != null;
+    final link = uri == null ? '' : TvLanClient.pairingLink(uri);
     const leftPad = 44.0;
     const qrWidth = 140.0;
     const gap = 44.0;
     final showCopy = !lcbIsMobilePlatform;
 
-    Widget urlBlock(Uri value) => Container(
+    Widget urlBlock(String value) => Container(
       key: const Key('tv_control_url_box'),
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -8294,7 +8296,7 @@ class _TvControlSectionState extends State<_TvControlSection> {
         children: [
           Expanded(
             child: Text(
-              value.toString(),
+              value,
               key: const Key('tv_control_url'),
               maxLines: 1,
               softWrap: false,
@@ -8309,7 +8311,7 @@ class _TvControlSectionState extends State<_TvControlSection> {
             const SizedBox(width: 12),
             ClickGestureDetector(
               onTap: () async {
-                await Clipboard.setData(ClipboardData(text: value.toString()));
+                await Clipboard.setData(ClipboardData(text: value));
                 if (!mounted) return;
                 ScaffoldMessenger.of(
                   context,
@@ -8337,7 +8339,7 @@ class _TvControlSectionState extends State<_TvControlSection> {
         borderRadius: BorderRadius.circular(LcbRadius.card),
       ),
       child: QrImageView(
-        data: uri.toString(),
+        data: link,
         key: const Key('tv_control_qr'),
         size: qrSize,
         version: QrVersions.auto,
@@ -8381,7 +8383,7 @@ class _TvControlSectionState extends State<_TvControlSection> {
           const SizedBox(height: 12),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 568),
-            child: SizedBox(width: double.infinity, child: urlBlock(uri)),
+            child: SizedBox(width: double.infinity, child: urlBlock(link)),
           ),
         ],
       ],

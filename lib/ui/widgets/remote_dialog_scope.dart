@@ -8,7 +8,10 @@
 ///    不能把焦点跳到遮罩背后。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import 'remote_focusable.dart' show RemoteFocusRegistry;
 
@@ -108,7 +111,31 @@ Future<T?> showRemoteDialog<T>({
 }) {
   return showDialog<T>(
     context: context,
-    builder: (ctx) => RemoteDialogScope(child: builder(ctx)),
+    builder: (ctx) {
+      final content = RemoteDialogScope(child: builder(ctx));
+      if (barrierDismissible) return content;
+      // barrierDismissible=false 只屏蔽点击空白处，不能把遥控器返回/Esc 也堵死：
+      // Android/TV 系统返回走 maybePop，桌面 Esc/返回键走 DismissIntent。Flutter
+      // 默认的 DismissIntent 动作会检查 barrierDismissible，这里覆盖成始终可关闭。
+      return Shortcuts(
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+          SingleActivator(LogicalKeyboardKey.goBack): DismissIntent(),
+          SingleActivator(LogicalKeyboardKey.browserBack): DismissIntent(),
+        },
+        child: Actions(
+          actions: <Type, Action<Intent>>{
+            DismissIntent: CallbackAction<DismissIntent>(
+              onInvoke: (_) {
+                unawaited(Navigator.of(ctx).maybePop());
+                return null;
+              },
+            ),
+          },
+          child: content,
+        ),
+      );
+    },
     barrierDismissible: barrierDismissible,
     barrierColor: barrierColor,
     barrierLabel: barrierLabel,

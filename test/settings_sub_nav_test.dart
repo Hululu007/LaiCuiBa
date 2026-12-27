@@ -1218,7 +1218,7 @@ void main() {
 
     // 扫到扫码控制的二维码：提示不是扫码输入地址，不打开打字窗。
     debugQrScanOverride = (context) async => const LcbQrScanResult.scanned(
-      'http://192.168.1.8:4321/?t=token&m=control',
+      'laicuiba-sync:http://192.168.1.8:4321/control?token=token',
     );
     await tester.tap(find.byKey(const Key('tv_input_scan_row')));
     await tester.pumpAndSettle();
@@ -1227,7 +1227,7 @@ void main() {
 
     // 扫到扫码输入的二维码：打开打字窗，输入框与发送按钮就绪。
     debugQrScanOverride = (context) async => const LcbQrScanResult.scanned(
-      'http://192.168.1.8:4321/?t=token&m=input',
+      'laicuiba-sync:http://192.168.1.8:4321/input?token=token',
     );
     await tester.tap(find.byKey(const Key('tv_input_scan_row')));
     await tester.pumpAndSettle();

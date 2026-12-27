@@ -23,6 +23,108 @@ void main() {
       expect(TvLanClient.parsePairingUri('ftp://x/?t=abc'), isNull);
       expect(TvLanClient.parsePairingUri(''), isNull);
     });
+
+    test('新链接格式：laicuiba-sync:http://ip:port/<mode>?token=...', () {
+      final receive = TvLanClient.parsePairingUri(
+        'laicuiba-sync:http://192.168.1.9:4567/sync?token=abc123',
+      );
+      expect(receive, isNotNull);
+      expect(receive!.scheme, 'http');
+      expect(receive.host, '192.168.1.9');
+      expect(receive.port, 4567);
+      expect(receive.path, '/sync');
+      expect(receive.queryParameters['token'], 'abc123');
+      expect(TvLanClient.modeOf(receive), TvLanMode.receive);
+
+      final control = TvLanClient.parsePairingUri(
+        'laicuiba-sync:http://192.168.1.9:4567/control?token=abc123',
+      );
+      expect(TvLanClient.modeOf(control!), TvLanMode.control);
+      final input = TvLanClient.parsePairingUri(
+        'laicuiba-sync:http://192.168.1.9:4567/input?token=abc123',
+      );
+      expect(TvLanClient.modeOf(input!), TvLanMode.input);
+      final web = TvLanClient.parsePairingUri(
+        'laicuiba-sync:http://192.168.1.9:4567/web?token=abc123',
+      );
+      expect(TvLanClient.modeOf(web!), TvLanMode.web);
+
+      // 旧链接仍按 m 参数判断模式；没有前缀的 http 地址带 token 也接受。
+      expect(
+        TvLanClient.modeOf(
+          TvLanClient.parsePairingUri('http://192.168.1.9:4567/?t=abc&m=web')!,
+        ),
+        TvLanMode.web,
+      );
+      expect(
+        TvLanClient.parsePairingUri('http://192.168.1.9:4567/input?token=abc')
+            ?.host,
+        '192.168.1.9',
+      );
+
+      // 拒绝别的应用前缀、缺少 token 或只有前缀的链接。
+      expect(
+        TvLanClient.parsePairingUri(
+          'langhuan-sync:http://192.168.1.9:4567/sync?token=abc123',
+        ),
+        isNull,
+      );
+      expect(TvLanClient.parsePairingUri('laicuiba-sync:'), isNull);
+      expect(
+        TvLanClient.parsePairingUri('laicuiba-sync:http://192.168.1.9:4567/sync'),
+        isNull,
+      );
+    });
+  });
+
+  test('服务生成的二维码链接对齐原版格式并保留模式路径', () async {
+    const paths = {
+      TvLanMode.receive: '/sync',
+      TvLanMode.input: '/input',
+      TvLanMode.control: '/control',
+      TvLanMode.web: '/web',
+    };
+    for (final entry in paths.entries) {
+      final server = TvLanPairingServer();
+      final uri = await server.start(
+        mode: entry.key,
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      final link = TvLanClient.pairingLink(uri);
+      expect(
+        uri.toString(),
+        'http://127.0.0.1:${uri.port}${entry.value}?token=${server.token}',
+      );
+      expect(
+        link,
+        'laicuiba-sync:http://127.0.0.1:${uri.port}${entry.value}?token=${server.token}',
+      );
+      final parsed = TvLanClient.parsePairingUri(link);
+      expect(parsed?.host, '127.0.0.1');
+      expect(parsed?.port, uri.port);
+      expect(parsed?.queryParameters['token'], server.token);
+      expect(TvLanClient.modeOf(parsed!), entry.key);
+      await server.stop();
+    }
+  });
+
+  test('扫码后的局域网检测：对端可访问且 token 有效才返回 true', () async {
+    final server = TvLanPairingServer();
+    final uri = await server.start(
+      mode: TvLanMode.receive,
+      bindAddress: InternetAddress.loopbackIPv4,
+    );
+    addTearDown(server.stop);
+
+    expect(await TvLanClient.probeSameLan(uri), isTrue);
+
+    final wrongToken = uri.replace(
+      queryParameters: {...uri.queryParameters, 'token': 'bad-token'},
+    );
+    expect(await TvLanClient.probeSameLan(wrongToken), isFalse);
+
+    await server.stop();
+    expect(await TvLanClient.probeSameLan(uri), isFalse);
   });
 
   group('局域网配对服务', () {
@@ -108,6 +210,12 @@ void main() {
       addTearDown(inputServer.stop);
       final texts = <String>[];
       inputServer.onInput = texts.add;
+
+      final probe = HttpClient();
+      addTearDown(probe.close);
+      final page = await probe.getUrl(inputUri).then((r) => r.close());
+      expect(page.statusCode, 200);
+      expect(await utf8.decodeStream(page), contains('扫码输入'));
 
       await TvLanClient.sendInput(inputUri, '在手机上打的中文');
       expect(texts, ['在手机上打的中文']);

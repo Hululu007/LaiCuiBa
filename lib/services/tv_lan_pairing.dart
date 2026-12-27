@@ -178,8 +178,10 @@ class TvLanPairingServer {
     final host = bind.isLoopback
         ? '127.0.0.1'
         : (_addresses.isEmpty ? '127.0.0.1' : _addresses.first);
+    // 与原版接收配置码对齐：内部 http 地址固定走模式路径 + token 参数，
+    // 二维码/粘贴链接再由 [TvLanClient.pairingLink] 加上 laicuiba-sync: 前缀。
     _uri = Uri.parse(
-      'http://$host:${server.port}/?t=$_token&m=${mode.name}',
+      'http://$host:${server.port}${TvLanClient.modePath(mode)}?token=$_token',
     );
     server.listen(_handle);
     return _uri!;
@@ -198,20 +200,30 @@ class TvLanPairingServer {
     final response = request.response;
     try {
       final path = request.uri.path;
-      final token = request.uri.queryParameters['t'] ??
+      final token = request.uri.queryParameters['token'] ??
+          request.uri.queryParameters['t'] ??
           request.headers.value('x-lcb-token') ??
           '';
-      if (path == '/' && request.method == 'GET') {
-        final modeText = request.uri.queryParameters['m'];
-        final effectiveMode = TvLanMode.values.firstWhere(
-          (m) => m.name == modeText,
-          orElse: () => _mode,
-        );
-        response.statusCode = HttpStatus.ok;
-        response.headers.contentType = ContentType('text', 'html', charset: 'utf-8');
-        response.write(_portalHtml(effectiveMode, token));
-        await response.close();
-        return;
+      if (request.method == 'GET') {
+        final byPath = _portalModeOf(path);
+        if (path == '/' || byPath != null) {
+          TvLanMode effectiveMode;
+          if (byPath != null) {
+            effectiveMode = byPath;
+          } else {
+            final modeText = request.uri.queryParameters['m'];
+            effectiveMode = TvLanMode.values.firstWhere(
+              (m) => m.name == modeText,
+              orElse: () => _mode,
+            );
+          }
+          response.statusCode = HttpStatus.ok;
+          response.headers.contentType =
+              ContentType('text', 'html', charset: 'utf-8');
+          response.write(_portalHtml(effectiveMode, token));
+          await response.close();
+          return;
+        }
       }
       if (path == '/api/info' && request.method == 'GET') {
         if (!_validToken(token)) {
@@ -408,6 +420,22 @@ class TvLanPairingServer {
   bool _validToken(String token) =>
       _token.isNotEmpty && token.length == _token.length && token == _token;
 
+  /// 浏览器直接打开配对链接时按路径选择页面：`/sync`、`/input`、
+  /// `/control`、`/web`；旧版 `/` 仍按 `m` 参数或当前模式兜底。
+  static TvLanMode? _portalModeOf(String path) {
+    var clean = path.toLowerCase();
+    if (clean.length > 1 && clean.endsWith('/')) {
+      clean = clean.substring(0, clean.length - 1);
+    }
+    return switch (clean) {
+      '/sync' => TvLanMode.receive,
+      '/input' => TvLanMode.input,
+      '/control' => TvLanMode.control,
+      '/web' => TvLanMode.web,
+      _ => null,
+    };
+  }
+
   Future<Uint8List?> _frame() async {
     final provider = frameProvider;
     if (provider == null) return _lastFrame;
@@ -467,11 +495,11 @@ class TvLanPairingServer {
 
   static const _categoryLabels = <String, String>{
     'sources': '资源',
-    'danmaku': '弹幕',
-    'trakt': '追更',
+    'danmaku': '弹幕源',
+    'trakt': 'Trakt 追更',
     'favorites': '收藏',
     'history': '观看历史',
-    'pages': '组件与页面',
+    'pages': '组件',
     'settings': '外观与播放设置',
   };
 
@@ -534,7 +562,7 @@ $script
       document.getElementById('send').onclick = async () => {
         const categories = [...document.querySelectorAll('input[name=cat]:checked')]
           .map(e => e.value);
-        const r = await fetch('/api/config?t=' + encodeURIComponent('$safeToken'),
+        const r = await fetch('/api/config?token=' + encodeURIComponent('$safeToken'),
           {method:'POST', headers:{'Content-Type':'application/json'},
            body: JSON.stringify({categories})});
         const j = await r.json();
@@ -556,7 +584,7 @@ $script
       script: '''
       document.getElementById('send').onclick = async () => {
         const text = document.getElementById('text').value;
-        const r = await fetch('/api/input?t=' + encodeURIComponent('$safeToken'),
+        const r = await fetch('/api/input?token=' + encodeURIComponent('$safeToken'),
           {method:'POST', headers:{'Content-Type':'application/json'},
            body: JSON.stringify({text})});
         const j = await r.json();
@@ -598,7 +626,7 @@ border-radius:10px;font-size:15px}
         <button id="send-text">发送文字</button></div>''',
       script: '''
       const T = '$safeToken';
-      const api = p => '/api/' + p + '?t=' + encodeURIComponent(T);
+      const api = p => '/api/' + p + '?token=' + encodeURIComponent(T);
       async function post(path, data, okMsg){
         const r = await fetch(api(path), {method:'POST',
           headers:{'Content-Type':'application/json'}, body: JSON.stringify(data)});
@@ -666,7 +694,7 @@ h2{font-size:16px;margin:18px 0 8px}''',
       <h2>最近观看</h2><div class="list" id="history"></div>''',
       script: '''
       const T = '$safeToken';
-      const api = p => '/api/' + p + '?t=' + encodeURIComponent(T);
+      const api = p => '/api/' + p + '?token=' + encodeURIComponent(T);
       let folder = null;
       function card(item, isHistory){
         const el = document.createElement('div'); el.className = 'item';
@@ -733,10 +761,72 @@ h2{font-size:16px;margin:18px 0 8px}''',
 
 /// 手机/电脑端向电视发起配对请求。
 abstract class TvLanClient {
+  /// 配对链接前缀，与网页地址拼接成 `laicuiba-sync:http://host:port/...`。
+  static const String pairingScheme = 'laicuiba-sync';
+
+  /// 各模式在 http 地址里的路径；接收配置对齐原版用 `/sync`。
+  static String modePath(TvLanMode mode) => switch (mode) {
+        TvLanMode.receive => '/sync',
+        TvLanMode.input => '/input',
+        TvLanMode.control => '/control',
+        TvLanMode.web => '/web',
+      };
+
+  /// 从解析后的配对地址判断模式：新链接看路径，旧链接（`/?t=...&m=...`）
+  /// 看 `m` 参数；都没有时返回 null，交给调用方或服务端兜底。
+  static TvLanMode? modeOf(Uri pairingUri) {
+    var path = pairingUri.path.toLowerCase();
+    if (path.length > 1 && path.endsWith('/')) {
+      path = path.substring(0, path.length - 1);
+    }
+    final byPath = switch (path) {
+      '/sync' => TvLanMode.receive,
+      '/input' => TvLanMode.input,
+      '/control' => TvLanMode.control,
+      '/web' => TvLanMode.web,
+      _ => null,
+    };
+    if (byPath != null) return byPath;
+    final modeText = pairingUri.queryParameters['m'];
+    if (modeText != null) {
+      for (final mode in TvLanMode.values) {
+        if (mode.name == modeText) return mode;
+      }
+    }
+    return null;
+  }
+
+  /// 把内部 http 地址还原成与原版同构的配对链接：
+  /// `laicuiba-sync:http://<ip>:<port>/sync?token=<token>`。
+  static String pairingLink(Uri pairingUri) {
+    final normalized = parsePairingUri(pairingUri.toString()) ?? pairingUri;
+    final mode = modeOf(normalized) ?? TvLanMode.receive;
+    final token =
+        normalized.queryParameters['token'] ??
+        normalized.queryParameters['t'] ??
+        '';
+    final http = Uri(
+      scheme: normalized.scheme == 'https' ? 'https' : 'http',
+      host: normalized.host,
+      port: normalized.hasPort ? normalized.port : null,
+      path: modePath(mode),
+      queryParameters: {'token': token},
+    );
+    return '$pairingScheme:$http';
+  }
+
   /// 解析二维码里的配对地址；非法地址返回 null。
+  ///
+  /// 新格式为 `laicuiba-sync:http://<ip>:<port>/<mode>?token=<token>`，
+  /// 同时兼容旧版 `http://<ip>:<port>/?t=<token>&m=<mode>` 与裸地址。
   static Uri? parsePairingUri(String raw) {
     var text = raw.trim();
     if (text.isEmpty) return null;
+    const prefix = '$pairingScheme:';
+    if (text.toLowerCase().startsWith(prefix)) {
+      text = text.substring(prefix.length).trim();
+      if (text.isEmpty) return null;
+    }
     if (!text.contains('://')) text = 'http://$text';
     final uri = Uri.tryParse(text);
     if (uri == null ||
@@ -744,11 +834,37 @@ abstract class TvLanClient {
         uri.host.isEmpty) {
       return null;
     }
-    if (uri.queryParameters['t'] == null ||
-        uri.queryParameters['t']!.isEmpty) {
+    final token = uri.queryParameters['token'] ?? uri.queryParameters['t'];
+    if (token == null || token.isEmpty) {
       return null;
     }
     return uri;
+  }
+
+  /// 扫码后的局域网检测：短时间内请求对端 `/api/info`（二维码自带 token），
+  /// 能拿到 200 才视为与对方在同一局域网且设备在线。手机不在同一 Wi-Fi、
+  /// 只有移动数据或对端已退出时返回 false。
+  static Future<bool> probeSameLan(Uri pairingUri, {HttpClient? http}) async {
+    final client = http ?? HttpClient();
+    final ownsClient = http == null;
+    if (ownsClient) {
+      client.connectionTimeout = const Duration(seconds: 3);
+    }
+    try {
+      final uri = _apiUri(pairingUri, '/api/info');
+      final request = await client.getUrl(uri).timeout(
+            const Duration(seconds: 3),
+          );
+      final response = await request.close().timeout(
+            const Duration(seconds: 3),
+          );
+      await response.drain<void>();
+      return response.statusCode == HttpStatus.ok;
+    } on Object {
+      return false;
+    } finally {
+      if (ownsClient) client.close(force: true);
+    }
   }
 
   static Future<void> sendConfig(
@@ -856,13 +972,20 @@ abstract class TvLanClient {
     );
   }
 
-  static Uri _apiUri(Uri pairingUri, String path) => Uri(
-        scheme: pairingUri.scheme,
-        host: pairingUri.host,
-        port: pairingUri.port,
-        path: path,
-        queryParameters: {'t': pairingUri.queryParameters['t']},
-      );
+  static Uri _apiUri(Uri pairingUri, String path) {
+    final normalized = parsePairingUri(pairingUri.toString()) ?? pairingUri;
+    final token =
+        normalized.queryParameters['token'] ??
+        normalized.queryParameters['t'] ??
+        '';
+    return Uri(
+      scheme: normalized.scheme,
+      host: normalized.host,
+      port: normalized.port,
+      path: path,
+      queryParameters: {'token': token},
+    );
+  }
 
   static Future<void> _post(
     Uri uri,

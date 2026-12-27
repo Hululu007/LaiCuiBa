@@ -1,19 +1,19 @@
-/// 相机扫一扫页：给「扫码控制 → 控制（本机扫码）」读取被控端的配对二维码。
+/// 相机扫一扫页：给「扫码控制 / 扫码输入 / 发送到其他设备」读取配对二维码。
 ///
-/// 只有带相机的手机端进入本页；电脑端由调用方直接弹输入地址弹框。设备没有
-/// 可用相机或用户拒绝相机权限时，本页给出说明并保留「输入被控地址」回退，
-/// 不允许把用户困在打不开的相机页里。
+/// 所有扫码入口共用 [LcbQrScanShell] 的浅色版式，只通过 [LcbQrScanConfig]
+/// 替换标题、说明与期望的二维码模式。只有带相机的手机端进入本页；电脑端由
+/// 调用方直接弹输入地址弹框。设备没有可用相机或用户拒绝相机权限时，本页
+/// 给出说明并保留手动输入回退，不允许把用户困在打不开的相机页里。
 library;
 
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../core/theme.dart';
 import '../../services/tv_lan_pairing.dart' show TvLanClient;
+import 'qr_scan_shell.dart';
 
 /// 扫码页的返回：扫到地址，或用户明确要求改为手工输入。
 class LcbQrScanResult {
@@ -27,13 +27,13 @@ class LcbQrScanResult {
 
 /// 扫码页的文案与目标模式，默认对应「扫码控制 → 控制（本机扫码）」。
 ///
-/// 扫码输入页复用同一个相机扫码页，只替换标题/提示与期望的二维码模式。
+/// 不同扫码入口共用同一个 [LcbQrScannerPage]，只替换这里不同的标题、底部
+/// 说明与期望的二维码模式。
 class LcbQrScanConfig {
   const LcbQrScanConfig({
     this.title = '扫描被控二维码',
     this.invalidNotice = '这不是「扫码控制」的二维码，请对准被控设备上的二维码',
     this.hint = '对准被控设备「扫码控制 → 被控」的二维码',
-    this.manualLabel = '输入地址',
     this.manualFallbackLabel = '输入被控地址',
     this.permissionDetail = '请在系统设置里允许本应用使用相机，或改为手动输入被控地址。',
     this.unavailableDetail =
@@ -44,7 +44,6 @@ class LcbQrScanConfig {
   final String title;
   final String invalidNotice;
   final String hint;
-  final String manualLabel;
   final String manualFallbackLabel;
   final String permissionDetail;
   final String unavailableDetail;
@@ -57,6 +56,14 @@ class LcbQrScanConfig {
 /// 它的结果，用来验证调用方是按平台进扫码还是弹输入框。
 @visibleForTesting
 Future<LcbQrScanResult?> Function(BuildContext context)? debugQrScanOverride;
+
+/// 扫码后的局域网检测依赖真实网络；测试可注入判定结果。
+@visibleForTesting
+Future<bool> Function(Uri pairingUri)? debugLanCheckOverride;
+
+/// 手机与扫码设备不在同一局域网（或连不上对端）时的统一提示。
+const String kQrScanUnreachableNotice =
+    '连接不上对方设备。请确认手机和它连在同一个局域网（同一个 Wi-Fi）';
 
 Future<LcbQrScanResult?> showLcbQrScanner(
   BuildContext context, {
@@ -81,14 +88,17 @@ class LcbQrScannerPage extends StatefulWidget {
 class _LcbQrScannerPageState extends State<LcbQrScannerPage> {
   late final MobileScannerController _controller;
   bool _finished = false;
+  bool _checking = false;
   String? _notice;
+  String? _lanError;
+  DateTime? _lastProbeAt;
 
   @override
   void initState() {
     super.initState();
     _controller = MobileScannerController(
       formats: const [BarcodeFormat.qrCode],
-      detectionSpeed: DetectionSpeed.noDuplicates,
+      detectionSpeed: DetectionSpeed.normal,
     );
   }
 
@@ -111,19 +121,26 @@ class _LcbQrScannerPageState extends State<LcbQrScannerPage> {
   }
 
   void _onDetect(BarcodeCapture capture) {
-    if (_finished || !mounted) return;
+    if (_finished || _checking || !mounted) return;
     final config = widget.config;
     String? invalid;
     for (final barcode in capture.barcodes) {
       final raw = barcode.rawValue?.trim() ?? '';
       if (raw.isEmpty) continue;
       final uri = TvLanClient.parsePairingUri(raw);
-      final mode = uri?.queryParameters['m'];
+      final mode = uri == null ? null : TvLanClient.modeOf(uri);
       final modeOk = config.expectedMode == null ||
           mode == null ||
-          mode == config.expectedMode;
+          mode.name == config.expectedMode;
       if (uri != null && modeOk) {
-        _finish(LcbQrScanResult.scanned(raw));
+        final now = DateTime.now();
+        final last = _lastProbeAt;
+        if (last != null &&
+            now.difference(last) < const Duration(milliseconds: 1500)) {
+          return;
+        }
+        _lastProbeAt = now;
+        unawaited(_verifyLanAndFinish(raw, uri));
         return;
       }
       invalid ??= raw;
@@ -131,6 +148,31 @@ class _LcbQrScannerPageState extends State<LcbQrScannerPage> {
     if (invalid != null && _notice == null) {
       setState(() => _notice = config.invalidNotice);
     }
+  }
+
+  /// 所有扫码界面共用的局域网检测：扫到合法二维码后先探测对端是否可达，
+  /// 连不上就留在本页显示 [kQrScanUnreachableNotice]，不把结果交给调用方。
+  Future<void> _verifyLanAndFinish(String raw, Uri uri) async {
+    _checking = true;
+    if (_notice != null) {
+      setState(() => _notice = null);
+    }
+    bool reachable;
+    final override = debugLanCheckOverride;
+    try {
+      reachable = await (override != null
+          ? override(uri)
+          : TvLanClient.probeSameLan(uri));
+    } on Object {
+      reachable = false;
+    }
+    if (!mounted || _finished) return;
+    _checking = false;
+    if (reachable) {
+      _finish(LcbQrScanResult.scanned(raw));
+      return;
+    }
+    setState(() => _lanError = kQrScanUnreachableNotice);
   }
 
   Widget _buildError(BuildContext context, MobileScannerException error) {
@@ -142,7 +184,7 @@ class _LcbQrScannerPageState extends State<LcbQrScannerPage> {
       color: const Color(0xFF111114),
       child: Center(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(28, 84, 28, 40),
+          padding: const EdgeInsets.fromLTRB(28, 32, 28, 28),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -217,187 +259,74 @@ class _LcbQrScannerPageState extends State<LcbQrScannerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final size = constraints.biggest;
-                final side = (size.shortestSide * 0.68).clamp(180.0, 280.0);
-                final window = Rect.fromCenter(
-                  center: size.center(Offset.zero),
-                  width: side,
-                  height: side,
-                );
-                return MobileScanner(
-                  controller: _controller,
-                  onDetect: _onDetect,
-                  scanWindow: window,
-                  errorBuilder: _buildError,
-                  overlayBuilder: (context, _) => IgnorePointer(
-                    child: CustomPaint(
-                      painter: _ScanWindowPainter(window),
-                      size: Size.infinite,
+    final config = widget.config;
+    return LcbQrScanShell(
+      title: config.title,
+      onBack: _cancel,
+      preview: Stack(
+        fit: StackFit.expand,
+        children: [
+          MobileScanner(
+            controller: _controller,
+            onDetect: _onDetect,
+            errorBuilder: _buildError,
+          ),
+          if (_notice != null)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 16,
+              child: IgnorePointer(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xCC000000),
+                    borderRadius: BorderRadius.circular(LcbRadius.card),
+                  ),
+                  child: Text(
+                    _notice!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Color(0xFFFFD60A),
+                      fontSize: 13,
+                      height: 1.4,
                     ),
                   ),
-                );
-              },
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              child: SafeArea(
-                bottom: false,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    IgnorePointer(
-                      child: Text(
-                        widget.config.title,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Row(
-                        children: [
-                          GestureDetector(
-                            key: const Key('qr_scan_back'),
-                            behavior: HitTestBehavior.opaque,
-                            onTap: _cancel,
-                            child: const SizedBox(
-                              width: 44,
-                              height: 44,
-                              child: Icon(
-                                CupertinoIcons.back,
-                                color: Colors.white,
-                                size: 24,
-                              ),
-                            ),
-                          ),
-                          const Spacer(),
-                          GestureDetector(
-                            key: const Key('qr_scan_manual_input'),
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () =>
-                                _finish(const LcbQrScanResult.manual()),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                              child: Text(
-                                widget.config.manualLabel,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
                 ),
               ),
             ),
-            Positioned(
-              left: 24,
-              right: 24,
-              bottom: 28 + bottomInset,
-              child: IgnorePointer(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_notice != null) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xCC000000),
-                          borderRadius: BorderRadius.circular(LcbRadius.card),
-                        ),
-                        child: Text(
-                          _notice!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Color(0xFFFFD60A),
-                            fontSize: 13,
-                            height: 1.4,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    Text(
-                      widget.config.hint,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.86),
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
+        ],
+      ),
+      bottom: _lanError != null
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                _lanError!,
+                key: const Key('qr_scan_lan_error'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: LcbColors.sysRed,
+                  fontSize: 14,
+                  height: 1.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            )
+          : Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 38),
+              child: Text(
+                config.hint,
+                key: const Key('qr_scan_hint'),
+                style: TextStyle(
+                  color: LcbColors.sysGray,
+                  fontSize: 14,
+                  height: 1.4,
                 ),
               ),
             ),
-          ],
-        ),
-      ),
     );
   }
-}
-
-class _ScanWindowPainter extends CustomPainter {
-  const _ScanWindowPainter(this.window);
-
-  final Rect window;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final mask = Path()..addRect(Offset.zero & size);
-    final hole = Path()
-      ..addRRect(RRect.fromRectAndRadius(window, const Radius.circular(18)));
-    canvas.drawPath(
-      Path.combine(PathOperation.difference, mask, hole),
-      Paint()..color = const Color(0x99000000),
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(window, const Radius.circular(18)),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5
-        ..color = Colors.white.withValues(alpha: 0.92),
-    );
-    // 顶部短紫条，给扫描框一点本应用的紫强调色。
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset(window.center.dx, window.top),
-          width: 36,
-          height: 4,
-        ),
-        const Radius.circular(2),
-      ),
-      Paint()..color = LcbColors.primaryDim,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _ScanWindowPainter oldDelegate) =>
-      oldDelegate.window != window;
 }

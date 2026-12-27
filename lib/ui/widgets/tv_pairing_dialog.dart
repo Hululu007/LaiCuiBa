@@ -14,26 +14,49 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../core/platform_info.dart' show lcbHasCameraScanner;
 import '../../core/theme.dart';
 import '../../services/backup.dart' show LcbBackup;
 import '../../services/store.dart';
 import '../../services/tv_lan_host.dart' show TvLanHost;
 import '../../services/tv_lan_pairing.dart';
 import '../../services/tv_mirror.dart' show TvLanBridge;
-import 'lcb_dialog_shell.dart'
-    show LcbDialogButton, LcbDialogShell;
+import 'input_dialog.dart' show showLcbInputDialog;
+import 'lcb_dialog_shell.dart' show LcbDialogButton, LcbDialogShell;
+import 'qr_scanner_page.dart' show LcbQrScanConfig, showLcbQrScanner;
 import 'remote_dialog_scope.dart' show showRemoteDialog;
 import 'remote_focusable.dart' show ClickGestureDetector;
 
 const Map<String, String> tvLanCategoryLabels = {
   'sources': '资源',
-  'danmaku': '弹幕',
-  'trakt': '追更',
+  'danmaku': '弹幕源',
+  'trakt': 'Trakt 追更',
   'favorites': '收藏',
   'history': '观看历史',
-  'pages': '组件与页面',
+  'pages': '组件',
   'settings': '外观与播放设置',
 };
+
+const Map<String, String> _tvSendCategorySubtitles = {
+  'sources': 'Emby 服务器与 TVBox 影视源',
+  'danmaku': '弹幕服务器地址',
+  'trakt': 'Trakt 登录状态，追更列表跟着账号走',
+  'favorites': '收藏夹与收藏的影视',
+  'history': '播放记录与进度',
+  'pages': '组件仓库与自定义首页页面',
+  'settings': '主题、强调色、弹幕样式等',
+};
+
+const String _tvReceiveHeading = '用手机扫码同步';
+const String _tvReceiveDescription =
+    '在手机上打开本应用，进入 设置 › 同步配置 › 发送到其他设备，扫描这个二维码。'
+    '两台设备需要连在同一个局域网。';
+const String _tvSendNote =
+    '只会在对方设备上新增它没有的内容，不会删除或覆盖已有的资源。'
+    '网盘凭据和 Emby 密码会在局域网内以明文传输，请只在信任的网络里使用。';
+const String _tvScanHint =
+    '在另一台设备（比如电视）上打开 设置 › 同步配置 › 接收配置，'
+    '然后用这里扫它显示的二维码。';
 
 Future<void> showTvReceiveDialog({
   required BuildContext context,
@@ -44,6 +67,9 @@ Future<void> showTvReceiveDialog({
 }) =>
     showRemoteDialog<void>(
       context: context,
+      // 接收配置扫一次码就会停服换 token，误点空白处关闭会让二维码直接失效，
+      // 必须点右上角关闭钮或底部按钮退出。
+      barrierDismissible: false,
       builder: (_) => _TvReceiveDialog(
         store: store,
         mode: mode,
@@ -71,14 +97,70 @@ typedef TvLanSendConfig = Future<void> Function(
   Set<String> categories,
 );
 
+/// 「发送到其他设备」入口：手机端先进入原版「扫描同步码」页，扫到电视
+/// 「接收配置」的二维码后直接进入「选择要同步的内容」；电脑端没有相机扫码，
+/// 退回粘贴配对地址弹框。两段流程与电视端接收二维码形成闭环。
+Future<void> showTvSendFlow({
+  required BuildContext context,
+  required AppStore store,
+  TvLanSendConfig? sender,
+}) async {
+  if (!lcbHasCameraScanner) {
+    await showTvSendDialog(context: context, store: store, sender: sender);
+    return;
+  }
+  final result = await showLcbQrScanner(
+    context,
+    config: const LcbQrScanConfig(
+      title: '扫描同步码',
+      invalidNotice: '这不是「接收配置」的二维码，请对准电视上的接收配置二维码',
+      hint: _tvScanHint,
+      expectedMode: 'receive',
+    ),
+  );
+  if (!context.mounted || result == null) return;
+  String? raw = result.text?.trim();
+  if (result.manual) {
+    final entered = await showLcbInputDialog(
+      context: context,
+      title: '输入电视地址',
+      hint: '粘贴电视「接收配置」二维码里的配对地址',
+      current: '',
+      presets: const [],
+      confirmLabel: '连接',
+    );
+    if (!context.mounted || entered == null || entered.trim().isEmpty) return;
+    raw = entered.trim();
+  }
+  if (raw == null || raw.isEmpty) return;
+  final uri = TvLanClient.parsePairingUri(raw);
+  if (uri == null) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('请粘贴电视端二维码里的配对地址')),
+    );
+    return;
+  }
+  await showTvSendDialog(
+    context: context,
+    store: store,
+    sender: sender,
+    initialUri: uri,
+  );
+}
+
 Future<void> showTvSendDialog({
   required BuildContext context,
   required AppStore store,
   TvLanSendConfig? sender,
+  Uri? initialUri,
 }) =>
     showRemoteDialog<void>(
       context: context,
-      builder: (_) => _TvSendDialog(store: store, sender: sender),
+      builder: (_) => _TvSendDialog(
+        store: store,
+        sender: sender,
+        initialUri: initialUri,
+      ),
     );
 
 class _TvReceiveDialog extends StatefulWidget {
@@ -103,13 +185,22 @@ class _TvReceiveDialog extends StatefulWidget {
 class _TvReceiveDialogState extends State<_TvReceiveDialog> {
   TvLanPairingServer? _server;
   Uri? _uri;
-  late String _status = switch (widget.mode) {
-    TvLanMode.control => '服务已在后台运行，关闭弹框仍可继续控制',
-    TvLanMode.web => '服务已在后台运行，关闭弹框仍可浏览收藏',
-    _ => '等待其他设备发送…',
-  };
+
+  /// 空值表示还没有收到事件，按模式展示默认状态文案（见 [_defaultStatus]）。
+  String? _status;
   final List<String> _receivedText = [];
   String? _error;
+
+  bool get _isReceive => widget.mode == TvLanMode.receive;
+
+  String _defaultStatus(String? host) => switch (widget.mode) {
+    TvLanMode.control => '服务已在后台运行，关闭弹框仍可继续控制',
+    TvLanMode.web => '服务已在后台运行，关闭弹框仍可浏览收藏',
+    TvLanMode.input => '等待其他设备发送…',
+    TvLanMode.receive => host == null || host.isEmpty
+        ? '正在启动局域网服务…'
+        : '本机地址 $host，等待连接…',
+  };
 
   /// control / web 模式需要 Shell 注册的抓帧、动作与播放能力；
   /// 同时把收到操作的结果反馈在弹框状态行上。
@@ -220,9 +311,9 @@ class _TvReceiveDialogState extends State<_TvReceiveDialog> {
   }
 
   Future<void> _copyUrl() async {
-    final url = _uri?.toString();
-    if (url == null) return;
-    await Clipboard.setData(ClipboardData(text: url));
+    final uri = _uri;
+    if (uri == null) return;
+    await Clipboard.setData(ClipboardData(text: TvLanClient.pairingLink(uri)));
     if (!mounted) return;
     setState(() => _status = '已复制配对地址');
   }
@@ -240,193 +331,317 @@ class _TvReceiveDialogState extends State<_TvReceiveDialog> {
       builder: (context, _) {
         final host = TvLanHost.instance;
         final running = !widget.persistent || host.isRunning(widget.mode);
-        final url = widget.persistent
-            ? (running ? host.uri?.toString() ?? '' : '')
-            : _uri?.toString() ?? '';
+        final uri = widget.persistent ? host.uri : _uri;
+        final url = running && uri != null
+            ? TvLanClient.pairingLink(uri)
+            : '';
+        if (_isReceive) {
+          return LcbDialogShell(
+            title: title,
+            width: 558,
+            bottomPadding: 24,
+            closeKey: const Key('tv_receive_close'),
+            child: _buildReceiveBody(url, running, uri?.host),
+          );
+        }
         return LcbDialogShell(
-      title: title,
-      width: 558,
-      bottomPadding: 20,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: LcbDialogShell.titleGap),
-          if (url.isNotEmpty) ...[
-            Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: LcbColors.dialogGroup,
-                borderRadius: BorderRadius.circular(LcbRadius.sheet),
-              ),
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 18),
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(LcbRadius.card),
-                      ),
-                      child: QrImageView(
-                        data: url,
-                        size: 180,
-                        version: QrVersions.auto,
-                        backgroundColor: Colors.white,
-                      ),
-                    ),
+          title: title,
+          width: 558,
+          bottomPadding: 20,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: LcbDialogShell.titleGap),
+              if (url.isNotEmpty) ...[
+                Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: LcbColors.dialogGroup,
+                    borderRadius: BorderRadius.circular(LcbRadius.sheet),
                   ),
-                  Divider(
-                    height: 1,
-                    indent: 16,
-                    endIndent: 16,
-                    color: LcbColors.dialogDivider,
-                  ),
-                  SizedBox(
-                    height: 48,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: SelectableText(
-                              url,
-                              key: const Key('tv_pairing_url'),
-                              maxLines: 1,
-                              style: TextStyle(
-                                fontSize: LcbType.caption,
-                                color: LcbColors.dialogQuiet,
-                              ),
-                            ),
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 18),
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(LcbRadius.card),
                           ),
-                          const SizedBox(width: 10),
-                          ClickGestureDetector(
-                            onTap: _copyUrl,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 4),
-                              child: Icon(
-                                CupertinoIcons.doc_on_doc,
-                                size: 17,
-                                color: LcbColors.primaryDim,
-                              ),
-                            ),
+                          child: QrImageView(
+                            data: url,
+                            size: 180,
+                            version: QrVersions.auto,
+                            backgroundColor: Colors.white,
                           ),
-                        ],
+                        ),
                       ),
-                    ),
+                      Divider(
+                        height: 1,
+                        indent: 16,
+                        endIndent: 16,
+                        color: LcbColors.dialogDivider,
+                      ),
+                      SizedBox(
+                        height: 48,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: SelectableText(
+                                  url,
+                                  key: const Key('tv_pairing_url'),
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontSize: LcbType.caption,
+                                    color: LcbColors.dialogQuiet,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              ClickGestureDetector(
+                                onTap: _copyUrl,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
+                                  child: Icon(
+                                    CupertinoIcons.doc_on_doc,
+                                    size: 17,
+                                    color: LcbColors.primaryDim,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: LcbColors.dialogGroup,
-              borderRadius: BorderRadius.circular(LcbRadius.sheet),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Icon(
-                  _error != null
-                      ? CupertinoIcons.exclamationmark_circle
-                      : CupertinoIcons.info_circle,
-                  size: 18,
-                  color: _error != null
-                      ? LcbColors.sysRed
-                      : LcbColors.primaryDim,
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    _error ?? (running ? _status : '服务已停止'),
-                    key: const Key('tv_pairing_status'),
-                    style: TextStyle(
-                      fontSize: LcbType.bodyLarge,
+              ],
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: LcbColors.dialogGroup,
+                  borderRadius: BorderRadius.circular(LcbRadius.sheet),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Icon(
+                      _error != null
+                          ? CupertinoIcons.exclamationmark_circle
+                          : CupertinoIcons.info_circle,
+                      size: 18,
                       color: _error != null
                           ? LcbColors.sysRed
-                          : LcbColors.dialogTitle,
+                          : LcbColors.primaryDim,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _error ??
+                            (running
+                                ? (_status ?? _defaultStatus(uri?.host))
+                                : '服务已停止'),
+                        key: const Key('tv_pairing_status'),
+                        style: TextStyle(
+                          fontSize: LcbType.bodyLarge,
+                          color: _error != null
+                              ? LcbColors.sysRed
+                              : LcbColors.dialogTitle,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_receivedText.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 180),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _receivedText.length,
+                    separatorBuilder: (_, __) => Divider(
+                      height: 1,
+                      indent: 16,
+                      endIndent: 16,
+                      color: LcbColors.dialogDivider,
+                    ),
+                    itemBuilder: (context, i) => SizedBox(
+                      height: 48,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _receivedText[i],
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: LcbType.title,
+                                  color: LcbColors.dialogTitle,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            ClickGestureDetector(
+                              onTap: () async {
+                                await Clipboard.setData(
+                                  ClipboardData(text: _receivedText[i]),
+                                );
+                                if (!mounted) return;
+                                setState(() => _status = '已复制文字');
+                              },
+                              child: Text(
+                                '复制',
+                                style: TextStyle(
+                                  fontSize: LcbType.bodyLarge,
+                                  color: LcbColors.primaryDim,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ],
+              const SizedBox(height: 20),
+              LcbDialogButton(
+                label: widget.persistent ? '关闭（后台继续）' : '关闭',
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// 原版移动端「接收配置」内容：白底二维码卡 + 居中标题 + 说明 + 状态行。
+  /// 弹框外壳沿用我们自己的 [LcbDialogShell]（标题 + 右上关闭圆钮），
+  /// 不带底部按钮、地址行与信息分组。
+  Widget _buildReceiveBody(String url, bool running, String? host) {
+    final waiting = _error == null && _status == null && running;
+    final statusText =
+        _error ??
+        (_status ??
+            (!running
+                ? '服务已停止'
+                : _defaultStatus(host)));
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: LcbDialogShell.titleGap),
+        Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Container(
+              key: const Key('tv_receive_qr_card'),
+              width: 252,
+              height: 252,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x14000000),
+                    blurRadius: 18,
+                    offset: Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: url.isEmpty
+                  ? Icon(
+                      CupertinoIcons.antenna_radiowaves_left_right,
+                      size: 44,
+                      color: LcbColors.sidebarLabel,
+                    )
+                  : QrImageView(
+                      key: const Key('tv_receive_qr'),
+                      data: url,
+                      size: 220,
+                      version: QrVersions.auto,
+                      backgroundColor: Colors.white,
+                    ),
             ),
           ),
-          if (_receivedText.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 180),
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: _receivedText.length,
-                separatorBuilder: (_, __) => Divider(
-                  height: 1,
-                  indent: 16,
-                  endIndent: 16,
-                  color: LcbColors.dialogDivider,
-                ),
-                itemBuilder: (context, i) => SizedBox(
-                  height: 48,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _receivedText[i],
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: LcbType.title,
-                              color: LcbColors.dialogTitle,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        ClickGestureDetector(
-                          onTap: () async {
-                            await Clipboard.setData(
-                              ClipboardData(text: _receivedText[i]),
-                            );
-                            if (!mounted) return;
-                            setState(() => _status = '已复制文字');
-                          },
-                          child: Text(
-                            '复制',
-                            style: TextStyle(
-                              fontSize: LcbType.bodyLarge,
-                              color: LcbColors.primaryDim,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          _tvReceiveHeading,
+          key: const Key('tv_receive_heading'),
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            height: 1.2,
+            color: LcbColors.dialogTitle,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          _tvReceiveDescription,
+          key: const Key('tv_receive_description'),
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: LcbType.title,
+            height: 1.4,
+            color: LcbColors.sysGray,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (waiting) ...[
+              const CupertinoActivityIndicator(radius: 8),
+              const SizedBox(width: 8),
+            ],
+            Flexible(
+              child: Text(
+                statusText,
+                key: const Key('tv_pairing_status'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: LcbType.bodyLarge,
+                  color: _error != null ? LcbColors.sysRed : LcbColors.chevron,
                 ),
               ),
             ),
           ],
-          const SizedBox(height: 20),
-          LcbDialogButton(
-            label: widget.persistent ? '关闭（后台继续）' : '关闭',
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-        ],
-      ),
-        );
-      },
+        ),
+      ],
     );
   }
 }
 
 class _TvSendDialog extends StatefulWidget {
-  const _TvSendDialog({required this.store, this.sender});
+  const _TvSendDialog({
+    required this.store,
+    this.sender,
+    this.initialUri,
+  });
 
   final AppStore store;
   final TvLanSendConfig? sender;
+
+  /// 扫到 / 解析好电视配对地址后，直接进入「选择要同步的内容」。
+  final Uri? initialUri;
 
   @override
   State<_TvSendDialog> createState() => _TvSendDialogState();
@@ -434,10 +649,20 @@ class _TvSendDialog extends StatefulWidget {
 
 class _TvSendDialogState extends State<_TvSendDialog> {
   final _controller = TextEditingController();
-  final _selected = <String>{...LcbBackup.categoryKeys};
+  Uri? _targetUri;
+
+  /// 原版「选择要同步的内容」默认打开：资源、弹幕源、Trakt 追更、组件；
+  /// 收藏、观看历史、外观与播放设置默认关闭。
+  final _selected = <String>{'sources', 'danmaku', 'trakt', 'pages'};
   bool _sending = false;
   String? _status;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _targetUri = widget.initialUri;
+  }
 
   @override
   void dispose() {
@@ -445,12 +670,23 @@ class _TvSendDialogState extends State<_TvSendDialog> {
     super.dispose();
   }
 
-  Future<void> _send() async {
+  void _next() {
     final uri = TvLanClient.parsePairingUri(_controller.text);
     if (uri == null) {
       setState(() => _error = '请粘贴电视端二维码里的配对地址');
       return;
     }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _targetUri = uri;
+      _error = null;
+      _status = null;
+    });
+  }
+
+  Future<void> _send() async {
+    final uri = _targetUri;
+    if (uri == null) return;
     if (_selected.isEmpty) {
       setState(() => _error = '请至少选择一项内容');
       return;
@@ -477,11 +713,91 @@ class _TvSendDialogState extends State<_TvSendDialog> {
     }
   }
 
+  String _categorySubtitle(String key) {
+    final base = _tvSendCategorySubtitles[key] ?? '';
+    if (key == 'settings') return '$base · 当前设置';
+    final count = LcbBackup.items(widget.store, key).length;
+    return '$base · $count 项';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final allSelected = _selected.length == LcbBackup.categoryKeys.length;
+    final target = _targetUri;
+    final keys = LcbBackup.categoryKeys.toList();
+    if (target == null) {
+      return LcbDialogShell(
+        title: '发送到其他设备',
+        width: 558,
+        bottomPadding: 20,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: LcbDialogShell.titleGap),
+            Text(
+              '扫描电视上「接收配置」显示的二维码，把地址粘贴到这里，'
+              '再选择要同步的内容。两台设备需在同一局域网。',
+              style: TextStyle(
+                fontSize: LcbType.caption,
+                color: LcbColors.sysGray,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 12),
+            // 与 LcbInputDialog 完全同款的输入框：48 高、dialogField 底、圆角 card。
+            Container(
+              height: 48,
+              alignment: Alignment.centerLeft,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                color: LcbColors.dialogField,
+                borderRadius: BorderRadius.circular(LcbRadius.card),
+              ),
+              child: TextField(
+                key: const Key('tv_send_url'),
+                controller: _controller,
+                maxLines: 1,
+                decoration: InputDecoration(
+                  hintText: 'laicuiba-sync:http://192.168.x.x:xxxx/sync?token=...',
+                  hintStyle: TextStyle(
+                    fontSize: LcbType.title,
+                    color: LcbColors.sidebarLabel,
+                  ),
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+                style: TextStyle(
+                  fontSize: LcbType.title,
+                  color: LcbColors.dialogTitle,
+                ),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _error!,
+                key: const Key('tv_send_status'),
+                style: TextStyle(
+                  fontSize: LcbType.caption,
+                  color: LcbColors.sysRed,
+                  height: 1.4,
+                ),
+              ),
+            ],
+            const SizedBox(height: 20),
+            LcbDialogButton(
+              key: const Key('tv_send_next'),
+              label: '下一步',
+              onPressed: _next,
+            ),
+          ],
+        ),
+      );
+    }
+
     return LcbDialogShell(
-      title: '发送到其他设备',
+      title: '选择要同步的内容',
       width: 558,
       bottomPadding: 20,
       child: Column(
@@ -489,98 +805,37 @@ class _TvSendDialogState extends State<_TvSendDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: LcbDialogShell.titleGap),
-          Text(
-            '扫描电视上「接收配置」显示的二维码，把地址粘贴到这里，'
-            '再选择要同步的内容。两台设备需在同一局域网。',
-            style: TextStyle(
-              fontSize: LcbType.caption,
-              color: LcbColors.sysGray,
-              height: 1.5,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              '发送到 ${target.host}',
+              key: const Key('tv_send_target'),
+              style: TextStyle(
+                fontSize: LcbType.bodyLarge,
+                color: LcbColors.sysGray,
+              ),
             ),
           ),
           const SizedBox(height: 12),
-          // 与 LcbInputDialog 完全同款的输入框：48 高、dialogField 底、圆角 card。
-          Container(
-            height: 48,
-            alignment: Alignment.centerLeft,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(
-              color: LcbColors.dialogField,
-              borderRadius: BorderRadius.circular(LcbRadius.card),
-            ),
-            child: TextField(
-              key: const Key('tv_send_url'),
-              controller: _controller,
-              maxLines: 1,
-              decoration: InputDecoration(
-                hintText: 'http://192.168.x.x:xxxx/?t=...',
-                hintStyle: TextStyle(
-                  fontSize: LcbType.title,
-                  color: LcbColors.sidebarLabel,
-                ),
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-              style: TextStyle(
-                fontSize: LcbType.title,
-                color: LcbColors.dialogTitle,
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          // 与 LcbChoiceDialog 同款的圆角选项组：48.5 行高、缩进分隔线、
-          // 半粗体标签与紫色勾选。
+          // 原版「选择要同步的内容」：大圆角分组卡、7 个带说明与开关的同步项，
+          // 行高 65、分隔线从卡片左侧缩进 62，与 1.1.9 移动端截图一致。
           Container(
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: LcbColors.dialogGroup,
-              borderRadius: BorderRadius.circular(LcbRadius.sheet),
+              borderRadius: BorderRadius.circular(24),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SizedBox(
-                  height: 42,
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      child: ClickGestureDetector(
-                        onTap: () => setState(() {
-                          if (allSelected) {
-                            _selected.clear();
-                          } else {
-                            _selected.addAll(LcbBackup.categoryKeys);
-                          }
-                        }),
-                        child: Text(
-                          allSelected ? '全部取消' : '全部选择',
-                          style: TextStyle(
-                            fontSize: LcbType.bodyLarge,
-                            color: LcbColors.primaryDim,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Divider(
-                  height: 1,
-                  indent: 16,
-                  endIndent: 16,
-                  color: LcbColors.dialogDivider,
-                ),
-                for (var i = 0; i < LcbBackup.categoryKeys.length; i++) ...[
-                  _TvCategoryRow(
-                    key: Key('tv_send_category:${LcbBackup.categoryKeys.elementAt(i)}'),
-                    label: tvLanCategoryLabels[LcbBackup.categoryKeys.elementAt(i)] ??
-                        LcbBackup.categoryKeys.elementAt(i),
-                    selected: _selected.contains(
-                      LcbBackup.categoryKeys.elementAt(i),
-                    ),
+                for (var i = 0; i < keys.length; i++) ...[
+                  _TvSendCategoryRow(
+                    key: Key('tv_send_category:${keys[i]}'),
+                    title: tvLanCategoryLabels[keys[i]] ?? keys[i],
+                    subtitle: _categorySubtitle(keys[i]),
+                    selected: _selected.contains(keys[i]),
                     onTap: () => setState(() {
-                      final key = LcbBackup.categoryKeys.elementAt(i);
+                      final key = keys[i];
                       if (_selected.contains(key)) {
                         _selected.remove(key);
                       } else {
@@ -588,10 +843,10 @@ class _TvSendDialogState extends State<_TvSendDialog> {
                       }
                     }),
                   ),
-                  if (i != LcbBackup.categoryKeys.length - 1)
+                  if (i != keys.length - 1)
                     Divider(
                       height: 1,
-                      indent: 66,
+                      indent: 62,
                       endIndent: 16,
                       color: LcbColors.dialogDivider,
                     ),
@@ -599,8 +854,21 @@ class _TvSendDialogState extends State<_TvSendDialog> {
               ],
             ),
           ),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              _tvSendNote,
+              key: const Key('tv_send_note'),
+              style: TextStyle(
+                fontSize: LcbType.bodyLarge,
+                height: 1.35,
+                color: LcbColors.sysGray,
+              ),
+            ),
+          ),
           if (_status != null || _error != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Text(
               _error ?? _status!,
               key: const Key('tv_send_status'),
@@ -611,10 +879,13 @@ class _TvSendDialogState extends State<_TvSendDialog> {
               ),
             ),
           ],
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
           LcbDialogButton(
             key: const Key('tv_send_submit'),
             label: _sending ? '发送中…' : '发送',
+            height: 48,
+            radius: 16,
+            fontSize: 17,
             onPressed: _sending ? null : _send,
           ),
         ],
@@ -623,27 +894,29 @@ class _TvSendDialogState extends State<_TvSendDialog> {
   }
 }
 
-/// 与 [LcbChoiceDialog] 的 `_ChoiceOptionRow` 同款：焦点描边、半粗体标签、
-/// 右侧紫色勾选；这里承载多选而非单选。
-class _TvCategoryRow extends StatefulWidget {
-  const _TvCategoryRow({
+/// 「选择要同步的内容」一行：标题 16 粗体 + 灰色说明（含条目数）+ 右侧开关。
+/// 整行可点，键盘/遥控焦点描边与其它弹框选项行一致。
+class _TvSendCategoryRow extends StatefulWidget {
+  const _TvSendCategoryRow({
     super.key,
-    required this.label,
+    required this.title,
+    required this.subtitle,
     required this.selected,
     required this.onTap,
   });
 
-  final String label;
+  final String title;
+  final String subtitle;
   final bool selected;
   final VoidCallback onTap;
 
   @override
-  State<_TvCategoryRow> createState() => _TvCategoryRowState();
+  State<_TvSendCategoryRow> createState() => _TvSendCategoryRowState();
 }
 
-class _TvCategoryRowState extends State<_TvCategoryRow> {
+class _TvSendCategoryRowState extends State<_TvSendCategoryRow> {
   late final FocusNode _focusNode = FocusNode(
-    debugLabel: 'tv-category:${widget.label}',
+    debugLabel: 'tv-send-category:${widget.title}',
   );
   bool _focused = false;
 
@@ -659,7 +932,7 @@ class _TvCategoryRowState extends State<_TvCategoryRow> {
       position: DecorationPosition.foreground,
       decoration: _focused
           ? BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(color: const Color(0xFF5B4BDB), width: 2),
             )
           : const BoxDecoration(),
@@ -670,26 +943,88 @@ class _TvCategoryRowState extends State<_TvCategoryRow> {
         },
         focusColor: const Color(0x1A5B4BDB),
         onTap: widget.onTap,
-        child: Padding(
-          padding: const EdgeInsets.only(left: 18, right: 20),
-          child: SizedBox(
-            height: 48.5,
+        child: SizedBox(
+          height: 65,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 16, right: 16),
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    widget.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: LcbType.title,
-                      fontWeight: FontWeight.w600,
-                      color: LcbColors.dialogTitle,
-                    ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          height: 1.25,
+                          color: LcbColors.dialogTitle,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        widget.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: LcbType.bodyLarge,
+                          height: 1.2,
+                          color: LcbColors.sysGray,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                if (widget.selected)
-                  Icon(Icons.check, size: 18, color: LcbColors.primaryDim),
+                const SizedBox(width: 12),
+                _TvSendSwitch(value: widget.selected),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 与设置页 [_Switch] 同款：50×30 胶囊轨道、26 白色圆钮、开启取主色。
+class _TvSendSwitch extends StatelessWidget {
+  const _TvSendSwitch({required this.value});
+
+  final bool value;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOut,
+      width: 50,
+      height: 30,
+      decoration: BoxDecoration(
+        color: value ? LcbColors.primaryDim : LcbColors.switchOff,
+        borderRadius: LcbRadius.pill(30),
+      ),
+      child: AnimatedAlign(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Container(
+            width: 26,
+            height: 26,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: Color(0x1F000000),
+                  blurRadius: 2,
+                  offset: Offset(0, 1),
+                ),
               ],
             ),
           ),
