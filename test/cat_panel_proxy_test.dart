@@ -1,0 +1,329 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lai_cui_ba/services/cat_panel_proxy.dart';
+
+/// Offline tests for the local reverse proxy that keeps CatPawOpen's 「源仓库」
+/// working when the 猫源 runtime's bare axios call to raw.githubusercontent.com
+/// hangs. The upstream here is a loopback HttpServer, and the mirror fetcher is
+/// injected so no public network is touched.
+void main() {
+  HttpServer? upstream;
+  CatPanelProxy? proxy;
+  final mirrorFiles = <String, List<int>>{};
+
+  Future<void> startUpstream(
+    Future<void> Function(HttpRequest request) handler,
+  ) async {
+    upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    upstream!.listen((request) async {
+      try {
+        await handler(request);
+      } on Object {
+        try {
+          request.response.statusCode = 500;
+          await request.response.close();
+        } on Object {
+          // Already closed.
+        }
+      }
+    });
+  }
+
+  Future<String> baseUrl() async {
+    final uri = await proxy!.start(upstream!.port);
+    return uri!.toString().replaceFirst('/website', '');
+  }
+
+  Future<Map<String, dynamic>> get(String path) async {
+    final uri = Uri.parse('${await baseUrl()}$path');
+    final client = HttpClient();
+    try {
+      final request = await client.getUrl(uri);
+      final response = await request.close();
+      return {
+        'status': response.statusCode,
+        'body': jsonDecode(utf8.decode(await response.fold<List<int>>(
+          <int>[],
+          (acc, chunk) => acc..addAll(chunk),
+        ))) as Map<String, dynamic>,
+      };
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<Map<String, dynamic>> post(String path, Object body) async {
+    final uri = Uri.parse('${await baseUrl()}$path');
+    final client = HttpClient();
+    try {
+      final request = await client.postUrl(uri);
+      request.headers.contentType = ContentType.json;
+      request.add(utf8.encode(jsonEncode(body)));
+      final response = await request.close();
+      return {
+        'status': response.statusCode,
+        'body': jsonDecode(utf8.decode(await response.fold<List<int>>(
+          <int>[],
+          (acc, chunk) => acc..addAll(chunk),
+        ))) as Map<String, dynamic>,
+      };
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  List<int> manifest(List<Map<String, dynamic>> entries) =>
+      utf8.encode(jsonEncode(entries));
+
+  Map<String, dynamic> entry(String key, String filename, List<int> js) => {
+        'key': key,
+        'type': 3,
+        'name': '演示源',
+        'filename': filename,
+        'revision': crypto.sha256.convert(js).toString().substring(0, 16),
+      };
+
+  setUp(() {
+    mirrorFiles.clear();
+  });
+
+  tearDown(() async {
+    await proxy?.stop();
+    await upstream?.close(force: true);
+    proxy = null;
+    upstream = null;
+  });
+
+  test('passes ordinary panel routes and working repository replies through',
+      () async {
+    var mirrors = 0;
+    await startUpstream((request) async {
+      final response = request.response;
+      if (request.uri.path == '/website/hello') {
+        response.headers.set('set-cookie', 'panel=abc');
+        response.write('hello panel');
+      } else {
+        response.write(jsonEncode({'code': 0, 'data': [
+          {'key': 'native', 'filename': 'native.js'}
+        ]}));
+      }
+      await response.close();
+    });
+    proxy = CatPanelProxy(
+      mirrorFetcher: (_, __) async {
+        mirrors++;
+        return null;
+      },
+    );
+
+    final client = HttpClient();
+    final helloRequest = await client.getUrl(
+      Uri.parse('${await baseUrl()}/website/hello'),
+    );
+    final helloResponse = await helloRequest.close();
+    final helloBody = utf8.decode(
+      await helloResponse.fold<List<int>>(
+        <int>[],
+        (acc, chunk) => acc..addAll(chunk),
+      ),
+    );
+    client.close(force: true);
+    expect(helloResponse.statusCode, 200);
+    expect(helloBody, 'hello panel');
+    expect(helloResponse.headers.value('set-cookie'), 'panel=abc');
+    final repo = await get('/website/local-js/repository');
+    expect(repo['status'], 200);
+    expect((repo['body']['data'] as List).single['key'], 'native');
+    expect(mirrors, 0);
+  });
+
+  test('falls back to mirrors with installed info when repository returns 502',
+      () async {
+    final js = utf8.encode('var meta = { key: "demo", name: "演示", type: 3 };');
+    final item = entry('demo', 'demo.js', js);
+    mirrorFiles['index.json'] = manifest([item]);
+    mirrorFiles['demo.js'] = js;
+
+    await startUpstream((request) async {
+      final response = request.response;
+      if (request.uri.path == '/website/local-js/repository') {
+        response.statusCode = 502;
+        response.write(jsonEncode({
+          'statusCode': 502,
+          'error': 'Bad Gateway',
+          'message': '下载 index.json 失败：timeout of 20000ms exceeded',
+        }));
+      } else if (request.uri.path == '/website/local-js/list') {
+        response.write(jsonEncode({
+          'code': 0,
+          'data': {
+            'files': [
+              {
+                'name': 'demo.js',
+                'revision': item['revision'],
+                'sourceKey': 'demo',
+                'sourceType': 3,
+              }
+            ]
+          }
+        }));
+      } else {
+        response.statusCode = 404;
+      }
+      await response.close();
+    });
+    proxy = CatPanelProxy(
+      mirrorFetcher: (name, _) async => mirrorFiles[name],
+    );
+
+    final repo = await get('/website/local-js/repository');
+    expect(repo['status'], 200);
+    expect(repo['body']['code'], 0);
+    final data = (repo['body']['data'] as List).single as Map<String, dynamic>;
+    expect(data['key'], 'demo');
+    expect(data['revision'], item['revision']);
+    expect(data['installedFile'], 'demo.js');
+    expect(data['installedRevision'], item['revision']);
+  });
+
+  test('falls back promptly when the repository endpoint hangs', () async {
+    final item = {
+      'key': 'demo',
+      'type': 3,
+      'name': '演示源',
+      'filename': 'demo.js',
+      'revision': '0123456789abcdef',
+    };
+    mirrorFiles['index.json'] = manifest([item]);
+
+    await startUpstream((request) async {
+      if (request.uri.path == '/website/local-js/repository') {
+        await Future<void>.delayed(const Duration(seconds: 2));
+      }
+      try {
+        request.response.write(jsonEncode({'code': 0, 'data': []}));
+        await request.response.close();
+      } on Object {
+        // Already closed.
+      }
+    });
+    proxy = CatPanelProxy(
+      upstreamTimeout: const Duration(milliseconds: 100),
+      mirrorFetcher: (name, _) async => mirrorFiles[name],
+    );
+
+    final sw = Stopwatch()..start();
+    final repo = await get('/website/local-js/repository');
+    sw.stop();
+    expect(repo['status'], 200);
+    expect((repo['body']['data'] as List), hasLength(1));
+    expect(sw.elapsedMilliseconds, lessThan(1500));
+  });
+
+  test('import falls back to mirrors, verifies sha256 and uploads via panel',
+      () async {
+    final js = utf8.encode('''
+import _axios from "axios";
+var demo = {
+  meta: {
+    key: "demo",
+    name: "演示",
+    type: 3
+  }
+};
+export default demo;
+''');
+    final item = entry('demo', 'demo.js', js);
+    mirrorFiles['index.json'] = manifest([item]);
+    mirrorFiles['demo.js'] = js;
+    final uploaded = <String, List<int>>{};
+
+    await startUpstream((request) async {
+      final response = request.response;
+      if (request.uri.path == '/website/local-js/repository/import') {
+        response.statusCode = 502;
+        response.write(jsonEncode({'message': 'timeout of 20000ms exceeded'}));
+      } else if (request.uri.path == '/website/local-js/list') {
+        response.write(jsonEncode({'code': 0, 'data': {'files': []}}));
+      } else if (request.uri.path == '/website/local-js/upload') {
+        final bytes = await request.fold<List<int>>(
+          <int>[],
+          (acc, chunk) => acc..addAll(chunk),
+        );
+        uploaded[request.uri.toString()] = bytes;
+        response.write(jsonEncode({'code': 0}));
+      } else {
+        response.statusCode = 404;
+      }
+      await response.close();
+    });
+    proxy = CatPanelProxy(
+      mirrorFetcher: (name, _) async => mirrorFiles[name],
+    );
+
+    final res = await post('/website/local-js/repository/import', item);
+    expect(res['status'], 200);
+    expect(res['body']['code'], 0);
+    final data = res['body']['data'] as Map<String, dynamic>;
+    expect(data['filename'], 'demo.js');
+    expect(data['revision'], item['revision']);
+    expect(data['unchanged'], false);
+    expect(uploaded.keys.single, contains('name=demo.js&overwrite=false'));
+    expect(uploaded.values.single, js);
+  });
+
+  test('import rejects a mirror file whose sha256 disagrees with the manifest',
+      () async {
+    final js = utf8.encode('meta: { key: "demo", name: "演示", type: 3 }');
+    final item = entry('demo', 'demo.js', js);
+    // Simulate a corrupt mirror response by swapping the revision.
+    final mismatched = {...item, 'revision': '0000000000000000'};
+    mirrorFiles['demo.js'] = js;
+    var uploads = 0;
+
+    await startUpstream((request) async {
+      final response = request.response;
+      if (request.uri.path == '/website/local-js/repository/import') {
+        response.statusCode = 502;
+      } else if (request.uri.path == '/website/local-js/upload') {
+        uploads++;
+      }
+      response.write(jsonEncode({'code': 0}));
+      await response.close();
+    });
+    proxy = CatPanelProxy(
+      mirrorFetcher: (name, _) async => mirrorFiles[name],
+    );
+
+    final res = await post('/website/local-js/repository/import', mismatched);
+    expect(res['status'], 502);
+    expect(res['body']['message'], contains('JS 内容与清单版本不一致'));
+    expect(uploads, 0);
+  });
+
+  test('rejects a manifest with duplicate keys', () async {
+    final item = {
+      'key': 'demo',
+      'type': 3,
+      'name': '演示源',
+      'filename': 'demo.js',
+      'revision': '0123456789abcdef',
+    };
+    mirrorFiles['index.json'] = manifest([item, {...item, 'filename': 'other.js'}]);
+
+    await startUpstream((request) async {
+      request.response.statusCode = 502;
+      await request.response.close();
+    });
+    proxy = CatPanelProxy(
+      mirrorFetcher: (name, _) async => mirrorFiles[name],
+    );
+
+    final repo = await get('/website/local-js/repository');
+    expect(repo['status'], 502);
+    expect(repo['body']['message'], contains('源仓库清单格式无效'));
+  });
+}

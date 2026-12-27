@@ -150,4 +150,31 @@ void main() {
       }
     });
   }, skip: ready ? false : '缺少 assets/runtime/node，先跑 tool/sync_runtime.sh');
+
+  // 离线守护：Node 18 默认关闭 Happy Eyeballs，IPv6 优先但不可达时，
+  // 猫源配置面板的「源仓库」拉 sources/index.json 会卡满 axios 20s 超时并报 502。
+  // 桌面与 Android 共用同一份 workerCode，两端都不能漏掉这个设置。
+  test('桌面与 Android 的猫源宿主 worker 都开启双栈自动选择', () {
+    final scripts = [
+      File(p.join(Directory.current.path, 'assets', 'runtime', 'node', 'cat_host.js')),
+      File(p.join(
+        Directory.current.path,
+        'android',
+        'app',
+        'src',
+        'main',
+        'assets',
+        'cat_host.js',
+      )),
+    ];
+    final workerCode = scripts.first.readAsStringSync().split('const workerCode = String.raw`')[1];
+    expect(workerCode, isNotNull);
+    expect(
+      workerCode.split('`;')[0],
+      contains("net.setDefaultAutoSelectFamily(true)"),
+    );
+    for (final script in scripts.skip(1)) {
+      expect(script.readAsStringSync(), scripts.first.readAsStringSync());
+    }
+  });
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 import '../services/cat_panel.dart';
+import '../services/cat_panel_proxy.dart';
 import '../services/store.dart';
 import '../services/system_browser.dart';
 import 'widgets/notice_dialog.dart' show showLcbNoticeDialog;
@@ -42,12 +43,28 @@ Future<void> openCatPanel(
         ? '没有可用的猫源运行环境，无法打开配置网页。'
         : spider.lastError,
   );
+  final proxied = await _throughProxy(target, spider?.sourcePort);
   if (!context.mounted) return;
   await presentCatPanelTarget(
     context,
-    target: target,
+    target: proxied,
     launcher: launcher ?? openInSystemBrowser,
   );
+}
+
+/// Routes the panel through the local reverse proxy so 「源仓库」 can fall back
+/// to the app's GitHub mirrors when the 猫源 runtime's bare axios call to
+/// raw.githubusercontent.com times out. If the proxy cannot bind, the original
+/// loopback panel URL is still used.
+Future<CatPanelTarget> _throughProxy(
+  CatPanelTarget target,
+  int? sourcePort,
+) async {
+  final uri = target.uri;
+  if (uri == null || sourcePort == null) return target;
+  final proxyUri = await CatPanelProxy.instance.start(sourcePort);
+  if (proxyUri == null) return target;
+  return CatPanelTarget(proxyUri, reason: target.reason);
 }
 
 /// Shared presentation so tests can inject a launcher that records the URL

@@ -43,8 +43,17 @@ process.on('unhandledRejection', (e) => console.error('host rejection', (e && e.
 const workerCode = String.raw`
 const { parentPort, workerData } = require('worker_threads');
 const http = require('http');
+const net = require('net');
 const path = require('path');
 const fs = require('fs');
+
+// 内置 Node 18 默认关闭 Happy Eyeballs（Node 20+ 才默认开启）。
+// raw.githubusercontent.com 在此类网络下 IPv6 优先但不可达，源的 axios
+// 会一直卡到 20s 超时，配置面板「源仓库」因此报 502。并行试探双栈后
+// 会立刻落到可用的 IPv4，且不会破坏纯 IPv6 环境。
+if (typeof net.setDefaultAutoSelectFamily === 'function') {
+  net.setDefaultAutoSelectFamily(true);
+}
 
 fs.mkdirSync(process.env.NODE_PATH, { recursive: true });
 
