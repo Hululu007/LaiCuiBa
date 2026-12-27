@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
@@ -166,14 +167,23 @@ void main() {
   });
 
   test('a bundle above 16 MiB still downloads under the 32 MiB cap', () async {
-    final jsBytes = List<int>.filled(17 * 1024 * 1024, 0x20);
-    final md5 = crypto.md5.convert(jsBytes).toString();
+    const chunks = 17;
+    final chunk = Uint8List(1024 * 1024)..fillRange(0, 1024 * 1024, 0x20);
+    final collector = _DigestCollector();
+    final hash = crypto.md5.startChunkedConversion(collector);
+    for (var i = 0; i < chunks; i++) {
+      hash.add(chunk);
+    }
+    hash.close();
+    final md5 = collector.value.toString();
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((req) async {
       if (req.uri.path == '/index.js.md5') {
         req.response.write(md5);
       } else if (req.uri.path == '/index.js') {
-        req.response.add(jsBytes);
+        for (var i = 0; i < chunks; i++) {
+          req.response.add(chunk);
+        }
       } else {
         req.response.statusCode = 404;
       }
@@ -185,11 +195,14 @@ void main() {
     final result = await CatBundle(rootDir: root).ensure(url);
 
     expect(result.ok, isTrue, reason: result.error);
-    expect(File(p.join(result.dir, 'index.js')).lengthSync(), jsBytes.length);
+    expect(
+      File(p.join(result.dir, 'index.js')).lengthSync(),
+      chunks * 1024 * 1024,
+    );
   });
 
   test('a bundle above 32 MiB is rejected with the limit in the error', () async {
-    final chunk = List<int>.filled(1024 * 1024, 0x20);
+    final chunk = Uint8List(1024 * 1024)..fillRange(0, 1024 * 1024, 0x20);
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((req) async {
       if (req.uri.path == '/index.js.md5') {
@@ -385,4 +398,18 @@ String _fnv1a(String value) {
     hash = (hash * 0x01000193) & 0xFFFFFFFF;
   }
   return hash.toRadixString(16).padLeft(8, '0');
+}
+
+class _DigestCollector implements Sink<crypto.Digest> {
+  crypto.Digest? _value;
+
+  crypto.Digest get value => _value!;
+
+  @override
+  void add(crypto.Digest data) {
+    _value = data;
+  }
+
+  @override
+  void close() {}
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
@@ -154,7 +155,7 @@ class CatBundle {
     }
 
     if (indexJs.existsSync()) {
-      final have = _md5Of(indexJs);
+      final have = await _md5Of(indexJs);
       if (have == want) {
         _writeDigestSidecar(dir.path, want);
         return BundleResult(dir.path);
@@ -174,14 +175,17 @@ class CatBundle {
       }
       return BundleResult.failure(js.error!);
     }
+    // Verify the download matches the advertised checksum before swapping.
+    // Compute it from the bytes already in hand instead of reading the whole
+    // 20+ MB file back from disk: on a low-memory TV that second copy is what
+    // tips the download over into OOM.
+    if (crypto.md5.convert(js.bytes!).toString() != want) {
+      await tmp.delete(recursive: true);
+      return const BundleResult.failure('下载的 index.js 校验和不匹配');
+    }
     await File(p.join(tmp.path, 'index.js')).writeAsBytes(js.bytes!);
     if (cfg.error == null) {
       await File(p.join(tmp.path, 'index.config.js')).writeAsBytes(cfg.bytes!);
-    }
-    // Verify the download matches the advertised checksum before swapping.
-    if (_md5Of(File(p.join(tmp.path, 'index.js'))) != want) {
-      await tmp.delete(recursive: true);
-      return const BundleResult.failure('下载的 index.js 校验和不匹配');
     }
     if (indexJs.existsSync()) await indexJs.delete();
     if (configJs.existsSync()) await configJs.delete();
@@ -471,16 +475,20 @@ class CatBundle {
       if (response.statusCode != HttpStatus.ok) {
         return _Bytes(error: 'HTTP ${response.statusCode}');
       }
-      final bytes = <int>[];
+      // BytesBuilder(copy: false) stores bytes densely (1 byte per element).
+      // The old `List<int>` accumulated boxed JS numbers: at 32 MiB that is
+      // 128+ MiB of pointers, which can OOM a low-memory TV before the
+      // downloaded index.js even reaches disk.
+      final bytes = BytesBuilder(copy: false);
       await for (final chunk in response.timeout(timeout)) {
-        bytes.addAll(chunk);
-        if (bytes.length > _maxBytes) {
+        if (bytes.length + chunk.length > _maxBytes) {
           return const _Bytes(
             error: '内容超过 ${_maxBytes ~/ (1024 * 1024)} MB',
           );
         }
+        bytes.add(chunk);
       }
-      return _Bytes(bytes: bytes);
+      return _Bytes(bytes: bytes.takeBytes());
     } on TimeoutException {
       return const _Bytes(error: '下载超时');
     } on SocketException catch (e) {
@@ -497,9 +505,17 @@ class CatBundle {
   }
 
   /// MD5 over the file bytes, hex-encoded (32 hex chars), matching the source's
-  /// `.md5` checksum file.
-  static String _md5Of(File file) =>
-      crypto.md5.convert(file.readAsBytesSync()).toString();
+  /// `.md5` checksum file. Streamed so checking a large cached bundle never
+  /// copies it whole into memory.
+  static Future<String> _md5Of(File file) async {
+    final collector = _DigestCollector();
+    final input = crypto.md5.startChunkedConversion(collector);
+    await for (final chunk in file.openRead()) {
+      input.add(chunk);
+    }
+    input.close();
+    return collector.value.toString();
+  }
 }
 
 class CatSitesResult {
@@ -533,4 +549,18 @@ class _Bytes {
   final List<int>? bytes;
   final String? text;
   final String? error;
+}
+
+class _DigestCollector implements Sink<crypto.Digest> {
+  crypto.Digest? _value;
+
+  crypto.Digest get value => _value!;
+
+  @override
+  void add(crypto.Digest data) {
+    _value = data;
+  }
+
+  @override
+  void close() {}
 }
