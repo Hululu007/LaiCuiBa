@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:lai_cui_ba/services/cat_host.dart';
+import 'package:lai_cui_ba/services/cat_message_bridge.dart';
 import 'package:lai_cui_ba/services/runtime_paths.dart';
 import 'package:lai_cui_ba/services/spider_client.dart';
 
@@ -147,6 +149,66 @@ void main() {
         expect(after, isNull);
       } finally {
         await solo.stop();
+      }
+    });
+
+    test('面板动态站点与 messageToDart 回调贯通宿主到本地桥', () async {
+      final rt = runtime!;
+      final toasts = <String>[];
+      final opened = <Uri>[];
+      final bridge = CatMessageBridge(
+        onToast: toasts.add,
+        onOpenWebview: opened.add,
+      );
+      final port = await bridge.start();
+      final solo = CatHost(
+        nodePath: rt.node,
+        hostScript: rt.hostScript,
+        messagePort: port,
+      );
+      try {
+        await solo.start();
+        bridge.token = solo.token;
+        final sourcePort = await solo.loadSource('fixture', fixture!.path);
+        final probe = SpiderClient(sourcePort);
+
+        final sites = await probe.siteList();
+        expect(sites, isNotNull);
+        expect(sites!.map((s) => s.key).toList(), [
+          'nodejs_fixture',
+          'nodejs_dynamic',
+        ]);
+        expect(sites.last.enabled, isFalse);
+
+        final client = HttpClient();
+        Future<void> emit(Map<String, dynamic> body) async {
+          final request = await client.postUrl(
+            Uri.parse('http://127.0.0.1:$sourcePort/website/debug/message'),
+          );
+          request.headers.contentType = ContentType.json;
+          request.add(utf8.encode(jsonEncode(body)));
+          final response = await request.close();
+          await response.drain<void>();
+          expect(response.statusCode, 200);
+        }
+
+        await emit({
+          'action': 'toast',
+          'opt': {'message': '夸克登录状态失效，请前往【配置】站源重新扫码'},
+        });
+        await emit({
+          'action': 'openInternalWebview',
+          'opt': {'url': 'http://127.0.0.1:$sourcePort/website'},
+        });
+        client.close(force: true);
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        expect(toasts, ['夸克登录状态失效，请前往【配置】站源重新扫码']);
+        expect(opened.map((u) => u.toString()).toList(), [
+          'http://127.0.0.1:$sourcePort/website',
+        ]);
+      } finally {
+        await solo.stop();
+        await bridge.stop();
       }
     });
   }, skip: ready ? false : '缺少 assets/runtime/node，先跑 tool/sync_runtime.sh');

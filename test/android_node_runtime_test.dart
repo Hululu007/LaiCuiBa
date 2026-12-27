@@ -45,6 +45,20 @@ void main() {
       expect(installed, greaterThan(supported));
     });
 
+    test('passes the message bridge port to cat_host.js', () {
+      final source = runtime.readAsStringSync();
+      expect(source, contains('"setMessageBridge"'));
+      expect(source, contains('messagePort = call.argument<Int>("port")'));
+      final start = source.indexOf('private fun ensureStarted');
+      final argv = source.indexOf('val argv = arrayOf(', start);
+      final tail = source.substring(argv, source.indexOf('val rc = nativeStart', argv));
+      expect(tail, contains('"stdin"'));
+      expect(tail, contains(r'"$messagePort"'));
+      final host = File('android/app/src/main/assets/cat_host.js').readAsStringSync();
+      expect(host, contains('const [controlPort, token, tmpDir, watch, messagePort]'));
+      expect(host, contains('messagePort: Number(messagePort) || 0'));
+    });
+
     for (final entry in libs.entries) {
       test('bundles a real ${entry.key} libc++_shared.so', () {
         final file = File(

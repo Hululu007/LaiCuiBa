@@ -500,6 +500,56 @@ class SpiderClient {
     }
     return lines;
   }
+
+  /// Reads the site list the running panel itself maintains
+  /// (`GET /website/sites/list`), for CatPawOpen-style dynamic bundles.
+  ///
+  /// CatPawOpen's `dist/index.js` only declares 9 static `meta:{key}` sites;
+  /// the other ~50 are imported as single JS files and enabled in the panel,
+  /// then stored in the source's own DB. They use the same
+  /// `/spider/<key>/<type>/<action>` protocol as static sites, they just never
+  /// appear in the bundle source. Returns null when the route is absent or
+  /// panel auth blocks it, so callers keep the static list.
+  Future<List<SiteInfo>?> siteList() async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client
+          .getUrl(Uri.parse('http://127.0.0.1:$port/website/sites/list'))
+          .timeout(const Duration(seconds: 5));
+      final response = await request.close().timeout(const Duration(seconds: 5));
+      if (response.statusCode != HttpStatus.ok) return null;
+      final decoded = jsonDecode(await utf8.decodeStream(response));
+      final list = (decoded as Map)['data'];
+      if (list is! List) return null;
+      final sites = <SiteInfo>[];
+      for (final raw in list) {
+        if (raw is! Map) continue;
+        final key = raw['key'];
+        final name = raw['name'];
+        if (key is! String || key.isEmpty || name is! String) continue;
+        final bare = key.startsWith('nodejs_') ? key.substring(7) : key;
+        // 「配置」和「网页入口」 are management pages, not content sites.
+        if (bare == 'baseset' || bare == 'webpage') continue;
+        final storeKey = 'nodejs_$bare';
+        if (name.trim().isEmpty) continue;
+        sites.add(
+          SiteInfo(
+            key: storeKey,
+            name: name.trim(),
+            type: '${raw['type'] ?? 3}',
+            api: storeKey,
+            enabled: raw['enable'] != false,
+          ),
+        );
+      }
+      return sites.isEmpty ? null : sites;
+    } on Object {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
 }
 
 class SpiderClass {

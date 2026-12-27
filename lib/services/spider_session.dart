@@ -7,6 +7,7 @@ import '../models/models.dart';
 import 'cat_bundle.dart';
 import 'cat_control.dart';
 import 'cat_host.dart';
+import 'cat_message_bridge.dart';
 import 'node_channel.dart' show nodeSetupReason;
 import 'play_target.dart';
 import 'spider_client.dart';
@@ -29,14 +30,22 @@ class SpiderSession {
     this.messagePort = 0,
     SpiderClient Function(int port)? clientFactory,
     CatControl Function()? hostFactory,
+    this.messageBridge,
   })  : _clientFactory = clientFactory ?? ((port) => SpiderClient(port)),
         _hostFactory = hostFactory ?? (() => CatHost(
               nodePath: nodePath,
               hostScript: hostScript,
-              messagePort: messagePort,
+              messagePort: messagePort != 0
+                  ? messagePort
+                  : (messageBridge?.port ?? 0),
             ));
 
   final CatControl Function() _hostFactory;
+
+  /// Optional loopback listener for `messageToDart` events (panel toasts,
+  /// `openInternalWebview`). Started before the host boots on both desktop
+  /// and Android (where the native host receives its port and token).
+  final CatMessageBridge? messageBridge;
 
   /// Absolute path to the embedded `node.exe`.
   final String nodePath;
@@ -108,8 +117,14 @@ class SpiderSession {
 
     try {
       if (_host == null) {
+        if (messageBridge != null && messageBridge!.port == 0) {
+          await messageBridge!.start();
+        }
         _host = _hostFactory();
         await _host!.start();
+        if (messageBridge != null && _host is CatHost) {
+          messageBridge!.token = (_host as CatHost).token;
+        }
       }
       final port = await _host!.loadSource(id, resolved.dir);
       _loadedId = id;
@@ -132,6 +147,13 @@ class SpiderSession {
   /// bundle is cached -- no node.exe is started here.
   Future<CatSitesResult> resolveSites(String md5Url) =>
       CatBundle(rootDir: bundleRoot).resolveSites(md5Url);
+
+  /// Asks the loaded runtime for its own site list (CatPawOpen's
+  /// `GET /website/sites/list`). Returns null when no source is loaded or the
+  /// runtime does not expose a site list, so callers can fall back to static
+  /// parsing of `index.js`.
+  Future<List<SiteInfo>?> resolveRuntimeSites() async =>
+      await _client?.siteList();
 
   /// Marks the session as already loaded against [port], skipping the host and
   /// the bundle entirely. Exposed for tests that drive the client directly.

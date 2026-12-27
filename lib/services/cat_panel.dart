@@ -9,6 +9,8 @@
 /// running source to open.
 library;
 
+import 'store.dart';
+
 /// A panel address, or the honest reason why there is none.
 class CatPanelTarget {
   const CatPanelTarget(this.uri, {this.reason});
@@ -76,4 +78,29 @@ Future<CatPanelTarget> resolveCatPanelTarget({
     );
   }
   return CatPanelTarget(booted);
+}
+
+/// Bridges edits made in the source's own config panel back into the app.
+///
+/// Opening the panel hands control to the system browser, where the user can
+/// import/enable sites or scan a netdisk QR code. Flutter does not get a
+/// "browser closed" event, so [panelOpened] is set on launch and consumed on
+/// the next app resume: [syncIfNeeded] then asks the running source for its
+/// own site list (and any other runtime state) so the app's search/home chips
+/// match what the user just configured.
+class CatPanelSync {
+  static String? pendingSourceId;
+
+  static void markOpened(String? sourceId) => pendingSourceId = sourceId;
+
+  static Future<int> syncIfNeeded(AppStore store) async {
+    final id = pendingSourceId;
+    if (id == null) return 0;
+    pendingSourceId = null;
+    for (final source in store.sources) {
+      if (source.id != id || store.spiderAddressOf(source) == null) continue;
+      return store.syncCatPanelSites(source);
+    }
+    return 0;
+  }
 }

@@ -11,6 +11,8 @@ import 'core/store_scope.dart';
 import 'core/theme.dart';
 import 'services/chaquopy_py_host.dart';
 import 'services/cat_bundle.dart' show CatBundle;
+import 'services/cat_message_bridge.dart' show CatMessageBridge, CatPanelMessages;
+import 'services/cat_panel.dart' show CatPanelSync;
 import 'services/config_fetcher.dart';
 import 'services/custom_fonts.dart';
 import 'services/data_locale.dart';
@@ -153,11 +155,13 @@ Future<void> main() async {
     // The Node host runs inside the app via JNI on Android; SpiderSession only
     // needs the CatControl seam. Whether libnode.so is installed is checked on
     // first use (state()), so an uninstalled runtime shows an honest message.
+    final bridge = CatMessageBridge();
     store.spider = SpiderSession(
       nodePath: '',
       hostScript: '',
       bundleRoot: Directory('$dataRoot${sep}cat'),
-      hostFactory: () => AndroidCatHost(),
+      hostFactory: () => AndroidCatHost(bridge: bridge),
+      messageBridge: bridge,
     );
     debugPrint('LcbSpider: android in-process host');
   } else if (runtime != null && runtime.available) {
@@ -165,6 +169,7 @@ Future<void> main() async {
       nodePath: runtime.node,
       hostScript: runtime.hostScript,
       bundleRoot: Directory('$dataRoot${sep}cat'),
+      messageBridge: CatMessageBridge(),
     );
     debugPrint('LcbSpider: runtime ready (${runtime.node})');
   } else {
@@ -373,6 +378,7 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
   Timer? _tvboxAutostartTimer;
   Timer? _startupHistorySyncTimer;
   Timer? _historySyncTimer;
+  StreamSubscription<String>? _catPanelMessageSub;
 
   // This State owns MaterialApp, so its own context sits ABOVE the Navigator.
   // A dialog must be shown with a context from inside the Navigator subtree.
@@ -398,6 +404,11 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     applyTvMode(_tvMode);
     widget.store.addListener(_onStoreChanged);
     WidgetsBinding.instance.addObserver(this);
+    // 猫源配置面板/播放过程通过 messageToDart 发来的提示（例如网盘登录失效，
+    // 请前往【配置】站源重新扫码）要在 App 里看得到，而不是被静默丢掉。
+    _catPanelMessageSub = CatPanelMessages.instance.stream.listen(
+      _onCatPanelMessage,
+    );
     // 打开应用时同步一次观看历史与收藏/追更；延迟一秒避开首帧和首页片单加载。
     _startupHistorySyncTimer = Timer(
       const Duration(seconds: 1),
@@ -423,9 +434,18 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     _tvboxAutostartTimer?.cancel();
     _startupHistorySyncTimer?.cancel();
     _historySyncTimer?.cancel();
+    _catPanelMessageSub?.cancel();
     widget.store.removeListener(_onStoreChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _onCatPanelMessage(String message) {
+    final context = _navigatorKey.currentContext;
+    if (context == null) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(message)),
+    );
   }
 
   void _kickCollectionSyncs() {
@@ -449,6 +469,8 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
       case AppLifecycleState.resumed:
         _startHistorySyncTimer();
         _kickCollectionSyncs();
+        // 从猫源配置网页切回来后，把面板里新启用/导入的站点同步到 App。
+        unawaited(CatPanelSync.syncIfNeeded(widget.store));
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
         _historySyncTimer?.cancel();

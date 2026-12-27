@@ -10,7 +10,7 @@
 //   - 口令：控制接口的 x-token 头，不匹配一律 403。
 //   - 临时目录：源的 TMPDIR，每个源的数据/库写在它自己的目录下。
 //   - stdin（可选）：传 "stdin" 时，标准输入断开即退出（桌面端跟随应用退出）。
-//   - 消息端口：源 messageToDart 转发回 Flutter 的端口（手机端无，传 0）。
+//   - 消息端口：源 messageToDart 转发回 Flutter 的端口（桌面/安卓均接入，0 表示关闭）。
 //
 // 控制接口（均为 POST，带 x-token 头）：
 //   /ping    -> { ok:true, node: process.version }

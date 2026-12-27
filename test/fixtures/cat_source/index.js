@@ -82,6 +82,55 @@ async function start(config) {
   }
 
   const server = globalThis.catServerFactory(async (req, res) => {
+    const path = (req.url || '').split('?')[0];
+
+    // CatPawOpen-style dynamic site list, independent of the static meta blocks.
+    if (req.method === 'GET' && path === '/website/sites/list') {
+      return json(res, {
+        code: 0,
+        data: [
+          { key: 'nodejs_baseset', name: '配置', type: 3, enable: true },
+          { key: 'nodejs_fixture', name: '夹具', type: 3, enable: true },
+          { key: 'nodejs_dynamic', name: '动态站', type: 3, enable: false },
+        ],
+      });
+    }
+
+    // Simulates messageToDart() -> cat_host.js /msg bridge -> Flutter port.
+    if (req.method === 'POST' && path === '/website/debug/message') {
+      const body = await readBody(req);
+      const msgPort =
+        typeof globalThis.catDartServerPort === 'function'
+          ? globalThis.catDartServerPort()
+          : 0;
+      if (!msgPort) return json(res, { error: 'no bridge' }, 500);
+      const payload = JSON.stringify({
+        action: body.action,
+        opt: body.opt,
+      });
+      await new Promise((resolve, reject) => {
+        const out = require('http').request(
+          {
+            host: '127.0.0.1',
+            port: msgPort,
+            path: '/msg',
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'content-length': Buffer.byteLength(payload),
+            },
+          },
+          (reply) => {
+            reply.resume();
+            reply.on('end', resolve);
+          },
+        );
+        out.on('error', reject);
+        out.end(payload);
+      });
+      return json(res, { ok: true });
+    }
+
     if (req.method !== 'POST') return json(res, { error: 'method' }, 405);
 
     // /spider/<key>/<type>/<action>

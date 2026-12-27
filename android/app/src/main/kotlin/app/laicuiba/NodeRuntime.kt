@@ -49,6 +49,8 @@ object NodeRuntime {
     private val worker = Executors.newCachedThreadPool()
     private var controlPort = 0
     private var token: String = ""
+    @Volatile private var messagePort = 0
+    @Volatile private var messageToken = ""
     private var started = false
     private var exited: String? = null
 
@@ -73,6 +75,13 @@ object NodeRuntime {
             state(context)
         }
         "state" -> state(context)
+        "setMessageBridge" -> {
+            // Called before the first `load` (and therefore before Node boots),
+            // so cat_host.js forwards messageToDart events to Flutter's bridge.
+            messagePort = call.argument<Int>("port") ?: 0
+            messageToken = call.argument<String>("token") ?: ""
+            true
+        }
         "load" -> {
             ensureStarted(context)
             val body = JSONObject().apply {
@@ -207,7 +216,7 @@ object NodeRuntime {
         }
         val tmp = File(context.cacheDir, "node_tmp").also { it.mkdirs() }
         controlPort = ServerSocket(0).use { it.localPort }
-        token = UUID.randomUUID().toString()
+        token = messageToken.ifEmpty { UUID.randomUUID().toString() }
 
         System.loadLibrary("c++_shared")
         System.loadLibrary("nodeshim")
@@ -220,6 +229,8 @@ object NodeRuntime {
             "$controlPort",
             token,
             tmp.absolutePath,
+            "stdin",
+            "$messagePort",
         )
         val rc = nativeStart(lib, argv)
         if (rc < 0) throw IOException("node failed to start ($rc)")

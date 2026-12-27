@@ -43,6 +43,10 @@ class CatHost implements CatControl {
   @override
   bool get isRunning => _process != null;
 
+  /// Random per-session token handed to `cat_host.js`, also used by the
+  /// `messageToDart` bridge to authenticate worker callbacks.
+  String? get token => _token;
+
   /// Starts the host and waits until `/ping` answers.
   ///
   /// [controlPort] 0 lets the OS pick a free port (recommended); a fixed port is

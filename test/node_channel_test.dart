@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lai_cui_ba/services/cat_message_bridge.dart';
 import 'package:lai_cui_ba/services/node_channel.dart';
 
 void main() {
@@ -132,5 +133,50 @@ void main() {
     await host.stop();
     expect(host.isRunning, isFalse);
     expect(calls, ['state', 'load', 'unload']);
+  });
+
+  test('setMessageBridge forwards the panel bridge port and token', () async {
+    Object? captured;
+    final channel = NodeChannel(
+      invoke: <T>(method, [args]) async {
+        expect(method, 'setMessageBridge');
+        captured = args;
+        return true as T;
+      },
+    );
+    await channel.setMessageBridge(45678, 'bridge-token');
+    expect(captured, {'port': 45678, 'token': 'bridge-token'});
+  });
+
+  test('AndroidCatHost hands the message bridge to native before load',
+      () async {
+    final calls = <String>[];
+    final bridge = CatMessageBridge(token: 'android-token');
+    await bridge.start();
+    addTearDown(bridge.stop);
+
+    final host = AndroidCatHost(
+      bridge: bridge,
+      channel: NodeChannel(
+        invoke: <T>(method, [args]) async {
+          calls.add(method);
+          switch (method) {
+            case 'state':
+              return readyState() as T;
+            case 'setMessageBridge':
+              expect(args, {'port': bridge.port, 'token': 'android-token'});
+              return true as T;
+            case 'load':
+              return 40123 as T;
+            default:
+              return null as T;
+          }
+        },
+      ),
+    );
+    await host.start();
+    expect(calls, ['state', 'setMessageBridge']);
+    expect(await host.loadSource('cat3', '/data/cat3'), 40123);
+    expect(bridge.token, 'android-token');
   });
 }

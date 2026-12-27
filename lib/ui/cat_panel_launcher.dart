@@ -45,6 +45,7 @@ Future<void> openCatPanel(
   );
   final proxied = await _throughProxy(target, spider?.sourcePort);
   if (!context.mounted) return;
+  CatPanelSync.markOpened(picked?.id);
   await presentCatPanelTarget(
     context,
     target: proxied,

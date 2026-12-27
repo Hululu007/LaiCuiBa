@@ -3358,6 +3358,51 @@ class AppStore extends ChangeNotifier
     );
   }
 
+  /// Pulls the running panel's own site list into [source.sites].
+  ///
+  /// CatPawOpen-style sources import and enable individual spiders at runtime;
+  /// those sites live in the source's own DB and are exposed at
+  /// `GET /website/sites/list`, not in `index.js`. Reading them here is what
+  /// makes sites added/enabled in the config panel show up in search and home.
+  /// A site the panel disables is disabled here too, while a site the user
+  /// disabled locally keeps that choice across a resync; returns 0 when the
+  /// runtime has no such list (so static parsing remains the fallback).
+  Future<int> syncCatPanelSites(SourceInfo source) async {
+    final session = spider;
+    final md5Url = spiderAddressOf(source);
+    if (session == null || md5Url == null || md5Url.isEmpty) return 0;
+    if (!await session.ensureLoaded(id: source.id, md5Url: md5Url)) return 0;
+    final runtime = await session.resolveRuntimeSites();
+    if (runtime == null || runtime.isEmpty) return 0;
+    // A site disabled in the panel must stay disabled here, but a site the
+    // user turned off in this app must not be re-enabled by a plain resync;
+    // otherwise tapping 检测 would undo a local 静音/禁用.
+    final previous = {for (final s in source.sites) s.key: s};
+    final merged = <SiteInfo>[];
+    for (final site in runtime) {
+      final old = previous[site.key];
+      merged.add(old != null && site.enabled && !old.enabled
+          ? site.copyWith(enabled: false)
+          : site);
+    }
+    await replaceSites(source.id, merged);
+    final index = _sources.indexWhere((s) => s.id == source.id);
+    if (index >= 0) {
+      final current = _sources[index];
+      if (current.homeSite.isNotEmpty &&
+          !merged.any((s) => s.key == current.homeSite)) {
+        final first = runtime.firstWhere(
+          (s) => s.enabled,
+          orElse: () => runtime.first,
+        );
+        _sources[index] = current.copyWith(homeSite: first.key);
+        await _persistSources();
+        notifyListeners();
+      }
+    }
+    return runtime.length;
+  }
+
   /// A mount is checked by asking the server for its library counts, which is
   /// the same question ("does this source have anything to show?") answered the
   /// only way a mount can answer it. [md5Url] is ignored for those.
@@ -3411,29 +3456,34 @@ class AppStore extends ChangeNotifier
     if (session == null) {
       return const ProbeReport.failure('没有可用的源运行时，先加载源文件');
     }
-    // 订阅源的站点清单以 bundle 为准：新加的源还没有站点，而已有的源可能
-    // 存着过时/串到别的订阅上的站点名（拿它们去请求只会全部失败）。检测前
-    // 总是从订阅重新解析并校正，用户手动禁用的站点按 key 保留 enabled 状态。
-    // 解析失败时：原本有站点就退回旧清单继续检测，原本没站点才明确报错。
+    // 站点清单优先取自正在运行的猫源面板（CatPawOpen 这类动态源在面板里
+    // 导入/启用的站不在 index.js 里）；取不到时再退回静态解析 bundle。
+    // 静态解析路径按 key 保留用户手动禁用的站点状态。
     var effective = source;
     if (md5Url.isNotEmpty) {
-      final resolved = await session.resolveSites(md5Url);
-      if (resolved.ok) {
-        final previous = {for (final s in effective.sites) s.key: s};
-        final corrected = resolved.sites
-            .map((s) => previous.containsKey(s.key)
-                ? s.copyWith(enabled: previous[s.key]!.enabled)
-                : s)
-            .toList(growable: false);
-        await replaceSites(effective.id, corrected);
-        // homeSite 指向的站点若已不在新清单里，SourceProbe 会退回第一个站点。
-        effective = effective.copyWith(sites: corrected);
-      } else if (effective.sites.isEmpty) {
-        final failed = ProbeReport.failure(
-          resolved.error ?? '拉取站点失败',
-        );
-        await applyProbe(source.id, failed);
-        return failed;
+      final runtimeCount = await syncCatPanelSites(effective);
+      if (runtimeCount > 0) {
+        final index = _sources.indexWhere((s) => s.id == effective.id);
+        if (index >= 0) effective = _sources[index];
+      } else {
+        final resolved = await session.resolveSites(md5Url);
+        if (resolved.ok) {
+          final previous = {for (final s in effective.sites) s.key: s};
+          final corrected = resolved.sites
+              .map((s) => previous.containsKey(s.key)
+                  ? s.copyWith(enabled: previous[s.key]!.enabled)
+                  : s)
+              .toList(growable: false);
+          await replaceSites(effective.id, corrected);
+          // homeSite 指向的站点若已不在新清单里，SourceProbe 会退回第一个站点。
+          effective = effective.copyWith(sites: corrected);
+        } else if (effective.sites.isEmpty) {
+          final failed = ProbeReport.failure(
+            resolved.error ?? '拉取站点失败',
+          );
+          await applyProbe(source.id, failed);
+          return failed;
+        }
       }
     }
     final report = await SourceProbe(session).run(

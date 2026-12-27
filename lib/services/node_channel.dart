@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'cat_control.dart';
+import 'cat_message_bridge.dart';
 
 /// Dart client for the Android `langhuan/node` MethodChannel, ported from the
 /// original APK's NodeRuntime (same channel and method names).
@@ -76,6 +77,16 @@ class NodeChannel {
 
   Future<void> unload(String id) async {
     await _invoke<dynamic>('unload', {'id': id});
+  }
+
+  /// Gives the in-process Node host the loopback port and token of
+  /// [CatMessageBridge] before it starts, so `messageToDart` callbacks
+  /// (panel toasts, `openInternalWebview`) reach Flutter on Android too.
+  Future<void> setMessageBridge(int port, String token) async {
+    await _invoke<dynamic>(
+      'setMessageBridge',
+      {'port': port, 'token': token},
+    );
   }
 }
 
@@ -157,9 +168,11 @@ bool canInstallNode(String? message) => message == nodeMissingNotice;
 /// A [CatControl] backed by the in-process Android Node host, used by
 /// [SpiderSession] in place of the desktop [CatHost].
 class AndroidCatHost implements CatControl {
-  AndroidCatHost({NodeChannel? channel}) : _channel = channel ?? NodeChannel();
+  AndroidCatHost({NodeChannel? channel, this.bridge})
+      : _channel = channel ?? NodeChannel();
 
   final NodeChannel _channel;
+  final CatMessageBridge? bridge;
   int? _port;
 
   @override
@@ -174,6 +187,9 @@ class AndroidCatHost implements CatControl {
             ? '还没有安装 Node.js 运行环境'
             : '这台设备的架构（${state.abi}）没有对应的 Node.js',
       );
+    }
+    if (bridge != null && bridge!.port > 0 && bridge!.token != null) {
+      await _channel.setMessageBridge(bridge!.port, bridge!.token!);
     }
     return controlPort; // Native picks its own control port; value unused.
   }
