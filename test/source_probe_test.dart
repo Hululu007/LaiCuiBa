@@ -226,5 +226,29 @@ void main() {
       expect(report.ok, isFalse);
       expect(report.error, contains('没有启用的站点'));
     });
+
+    test('probes a content site when 「配置」 is listed first and unset home',
+        () async {
+      final url = 'http://127.0.0.1:${server!.port}/index.js.md5';
+      final report = await SourceProbe(session!).run(
+        source: SourceInfo(
+          id: 'fixture-config-first',
+          type: 'js',
+          name: '配置排首位的源',
+          url: url,
+          sites: const [
+            SiteInfo(key: 'nodejs_baseset', name: '配置', type: '3'),
+            SiteInfo(key: 'fixture', name: '夹具', type: 'fixture'),
+          ],
+        ),
+        md5Url: url,
+      );
+
+      expect(report.ok, isTrue, reason: report.error);
+      expect(report.showCount, 2);
+      expect(report.movieCount, 2);
+      // 「配置」 is not a content site and must not be counted as one.
+      expect(report.siteCount, 1);
+    });
   }, skip: ready ? false : '缺少 assets/runtime/node 时跳过（先跑 tool/sync_runtime.sh）');
 }

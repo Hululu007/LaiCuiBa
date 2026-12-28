@@ -162,12 +162,22 @@ void main() {
       expect(report.ok, isTrue, reason: report.error);
       final updated = store.sources.firstWhere((s) => s.id == id);
       expect(updated.sites.map((s) => s.key), contains('nodejs_fixture'));
+      // 面板站点列表里的「配置」保留在平台清单中，但不参与检测计数。
+      expect(updated.sites.map((s) => s.key), contains('nodejs_baseset'));
+      expect(updated.platformSites.map((s) => s.key), contains('nodejs_baseset'));
+      expect(
+        updated.searchableSites.map((s) => s.key),
+        isNot(contains('nodejs_baseset')),
+      );
       expect(
         updated.searchableSites,
         isNotEmpty,
         reason: '检测后卡片不该再显示「待联网拉取」',
       );
       expect(report.siteCount, updated.searchableSites.length);
+      await store.selectSource(id);
+      expect(store.activeSites.first.key, 'nodejs_baseset');
+      expect(store.homeSite?.key, isNot('nodejs_baseset'));
     });
 
     test('probe corrects stale sites from the subscription, keeping disabled flags', () async {

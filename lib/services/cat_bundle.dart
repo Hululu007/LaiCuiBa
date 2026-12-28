@@ -72,7 +72,9 @@ List<SiteInfo> parseCatSites(String indexJs) {
     sites.add(
       SiteInfo(
         key: storeKey,
-        name: key == 'baseset' ? '配置' : _decodeCatName(match.group(2)!),
+        name: key == 'baseset'
+            ? kCatConfigSiteName
+            : _decodeCatName(match.group(2)!),
         type: match.group(3)!,
         api: storeKey,
       ),

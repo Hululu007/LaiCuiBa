@@ -123,6 +123,66 @@ void main() {
     );
   });
 
+  test('新加的 URL 源默认首页跳过排首位的「配置」平台', () async {
+    final (store, id, _) = await storeWithFreshConfig(
+      '{"sites":['
+      '{"key":"nodejs_baseset","name":"配置","api":"nodejs_baseset","type":3},'
+      '{"key":"s1","name":"站点","api":"csp_X","type":3}'
+      ']}',
+    );
+    final source = store.sources.firstWhere((s) => s.id == id);
+
+    final result = await probeSourceQuietly(store, source);
+
+    expect(result.ok, isTrue, reason: result.line);
+    final saved = store.sources.firstWhere((s) => s.id == id);
+    expect(saved.sites.map((s) => s.key).toList(), ['nodejs_baseset', 's1']);
+    expect(saved.homeSite, 's1');
+    expect(saved.searchableSites.map((s) => s.key).toList(), ['s1']);
+  });
+
+  test('重读线路时旧首页被删，「配置」也不会被选成新首页', () async {
+    final store = await AppStore.load();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final port = server.port;
+    server.listen((request) async {
+      if (request.uri.path == '/config.json') {
+        request.response.headers.contentType = ContentType.json;
+        request.response.add(
+          utf8.encode(
+            '[{"key":"nodejs_baseset","name":"配置","api":"nodejs_baseset","type":3},'
+            '{"key":"s1","name":"新站","api":"http://127.0.0.1:$port/api.php/provide/vod/"}]',
+          ),
+        );
+      } else {
+        request.response.statusCode = HttpStatus.notFound;
+      }
+      await request.response.close();
+    });
+    final id = await store.addSource(
+      SourceInfo(
+        id: 'adopt-config-first',
+        type: 'tvbox',
+        name: '旧首页被删的源',
+        url: 'http://127.0.0.1:$port/config.json',
+        homeSite: 'old',
+        sites: [
+          const SiteInfo(key: 'old', name: '旧脚本', api: staleApi),
+        ],
+      ),
+    );
+    final source = store.sources.firstWhere((s) => s.id == id);
+
+    final result = await probeSourceQuietly(store, source);
+
+    expect(result.ok, isTrue, reason: result.line);
+    final saved = store.sources.firstWhere((s) => s.id == id);
+    expect(saved.sites.map((s) => s.key).toList(), ['nodejs_baseset', 's1']);
+    expect(saved.homeSite, 's1');
+    expect(saved.searchableSites.map((s) => s.key).toList(), ['s1']);
+  });
+
   test('新配置没有 spider 时保留源上已有的 jar 地址', () async {
     const oldJar = 'https://example.com/old.jpg;md5;old';
     final (store, id, _) = await storeWithFreshConfig(

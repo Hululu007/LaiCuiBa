@@ -286,5 +286,41 @@ void main() {
       expect(feed.error, contains('没有可用的站点'));
       expect(feed.sections, isEmpty);
     });
+
+    test('omitting the site starts on the first content site, not 「配置」',
+        () async {
+      const config = SiteInfo(
+        key: 'nodejs_baseset',
+        name: '配置',
+        type: '3',
+      );
+      const content = SiteInfo(key: 'fixture', name: '夹具', type: 'fixture');
+      final feed = await SourceCatalogue(session!).load(
+        source: sourceWith(
+          id: 'fixture-config-first',
+          sites: const [config, content],
+        ),
+        md5Url: subscription(),
+      );
+
+      expect(feed.ok, isTrue, reason: feed.error);
+      expect(feed.siteName, '夹具');
+      expect(feed.sections, isNotEmpty);
+      expect(feed.sections.first.items.single.siteKey, 'fixture');
+    });
+
+    test('only 「配置」 enabled is not a content site', () async {
+      const config = SiteInfo(
+        key: 'nodejs_baseset',
+        name: '配置',
+        type: '3',
+      );
+      final feed = await SourceCatalogue(session!).load(
+        source: sourceWith(id: 'fixture-config-only', sites: const [config]),
+        md5Url: subscription(),
+      );
+      expect(feed.ok, isFalse);
+      expect(feed.error, contains('没有可用的站点'));
+    });
   }, skip: ready ? false : '缺少 assets/runtime/node 时跳过（先跑 tool/sync_runtime.sh）');
 }

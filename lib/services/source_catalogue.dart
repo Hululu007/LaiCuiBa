@@ -154,14 +154,7 @@ class SourceCatalogue {
     if (sites.isEmpty) {
       return const CatalogueFeed.failure('这个影视源里没有可用的站点');
     }
-    final picked = site ?? () {
-      final fallback = defaultHomeSiteKey(sites);
-      if (fallback == null) return sites.first;
-      for (final candidate in sites) {
-        if (candidate.key == fallback) return candidate;
-      }
-      return sites.first;
-    }();
+    final picked = site ?? _defaultSite(sites);
     // Reuse a worker that is already up: a home screen is not a 检测, and
     // re-resolving the bundle on every visit would add a download round-trip
     // to the one screen the user sees first.
@@ -291,6 +284,17 @@ class SourceCatalogue {
       );
     }
     return CatalogueFeed(sections: sections, siteName: picked.name);
+  }
+
+  /// First enabled content site when the caller names none.
+  static SiteInfo _defaultSite(List<SiteInfo> sites) {
+    final fallback = defaultHomeSiteKey(sites);
+    if (fallback != null) {
+      for (final candidate in sites) {
+        if (candidate.key == fallback) return candidate;
+      }
+    }
+    return sites.first;
   }
 
   /// Runs [body], keeping "it said nothing" apart from "it said nothing yet".

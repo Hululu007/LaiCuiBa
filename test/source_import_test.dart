@@ -336,6 +336,29 @@ void main() {
     expect(source.homeSite, 'nodejs_duoduo');
   });
 
+  test('a cat bundle keeps 「配置」 as a platform but not as the default home', () async {
+    write(
+      '猫源/index.js',
+      'var a={meta:{key:"baseset",name:"设",type:3},api:"x"};\n'
+      'var b={meta:{key:"duoduo",name:"\\u300C\\u76D8\\u300D\\u591A\\u591A",type:3},api:"x"};\n',
+    );
+    write('猫源/index.config.js', '({})');
+
+    final outcome = await importDirectory(root.path);
+
+    final source = outcome.sources.single;
+    expect(source.type, 'cat');
+    expect(source.sites.map((s) => s.key).toList(), [
+      'nodejs_baseset',
+      'nodejs_duoduo',
+    ]);
+    expect(source.sites.first.name, kCatConfigSiteName);
+    expect(source.homeSite, 'nodejs_duoduo');
+    expect(source.searchableSites.map((s) => s.key).toList(), [
+      'nodejs_duoduo',
+    ]);
+  });
+
   test('two bundles in one folder become two cat sources', () async {
     write('甲/index.js', catBundleIndexJs);
     write('甲/index.config.js', '({})');

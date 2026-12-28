@@ -721,9 +721,12 @@ int _topLevelColon(String part) {
 /// the entry through imports and resyncs so the panel stays reachable.
 const String kCatConfigSiteKey = 'nodejs_baseset';
 
+/// Display name of the 「配置」 platform, the same in the original's panel DB,
+/// static bundle metadata and runtime panel list.
+const String kCatConfigSiteName = '配置';
+
 bool isCatConfigSiteKey(String key) =>
-    key == kCatConfigSiteKey ||
-    (key.startsWith('nodejs_') && key.substring(7) == 'baseset');
+    key == 'baseset' || key == kCatConfigSiteKey;
 
 /// Site key used as the initial/fallback home when the source has not named
 /// one. The original lists 「配置」 first, but starts on a content site; only
@@ -918,8 +921,17 @@ class SourceInfo {
   /// the store then falls back to the first active site.
   final String homeSite;
 
-  /// Sites that should take part in search and category fetches.
-  List<SiteInfo> get searchableSites =>
+  /// Sites that should take part in search, category fetches and site counts.
+  ///
+  /// Only enabled content sites: the catvod 「配置」 platform stays in [sites]
+  /// as a selectable platform but is not a content site and must not be
+  /// searched or counted as one of the sites taking part in search.
+  List<SiteInfo> get searchableSites => sites
+      .where((site) => site.enabled && !isCatConfigSiteKey(site.key))
+      .toList(growable: false);
+
+  /// Enabled sites shown in the platform switcher, including 「配置」.
+  List<SiteInfo> get platformSites =>
       sites.where((site) => site.enabled).toList(growable: false);
 
   SourceInfo copyWith({

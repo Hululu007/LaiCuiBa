@@ -137,14 +137,15 @@ class SourceProbe {
   }
 
   /// The site the home screen is drawn from: the source's `homeSite` when it is
-  /// enabled, otherwise the first enabled one -- the same rule the store uses
-  /// for [AppStore.homeSite], so the probe measures what the user sees.
+  /// an enabled content site, otherwise the first enabled one -- the same rule
+  /// the store uses for [AppStore.homeSite], so the probe measures what the
+  /// user sees. 「配置」 is not a content site and is skipped.
   SiteInfo _pickSite(SourceInfo source, List<SiteInfo> sites) {
     for (final site in sites) {
       if (site.key == source.homeSite) return site;
     }
-    // An explicit homeSite may name 「配置」; an unset one must start on a
-    // content site, matching [AppStore.homeSite] and the original app.
+    // The sites handed in are content sites only; an unset or stale homeSite
+    // starts on the first enabled one, matching [AppStore.homeSite].
     final preferred = defaultHomeSiteKey(sites);
     if (preferred != null) {
       for (final site in sites) {

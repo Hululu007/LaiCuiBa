@@ -542,7 +542,8 @@ class SpiderClient {
         sites.add(
           SiteInfo(
             key: storeKey,
-            name: cleanName.isEmpty ? '配置' : cleanName,
+            // Same forced display name as static parsing and the migration.
+            name: bare == 'baseset' ? kCatConfigSiteName : cleanName,
             type: '${raw['type'] ?? 3}',
             api: storeKey,
             enabled: raw['enable'] != false,
