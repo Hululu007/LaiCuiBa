@@ -15,7 +15,8 @@ import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 
 import '../core/app_info.dart';
-import 'tv_lan_pairing.dart' show TvLanAction, TvLanActionType, TvLanPairingServer;
+import 'tv_lan_pairing.dart'
+    show TvLanAction, TvLanActionType, TvLanPairingServer, TvWebMedia;
 
 abstract final class TvMirrorController {
   /// Shell 内容树的 RepaintBoundary：抓帧和归一化坐标都相对它。
@@ -276,10 +277,22 @@ abstract final class TvMirrorController {
 /// Shell 注册真实能力，弹框创建服务时读取，避免设置页直接依赖 Shell。
 abstract final class TvLanBridge {
   static void Function(TvLanAction action)? onAction;
-  static void Function(String key, int? episodeIndex)? onPlay;
   static Map<String, dynamic> Function()? favoritesProvider;
   static Future<Uint8List?> Function()? frameProvider;
   static Size? Function()? screenSizeProvider;
+
+  /// 网页端：详情、播放地址解析与进度回写，由 Shell 注入真实的片源/历史能力。
+  static Future<Map<String, dynamic>?> Function(String key)? webDetailProvider;
+  static Future<TvWebMedia?> Function(String key, int line, int index)?
+      webPlayProvider;
+  static void Function(
+    String key,
+    int line,
+    int index,
+    int positionMs,
+    int durationMs,
+  )?
+      webProgressHandler;
 
   /// 手机发来文字但电视端当前没有聚焦输入框时的提示回调（设置页挂接）。
   static void Function(String text)? onUnfocusedInput;
@@ -292,8 +305,10 @@ abstract final class TvLanBridge {
             onUnfocusedInput?.call(text);
           }
         },
-        onPlay: onPlay,
         onFavorites: favoritesProvider,
+        webDetailProvider: webDetailProvider,
+        webPlayProvider: webPlayProvider,
+        webProgressHandler: webProgressHandler,
         frameProvider: frameProvider,
         screenSizeProvider: screenSizeProvider,
         inputFocusProvider: () => TvMirrorController.hasFocusedInput,
@@ -301,8 +316,10 @@ abstract final class TvLanBridge {
 
   static void clear() {
     onAction = null;
-    onPlay = null;
     favoritesProvider = null;
+    webDetailProvider = null;
+    webPlayProvider = null;
+    webProgressHandler = null;
     frameProvider = null;
     screenSizeProvider = null;
     onUnfocusedInput = null;

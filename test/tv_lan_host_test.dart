@@ -21,6 +21,7 @@ void main() {
   tearDown(() async {
     await TvLanHost.instance.stop();
     TvLanControlSession.instance.disconnect();
+    TvLanHost.debugServerOverride = null;
   });
 
   test('被控服务常驻宿主：重复开启复用、切换模式先停旧服务、停止释放', () async {
@@ -167,4 +168,71 @@ void main() {
     );
     expect(TvLanHost.instance.server!.token, isNot(token1));
   });
+
+  test('网页端常驻服务固定请求 8765，端口被占时退回随机端口并保留访问码刷新通知', () async {
+    final primary = _WebPortServer(
+      Uri.parse('http://192.168.1.8:8765/?token=token-1'),
+    );
+    TvLanHost.debugServerOverride = primary;
+    final started = await TvLanHost.instance.start(
+      TvLanMode.web,
+      bindAddress: InternetAddress.loopbackIPv4,
+    );
+    expect(primary.ports, [8765]);
+    expect(primary.deviceNameSet, isFalse, reason: '注入服务不探测本机设备名');
+    expect(started.port, 8765);
+    expect(TvLanHost.instance.isRunning(TvLanMode.web), isTrue);
+    expect(TvLanHost.instance.uri?.port, 8765);
+
+    var notified = 0;
+    void listener() => notified++;
+    TvLanHost.instance.addListener(listener);
+    addTearDown(() => TvLanHost.instance.removeListener(listener));
+    final revisions = TvLanHost.instance.revision.value;
+    primary.onAccessCodeChanged?.call();
+    expect(TvLanHost.instance.revision.value, revisions + 1);
+    expect(notified, 1);
+
+    await TvLanHost.instance.stop();
+    expect(TvLanHost.instance.isRunning(TvLanMode.web), isFalse);
+
+    final fallback = _WebPortServer(
+      Uri.parse('http://192.168.1.8:45678/?token=token-2'),
+    )..failOnPort.add(8765);
+    TvLanHost.debugServerOverride = fallback;
+    final retried = await TvLanHost.instance.start(
+      TvLanMode.web,
+      bindAddress: InternetAddress.loopbackIPv4,
+    );
+    expect(fallback.ports, [8765, 0]);
+    expect(retried.port, 45678);
+    expect(TvLanHost.instance.server, same(fallback));
+  });
+}
+
+class _WebPortServer extends TvLanPairingServer {
+  _WebPortServer(this.fixedUri);
+
+  final Uri fixedUri;
+  final List<int> ports = [];
+  final Set<int> failOnPort = {};
+
+  bool get deviceNameSet => deviceName != 'LaiCuiBa';
+
+  @override
+  Future<Uri> start({
+    TvLanMode mode = TvLanMode.receive,
+    InternetAddress? bindAddress,
+    int port = 0,
+    String? token,
+  }) async {
+    ports.add(port);
+    if (failOnPort.remove(port)) {
+      throw const SocketException('port occupied');
+    }
+    return fixedUri;
+  }
+
+  @override
+  Future<void> stop() async {}
 }

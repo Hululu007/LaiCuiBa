@@ -46,6 +46,11 @@ class TvLanHost extends ChangeNotifier {
 
   static final TvLanHost instance = TvLanHost._();
 
+  /// 仅供测试注入假服务：设置后 [start] 不经过 [TvLanBridge]，也不探测本机
+  /// 设备名、不写入口令持久化，避免单元测试真实绑定端口或写用户存储。
+  @visibleForTesting
+  static TvLanPairingServer? debugServerOverride;
+
   TvLanMode? mode;
   Uri? uri;
   String? error;
@@ -89,8 +94,9 @@ class TvLanHost extends ChangeNotifier {
       throw StateError('局域网服务已被其它启动请求取代');
     }
 
-    final fromBridge = server == null;
-    final target = server ?? TvLanBridge.createServer();
+    final injected = server ?? debugServerOverride;
+    final fromBridge = injected == null;
+    final target = injected ?? TvLanBridge.createServer();
     if (fromBridge) {
       target.deviceName = await lcbDeviceName();
     }
@@ -102,11 +108,32 @@ class TvLanHost extends ChangeNotifier {
         ? await _loadSavedToken(value)
         : null;
     try {
-      final started = await target.start(
-        mode: value,
-        bindAddress: bindAddress,
-        token: savedToken,
-      );
+      Uri started;
+      if (server == null && value == TvLanMode.web) {
+        // 网页端固定用原版端口 8765，地址栏里直接是 http://<本机IP>:8765；
+        // 端口被占用时退回随机端口，避免整个网页端开不起来。
+        try {
+          started = await target.start(
+            mode: value,
+            bindAddress: bindAddress,
+            port: 8765,
+            token: savedToken,
+          );
+        } on SocketException {
+          started = await target.start(
+            mode: value,
+            bindAddress: bindAddress,
+            token: savedToken,
+          );
+        }
+      } else {
+        started = await target.start(
+          mode: value,
+          bindAddress: bindAddress,
+          port: 0,
+          token: savedToken,
+        );
+      }
       if (generation != _generation) {
         await target.stop();
         throw StateError('局域网服务已被其它启动请求取代');
@@ -114,6 +141,8 @@ class TvLanHost extends ChangeNotifier {
       if (persistToken && target.token.isNotEmpty) {
         await _saveToken(value, target.token);
       }
+      // 访问码连续输错自动轮换后，通知监听者刷新设置页显示的访问码。
+      target.onAccessCodeChanged = notifyListeners;
       this.server = target;
       mode = value;
       uri = started;

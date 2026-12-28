@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/app_info.dart';
 import 'backup.dart' show LcbBackup;
+import 'tv_web_portal.dart' show tvWebPortalHtml;
 
 /// 1.1.9「TV友好功能」的局域网配对模式。
 ///
@@ -120,6 +121,15 @@ Future<List<String>> lanIpv4Addresses() async {
   }
 }
 
+/// 网页端通过本机转发的媒体目标：上游地址与请求时必须补齐的请求头
+/// （TVBox 源常要求 Referer/User-Agent，网盘/Emby 直接带在 URL 里）。
+class TvWebMedia {
+  const TvWebMedia({required this.url, this.headers = const {}});
+
+  final String url;
+  final Map<String, String> headers;
+}
+
 /// TV 端局域网配对服务：显示二维码、接收配置与扫码输入的文字，
 /// 并提供画面镜像控制与网页端收藏浏览/播放。
 class TvLanPairingServer {
@@ -128,8 +138,11 @@ class TvLanPairingServer {
     this.onConfig,
     this.onInput,
     this.onAction,
-    this.onPlay,
     this.onFavorites,
+    this.webDetailProvider,
+    this.webPlayProvider,
+    this.webProgressHandler,
+    this.onAccessCodeChanged,
     this.frameProvider,
     this.screenSizeProvider,
     this.inputFocusProvider,
@@ -140,8 +153,27 @@ class TvLanPairingServer {
   void Function(Set<String> categories, Map<String, dynamic> bundle)? onConfig;
   void Function(String text)? onInput;
   void Function(TvLanAction action)? onAction;
-  void Function(String key, int? episodeIndex)? onPlay;
   Map<String, dynamic> Function()? onFavorites;
+
+  /// 网页端 /api/detail：按收藏 key 取详情（标题、简介、线路与选集）。
+  Future<Map<String, dynamic>?> Function(String key)? webDetailProvider;
+
+  /// 网页端 /api/play：解析某个 key 的线路与集数的上游媒体地址。
+  Future<TvWebMedia?> Function(String key, int line, int index)?
+      webPlayProvider;
+
+  /// 网页端 /api/progress：回写浏览器播放进度（毫秒）。
+  void Function(
+    String key,
+    int line,
+    int index,
+    int positionMs,
+    int durationMs,
+  )? webProgressHandler;
+
+  /// 访问码因连续输错自动轮换时通知宿主刷新设置页显示。
+  void Function()? onAccessCodeChanged;
+
   Future<Uint8List?> Function()? frameProvider;
   Size? Function()? screenSizeProvider;
 
@@ -162,6 +194,14 @@ class TvLanPairingServer {
   Uri? _uri;
   List<String> _addresses = const [];
 
+  /// 网页端访问码（6 位数字）；每次开启网页端服务都会换新。
+  String _accessCode = '';
+  int _webLoginFailures = 0;
+  final Set<String> _webSessions = <String>{};
+  final Map<String, _WebMediaEntry> _webMedia = <String, _WebMediaEntry>{};
+  static const int _webMaxLoginFailures = 5;
+  static final Random _secureRandom = Random.secure();
+
   /// 扫码输入模式下最近还在访问本服务的手机（IP → 最近一次请求时间）。
   /// 手机打开输入窗后会定时拉 `/api/info` 刷新状态，停止访问超过窗口即视为离线。
   final Map<String, int> _inputClients = <String, int>{};
@@ -173,6 +213,9 @@ class TvLanPairingServer {
   TvLanMode get mode => _mode;
   Uri? get uri => _uri;
   List<String> get addresses => List.unmodifiable(_addresses);
+
+  /// 网页端访问码（6 位数字）；非网页端模式为空字符串。
+  String get accessCode => _accessCode;
 
   /// 扫码输入模式下是否有手机连着（卡片底部显示「已有手机连接」）。
   bool get hasInputClient {
@@ -229,6 +272,10 @@ class TvLanPairingServer {
       _token = base64Url.encode(bytes).replaceAll('=', '');
     }
     _mode = mode;
+    _webLoginFailures = 0;
+    _webSessions.clear();
+    _webMedia.clear();
+    _accessCode = mode == TvLanMode.web ? _generateAccessCode() : '';
     final bind = bindAddress ?? InternetAddress.anyIPv4;
     final server = await HttpServer.bind(bind, port);
     _server = server;
@@ -253,6 +300,10 @@ class TvLanPairingServer {
     _inputClientTimer?.cancel();
     _inputClientTimer = null;
     _inputClients.clear();
+    _accessCode = '';
+    _webLoginFailures = 0;
+    _webSessions.clear();
+    _webMedia.clear();
     if (server != null) {
       await server.close(force: true);
     }
@@ -288,6 +339,47 @@ class TvLanPairingServer {
           await response.close();
           return;
         }
+      }
+      if (path.startsWith('/api/media/') &&
+          (request.method == 'GET' || request.method == 'HEAD')) {
+        if (_mode != TvLanMode.web) {
+          response.statusCode = HttpStatus.notFound;
+          await response.close();
+          return;
+        }
+        await _proxyWebMedia(request, path.substring('/api/media/'.length));
+        return;
+      }
+      if (path == '/api/login' && request.method == 'POST') {
+        if (_mode != TvLanMode.web) {
+          response.statusCode = HttpStatus.notFound;
+          await response.close();
+          return;
+        }
+        final body = await _readJson(request);
+        final raw = body['code'];
+        final entered = raw is String ? raw.replaceAll(RegExp(r'\D'), '') : '';
+        if (entered.isNotEmpty && entered == _accessCode) {
+          _webLoginFailures = 0;
+          final sid = _newWebSessionId();
+          _webSessions.add(sid);
+          response.headers.set(
+            HttpHeaders.setCookieHeader,
+            'lcb_web=$sid; Path=/; HttpOnly; SameSite=Lax',
+          );
+          _writeJson(response, {'ok': true});
+          return;
+        }
+        _webLoginFailures++;
+        if (_webLoginFailures >= _webMaxLoginFailures) {
+          _rotateAccessCode();
+        }
+        _writeJson(
+          response,
+          {'ok': false, 'error': '访问码不正确'},
+          status: HttpStatus.unauthorized,
+        );
+        return;
       }
       if (path == '/api/info' && request.method == 'GET') {
         if (!_validToken(token)) {
@@ -442,41 +534,105 @@ class TvLanPairingServer {
           await response.close();
           return;
         }
-        if (!_validToken(token)) {
+        if (!_webAuthed(request, token)) {
           response.statusCode = HttpStatus.unauthorized;
           await response.close();
           return;
         }
         _writeJson(response, onFavorites?.call() ?? const {
-          'favorites': <Object>[],
           'folders': <Object>[],
-          'history': <Object>[],
+          'items': <Object>[],
         });
         return;
       }
-      if (path == '/api/play' && request.method == 'POST') {
+      if (path == '/api/detail' && request.method == 'GET') {
         if (_mode != TvLanMode.web) {
           response.statusCode = HttpStatus.notFound;
           await response.close();
           return;
         }
-        if (!_validToken(token)) {
+        if (!_webAuthed(request, token)) {
+          response.statusCode = HttpStatus.unauthorized;
+          await response.close();
+          return;
+        }
+        final key = request.uri.queryParameters['key'] ?? '';
+        Map<String, dynamic>? detail;
+        try {
+          detail = await webDetailProvider?.call(key);
+        } on Object {
+          detail = null;
+        }
+        if (detail == null) {
+          _writeJson(
+            response,
+            {'ok': false, 'error': '详情加载失败'},
+            status: HttpStatus.notFound,
+          );
+          return;
+        }
+        _writeJson(response, detail);
+        return;
+      }
+      if (path == '/api/play' && request.method == 'GET') {
+        if (_mode != TvLanMode.web) {
+          response.statusCode = HttpStatus.notFound;
+          await response.close();
+          return;
+        }
+        if (!_webAuthed(request, token)) {
+          response.statusCode = HttpStatus.unauthorized;
+          await response.close();
+          return;
+        }
+        final query = request.uri.queryParameters;
+        final key = query['key'] ?? '';
+        final line = int.tryParse(query['line'] ?? '') ?? 0;
+        final index = int.tryParse(query['index'] ?? '') ?? 0;
+        TvWebMedia? media;
+        try {
+          media = await webPlayProvider?.call(key, line, index);
+        } on Object {
+          media = null;
+        }
+        if (media == null || media.url.isEmpty) {
+          _writeJson(
+            response,
+            {'ok': false, 'error': '获取播放地址失败'},
+            status: HttpStatus.badGateway,
+          );
+          return;
+        }
+        final id = _registerWebMedia(media.url, media.headers);
+        _writeJson(response, {
+          'url': '/api/media/$id',
+          'hls': _looksLikeHls(media.url),
+        });
+        return;
+      }
+      if (path == '/api/progress' && request.method == 'POST') {
+        if (_mode != TvLanMode.web) {
+          response.statusCode = HttpStatus.notFound;
+          await response.close();
+          return;
+        }
+        if (!_webAuthed(request, token)) {
           response.statusCode = HttpStatus.unauthorized;
           await response.close();
           return;
         }
         final body = await _readJson(request);
         final key = body['key'];
-        if (key is! String || key.trim().isEmpty) {
-          _writeJson(response, {'ok': false, 'error': '没有指定要播放的内容'},
-              status: HttpStatus.badRequest);
-          return;
+        if (key is String && key.isNotEmpty) {
+          int numOf(Object? value) => value is num ? value.toInt() : 0;
+          webProgressHandler?.call(
+            key,
+            numOf(body['line']),
+            numOf(body['index']),
+            numOf(body['position']),
+            numOf(body['duration']),
+          );
         }
-        final episode = body['episodeIndex'];
-        onPlay?.call(
-          key,
-          episode is num ? episode.toInt() : null,
-        );
         _writeJson(response, {'ok': true});
         return;
       }
@@ -495,6 +651,185 @@ class TvLanPairingServer {
 
   bool _validToken(String token) =>
       _token.isNotEmpty && token.length == _token.length && token == _token;
+
+  /// 网页端会话校验：带登录后下发的 cookie，或兼容旧链接的 token。
+  bool _webAuthed(HttpRequest request, String token) {
+    if (_validToken(token)) return true;
+    for (final cookie in request.cookies) {
+      if (cookie.name == 'lcb_web' && _webSessions.contains(cookie.value)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  String _generateAccessCode() {
+    final value = 100000 + _secureRandom.nextInt(900000);
+    return '$value';
+  }
+
+  void _rotateAccessCode() {
+    _accessCode = _generateAccessCode();
+    _webLoginFailures = 0;
+    onAccessCodeChanged?.call();
+  }
+
+  String _newWebSessionId() {
+    final bytes = Uint8List.fromList(
+      List<int>.generate(18, (_) => _secureRandom.nextInt(256)),
+    );
+    return base64Url.encode(bytes).replaceAll('=', '');
+  }
+
+  static bool _looksLikeHls(String url) =>
+      url.toLowerCase().contains('.m3u8');
+
+  /// 媒体代理编号：随机串，既用于浏览器相对地址，也会被「复制播放地址」带到
+  /// 外部播放器里直接打开，因此不能按序号让人猜到。
+  String _registerWebMedia(String url, Map<String, String> headers) {
+    if (_webMedia.length >= 96) {
+      _webMedia.remove(_webMedia.keys.first);
+    }
+    String id;
+    do {
+      final bytes = Uint8List.fromList(
+        List<int>.generate(12, (_) => _secureRandom.nextInt(256)),
+      );
+      id = base64Url.encode(bytes).replaceAll('=', '');
+    } while (_webMedia.containsKey(id));
+    _webMedia[id] = _WebMediaEntry(url, headers);
+    return id;
+  }
+
+  /// 浏览器端视频流代理：转发 Range 与源站请求头；m3u8 播放列表把分片、
+  /// 子列表与密钥地址改写回本代理，便于同一组请求头继续生效。
+  Future<void> _proxyWebMedia(HttpRequest request, String id) async {
+    final response = request.response;
+    final entry = _webMedia[id];
+    if (entry == null) {
+      response.statusCode = HttpStatus.notFound;
+      await response.close();
+      return;
+    }
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final target = Uri.tryParse(entry.url);
+      if (target == null || !target.hasScheme) {
+        response.statusCode = HttpStatus.badGateway;
+        await response.close();
+        return;
+      }
+      final upstreamRequest = await client.openUrl(
+        request.method == 'HEAD' ? 'HEAD' : 'GET',
+        target,
+      );
+      upstreamRequest.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+      entry.headers.forEach((name, value) {
+        if (value.isNotEmpty) upstreamRequest.headers.set(name, value);
+      });
+      final range = request.headers.value(HttpHeaders.rangeHeader);
+      if (range != null && range.isNotEmpty) {
+        upstreamRequest.headers.set(HttpHeaders.rangeHeader, range);
+      }
+      final upstream = await upstreamRequest.close();
+      final contentType =
+          upstream.headers.contentType?.mimeType.toLowerCase() ?? '';
+      final isPlaylist =
+          _looksLikeHls(entry.url) || contentType.contains('mpegurl');
+      if (isPlaylist &&
+          request.method != 'HEAD' &&
+          upstream.statusCode == HttpStatus.ok) {
+        final bytes = await upstream.fold<List<int>>(
+          <int>[],
+          (all, chunk) => all..addAll(chunk),
+        );
+        final text = utf8.decode(bytes, allowMalformed: true);
+        response.statusCode = HttpStatus.ok;
+        response.headers.set(
+          HttpHeaders.contentTypeHeader,
+          'application/vnd.apple.mpegurl; charset=utf-8',
+        );
+        response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+        response.write(_rewriteWebPlaylist(text, target, entry.headers));
+        await response.close();
+        return;
+      }
+      response.statusCode = upstream.statusCode;
+      const passHeaders = <String>[
+        HttpHeaders.contentTypeHeader,
+        HttpHeaders.contentLengthHeader,
+        HttpHeaders.contentRangeHeader,
+        HttpHeaders.acceptRangesHeader,
+        HttpHeaders.etagHeader,
+        HttpHeaders.lastModifiedHeader,
+        HttpHeaders.cacheControlHeader,
+      ];
+      for (final name in passHeaders) {
+        final value = upstream.headers.value(name);
+        if (value == null || value.isEmpty) continue;
+        try {
+          response.headers.set(name, value);
+        } on Object {
+          // 个别响应头名/值不被本端接受时忽略，不影响正文字节。
+        }
+      }
+      await response.addStream(upstream);
+      await response.close();
+    } on Object {
+      try {
+        response.statusCode = HttpStatus.badGateway;
+        await response.close();
+      } on Object {
+        // ignore
+      }
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  String _rewriteWebPlaylist(
+    String text,
+    Uri base,
+    Map<String, String> headers,
+  ) {
+    final lines = text.split('\n');
+    final out = <String>[];
+    for (final raw in lines) {
+      final line = raw.trim();
+      if (line.isEmpty) {
+        out.add(raw);
+        continue;
+      }
+      if (line.startsWith('#')) {
+        out.add(
+          raw.replaceAllMapped(RegExp(r'URI="([^"]+)"'), (match) {
+            final resolved = _resolveWebMediaUri(base, match.group(1)!);
+            if (resolved == null) return match.group(0)!;
+            final id = _registerWebMedia(resolved.toString(), headers);
+            return 'URI="/api/media/$id"';
+          }),
+        );
+        continue;
+      }
+      final resolved = _resolveWebMediaUri(base, line);
+      if (resolved == null) {
+        out.add(raw);
+        continue;
+      }
+      final id = _registerWebMedia(resolved.toString(), headers);
+      out.add('/api/media/$id');
+    }
+    return out.join('\n');
+  }
+
+  static Uri? _resolveWebMediaUri(Uri base, String raw) {
+    try {
+      return base.resolve(raw.trim());
+    } on Object {
+      return null;
+    }
+  }
 
   /// 浏览器直接打开配对链接时按路径选择页面：`/sync`、`/input`、
   /// `/control`、`/web`；旧版 `/` 仍按 `m` 参数或当前模式兜底。
@@ -583,7 +918,7 @@ class TvLanPairingServer {
         TvLanMode.receive => _configPortalHtml(token),
         TvLanMode.input => _inputPortalHtml(token),
         TvLanMode.control => _controlPortalHtml(token),
-        TvLanMode.web => _webPortalHtml(token),
+        TvLanMode.web => tvWebPortalHtml(LcbAppInfo.name),
       };
 
   String _pageShell({
@@ -744,95 +1079,13 @@ border-radius:10px;font-size:15px}
         post('action', {type:'text', text:document.getElementById('text').value}, '已发送文字');''',
     );
   }
+}
 
-  String _webPortalHtml(String token) {
-    final safeDevice = const HtmlEscape().convert(deviceName);
-    final safeToken = const HtmlEscape().convert(token);
-    return _pageShell(
-      title: '网页端',
-      extraCss: '''
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
-.chip{padding:8px 14px;font-size:14px;background:#efeff2;color:#1c1c1e;border-radius:20px}
-.chip.active{background:#5b4bdb;color:#fff}
-.list{display:grid;gap:10px}
-.item{display:flex;gap:12px;padding:10px;border-radius:12px;background:#f5f5f7;align-items:center}
-.item img{width:54px;height:72px;object-fit:cover;border-radius:8px;flex:none;background:#e5e5ea}
-.item .info{flex:1;min-width:0}
-.item .title{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.item .meta{font-size:12px;color:#6e6e73;margin:4px 0 8px}
-.item .play{width:auto;padding:7px 14px;font-size:13px;border-radius:8px}
-h2{font-size:16px;margin:18px 0 8px}''',
-      body: '''
-      <h1>网页端 · $safeDevice</h1>
-      <p>浏览电视上的收藏与最近观看，点「在电视上播放」直接开播。两台设备需在同一局域网。</p>
-      <div class="chips" id="folders"></div>
-      <h2>收藏</h2><div class="list" id="favorites"></div>
-      <h2>最近观看</h2><div class="list" id="history"></div>''',
-      script: '''
-      const T = '$safeToken';
-      const api = p => '/api/' + p + '?token=' + encodeURIComponent(T);
-      let folder = null;
-      function card(item, isHistory){
-        const el = document.createElement('div'); el.className = 'item';
-        if (item.poster){
-          const img = document.createElement('img'); img.src = item.poster;
-          img.onerror = () => img.remove(); el.appendChild(img);
-        }
-        const info = document.createElement('div'); info.className = 'info';
-        const title = document.createElement('div'); title.className = 'title';
-        title.textContent = item.title || '未命名';
-        const meta = document.createElement('div'); meta.className = 'meta';
-        meta.textContent = item.latest || item.episode || '';
-        const btn = document.createElement('button'); btn.className = 'play';
-        btn.textContent = '在电视上播放';
-        btn.onclick = async () => {
-          const body = {key: item.key};
-          if (isHistory && typeof item.episodeIndex === 'number')
-            body.episodeIndex = item.episodeIndex;
-          const r = await fetch(api('play'), {method:'POST',
-            headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
-          const j = await r.json();
-          show(j.ok ? '已开始在电视上播放：' + (item.title || '') : (j.error || '播放失败'), j.ok);
-        };
-        info.append(title, meta, btn); el.appendChild(info); return el;
-      }
-      function render(data){
-        const chips = document.getElementById('folders');
-        chips.textContent = '';
-        const all = document.createElement('button');
-        all.className = 'chip' + (folder === null ? ' active' : '');
-        all.textContent = '全部'; all.onclick = () => { folder = null; render(data); };
-        chips.appendChild(all);
-        for (const f of (data.folders || [])){
-          const b = document.createElement('button');
-          b.className = 'chip' + (folder === f.id ? ' active' : '');
-          b.textContent = f.name; b.onclick = () => { folder = f.id; render(data); };
-          chips.appendChild(b);
-        }
-        const favs = document.getElementById('favorites');
-        favs.textContent = '';
-        const items = (data.favorites || []).filter(i => folder === null || i.folderId === folder);
-        if (!items.length){
-          const p = document.createElement('p'); p.textContent = '这里还没有收藏'; favs.appendChild(p);
-        }
-        for (const i of items) favs.appendChild(card(i, false));
-        const his = document.getElementById('history');
-        his.textContent = '';
-        const recent = (data.history || []).slice(0, 20);
-        if (!recent.length){
-          const p = document.createElement('p'); p.textContent = '还没有观看记录'; his.appendChild(p);
-        }
-        for (const i of recent) his.appendChild(card(i, true));
-      }
-      async function load(){
-        try{
-          const r = await fetch(api('favorites'));
-          render(await r.json());
-        }catch(e){ show('读取电视收藏失败，请确认电视端还在等待', false); }
-      }
-      load();''',
-    );
-  }
+class _WebMediaEntry {
+  const _WebMediaEntry(this.url, this.headers);
+
+  final String url;
+  final Map<String, String> headers;
 }
 
 /// 手机/电脑端向电视发起配对请求。

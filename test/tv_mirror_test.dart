@@ -143,20 +143,37 @@ void main() {
     expect(notes, ['没有输入框的文字']);
   });
 
-  testWidgets('TvLanBridge 把抓帧、动作与播放能力交给配对服务', (tester) async {
+  testWidgets('TvLanBridge 把抓帧、动作与网页端能力交给配对服务', (tester) async {
     final actions = <TvLanAction>[];
     TvLanBridge.onAction = actions.add;
     TvLanBridge.frameProvider = () async => Uint8List.fromList([1, 2, 3]);
-    TvLanBridge.favoritesProvider = () => {'favorites': []};
-    TvLanBridge.onPlay = (key, index) {};
+    TvLanBridge.favoritesProvider = () => {'folders': [], 'items': []};
+    TvLanBridge.webDetailProvider = (key) async => {'title': key};
+    TvLanBridge.webPlayProvider = (key, line, index) async =>
+        const TvWebMedia(url: 'http://media.test/a.mp4');
+    TvLanBridge.webProgressHandler = (key, line, index, position, duration) {};
 
     final server = TvLanBridge.createServer();
     expect(server.frameProvider, isNotNull);
     expect(server.onFavorites, isNotNull);
+    expect(server.webDetailProvider, isNotNull);
+    expect(server.webPlayProvider, isNotNull);
+    expect(server.webProgressHandler, isNotNull);
     expect(await server.frameProvider?.call(), [1, 2, 3]);
+    expect(await server.webDetailProvider?.call('demo'), {'title': 'demo'});
+    expect(
+      (await server.webPlayProvider?.call('demo', 0, 0))?.url,
+      'http://media.test/a.mp4',
+    );
     server.onAction?.call(
       const TvLanAction(type: TvLanActionType.key, key: 'ok'),
     );
     expect(actions.single.key, 'ok');
+
+    // clear 同时断开网页端能力，避免退出登录/销毁 Shell 后仍被旧引用持有。
+    TvLanBridge.clear();
+    expect(TvLanBridge.webDetailProvider, isNull);
+    expect(TvLanBridge.webPlayProvider, isNull);
+    expect(TvLanBridge.webProgressHandler, isNull);
   });
 }

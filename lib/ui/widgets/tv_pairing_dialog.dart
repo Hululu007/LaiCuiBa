@@ -78,19 +78,6 @@ Future<void> showTvReceiveDialog({
       ),
     );
 
-Future<void> showTvWebDialog({
-  required BuildContext context,
-  required AppStore store,
-  TvLanPairingServer? server,
-}) =>
-    showTvReceiveDialog(
-      context: context,
-      store: store,
-      mode: TvLanMode.web,
-      server: server,
-      persistent: true,
-    );
-
 typedef TvLanSendConfig = Future<void> Function(
   Uri pairingUri,
   Map<String, dynamic> bundle,
@@ -202,7 +189,7 @@ class _TvReceiveDialogState extends State<_TvReceiveDialog> {
         : '本机地址 $host，等待连接…',
   };
 
-  /// control / web 模式需要 Shell 注册的抓帧、动作与播放能力；
+  /// control 模式需要 Shell 注册的抓帧与动作能力；
   /// 同时把收到操作的结果反馈在弹框状态行上。
   void _decorateHostServer(TvLanPairingServer server) {
     final onAction = server.onAction;
@@ -212,15 +199,6 @@ class _TvReceiveDialogState extends State<_TvReceiveDialog> {
       setState(() {
         _error = null;
         _status = '已收到手机操作';
-      });
-    };
-    final onPlay = server.onPlay;
-    server.onPlay = (key, episodeIndex) {
-      onPlay?.call(key, episodeIndex);
-      if (!mounted) return;
-      setState(() {
-        _error = null;
-        _status = '已开始在电视上播放';
       });
     };
   }

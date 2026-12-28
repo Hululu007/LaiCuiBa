@@ -84,7 +84,7 @@ import '../page_header.dart';
 import '../cat_panel_launcher.dart' show openCatPanel;
 import '../widgets/cat_source_picker.dart' show showCatSourcePicker;
 import '../widgets/tv_pairing_dialog.dart'
-    show showTvReceiveDialog, showTvSendFlow, showTvWebDialog;
+    show showTvReceiveDialog, showTvSendFlow;
 import '../widgets/badge_pack_import_dialog.dart'
     show showBadgePackImportDialog;
 import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
@@ -974,6 +974,8 @@ class _SettingsPageState extends State<SettingsPage> {
         return const [_TvInputSection()];
       case '扫码控制':
         return const [_TvControlSection()];
+      case '网页端':
+        return const [_TvWebSection()];
       case lcbThirdPartyEnvSub:
         // 桌面端保持原样（TVBox 兼容环境入口卡）；手机端原生支持 TVBox，
         // 这里只留唯一能真正安装的 Node.js 环境卡。
@@ -1053,7 +1055,7 @@ class _SettingsPageState extends State<SettingsPage> {
           valueListenable: TvLanHost.instance.revision,
           valueResolver: () =>
               TvLanHost.instance.isRunning(TvLanMode.web) ? '运行中' : '',
-          onTap: () => showTvWebDialog(context: context, store: store),
+          onTap: () => _open('网页端'),
         ),
       ],
     ),
@@ -7535,7 +7537,8 @@ class _TvInputSectionState extends State<_TvInputSection>
 
   @override
   void dispose() {
-    if (identical(TvLanBridge.onUnfocusedInput, _onRemoteInput)) {
+    // tear-off 比较用 ==；identical 对新闭包恒为 false，回调永远清不掉。
+    if (TvLanBridge.onUnfocusedInput == _onRemoteInput) {
       TvLanBridge.onUnfocusedInput = null;
     }
     WidgetsBinding.instance.removeObserver(this);
@@ -9501,6 +9504,236 @@ class _TvControlSectionState extends State<_TvControlSection> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 1.1.19「网页端」子页：开关 + 入口地址/访问码/二维码卡片 + 使用说明。
+///
+/// 开关控制 [TvLanHost] 的网页端常驻服务；空闲/运行两态与宽窄屏共用同一套
+/// 布局参数，页面宽度不同只影响换行，不改变字号与卡片样式。
+class _TvWebSection extends StatefulWidget {
+  const _TvWebSection();
+
+  @override
+  State<_TvWebSection> createState() => _TvWebSectionState();
+}
+
+class _TvWebSectionState extends State<_TvWebSection> {
+  bool _busy = false;
+
+  static const _intro =
+      '开启后，同一局域网里的电脑可以用浏览器打开下面的地址，浏览你的收藏并直接播放，观看进度会记回手机。';
+
+  static const _bullets = [
+    '· 使用期间请让本应用停留在前台、不要锁屏（开启时会自动保持亮屏），否则系统可能暂停服务。',
+    '· 视频经由手机转发给电脑，会占用手机的网络和电量。',
+    '· 浏览器能播放的格式比手机少，放不了时可以在网页里复制播放地址，用电脑上的播放器打开。',
+    '· 访问码每次开启都会更换；连续输错多次也会自动更换。',
+  ];
+
+  Future<void> _toggle(bool on) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      if (on) {
+        await TvLanHost.instance.start(TvLanMode.web);
+      } else {
+        await TvLanHost.instance.stop();
+      }
+    } on Object catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('无法开启网页服务：$e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _copyAddress(String address) async {
+    await Clipboard.setData(ClipboardData(text: address));
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('地址已复制')));
+  }
+
+  String _formatCode(String code) {
+    if (code.length == 6) {
+      return '${code.substring(0, 3)} ${code.substring(3)}';
+    }
+    return code;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: TvLanHost.instance,
+      builder: (context, _) {
+        final host = TvLanHost.instance;
+        final running = host.isRunning(TvLanMode.web);
+        final uri = running ? host.uri : null;
+        final address = uri == null ? '' : 'http://${uri.host}:${uri.port}';
+        final code = _formatCode(
+          running ? (host.server?.accessCode ?? '') : '',
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _Card(
+              radius: LcbRadius.sheetLarge,
+              child: ClickGestureDetector(
+                key: const Key('tv_web_toggle'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _busy ? null : () => _toggle(!running),
+                child: SizedBox(
+                  height: 66,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 20, 0),
+                    child: Row(
+                      children: [
+                        _IconDisc(
+                          icon: Icons.desktop_windows,
+                          color: LcbColors.sysIndigo,
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Text(
+                            '开启网页服务',
+                            style: TextStyle(
+                              fontSize: LcbType.section,
+                              fontWeight: FontWeight.w600,
+                              color: LcbColors.dialogTitle,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        _Switch(value: running, enabled: !_busy),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 9, 10, 0),
+              child: Text(
+                _intro,
+                key: const Key('tv_web_intro'),
+                style: TextStyle(
+                  fontSize: LcbType.bodyLarge,
+                  height: 1.32,
+                  color: LcbColors.settingsQuiet,
+                ),
+              ),
+            ),
+            if (running) ...[
+              const SizedBox(height: 23),
+              _Card(
+                radius: LcbRadius.sheetLarge,
+                child: Padding(
+                  key: const Key('tv_web_card'),
+                  padding: const EdgeInsets.fromLTRB(16, 26, 16, 25),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '在电脑浏览器里打开',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: LcbType.bodyLarge,
+                          height: 1.2,
+                          color: LcbColors.settingsQuiet,
+                        ),
+                      ),
+                      const SizedBox(height: 13),
+                      ClickGestureDetector(
+                        key: const Key('tv_web_url'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _copyAddress(address),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            address,
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: LcbType.display,
+                              fontWeight: FontWeight.w700,
+                              height: 1.2,
+                              color: LcbColors.primaryDim,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      Text(
+                        '访问码',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: LcbType.bodyLarge,
+                          height: 1.2,
+                          color: LcbColors.settingsQuiet,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          code,
+                          key: const Key('tv_web_code'),
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 46,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 4,
+                            height: 1.1,
+                            color: LcbColors.dialogTitle,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 31),
+                      Center(
+                        child: QrImageView(
+                          data: address,
+                          key: const Key('tv_web_qr'),
+                          size: 160,
+                          padding: const EdgeInsets.all(3),
+                          version: QrVersions.auto,
+                          backgroundColor: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        '平板或另一台手机可以直接扫码打开',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: LcbType.bodyLarge,
+                          height: 1.2,
+                          color: LcbColors.chevron,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 23, 10, 0),
+                child: Text(
+                  _bullets.join('\n'),
+                  key: const Key('tv_web_bullets'),
+                  style: TextStyle(
+                    fontSize: LcbType.bodyLarge,
+                    height: 1.57,
+                    color: LcbColors.settingsQuiet,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }

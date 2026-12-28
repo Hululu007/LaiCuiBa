@@ -46,6 +46,8 @@ import 'package:lai_cui_ba/ui/widgets/input_number_dialog.dart'
     show LcbNumberInputDialog;
 import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart'
     show LcbDialogShell;
+import 'package:qr_flutter/qr_flutter.dart' show QrImageView;
+
 import 'package:lai_cui_ba/ui/widgets/qr_scanner_page.dart'
     show LcbQrScanResult, debugQrScanOverride;
 import 'package:lai_cui_ba/ui/widgets/subtitle_sites_settings.dart'
@@ -77,6 +79,24 @@ Future<void> _openPlayback(WidgetTester tester) async {
   await tester.tap(find.text('设置').first);
   await tester.pumpAndSettle();
   await tester.tap(find.text('播放'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openWebPage(
+  WidgetTester tester, {
+  double width = 393,
+  double height = 873,
+}) async {
+  await _pumpApp(tester, width: width, height: height);
+  await tester.tap(find.text('设置').first);
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text('TV友好功能'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('TV友好功能'));
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text('网页端'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('网页端'));
   await tester.pumpAndSettle();
 }
 
@@ -921,6 +941,9 @@ void main() {
     expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
 
     await TvLanHost.instance.stop();
+    // 先卸载旧 Shell 再重启服务：Shell 销毁时会停掉它持有的常驻服务。
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
     debugMobilePlatformOverride = true;
     addTearDown(() => debugMobilePlatformOverride = null);
     await TvLanHost.instance.start(
@@ -928,7 +951,6 @@ void main() {
       server: _FakeLanControlServer(uri),
     );
 
-    await tester.pumpWidget(const SizedBox.shrink());
     await openControlled(width: 420);
     expect(find.byKey(const Key('tv_control_qr')), findsOneWidget);
     expect(find.byKey(const Key('tv_control_url')), findsNothing);
@@ -2647,6 +2669,148 @@ void main() {
     expect(find.text('导出全部日志（zip）'), findsOneWidget);
     expect(find.text('清空日志'), findsOneWidget);
   });
+  testWidgets('网页端子页：开关启停常驻服务，运行时显示地址、6 位访问码、二维码与说明', (tester) async {
+    await TvLanHost.instance.stop();
+    final fake = _FakeWebServer(
+      Uri.parse('http://192.168.31.156:8765/?token=token123'),
+    );
+    TvLanHost.debugServerOverride = fake;
+    addTearDown(() async {
+      await TvLanHost.instance.stop();
+      TvLanHost.debugServerOverride = null;
+    });
+
+    await _openWebPage(tester);
+    expect(find.text('网页端'), findsWidgets);
+    expect(find.text('开启网页服务'), findsOneWidget);
+    expect(find.byKey(const Key('tv_web_toggle')), findsOneWidget);
+    expect(find.byKey(const Key('tv_web_intro')), findsOneWidget);
+    expect(
+      find.textContaining('开启后，同一局域网里的电脑可以用浏览器打开下面的地址'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('tv_web_card')), findsNothing);
+    expect(find.byKey(const Key('tv_web_qr')), findsNothing);
+    expect(find.byKey(const Key('tv_web_bullets')), findsNothing);
+    // 开关行与扫码控制页一致：66 高。
+    expect(
+      tester.getSize(find.byKey(const Key('tv_web_toggle'))).height,
+      66,
+    );
+
+    await tester.tap(find.byKey(const Key('tv_web_toggle')));
+    await tester.pumpAndSettle();
+
+    expect(fake.ports, [8765]);
+    expect(TvLanHost.instance.isRunning(TvLanMode.web), isTrue);
+    expect(find.byKey(const Key('tv_web_card')), findsOneWidget);
+    expect(find.text('在电脑浏览器里打开'), findsOneWidget);
+    expect(find.text('http://192.168.31.156:8765'), findsOneWidget);
+    expect(find.text('访问码'), findsOneWidget);
+    expect(find.text('401 297'), findsOneWidget);
+    expect(find.text('平板或另一台手机可以直接扫码打开'), findsOneWidget);
+
+    expect(
+      tester.widget(find.byKey(const Key('tv_web_qr'))),
+      isA<QrImageView>(),
+    );
+    expect(tester.getSize(find.byKey(const Key('tv_web_qr'))), const Size(160, 160));
+    final codeText = tester.widget<Text>(find.byKey(const Key('tv_web_code')));
+    expect(codeText.style?.fontSize, 46);
+    expect(codeText.style?.fontWeight, FontWeight.w800);
+    final addressText = tester.widget<Text>(
+      find.text('http://192.168.31.156:8765'),
+    );
+    expect(addressText.style?.fontSize, 20);
+    expect(addressText.style?.color, LcbColors.primaryDim);
+
+    for (final line in const [
+      '使用期间请让本应用停留在前台、不要锁屏',
+      '视频经由手机转发给电脑，会占用手机的网络和电量。',
+      '浏览器能播放的格式比手机少',
+      '访问码每次开启都会更换；连续输错多次也会自动更换。',
+    ]) {
+      expect(find.textContaining(line), findsOneWidget);
+    }
+
+    // 再点一次开关：停服并回到空闲态，只留开关与说明。
+    await tester.tap(find.byKey(const Key('tv_web_toggle')));
+    await tester.pumpAndSettle();
+    expect(fake.stops, 1);
+    expect(TvLanHost.instance.isRunning(TvLanMode.web), isFalse);
+    expect(find.byKey(const Key('tv_web_card')), findsNothing);
+    expect(find.byKey(const Key('tv_web_bullets')), findsNothing);
+  });
+
+  testWidgets('网页端子页：点地址复制到剪贴板并提示，访问码轮换后刷新显示，宽窄屏同款', (tester) async {
+    await TvLanHost.instance.stop();
+    final fake = _FakeWebServer(
+      Uri.parse('http://192.168.31.156:8765/?token=token123'),
+    );
+    TvLanHost.debugServerOverride = fake;
+    addTearDown(() async {
+      await TvLanHost.instance.stop();
+      TvLanHost.debugServerOverride = null;
+    });
+    await TvLanHost.instance.start(
+      TvLanMode.web,
+      bindAddress: InternetAddress.loopbackIPv4,
+    );
+
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await _openWebPage(tester);
+    await tester.tap(find.byKey(const Key('tv_web_url')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(copied, 'http://192.168.31.156:8765');
+    expect(find.text('地址已复制'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    // 连续输错触发轮换后，宿主通知设置页刷新访问码。
+    fake.code = '654321';
+    fake.onAccessCodeChanged?.call();
+    await tester.pump();
+    expect(find.text('654 321'), findsOneWidget);
+    expect(find.text('401 297'), findsNothing);
+
+    // 宽屏与窄屏共用同一套尺寸：二维码 160、访问码 46、地址 20。
+    // Shell 卸载会停掉它持有的常驻服务，重建前重新开启。
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await TvLanHost.instance.start(
+      TvLanMode.web,
+      bindAddress: InternetAddress.loopbackIPv4,
+    );
+    await _openWebPage(tester, width: 1280, height: 900);
+    expect(find.byKey(const Key('tv_web_card')), findsOneWidget);
+    expect(tester.getSize(find.byKey(const Key('tv_web_qr'))), const Size(160, 160));
+    expect(
+      tester.widget<Text>(find.byKey(const Key('tv_web_code'))).style?.fontSize,
+      46,
+    );
+    expect(
+      tester
+          .widget<Text>(find.text('http://192.168.31.156:8765'))
+          .style
+          ?.fontSize,
+      20,
+    );
+    expect(find.text('654 321'), findsOneWidget);
+  });
+
 }
 
 class _FakeControlServer extends TvLanPairingServer {
@@ -2692,6 +2856,35 @@ class _FakeInputServer extends _FakeLanControlServer {
   }) async {
     starts++;
     return super.start(mode: mode, bindAddress: bindAddress, port: port);
+  }
+
+  @override
+  Future<void> stop() async {
+    stops++;
+  }
+}
+
+
+class _FakeWebServer extends TvLanPairingServer {
+  _FakeWebServer(this.fixedUri) : super(deviceName: '测试电视');
+
+  final Uri fixedUri;
+  final List<int> ports = [];
+  int stops = 0;
+  String code = '401297';
+
+  @override
+  String get accessCode => code;
+
+  @override
+  Future<Uri> start({
+    TvLanMode mode = TvLanMode.receive,
+    InternetAddress? bindAddress,
+    int port = 0,
+    String? token,
+  }) async {
+    ports.add(port);
+    return fixedUri;
   }
 
   @override

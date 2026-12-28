@@ -486,113 +486,595 @@ void main() {
   group('网页端（浏览收藏并播放）', () {
     late TvLanPairingServer server;
     late Uri uri;
-    final played = <(String, int?)>[];
+    late String base;
+    late HttpServer upstream;
+    late String upstreamOrigin;
+    late List<String> detailKeys;
+    late List<(String, int, int)> playRequests;
+    late List<(String, int, int, int, int)> progressEvents;
+    late List<
+        ({
+          String path,
+          String? referer,
+          String? agent,
+          String? range,
+          String? encoding,
+        })> upstreamRequests;
+
+    final detailPayload = <String, dynamic>{
+      'title': '示例影片',
+      'poster': 'http://poster.test/a.jpg',
+      'overview': '示例简介',
+      'lines': [
+        {
+          'name': '线路一',
+          'episodes': ['第 1 集', '第 2 集', '第 3 集'],
+        },
+        {
+          'name': '线路二',
+          'episodes': ['正片'],
+        },
+      ],
+      'resumeLine': 1,
+      'resumeIndex': 0,
+      'resumeMs': 65000,
+    };
 
     setUp(() async {
-      played.clear();
+      detailKeys = [];
+      playRequests = [];
+      progressEvents = [];
+      upstreamRequests = [];
+
+      upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      upstreamOrigin = 'http://127.0.0.1:${upstream.port}';
+      upstream.listen((request) async {
+        upstreamRequests.add((
+          path: request.uri.path,
+          referer: request.headers.value('referer'),
+          agent: request.headers.value('user-agent'),
+          range: request.headers.value(HttpHeaders.rangeHeader),
+          encoding: request.headers.value(HttpHeaders.acceptEncodingHeader),
+        ));
+        final response = request.response;
+        switch (request.uri.path) {
+          case '/video.mp4':
+            const all = <int>[0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+            response.headers.contentType = ContentType('video', 'mp4');
+            response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+            var start = 0;
+            var end = all.length - 1;
+            final range = request.headers.value(HttpHeaders.rangeHeader);
+            if (range != null) {
+              final m = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(range);
+              if (m != null) {
+                start = int.parse(m.group(1)!);
+                end = int.parse(m.group(2)!);
+                response.statusCode = HttpStatus.partialContent;
+                response.headers.set(
+                  HttpHeaders.contentRangeHeader,
+                  'bytes $start-$end/${all.length}',
+                );
+              }
+            }
+            response.contentLength = end - start + 1;
+            response.add(all.sublist(start, end + 1));
+          case '/hls/master.m3u8':
+            response.headers.set(
+              HttpHeaders.contentTypeHeader,
+              'application/vnd.apple.mpegurl',
+            );
+            response.write(
+              '#EXTM3U\n'
+              '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n'
+              '#EXTINF:4,\n'
+              'seg-1.ts\n'
+              '#EXTINF:4,\n'
+              '$upstreamOrigin/hls/seg-2.ts\n',
+            );
+          case '/hls/key.bin':
+          case '/hls/seg-1.ts':
+          case '/hls/seg-2.ts':
+            response.add(const <int>[9, 8, 7, 6]);
+          default:
+            response.statusCode = HttpStatus.notFound;
+        }
+        await response.close();
+      });
+
       server = TvLanPairingServer(
         onFavorites: () => {
           'folders': [
-            {'id': 'f1', 'name': '电影'},
+            {'id': 'f1', 'name': '示例文件夹'},
           ],
-          'favorites': [
+          'items': [
             {
               'key': 'src|site|a',
-              'title': '收藏 A',
-              'poster': '',
-              'latest': '共 2 集',
+              'title': '示例影片',
+              'poster': 'http://poster.test/a.jpg',
               'folderId': 'f1',
-            },
-          ],
-          'history': [
-            {
-              'key': 'src|site|b',
-              'title': '历史 B',
-              'episode': '第 3 集',
-              'episodeIndex': 2,
+              'latest': '共 8 集',
+              'watched': '看到 第 2 集',
+              'progress': 0.4,
             },
           ],
         },
-        onPlay: (key, episodeIndex) => played.add((key, episodeIndex)),
+        webDetailProvider: (key) async {
+          detailKeys.add(key);
+          return key == 'src|site|a' ? detailPayload : null;
+        },
+        webPlayProvider: (key, line, index) async {
+          playRequests.add((key, line, index));
+          if (key != 'src|site|a' || line != 0) return null;
+          if (index == 0) {
+            return TvWebMedia(
+              url: '$upstreamOrigin/video.mp4',
+              headers: const {
+                'Referer': 'http://site.test/watch',
+                'User-Agent': 'DemoAgent/1.0',
+              },
+            );
+          }
+          if (index == 1) {
+            return TvWebMedia(
+              url: '$upstreamOrigin/hls/master.m3u8',
+              headers: const {
+                'Referer': 'http://site.test/hls',
+                'User-Agent': 'DemoAgent/1.0',
+              },
+            );
+          }
+          return null;
+        },
+        webProgressHandler: (key, line, index, position, duration) {
+          progressEvents.add((key, line, index, position, duration));
+        },
       );
       uri = await server.start(
         mode: TvLanMode.web,
         bindAddress: InternetAddress.loopbackIPv4,
       );
-      addTearDown(server.stop);
+      base = 'http://127.0.0.1:${uri.port}';
     });
 
-    test('网页端提供收藏列表并在点播放时回调电视播放', () async {
+    tearDown(() async {
+      await server.stop();
+      await upstream.close(force: true);
+    });
+
+    test('页面使用原版网页端模板，访问码为 6 位数字且仅网页模式生成', () async {
       final client = HttpClient();
       addTearDown(client.close);
-      final base = 'http://127.0.0.1:${uri.port}';
+      expect(server.accessCode, matches(RegExp(r'^\d{6}$')));
 
       final page = await client.getUrl(uri).then((r) => r.close());
+      expect(page.statusCode, 200);
       final html = await utf8.decodeStream(page);
-      expect(html, contains('id="favorites"'));
-      expect(html, contains('在电视上播放'));
-      expect(html, contains("api('favorites')"));
-      expect(html, contains("api('play')"));
-      expect(html, contains(server.token));
+      expect(html, contains('id="loginForm"'));
+      expect(html, contains('输入手机上显示的 6 位访问码'));
+      expect(html, contains('id="shelf"'));
+      expect(html, contains('id="detail"'));
+      expect(html, contains('id="player"'));
+      expect(html, contains("api('/api/favorites')"));
+      expect(html, contains("api('/api/play?key='"));
+      expect(html, isNot(contains('在电视上播放')));
+      expect(html, isNot(contains('__APP_NAME__')));
 
-      final favResponse = await client
-          .getUrl(Uri.parse('$base/api/favorites?t=${server.token}'))
-          .then((r) => r.close());
-      expect(favResponse.statusCode, 200);
-      final favs = jsonDecode(await utf8.decodeStream(favResponse)) as Map;
-      expect((favs['favorites'] as List).first['title'], '收藏 A');
-      expect((favs['folders'] as List).first['name'], '电影');
-
-      final playUrl = Uri.parse('$base/api/play?t=${server.token}');
-      final ok = await _postJson(client, playUrl, {
-        'key': 'src|site|a',
-      });
-      expect(ok.statusCode, 200);
-      final okHistory = await _postJson(client, playUrl, {
-        'key': 'src|site|b',
-        'episodeIndex': 2,
-      });
-      expect(okHistory.statusCode, 200);
-      expect(played, [
-        ('src|site|a', null),
-        ('src|site|b', 2),
-      ]);
-
-      final missingKey = await _postJson(client, playUrl, {});
-      expect(missingKey.statusCode, 400);
-      final noToken = await _postJson(client, Uri.parse('$base/api/play'), {
-        'key': 'src|site|a',
-      });
-      expect(noToken.statusCode, 401);
+      final receive = TvLanPairingServer();
+      final receiveUri = await receive.start(
+        mode: TvLanMode.receive,
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(receive.stop);
+      expect(receive.accessCode, isEmpty);
       final wrongMode = await _postJson(
         client,
-        Uri.parse('$base/api/input?t=${server.token}'),
-        {'text': 'hello'},
+        Uri.parse('http://127.0.0.1:${receiveUri.port}/api/login'),
+        {'code': '123456'},
       );
       expect(wrongMode.statusCode, 404);
     });
 
-    test('fetchInfo 对 401 给出配对失效提示（旧 token / 被重置的二维码）', () async {
-      final server = TvLanPairingServer();
-      final uri = await server.start(
-        mode: TvLanMode.input,
+    test('登录下发会话 cookie；书架、详情、播放与进度回写按原版契约', () async {
+      final client = HttpClient();
+      addTearDown(client.close);
+
+      // 未登录访问任意业务接口都 401。
+      expect(
+        (await _get(client, Uri.parse('$base/api/favorites'))).status,
+        401,
+      );
+
+      // 错误访问码 401 并返回原版提示。
+      final bad = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/api/login'),
+        json: {'code': '000000'},
+      );
+      expect(bad.status, 401);
+      expect(bad.body['error'], '访问码不正确');
+
+      // 访问码容忍界面上的「401 297」分组空格，按数字比对。
+      final code = server.accessCode;
+      final login = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/api/login'),
+        json: {'code': '${code.substring(0, 3)} ${code.substring(3)}'},
+      );
+      expect(login.status, 200);
+      expect(login.body['ok'], isTrue);
+      final setCookie = login.headers[HttpHeaders.setCookieHeader] ?? const [];
+      expect(setCookie, isNotEmpty);
+      final rawCookie = setCookie.first;
+      expect(rawCookie, contains('lcb_web='));
+      expect(rawCookie, contains('HttpOnly'));
+      final cookie = rawCookie.split(';').first;
+
+      // 书架。
+      final favs = await _requestJson(
+        client,
+        'GET',
+        Uri.parse('$base/api/favorites'),
+        cookie: cookie,
+      );
+      expect(favs.status, 200);
+      expect((favs.body['folders'] as List).first['name'], '示例文件夹');
+      final item = (favs.body['items'] as List).first as Map;
+      expect(item['key'], 'src|site|a');
+      expect(item['title'], '示例影片');
+      expect(item['folderId'], 'f1');
+      expect(item['watched'], '看到 第 2 集');
+      expect(item['progress'], 0.4);
+
+      // 旧 token 链接仍可访问，错误 cookie 拒绝。
+      final byToken = await _requestJson(
+        client,
+        'GET',
+        Uri.parse('$base/api/favorites?t=${server.token}'),
+      );
+      expect(byToken.status, 200);
+      final wrongCookie = await _requestJson(
+        client,
+        'GET',
+        Uri.parse('$base/api/favorites'),
+        cookie: 'lcb_web=not-a-session',
+      );
+      expect(wrongCookie.status, 401);
+
+      // 详情。
+      final detail = await _requestJson(
+        client,
+        'GET',
+        Uri.parse('$base/api/detail?key=${Uri.encodeQueryComponent('src|site|a')}'),
+        cookie: cookie,
+      );
+      expect(detail.status, 200);
+      expect(detail.body['title'], '示例影片');
+      expect(detail.body['overview'], '示例简介');
+      expect(detail.body['resumeLine'], 1);
+      expect(detail.body['resumeIndex'], 0);
+      expect(detail.body['resumeMs'], 65000);
+      final lines = detail.body['lines'] as List;
+      expect((lines.first as Map)['name'], '线路一');
+      expect((lines.first as Map)['episodes'], ['第 1 集', '第 2 集', '第 3 集']);
+      expect(detailKeys, ['src|site|a']);
+
+      final missingDetail = await _requestJson(
+        client,
+        'GET',
+        Uri.parse('$base/api/detail?key=missing'),
+        cookie: cookie,
+      );
+      expect(missingDetail.status, 404);
+      expect(missingDetail.body['error'], '详情加载失败');
+
+      // 播放地址：返回本机代理地址与是否 HLS，代理编号不可枚举。
+      final direct = await _requestJson(
+        client,
+        'GET',
+        Uri.parse('$base/api/play?key=${Uri.encodeQueryComponent('src|site|a')}&line=0&index=0'),
+        cookie: cookie,
+      );
+      expect(direct.status, 200);
+      final directUrl = direct.body['url'] as String;
+      expect(
+        directUrl,
+        matches(RegExp(r'^/api/media/[A-Za-z0-9_-]{8,}$')),
+      );
+      expect(direct.body['hls'], isFalse);
+
+      final hls = await _requestJson(
+        client,
+        'GET',
+        Uri.parse('$base/api/play?key=${Uri.encodeQueryComponent('src|site|a')}&line=0&index=1'),
+        cookie: cookie,
+      );
+      expect(hls.status, 200);
+      expect(hls.body['hls'], isTrue);
+      expect(hls.body['url'], isNot(directUrl));
+
+      final missingPlay = await _requestJson(
+        client,
+        'GET',
+        Uri.parse('$base/api/play?key=missing&line=0&index=0'),
+        cookie: cookie,
+      );
+      expect(missingPlay.status, 502);
+      expect(missingPlay.body['error'], '获取播放地址失败');
+      expect(playRequests, [
+        ('src|site|a', 0, 0),
+        ('src|site|a', 0, 1),
+        ('missing', 0, 0),
+      ]);
+
+      // 进度回写。
+      final progress = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/api/progress'),
+        cookie: cookie,
+        json: {
+          'key': 'src|site|a',
+          'line': 0,
+          'index': 1,
+          'position': 12345,
+          'duration': 600000,
+        },
+      );
+      expect(progress.status, 200);
+      expect(progress.body['ok'], isTrue);
+      expect(progressEvents, [('src|site|a', 0, 1, 12345, 600000)]);
+
+      final noAuthProgress = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/api/progress'),
+        json: {'key': 'src|site|a'},
+      );
+      expect(noAuthProgress.status, 401);
+      expect(progressEvents, hasLength(1));
+    });
+
+    test('媒体代理透传 Range 与源站请求头，复制出的地址不依赖 cookie', () async {
+      final client = HttpClient();
+      addTearDown(client.close);
+      final cookie = await _login(client, server);
+
+      final play = await _requestJson(
+        client,
+        'GET',
+        Uri.parse('$base/api/play?key=${Uri.encodeQueryComponent('src|site|a')}&line=0&index=0'),
+        cookie: cookie,
+      );
+      final mediaUrl = '$base${play.body['url']}';
+
+      // 外部播放器打开「复制播放地址」：不带 cookie 也应可播放。
+      final full = await _requestBytes(client, 'GET', Uri.parse(mediaUrl));
+      expect(full.status, 200);
+      expect(full.bytes, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      expect(full.headers.value(HttpHeaders.contentTypeHeader), 'video/mp4');
+      final first = upstreamRequests.last;
+      expect(first.path, '/video.mp4');
+      expect(first.referer, 'http://site.test/watch');
+      expect(first.agent, 'DemoAgent/1.0');
+      expect(first.encoding, 'identity');
+      expect(first.range, isNull);
+
+      final request = await client.getUrl(Uri.parse(mediaUrl));
+      request.headers.set(HttpHeaders.rangeHeader, 'bytes=2-5');
+      final partial = await request.close();
+      expect(partial.statusCode, 206);
+      expect(partial.headers.value(HttpHeaders.contentRangeHeader), 'bytes 2-5/10');
+      expect(partial.headers.value(HttpHeaders.acceptRangesHeader), 'bytes');
+      final partialBytes = await partial.fold<List<int>>(
+        <int>[],
+        (all, chunk) => all..addAll(chunk),
+      );
+      expect(partialBytes, [2, 3, 4, 5]);
+      expect(upstreamRequests.last.range, 'bytes=2-5');
+
+      final missing = await client
+          .getUrl(Uri.parse('$base/api/media/not-a-real-id'))
+          .then((r) => r.close());
+      expect(missing.statusCode, 404);
+      await missing.drain<void>();
+    });
+
+    test('m3u8 播放列表改写密钥与分片地址，分片继续带源站请求头', () async {
+      final client = HttpClient();
+      addTearDown(client.close);
+      final cookie = await _login(client, server);
+
+      final play = await _requestJson(
+        client,
+        'GET',
+        Uri.parse('$base/api/play?key=${Uri.encodeQueryComponent('src|site|a')}&line=0&index=1'),
+        cookie: cookie,
+      );
+      expect(play.body['hls'], isTrue);
+      final mediaUrl = '$base${play.body['url']}';
+
+      final playlist = await _requestBytes(client, 'GET', Uri.parse(mediaUrl));
+      expect(playlist.status, 200);
+      expect(
+        playlist.headers.value(HttpHeaders.contentTypeHeader),
+        'application/vnd.apple.mpegurl; charset=utf-8',
+      );
+      expect(playlist.headers.value(HttpHeaders.cacheControlHeader), 'no-store');
+      final text = utf8.decode(playlist.bytes);
+      expect(text, startsWith('#EXTM3U\n'));
+      expect(text, contains('#EXT-X-KEY:METHOD=AES-128,URI="/api/media/'));
+      expect(text, isNot(contains('key.bin')));
+      expect(text, isNot(contains('seg-1.ts')));
+      expect(text, isNot(contains(upstreamOrigin)));
+      final segmentLines = text
+          .split('\n')
+          .where((line) => line.isNotEmpty && !line.startsWith('#'))
+          .toList();
+      expect(segmentLines, hasLength(2));
+      for (final line in segmentLines) {
+        expect(line, matches(RegExp(r'^/api/media/[A-Za-z0-9_-]{8,}$')));
+      }
+
+      final keyId = RegExp(r'URI="(/api/media/[^"]+)"').firstMatch(text)!.group(1)!;
+      final keyBytes = await _requestBytes(client, 'GET', Uri.parse('$base$keyId'));
+      expect(keyBytes.status, 200);
+      expect(keyBytes.bytes, [9, 8, 7, 6]);
+      final keyUpstream = upstreamRequests.last;
+      expect(keyUpstream.path, '/hls/key.bin');
+      expect(keyUpstream.referer, 'http://site.test/hls');
+      expect(keyUpstream.agent, 'DemoAgent/1.0');
+
+      final segmentBytes = await _requestBytes(
+        client,
+        'GET',
+        Uri.parse('$base${segmentLines.last}'),
+      );
+      expect(segmentBytes.status, 200);
+      expect(segmentBytes.bytes, [9, 8, 7, 6]);
+      final segUpstream = upstreamRequests.last;
+      expect(segUpstream.path, '/hls/seg-2.ts');
+      expect(segUpstream.referer, 'http://site.test/hls');
+      expect(segUpstream.agent, 'DemoAgent/1.0');
+    });
+
+    test('连续输错 5 次访问码自动轮换并通知宿主，正确登录重置计数', () async {
+      final rotateServer = TvLanPairingServer();
+      var rotations = 0;
+      rotateServer.onAccessCodeChanged = () => rotations++;
+      final rotateUri = await rotateServer.start(
+        mode: TvLanMode.web,
         bindAddress: InternetAddress.loopbackIPv4,
       );
-      addTearDown(server.stop);
-      final stale = uri.replace(queryParameters: {'token': 'stale-token'});
+      addTearDown(rotateServer.stop);
+      final client = HttpClient();
+      addTearDown(client.close);
+      final loginUrl = Uri.parse('http://127.0.0.1:${rotateUri.port}/api/login');
+      final initial = rotateServer.accessCode;
+      expect(initial, matches(RegExp(r'^\d{6}$')));
 
-      await expectLater(
-        TvLanClient.fetchInfo(stale),
-        throwsA(
-          isA<TvLanException>().having(
-            (e) => e.message,
-            'message',
-            pairExpiredMessage,
-          ),
-        ),
-      );
+      Future<int> failLogin(String code) async =>
+          (await _postJson(client, loginUrl, {'code': code})).statusCode;
+
+      // 错 4 次不轮换；随后正确登录把计数清零。
+      for (var i = 0; i < 4; i++) {
+        expect(await failLogin('000000'), 401);
+      }
+      expect(rotateServer.accessCode, initial);
+      expect(rotations, 0);
+      final reset = await _postJson(client, loginUrl, {'code': initial});
+      expect(reset.statusCode, 200);
+      await reset.drain<void>();
+
+      // 再错 4 次仍不轮换，第 5 次才换新。
+      for (var i = 0; i < 4; i++) {
+        expect(await failLogin('000000'), 401);
+      }
+      expect(rotateServer.accessCode, initial);
+      expect(rotations, 0);
+      expect(await failLogin('000000'), 401);
+      final rotated = rotateServer.accessCode;
+      expect(rotated, isNot(initial));
+      expect(rotated, matches(RegExp(r'^\d{6}$')));
+      expect(rotations, 1);
+
+      // 旧访问码失效，新访问码可登录。
+      expect(await failLogin(initial), 401);
+      final ok = await _postJson(client, loginUrl, {'code': rotated});
+      expect(ok.statusCode, 200);
+      await ok.drain<void>();
     });
   });
+
+  test('fetchInfo 对 401 给出配对失效提示（旧 token / 被重置的二维码）', () async {
+    final server = TvLanPairingServer();
+    final uri = await server.start(
+      mode: TvLanMode.input,
+      bindAddress: InternetAddress.loopbackIPv4,
+    );
+    addTearDown(server.stop);
+    final stale = uri.replace(queryParameters: {'token': 'stale-token'});
+
+    await expectLater(
+      TvLanClient.fetchInfo(stale),
+      throwsA(
+        isA<TvLanException>().having(
+          (e) => e.message,
+          'message',
+          pairExpiredMessage,
+        ),
+      ),
+    );
+  });
+}
+
+
+Future<String> _login(HttpClient client, TvLanPairingServer server) async {
+  final request = await client.postUrl(
+    Uri.parse(
+      'http://127.0.0.1:${server.uri!.port}/api/login',
+    ),
+  );
+  request.headers.contentType = ContentType.json;
+  request.write(jsonEncode({'code': server.accessCode}));
+  final response = await request.close();
+  expect(response.statusCode, 200);
+  await response.drain<void>();
+  final cookies = response.headers[HttpHeaders.setCookieHeader] ?? const [];
+  return cookies.first.split(';').first;
+}
+
+Future<({int status, HttpHeaders headers, Map<String, dynamic> body})>
+    _requestJson(
+  HttpClient client,
+  String method,
+  Uri uri, {
+  Object? json,
+  String? cookie,
+}) async {
+  final request = await client.openUrl(method, uri);
+  if (cookie != null) request.headers.set(HttpHeaders.cookieHeader, cookie);
+  if (json != null) {
+    request.headers.contentType = ContentType.json;
+    request.write(jsonEncode(json));
+  }
+  final response = await request.close();
+  final text = await utf8.decodeStream(response);
+  Map<String, dynamic> body;
+  try {
+    final decoded = text.isEmpty ? const <String, dynamic>{} : jsonDecode(text);
+    body = decoded is Map<String, dynamic> ? decoded : const {};
+  } on FormatException {
+    body = const {};
+  }
+  return (status: response.statusCode, headers: response.headers, body: body);
+}
+
+Future<({int status, HttpHeaders headers, List<int> bytes})> _requestBytes(
+  HttpClient client,
+  String method,
+  Uri uri, {
+  String? cookie,
+}) async {
+  final request = await client.openUrl(method, uri);
+  if (cookie != null) request.headers.set(HttpHeaders.cookieHeader, cookie);
+  final response = await request.close();
+  final bytes = await response.fold<List<int>>(
+    <int>[],
+    (all, chunk) => all..addAll(chunk),
+  );
+  return (status: response.statusCode, headers: response.headers, bytes: bytes);
+}
+
+Future<({int status, HttpHeaders headers})> _get(
+  HttpClient client,
+  Uri uri,
+) async {
+  final response = await client.getUrl(uri).then((r) => r.close());
+  await response.drain<void>();
+  return (status: response.statusCode, headers: response.headers);
 }
 
 Future<HttpClientResponse> _postJson(
