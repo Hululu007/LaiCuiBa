@@ -233,7 +233,10 @@ class SpiderClient {
       // TVBox's `extend`. Measured on the live source: `{by:'score'}` reorders
       // the same 144 titles (first card 牢笼鬼魂 -> 阴风诡影), `{class:'喜剧'}`
       // narrows the list, while `extend` in either shape changes nothing.
-      if (filters.isNotEmpty) 'filters': filters,
+      // Always send the object, even with no picks: custom spiders such as
+      // 豆瓣.js read `inReq.body.filters` directly (`extend.u`, `extend.form`,
+      // `extend['type']`) and throw TypeError -> HTTP 500 when it is missing.
+      'filters': filters,
     });
     if (json == null) return _emptyList;
     return _listFrom(json);
