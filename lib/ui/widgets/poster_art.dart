@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -36,15 +37,56 @@ class PosterPalette {
 /// with a cover fit; otherwise a deterministic gradient stands in so the layout
 /// still reads correctly for entries whose artwork was never fetched.
 /// TVBox jars hand back covers like
-/// `https://img2.doubanio.com/x.jpg@Referer=https://api.douban.com/@User-Agent=...`.
+/// `https://img2.doubanio.com/x.jpg@Referer=https://api.douban.com/@User-Agent=...`,
+/// while the catvod bundle encodes them as `#headers#{"Referer":"..."}`.
 /// The trailer is not part of the URL: it is the request headers the original
-/// sends with the image. Passing the whole string to Image.network 404s, which
-/// is why every card fell back to the grey film placeholder.
+/// sends with the image. Bare `doubanio.com` URLs from the custom 豆瓣 spider
+/// get the movie.douban.com Referer and a browser User-Agent automatically;
+/// passing the header suffix straight to Image.network would 404.
 final _coverHeaderStart = RegExp(r'@(Referer|User-Agent|Cookie|Origin)=');
 
+/// 豆瓣图片不带来源页和浏览器标识会返回 418；自定义 `豆瓣.js` 给的是裸地址。
+const Map<String, String> _doubanCoverHeaders = {
+  'Referer': 'https://movie.douban.com/',
+  'User-Agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+};
+
 ({String url, Map<String, String> headers}) splitCoverRequest(String raw) {
+  // 猫源 bundle 的 `convertImageUrl` 把请求头编码成 `#headers#{...}` JSON。
+  final jsonMark = raw.indexOf('#headers#');
+  if (jsonMark >= 0) {
+    final url = raw.substring(0, jsonMark);
+    try {
+      final decoded = jsonDecode(raw.substring(jsonMark + 9));
+      if (decoded is Map) {
+        return (
+          url: url,
+          headers: {
+            for (final entry in decoded.entries)
+              '${entry.key}': '${entry.value}',
+          },
+        );
+      }
+    } on Object {
+      // 头损坏时退回默认，不让单张封面拖垮整页。
+    }
+    return (
+      url: url,
+      headers: url.contains('doubanio.com')
+          ? _doubanCoverHeaders
+          : const <String, String>{},
+    );
+  }
   final match = _coverHeaderStart.firstMatch(raw);
-  if (match == null) return (url: raw, headers: const <String, String>{});
+  if (match == null) {
+    return (
+      url: raw,
+      headers: raw.contains('doubanio.com')
+          ? _doubanCoverHeaders
+          : const <String, String>{},
+    );
+  }
   final url = raw.substring(0, match.start);
   final headers = <String, String>{};
   final tail = raw.substring(match.start);

@@ -58,6 +58,28 @@ void main() {
     expect(parsed.headers, isEmpty);
   });
 
+  test('catvod bundle #headers# JSON becomes request headers', () {
+    final parsed = splitCoverRequest(
+      'https://img9.doubanio.com/view/photo/s_ratio_poster/public/x.webp'
+      '#headers#{"Referer":"https://movie.douban.com/","User-Agent":"Chrome/143"}',
+    );
+    expect(
+      parsed.url,
+      'https://img9.doubanio.com/view/photo/s_ratio_poster/public/x.webp',
+    );
+    expect(parsed.headers['Referer'], 'https://movie.douban.com/');
+    expect(parsed.headers['User-Agent'], 'Chrome/143');
+  });
+
+  test('a bare Douban cover gets the Referer and browser User-Agent', () {
+    final parsed = splitCoverRequest(
+      'https://img3.doubanio.com/view/photo/s_ratio_poster/public/p2936346968.webp',
+    );
+    expect(parsed.url, contains('p2936346968.webp'));
+    expect(parsed.headers['Referer'], 'https://movie.douban.com/');
+    expect(parsed.headers['User-Agent'], contains('Mozilla/5.0'));
+  });
+
   test('the exact 小虎斑 Douban cover from the emulator cache', () {
     final parsed = splitCoverRequest(
       'https://img9.doubanio.com/view/photo/s_ratio_poster/public/'
