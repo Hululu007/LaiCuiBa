@@ -1043,10 +1043,6 @@ class _SettingsPageState extends State<SettingsPage> {
           color: LcbColors.sysRed,
           title: '扫码控制',
           subtitle: '把电视的界面镜像到手机上，由手机操作',
-          valueListenable: TvLanHost.instance.revision,
-          valueResolver: () => TvLanHost.instance.isRunning(TvLanMode.control)
-              ? '被控中'
-              : (TvLanControlSession.instance.isConnected ? '控制中' : ''),
           onTap: () => _open('扫码控制'),
         ),
         _Row(
@@ -7490,6 +7486,11 @@ class _NodeUrlBox extends StatelessWidget {
 }
 
 const _tvControlIntro = '连接后手机上显示对方当前的界面，点哪里就等于在电视上点哪里；遥控器点不到的地方用它。';
+const _tvControlCardBullets = [
+  '手机上打开本应用：设置 › TV友好功能 › 扫码控制 › 控制，扫这个二维码。',
+  '手机上会显示本机当前的界面，可以直接点、滑，也有方向键和输入框。',
+  '扫过一次后手机会记住，下次在「控制」里直接点设备名就能连。',
+];
 const _tvControlBullets =
     '· 两台设备要在同一个局域网，被控设备上的本应用要开着。\n'
     '· 镜像的是本应用自己的界面；播放中的视频画面不会传到手机上，只能看到操作栏。\n'
@@ -7794,7 +7795,7 @@ class _TvInputSectionState extends State<_TvInputSection>
         }
       },
       child: Container(
-        height: 42,
+        height: 46,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: selected ? LcbColors.primaryDim : null,
@@ -8047,7 +8048,7 @@ class _TvInputSectionState extends State<_TvInputSection>
             children: [
               Container(
                 key: const Key('tv_input_segments'),
-                height: 50,
+                height: 54,
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
                   color: LcbColors.card,
@@ -8334,6 +8335,12 @@ class _TvInputRemotePageState extends State<_TvInputRemotePage> {
   bool _expanded = false;
   bool _focused = false;
   bool _sendingText = false;
+  /// 对方 `/api/info` 报的模式：input 才看 `inputFocused`，control 始终可发文字。
+  String? _serverMode;
+  /// 被控（control）模式：文字走 `/api/action` 的 text 动作而不是 `/api/input`。
+  bool get _controlMode => _serverMode == TvLanMode.control.name;
+  /// 是否可以直接打字：扫码输入看对方焦点，被控模式始终可用。
+  bool get _typingReady => _focused || _controlMode;
   // 放大前记录原本方向，缩小/离开时明确锁回去。不能用空列表恢复：Android 上
   // 空列表是「跟随系统」，关闭自动旋转时屏幕会继续停在横屏，看起来像缩不回去。
   List<DeviceOrientation> _restOrientations = const [
@@ -8383,21 +8390,29 @@ class _TvInputRemotePageState extends State<_TvInputRemotePage> {
     try {
       final info = await TvLanClient.fetchInfo(widget.uri, http: _http);
       if (!mounted) return;
+      final rawMode = info['mode'];
+      final mode = rawMode is String ? rawMode : null;
       final focused =
-          info['mode'] == TvLanMode.input.name && info['inputFocused'] == true;
+          mode == TvLanMode.input.name && info['inputFocused'] == true;
       final rawName = info['device'];
       final name = rawName is String && rawName.trim().isNotEmpty
           ? rawName.trim()
           : _name;
-      if (focused != _focused || name != _name) {
+      if (mode != _serverMode || focused != _focused || name != _name) {
         setState(() {
+          _serverMode = mode;
           _focused = focused;
           _name = name;
         });
       }
     } on Object {
       if (!mounted) return;
-      if (_focused) setState(() => _focused = false);
+      if (_focused || _serverMode != null) {
+        setState(() {
+          _focused = false;
+          _serverMode = null;
+        });
+      }
     } finally {
       _polling = false;
     }
@@ -8445,8 +8460,11 @@ class _TvInputRemotePageState extends State<_TvInputRemotePage> {
   }
 
   /// 打字卡片的「确认」：有文字就发文字并确认，空着就相当于遥控确认键。
+  ///
+  /// 扫码输入的对方走 `/api/input`；被控模式的电视只接受 `/api/action`，
+  /// 文字用 `text` 动作送出后再补一个确认键。
   Future<void> _confirmTypedText() async {
-    if (!_focused || _sendingText) return;
+    if (!_typingReady || _sendingText) return;
     final text = _textController.text;
     if (text.trim().isEmpty) {
       _sendKey('ok');
@@ -8454,12 +8472,21 @@ class _TvInputRemotePageState extends State<_TvInputRemotePage> {
     }
     setState(() => _sendingText = true);
     try {
-      await TvLanClient.sendInput(
-        widget.uri,
-        text,
-        confirm: true,
-        http: _http,
-      );
+      if (_controlMode) {
+        unawaited(
+          _session.sendAction(
+            TvLanAction(type: TvLanActionType.text, text: text),
+          ),
+        );
+        _sendKey('ok');
+      } else {
+        await TvLanClient.sendInput(
+          widget.uri,
+          text,
+          confirm: true,
+          http: _http,
+        );
+      }
       if (!mounted) return;
       _textController.clear();
     } on TvLanException catch (e) {
@@ -8596,9 +8623,10 @@ class _TvInputRemotePageState extends State<_TvInputRemotePage> {
     );
   }
 
-  /// 打字卡片：接收端停在输入框时才能输入与确认；未聚焦时置灰显示「（暂无输入框）」。
+  /// 打字卡片：扫码输入须对方停在输入框，被控模式始终可输入；
+  /// 不可用时置灰显示「（暂无输入框）」。
   Widget _typeCard() {
-    final active = _focused && !_sendingText;
+    final active = _typingReady && !_sendingText;
     // 原版主题主色是红色，这里跟随当前主题/自定义强调色，不写死红粉色。
     final accent = LcbColors.primary;
     return Container(
@@ -8649,7 +8677,7 @@ class _TvInputRemotePageState extends State<_TvInputRemotePage> {
                     ),
                     decoration: InputDecoration(
                       isDense: true,
-                      hintText: _focused ? '在这里输入' : '（暂无输入框）',
+                      hintText: _typingReady ? '在这里输入' : '（暂无输入框）',
                       hintStyle: TextStyle(
                         fontSize: LcbType.subtitle,
                         height: 1.3,
@@ -9041,17 +9069,11 @@ class _TvControlSection extends StatefulWidget {
 
 class _TvControlSectionState extends State<_TvControlSection> {
   int _tab = 0;
-  final _textController = TextEditingController();
-  Offset? _pointerStart;
-  Offset? _pointerEnd;
 
   @override
   void initState() {
     super.initState();
     unawaited(TvLanControlSession.instance.loadRemembered());
-    if (TvLanControlSession.instance.isConnected) {
-      TvLanControlSession.instance.startPolling();
-    }
     // 有局域网才自动开启被控服务并显示二维码；没网只显示无网络图标与提示。
     // 放到帧后，避免 stop() 通知设置页 ValueListenableBuilder 时正处在 build 阶段。
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -9062,7 +9084,6 @@ class _TvControlSectionState extends State<_TvControlSection> {
   @override
   void dispose() {
     TvLanControlSession.instance.stopPolling();
-    _textController.dispose();
     super.dispose();
   }
 
@@ -9097,13 +9118,27 @@ class _TvControlSectionState extends State<_TvControlSection> {
     final session = TvLanControlSession.instance;
     final ok = await session.connect(raw);
     if (!mounted) return;
-    if (ok) {
-      session.startPolling();
-    } else if (session.error != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(session.error!)));
+    if (!ok) {
+      final error = session.error;
+      if (error != null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error)));
+      }
+      return;
     }
+    final uri = session.pairingUri;
+    if (uri == null) return;
+    final name = session.deviceName ?? uri.host;
+    // 连接成功后直接进入画面遥控页（与扫码输入弹框的「遥控」同一页面），
+    // 本页只保留扫码与已配对设备列表；返回后记住的设备仍在列表里。
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _TvInputRemotePage(uri: uri, deviceName: name),
+      ),
+    );
+    if (!mounted) return;
+    session.disconnect();
   }
 
   Future<void> _scanControlled() async {
@@ -9136,28 +9171,6 @@ class _TvControlSectionState extends State<_TvControlSection> {
     await _connect(raw.trim());
   }
 
-  void _sendPointer(Offset start, Offset end, BoxConstraints box) {
-    final session = TvLanControlSession.instance;
-    final width = box.maxWidth;
-    final height = box.maxHeight;
-    if (width <= 0 || height <= 0) return;
-    final x = (start.dx / width).clamp(0.0, 1.0);
-    final y = (start.dy / height).clamp(0.0, 1.0);
-    final dx = ((end.dx - start.dx) / width).clamp(-1.0, 1.0);
-    final dy = ((end.dy - start.dy) / height).clamp(-1.0, 1.0);
-    if (dx * dx + dy * dy > 0.0016) {
-      unawaited(
-        session.sendAction(
-          TvLanAction(type: TvLanActionType.swipe, x: x, y: y, dx: dx, dy: dy),
-        ),
-      );
-    } else {
-      unawaited(
-        session.sendAction(TvLanAction(type: TvLanActionType.tap, x: x, y: y)),
-      );
-    }
-  }
-
   /// 忘记一台已记住的被控设备：二次确认后清掉本地记录并断开（如果正连着它）。
   Future<void> _forgetDevice(TvLanDevice device) async {
     final confirm = await showLcbConfirmDialog(
@@ -9176,17 +9189,6 @@ class _TvControlSectionState extends State<_TvControlSection> {
     );
   }
 
-  void _sendText() {
-    final text = _textController.text.trim();
-    if (text.isEmpty) return;
-    unawaited(
-      TvLanControlSession.instance.sendAction(
-        TvLanAction(type: TvLanActionType.text, text: text),
-      ),
-    );
-    _textController.clear();
-  }
-
   Widget _segment(String label, int value) {
     final selected = _tab == value;
     return ClickGestureDetector(
@@ -9199,9 +9201,10 @@ class _TvControlSectionState extends State<_TvControlSection> {
       child: Container(
         height: 46,
         alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
           color: selected ? LcbColors.primaryDim : null,
-          borderRadius: BorderRadius.circular(LcbRadius.card),
+          borderRadius: BorderRadius.circular(LcbRadius.sheet),
         ),
         child: Text(
           label,
@@ -9217,43 +9220,43 @@ class _TvControlSectionState extends State<_TvControlSection> {
     );
   }
 
-  Widget _bullet(String text) => Padding(
-    padding: const EdgeInsets.only(top: 7),
+  /// 卡片内的要点：每条单独排版，条目之间留 6px（原版实测行距 20.4、
+  /// 条目间距 26.6）。
+  Widget _cardBullet(String text, {bool first = false}) => Padding(
+    padding: EdgeInsets.only(top: first ? 0 : 6),
     child: Text(
       '· $text',
       style: TextStyle(
-        fontSize: LcbType.body,
-        height: 1.5,
+        fontSize: LcbType.bodyLarge,
+        height: 1.6,
         color: LcbColors.settingsQuiet,
       ),
     ),
   );
 
-  Widget _notes({String? intro}) => Padding(
-    padding: const EdgeInsets.fromLTRB(10, 22, 10, 8),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (intro != null) ...[
-          Text(
-            intro,
-            style: TextStyle(
-              fontSize: LcbType.body,
-              height: 1.5,
-              color: LcbColors.settingsQuiet,
-            ),
-          ),
-          const SizedBox(height: 14),
-        ],
-        Text(
-          _tvControlBullets,
-          style: TextStyle(
-            fontSize: LcbType.body,
-            height: 1.65,
-            color: LcbColors.settingsQuiet,
-          ),
-        ),
-      ],
+  /// 卡片下方的说明段落：段内按行折行，行高 20.4。
+  Widget _bulletsNote({double top = 0}) => Padding(
+    padding: EdgeInsets.fromLTRB(10, top, 10, 8),
+    child: Text(
+      _tvControlBullets,
+      style: TextStyle(
+        fontSize: LcbType.bodyLarge,
+        height: 1.6,
+        color: LcbColors.settingsQuiet,
+      ),
+    ),
+  );
+
+  /// 控制页顶部说明：紧贴扫码卡片下方 8px。
+  Widget _introNote() => Padding(
+    padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+    child: Text(
+      _tvControlIntro,
+      style: TextStyle(
+        fontSize: LcbType.bodyLarge,
+        height: 1.35,
+        color: LcbColors.settingsQuiet,
+      ),
     ),
   );
 
@@ -9266,60 +9269,13 @@ class _TvControlSectionState extends State<_TvControlSection> {
     final showQr = hasLan && uri != null;
     final link = uri == null ? '' : TvLanClient.pairingLink(uri);
     const leftPad = 44.0;
-    const qrWidth = 140.0;
+    // 电脑端左槽与二维码同宽（两端同一尺寸的 186 二维码）。
+    const qrWidth = 186.0;
     const gap = 44.0;
-    final showCopy = !lcbIsMobilePlatform;
 
-    Widget urlBlock(String value) => Container(
-      key: const Key('tv_control_url_box'),
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        color: LcbColors.dialogField,
-        borderRadius: BorderRadius.circular(LcbRadius.card),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              value,
-              key: const Key('tv_control_url'),
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: LcbType.title,
-                color: LcbColors.dialogQuiet,
-              ),
-            ),
-          ),
-          if (showCopy) ...[
-            const SizedBox(width: 12),
-            ClickGestureDetector(
-              onTap: () async {
-                await Clipboard.setData(ClipboardData(text: value));
-                if (!mounted) return;
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('已复制被控地址')));
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Icon(
-                  CupertinoIcons.doc_on_doc,
-                  size: 18,
-                  color: LcbColors.primaryDim,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-
-    final qrSize = compact ? 140.0 : 128.0;
+    // 两端共用同一套卡片参数：186 二维码自带 4px 留白（深色区 178）、
+    // 20/w600 标题、13 号要点与地址状态行；仅排列方向随宽度变化。
     final qr = Container(
-      padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(LcbRadius.card),
@@ -9327,62 +9283,18 @@ class _TvControlSectionState extends State<_TvControlSection> {
       child: QrImageView(
         data: link,
         key: const Key('tv_control_qr'),
-        size: qrSize,
+        size: 186,
+        padding: const EdgeInsets.all(4),
         version: QrVersions.auto,
         backgroundColor: Colors.white,
       ),
     );
-    final leftSlot = SizedBox(
-      width: qrWidth,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (showQr)
-            qr
-          else
-            Icon(Icons.cast, size: 30, color: LcbColors.settingsQuiet),
-        ],
-      ),
+    final placeholder = Icon(
+      Icons.cast,
+      size: 34,
+      color: LcbColors.settingsQuiet,
     );
-
-    final copyColumn = <Widget>[
-      Text(
-        '用手机扫码控制本机',
-        style: TextStyle(
-          fontSize: compact ? 17 : LcbType.display,
-          fontWeight: FontWeight.w600,
-          color: LcbColors.dialogTitle,
-        ),
-      ),
-      _bullet('手机上打开本应用：设置 › TV友好功能 › 扫码控制 › 控制，扫这个二维码。'),
-      _bullet('手机上会显示本机当前的界面，可以直接点、滑，也有方向键和输入框。'),
-      _bullet('扫过一次后手机会记住，下次在「控制」里直接点设备名就能连。'),
-    ];
-
-    final rightColumn = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ...copyColumn,
-        if (!compact && showQr) ...[
-          const SizedBox(height: 12),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 568),
-            child: SizedBox(width: double.infinity, child: urlBlock(link)),
-          ),
-        ],
-      ],
-    );
-
-    final mainRow = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        leftSlot,
-        const SizedBox(width: gap),
-        Expanded(child: rightColumn),
-      ],
-    );
+    final qrContent = showQr ? qr : placeholder;
 
     final warning = ConstrainedBox(
       constraints: BoxConstraints(maxWidth: compact ? double.infinity : 200),
@@ -9396,24 +9308,50 @@ class _TvControlSectionState extends State<_TvControlSection> {
       ),
     );
 
+    final copyColumn = <Widget>[
+      // 窄屏与系统大字号叠加时标题放不下，等比缩小而不是折行或溢出。
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          '用手机扫码控制本机',
+          style: TextStyle(
+            fontSize: LcbType.display,
+            height: 1.2,
+            fontWeight: FontWeight.w600,
+            color: LcbColors.dialogTitle,
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      _cardBullet(_tvControlCardBullets[0], first: true),
+      _cardBullet(_tvControlCardBullets[1]),
+      _cardBullet(_tvControlCardBullets[2]),
+      if (showQr) ...[
+        const SizedBox(height: 13),
+        Text(
+          '本机地址 ${uri.host}:${uri.port} · 等待扫码…',
+          key: const Key('tv_control_status'),
+          style: TextStyle(
+            fontSize: LcbType.body,
+            height: 1.2,
+            color: LcbColors.chevron,
+          ),
+        ),
+      ],
+    ];
+
     if (compact) {
-      // 手机端上下排布：二维码/投屏图标居中置顶，说明依次在下；被控地址条不在窄屏显示。
       return _Card(
+        radius: LcbRadius.sheetLarge,
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          key: const Key('tv_control_card'),
+          padding: const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: showQr
-                    ? qr
-                    : Icon(
-                        Icons.cast,
-                        size: 34,
-                        color: LcbColors.settingsQuiet,
-                      ),
-              ),
-              const SizedBox(height: 18),
+              Center(child: qrContent),
+              const SizedBox(height: 64),
               ...copyColumn,
               if (!showQr) ...[const SizedBox(height: 16), warning],
             ],
@@ -9422,7 +9360,8 @@ class _TvControlSectionState extends State<_TvControlSection> {
       );
     }
 
-    // 电脑端照原版：卡片定高、主内容垂直居中；无局域网时提示固定在左下角。
+    // 电脑端：卡片定高，二维码在左、文案在右，整体垂直居中；
+    // 无局域网时提示固定在左下角。
     return _Card(
       radius: LcbRadius.sheetLarge,
       child: SizedBox(
@@ -9434,7 +9373,27 @@ class _TvControlSectionState extends State<_TvControlSection> {
             Center(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(leftPad, 0, 32, 0),
-                child: mainRow,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: qrWidth,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [qrContent],
+                      ),
+                    ),
+                    const SizedBox(width: gap),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: copyColumn,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             if (!showQr) Positioned(left: 24, bottom: 22, child: warning),
@@ -9445,175 +9404,67 @@ class _TvControlSectionState extends State<_TvControlSection> {
   }
 
   Widget _controllerView(TvLanControlSession session) {
+    final devices = session.remembered;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Group(
-          rows: [
-            _Row(
+        _ControlCard(
+          children: [
+            _ControlRow(
+              key: const Key('tv_control_scan_row'),
               icon: CupertinoIcons.qrcode_viewfinder,
-              color: LcbColors.sysBlue,
+              color: LcbColors.sysBlueDark,
               title: '扫码',
               subtitle: '扫描被控设备显示的二维码',
               onTap: _scanControlled,
             ),
-            for (final device in session.remembered)
-              _Row(
-                icon: CupertinoIcons.tv,
-                color: LcbColors.sysGreen,
-                title: device.name,
-                subtitle: '${device.uri.host}:${device.uri.port}',
-                onTap: () => _connect(device.uri.toString()),
-                // 已记住的设备可单独删除：设备离线或超时后仍能从这里清掉。
-                trailingWidget: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ClickGestureDetector(
-                      key: Key('tv_control_forget:${device.key}'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _forgetDevice(device),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 12,
-                        ),
-                        child: Icon(
-                          CupertinoIcons.trash,
-                          size: 18,
-                          color: LcbColors.sysRed,
-                          semanticLabel: '删除设备 ${device.name}',
-                        ),
-                      ),
-                    ),
-                    Icon(
-                      CupertinoIcons.chevron_forward,
-                      size: 17,
-                      color: LcbColors.settingsQuiet,
-                    ),
-                  ],
-                ),
-              ),
           ],
         ),
-        if (session.isConnected) ...[
-          const SizedBox(height: 16),
-          _Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '正在控制 ${session.deviceName ?? '被控设备'}',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: LcbColors.dialogTitle,
-                          ),
-                        ),
-                      ),
-                      ClickGestureDetector(
-                        onTap: session.disconnect,
-                        child: Text(
-                          '断开',
-                          style: TextStyle(
-                            fontSize: LcbType.bodyLarge,
-                            color: LcbColors.sysRed,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (session.error != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      session.error!,
-                      style: TextStyle(
-                        fontSize: LcbType.caption,
-                        color: LcbColors.sysRed,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  LayoutBuilder(
-                    builder: (context, box) => AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: Container(
-                        clipBehavior: Clip.antiAlias,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1C1C1E),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: GestureDetector(
-                          onTapDown: (d) => _pointerStart = d.localPosition,
-                          onTapUp: (d) => _sendPointer(
-                            _pointerStart ?? d.localPosition,
-                            d.localPosition,
-                            box,
-                          ),
-                          onPanDown: (d) => _pointerStart = d.localPosition,
-                          onPanUpdate: (d) => _pointerEnd = d.localPosition,
-                          onPanEnd: (_) {
-                            final start = _pointerStart;
-                            final end = _pointerEnd;
-                            if (start != null && end != null) {
-                              _sendPointer(start, end, box);
-                            }
-                          },
-                          child: session.frame == null
-                              ? const Center(
-                                  child: Text(
-                                    '等待被控设备画面…',
-                                    style: TextStyle(color: Colors.white70),
-                                  ),
-                                )
-                              : Image.memory(
-                                  session.frame!,
-                                  fit: BoxFit.contain,
-                                  gaplessPlayback: true,
-                                ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _TvRemotePad(
-                    onKey: (key) => unawaited(
-                      session.sendAction(
-                        TvLanAction(type: TvLanActionType.key, key: key),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: LcbDialogField(
-                          controller: _textController,
-                          hint: '输入文字送到被控设备',
-                          height: 46,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _TvControlKeyButton(
-                        key: const Key('tv_control_send_text'),
-                        label: '发送文字',
-                        primary: true,
-                        primaryColor: const Color(0xFF5B4BDB),
-                        width: 88,
-                        height: 46,
-                        onTap: _sendText,
-                      ),
-                    ],
-                  ),
-                ],
+        _introNote(),
+        if (devices.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          Padding(
+            padding: const EdgeInsets.only(left: 10, bottom: 13),
+            child: Text(
+              '已配对的设备',
+              style: TextStyle(
+                fontSize: LcbType.bodyLarge,
+                height: 1.2,
+                fontWeight: FontWeight.w600,
+                color: LcbColors.settingsQuiet,
               ),
             ),
           ),
-        ],
+          _ControlCard(
+            children: [
+              for (final device in devices)
+                _ControlRow(
+                  key: Key('tv_control_device:${device.key}'),
+                  icon: CupertinoIcons.tv,
+                  color: LcbColors.sysIndigo,
+                  title: device.name,
+                  subtitle: '${device.uri.host} · 未检测',
+                  onTap: () => _connect(device.uri.toString()),
+                  // 原版交互：点设备直接连接，长按移除（二次确认）。
+                  onLongPress: () => _forgetDevice(device),
+                ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+            child: Text(
+              '点设备直接连接，长按移除。',
+              key: const Key('tv_control_device_hint'),
+              style: TextStyle(
+                fontSize: LcbType.bodyLarge,
+                height: 1.35,
+                color: LcbColors.settingsQuiet,
+              ),
+            ),
+          ),
+          _bulletsNote(top: 22),
+        ] else
+          _bulletsNote(top: 23),
       ],
     );
   }
@@ -9642,11 +9493,11 @@ class _TvControlSectionState extends State<_TvControlSection> {
               ),
             ),
             const SizedBox(height: 18),
-            if (_tab == 0)
-              _controlledCard(TvLanHost.instance)
-            else
+            if (_tab == 0) ...[
+              _controlledCard(TvLanHost.instance),
+              _bulletsNote(top: 23),
+            ] else
               _controllerView(TvLanControlSession.instance),
-            _notes(intro: _tab == 1 ? _tvControlIntro : null),
           ],
         ),
       ),
@@ -9654,135 +9505,109 @@ class _TvControlSectionState extends State<_TvControlSection> {
   }
 }
 
-/// 遥控器布局，照网页端：三列方向键（确定居中，紫色），下方返回 / 主页 / 菜单。
-class _TvRemotePad extends StatelessWidget {
-  const _TvRemotePad({required this.onKey});
+/// 扫码控制页的卡片：按原版实测用大圆角（28，与扫码输入页大卡片一致），行高 70。
+class _ControlCard extends StatelessWidget {
+  const _ControlCard({required this.children});
 
-  final void Function(String key) onKey;
-
-  static const _gap = 8.0;
-  static const _primary = Color(0xFF5B4BDB);
-
-  Widget _cell(
-    String key,
-    String label, {
-    bool primary = false,
-    Key? widgetKey,
-  }) => Expanded(
-    child: KeyedSubtree(
-      key: widgetKey ?? Key('tv_control_key_$key'),
-      child: _TvControlKeyButton(
-        label: label,
-        primary: primary,
-        primaryColor: _primary,
-        height: 46,
-        onTap: () => onKey(key),
-      ),
-    ),
-  );
+  final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
-    const blank = Expanded(child: SizedBox.shrink());
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            blank,
-            const SizedBox(width: _gap),
-            _cell('up', '▲ 上'),
-            const SizedBox(width: _gap),
-            blank,
-          ],
-        ),
-        const SizedBox(height: _gap),
-        Row(
-          children: [
-            _cell('left', '◀ 左'),
-            const SizedBox(width: _gap),
-            _cell('ok', '确定', primary: true),
-            const SizedBox(width: _gap),
-            _cell('right', '▶ 右'),
-          ],
-        ),
-        const SizedBox(height: _gap),
-        Row(
-          children: [
-            blank,
-            const SizedBox(width: _gap),
-            _cell('down', '▼ 下'),
-            const SizedBox(width: _gap),
-            blank,
-          ],
-        ),
-        const SizedBox(height: 10),
-        // 返回 / 主页 / 菜单按内容宽度靠左排，不再拉成整行。
-        Row(
-          children: [
-            for (final entry in const [
-              ('back', '返回'),
-              ('home', '主页'),
-              ('menu', '菜单'),
-            ]) ...[
-              if (entry.$1 != 'back') const SizedBox(width: _gap),
-              _TvControlKeyButton(
-                key: Key('tv_control_key_${entry.$1}'),
-                label: entry.$2,
-                primary: true,
-                primaryColor: _primary,
-                width: 72,
-                height: 44,
-                onTap: () => onKey(entry.$1),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: LcbColors.card,
+        borderRadius: BorderRadius.circular(LcbRadius.sheetLarge),
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0)
+              Divider(
+                height: 1,
+                thickness: 1,
+                indent: 68,
+                endIndent: 16,
+                color: LcbColors.cardDivider,
               ),
-            ],
+            children[i],
           ],
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-class _TvControlKeyButton extends StatelessWidget {
-  const _TvControlKeyButton({
+/// 扫码控制页的列表行：高 70、36 圆盘图标、标题 16 / 副标题 13，
+/// 右侧箭头距卡片右边 16。
+class _ControlRow extends StatelessWidget {
+  const _ControlRow({
     super.key,
-    required this.label,
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
     required this.onTap,
-    this.primary = false,
-    this.primaryColor,
-    this.width,
-    this.height = 46,
+    this.onLongPress,
   });
 
-  final String label;
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
   final VoidCallback onTap;
-  final bool primary;
-  final Color? primaryColor;
-  final double? width;
-  final double height;
+  final VoidCallback? onLongPress;
 
   @override
-  Widget build(BuildContext context) => ClickGestureDetector(
-    onTap: onTap,
-    child: Container(
-      width: width,
-      height: height,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: primary
-            ? (primaryColor ?? LcbColors.primary)
-            : LcbColors.dialogField,
-        borderRadius: BorderRadius.circular(LcbRadius.control),
-      ),
-      child: Text(
-        label,
-        maxLines: 1,
-        style: TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
-          color: primary ? Colors.white : LcbColors.dialogTitle,
+  Widget build(BuildContext context) {
+    return ClickGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      focusDebugLabel: 'control-row:$title',
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Container(
+        height: 70,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          children: [
+            _IconDisc(icon: icon, color: color, size: 36),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: LcbType.section,
+                      fontWeight: FontWeight.w600,
+                      color: LcbColors.text,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: LcbType.bodyLarge,
+                      color: LcbColors.settingsQuiet,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Icon(
+              CupertinoIcons.chevron_forward,
+              size: 17,
+              color: LcbColors.chevron,
+            ),
+          ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }

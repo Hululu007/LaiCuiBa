@@ -95,10 +95,13 @@ void main() {
         uri.toString(),
         'http://127.0.0.1:${uri.port}${entry.value}?token=${server.token}',
       );
-      // 本机接收输入沿用原版 `/?t=...&lcb=1`；其他模式保持 laicuiba-sync: 前缀。
+      // 扫码输入与扫码控制（被控）统一成原版 `/?t=...&lcb=1`；
+      // 其他模式保持 laicuiba-sync: 前缀。
+      final isScanLink =
+          entry.key == TvLanMode.input || entry.key == TvLanMode.control;
       expect(
         link,
-        entry.key == TvLanMode.input
+        isScanLink
             ? 'http://127.0.0.1:${uri.port}/?t=${server.token}&lcb=1'
             : 'laicuiba-sync:http://127.0.0.1:${uri.port}${entry.value}?token=${server.token}',
       );
@@ -109,12 +112,13 @@ void main() {
         parsed?.queryParameters['token'] ?? parsed?.queryParameters['t'],
         server.token,
       );
-      expect(TvLanClient.modeOf(parsed!), entry.key);
+      // `lcb=1` 链接不带模式，由对端 `/api/info` 区分；其余按路径即可判定。
+      expect(TvLanClient.modeOf(parsed!), isScanLink ? isNull : entry.key);
       await server.stop();
     }
   });
 
-  test('本机接收输入链接：/?t=...&lcb=1 识别为 input 模式，不再兼容 bcl=1', () {
+  test('扫码输入/被控链接：/?t=...&lcb=1 同一格式由对端模式区分，不再兼容 bcl=1', () {
     const raw = 'http://172.16.101.47:19980/?t=2wt6jq7tkmntdjiu&lcb=1';
     final parsed = TvLanClient.parsePairingUri(raw);
     expect(parsed, isNotNull);
@@ -122,14 +126,42 @@ void main() {
     expect(parsed.port, 19980);
     expect(parsed.queryParameters['t'], '2wt6jq7tkmntdjiu');
     expect(parsed.queryParameters['lcb'], '1');
-    expect(TvLanClient.modeOf(parsed), TvLanMode.input);
+    // 链接里没有模式信息，交给对端 /api/info 的 mode 判定。
+    expect(TvLanClient.modeOf(parsed), isNull);
     expect(TvLanClient.pairingLink(parsed), raw);
 
     final legacy = TvLanClient.parsePairingUri(
       'http://172.16.101.47:19980/?t=2wt6jq7tkmntdjiu&bcl=1',
     );
-    expect(TvLanClient.modeOf(legacy!), isNot(TvLanMode.input));
+    expect(TvLanClient.modeOf(legacy!), isNull);
     expect(TvLanClient.pairingLink(legacy), isNot(contains('lcb=1')));
+  });
+
+  test('扫码控制（被控）：lcb 链接打开控制页，/api/info 报 control', () async {
+    final controlServer = TvLanPairingServer();
+    final controlUri = await controlServer.start(
+      mode: TvLanMode.control,
+      bindAddress: InternetAddress.loopbackIPv4,
+    );
+    addTearDown(controlServer.stop);
+    final link = TvLanClient.pairingLink(controlUri);
+    expect(
+      link,
+      'http://127.0.0.1:${controlUri.port}/?t=${controlServer.token}&lcb=1',
+    );
+    final parsed = TvLanClient.parsePairingUri(link)!;
+    // 同一格式的链接不靠链接判断模式，以对端 /api/info 为准。
+    expect(TvLanClient.modeOf(parsed), isNull);
+    expect((await TvLanClient.fetchInfo(parsed))['mode'], 'control');
+
+    final probe = HttpClient();
+    addTearDown(probe.close);
+    final page = await probe.getUrl(parsed).then((r) => r.close());
+    expect(page.statusCode, 200);
+    final html = await utf8.decodeStream(page);
+    expect(html, contains('扫码控制 · '));
+    expect(html, contains('data-key="ok"'));
+    expect(html, isNot(contains('发送到 LaiCuiBa')));
   });
 
   test('扫码后的局域网检测：对端可访问且 token 有效才返回 true', () async {

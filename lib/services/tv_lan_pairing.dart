@@ -236,8 +236,9 @@ class TvLanPairingServer {
     final host = bind.isLoopback
         ? '127.0.0.1'
         : (_addresses.isEmpty ? '127.0.0.1' : _addresses.first);
-    // 与原版接收配置码对齐：内部 http 地址固定走模式路径 + token 参数，
-    // 二维码/粘贴链接再由 [TvLanClient.pairingLink] 加上 laicuiba-sync: 前缀。
+    // 与原版接收配置码对齐：内部 http 地址固定走模式路径 + token 参数；
+    // 二维码/粘贴链接由 [TvLanClient.pairingLink] 还原（扫码输入/被控为
+    // `/?t=...&lcb=1`，其余模式加 laicuiba-sync: 前缀）。
     _uri = Uri.parse(
       'http://$host:${server.port}${TvLanClient.modePath(mode)}?token=$_token',
     );
@@ -272,16 +273,13 @@ class TvLanPairingServer {
           if (byPath != null) {
             effectiveMode = byPath;
           } else {
-            // 本机接收输入链接为 `/?t=<token>&lcb=1`；旧版 `bcl=1` 不再兼容。
-            final query = request.uri.queryParameters;
-            final inputFlag = query['lcb'] == '1';
-            final modeText = query['m'];
-            effectiveMode = inputFlag
-                ? TvLanMode.input
-                : TvLanMode.values.firstWhere(
-                    (m) => m.name == modeText,
-                    orElse: () => _mode,
-                  );
+            // 扫码输入与扫码控制（被控）的二维码同为 `/?t=<token>&lcb=1`，
+            // 链接本身不带模式；浏览器打开时按 `m` 参数或当前服务模式展示。
+            final modeText = request.uri.queryParameters['m'];
+            effectiveMode = TvLanMode.values.firstWhere(
+              (m) => m.name == modeText,
+              orElse: () => _mode,
+            );
           }
           response.statusCode = HttpStatus.ok;
           response.headers.contentType =
@@ -871,9 +869,11 @@ abstract class TvLanClient {
         TvLanMode.web => '/web',
       };
 
-  /// 从解析后的配对地址判断模式：新链接看路径；本机接收输入的链接
-  /// `/?t=...&lcb=1` 看 `lcb`；旧链接看 `m` 参数；都没有时返回 null，
-  /// 交给调用方或服务端兜底。
+  /// 从解析后的配对地址判断模式：新链接看路径；旧链接看 `m` 参数；
+  /// 都没有时返回 null，交给调用方或服务端兜底。
+  ///
+  /// 扫码输入与扫码控制（被控）的链接都是 `/?t=...&lcb=1`，仅凭链接
+  /// 无法区分两者，返回 null，由对端 `/api/info` 的 `mode` 决定。
   static TvLanMode? modeOf(Uri pairingUri) {
     var path = pairingUri.path.toLowerCase();
     if (path.length > 1 && path.endsWith('/')) {
@@ -887,11 +887,7 @@ abstract class TvLanClient {
       _ => null,
     };
     if (byPath != null) return byPath;
-    final query = pairingUri.queryParameters;
-    if (query['lcb'] == '1') {
-      return TvLanMode.input;
-    }
-    final modeText = query['m'];
+    final modeText = pairingUri.queryParameters['m'];
     if (modeText != null) {
       for (final mode in TvLanMode.values) {
         if (mode.name == modeText) return mode;
@@ -900,8 +896,8 @@ abstract class TvLanClient {
     return null;
   }
 
-  /// 本机接收输入的链接格式：
-  /// `http://<ip>:<port>/?t=<token>&lcb=1`。
+  /// 扫码输入 / 扫码控制（被控）的链接格式：
+  /// `http://<ip>:<port>/?t=<token>&lcb=1`（原版为 `bcl=1` 标记）。
   static String inputLink(Uri pairingUri) {
     final normalized = parsePairingUri(pairingUri.toString()) ?? pairingUri;
     final token =
@@ -919,12 +915,17 @@ abstract class TvLanClient {
   }
 
   /// 把内部 http 地址还原成配对链接：
-  /// `laicuiba-sync:http://<ip>:<port>/sync?token=<token>`；
-  /// 本机接收输入则保持 `http://<ip>:<port>/?t=<token>&lcb=1`。
+  /// `laicuiba-sync:http://<ip>:<port>/<mode>?token=<token>`；
+  /// 扫码输入与扫码控制（被控）统一为
+  /// `http://<ip>:<port>/?t=<token>&lcb=1`。
   static String pairingLink(Uri pairingUri) {
     final normalized = parsePairingUri(pairingUri.toString()) ?? pairingUri;
     final mode = modeOf(normalized) ?? TvLanMode.receive;
-    if (mode == TvLanMode.input) return inputLink(normalized);
+    final scanLink =
+        mode == TvLanMode.input ||
+        mode == TvLanMode.control ||
+        normalized.queryParameters['lcb'] == '1';
+    if (scanLink) return inputLink(normalized);
     final token =
         normalized.queryParameters['token'] ??
         normalized.queryParameters['t'] ??

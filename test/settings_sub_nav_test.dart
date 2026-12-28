@@ -869,7 +869,7 @@ void main() {
     expect(find.textContaining('连接后手机上显示对方当前的界面'), findsOneWidget);
   });
 
-  testWidgets('扫码控制被控页：有网直接出二维码，手机端隐藏复制地址且无停止服务按钮', (tester) async {
+  testWidgets('扫码控制被控页：有网直接出二维码，两端均显示状态行且无复制地址条', (tester) async {
     final uri = Uri.parse('http://192.168.1.8:4321/?t=token123&m=control');
     final fake = _FakeLanControlServer(uri);
     await TvLanHost.instance.start(TvLanMode.control, server: fake);
@@ -889,31 +889,36 @@ void main() {
 
     await openControlled();
     expect(find.byKey(const Key('tv_control_qr')), findsOneWidget);
-    expect(find.byKey(const Key('tv_control_url')), findsOneWidget);
-    expect(find.byIcon(CupertinoIcons.doc_on_doc), findsOneWidget);
+    // 复制地址条已整体移除：电脑端不再显示链接文本与复制图标。
+    expect(find.byKey(const Key('tv_control_url')), findsNothing);
+    expect(find.byKey(const Key('tv_control_url_box')), findsNothing);
+    expect(find.byIcon(CupertinoIcons.doc_on_doc), findsNothing);
     expect(find.text('复制地址'), findsNothing);
     expect(find.text('停止服务'), findsNothing);
     expect(find.byIcon(Icons.cast), findsNothing);
     final cardRect = tester.getRect(find.byKey(const Key('tv_control_card')));
     final qrRect = tester.getRect(find.byKey(const Key('tv_control_qr')));
-    final urlRect = tester.getRect(find.byKey(const Key('tv_control_url_box')));
-    // 主内容在白底二维码块（上下各 4px 内边距）到链接条之间垂直居中。
+    final statusRect = tester.getRect(find.byKey(const Key('tv_control_status')));
+    // 两端共用同一套样式：二维码白块 186（自带 4px 留白），宽屏只是横排，
+    // 主内容（二维码与右侧文案列）整体在卡片内垂直居中。
+    expect(qrRect.width, 186);
     expect(
-      qrRect.top - 4 - cardRect.top,
-      closeTo(cardRect.bottom - urlRect.bottom, 2),
+      qrRect.top - cardRect.top,
+      closeTo(cardRect.bottom - qrRect.bottom, 2),
     );
-    final qrTop = tester.getTopLeft(find.byKey(const Key('tv_control_qr'))).dy;
+    expect(statusRect.bottom, lessThan(cardRect.bottom));
+    final qrTop = qrRect.top;
     final titleTop = tester.getTopLeft(find.text('用手机扫码控制本机')).dy;
-    expect(titleTop, closeTo(qrTop - 4, 1));
+    expect(titleTop, closeTo(qrTop, 1));
     expect(
       tester.getSize(find.byKey(const Key('tv_control_card'))).height,
       308,
     );
-    final urlBox = tester.getSize(find.byKey(const Key('tv_control_url_box')));
-    expect(urlBox.height, 48);
-    expect(urlBox.width, lessThan(650));
     final title = tester.widget<Text>(find.text('用手机扫码控制本机'));
     expect(title.style?.fontSize, 20);
+    expect(title.style?.height, 1.2);
+    expect(find.byKey(const Key('tv_control_status')), findsOneWidget);
+    expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
 
     await TvLanHost.instance.stop();
     debugMobilePlatformOverride = true;
@@ -926,16 +931,17 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await openControlled(width: 420);
     expect(find.byKey(const Key('tv_control_qr')), findsOneWidget);
-    // 窄屏不显示被控地址链接条（复制按钮同为桌面能力）。
     expect(find.byKey(const Key('tv_control_url')), findsNothing);
     expect(find.byKey(const Key('tv_control_url_box')), findsNothing);
     expect(find.byIcon(CupertinoIcons.doc_on_doc), findsNothing);
     expect(find.text('停止服务'), findsNothing);
-    // 手机端上下结构：二维码在上，标题与说明依次在下，二维码不再被压小。
+    // 手机端上下结构：大二维码居中在上，标题与要点依次在下，卡片内带本机地址状态行。
     final mobileQr = tester.getRect(find.byKey(const Key('tv_control_qr')));
     final mobileTitle = tester.getRect(find.text('用手机扫码控制本机'));
-    expect(mobileQr.width, 140);
+    expect(mobileQr.width, 186);
     expect(mobileTitle.top, greaterThan(mobileQr.bottom));
+    expect(find.byKey(const Key('tv_control_status')), findsOneWidget);
+    expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
   });
 
   testWidgets('控制页：电脑端弹输入被控地址，手机端调用相机扫码', (tester) async {
@@ -1034,25 +1040,35 @@ void main() {
     await tester.tap(find.byKey(const Key('tv_control_tab:1')));
     await tester.pumpAndSettle();
 
-    expect(find.text('172.16.101.118:35775'), findsOneWidget);
-    const forgetKey = Key('tv_control_forget:172.16.101.118:35775');
-    expect(find.byKey(forgetKey), findsOneWidget);
+    const deviceKey = Key('tv_control_device:172.16.101.118:35775');
+    final deviceRow = find.byKey(deviceKey);
+    expect(find.text('已配对的设备'), findsOneWidget);
+    expect(deviceRow, findsOneWidget);
+    expect(
+      find.descendant(of: deviceRow, matching: find.text('LaiCuiBa')),
+      findsOneWidget,
+    );
+    expect(find.text('172.16.101.118 · 未检测'), findsOneWidget);
+    expect(find.text('点设备直接连接，长按移除。'), findsOneWidget);
+    // 原版交互：点设备连接，长按弹出删除确认；没有额外的垃圾桶按钮。
+    expect(find.byIcon(CupertinoIcons.trash), findsNothing);
 
-    // 点删除先弹确认；取消后设备仍在。
-    await tester.tap(find.byKey(forgetKey));
+    // 长按先弹删除确认；取消后设备仍在。
+    await tester.longPress(deviceRow);
     await tester.pumpAndSettle();
     expect(find.text('删除被控设备'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(find.text('172.16.101.118:35775'), findsOneWidget);
+    expect(deviceRow, findsOneWidget);
     expect(session.remembered, hasLength(1));
 
     // 确认删除后列表移除该设备并写回本地存储。
-    await tester.tap(find.byKey(forgetKey));
+    await tester.longPress(deviceRow);
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();
-    expect(find.text('172.16.101.118:35775'), findsNothing);
+    expect(deviceRow, findsNothing);
+    expect(find.text('已配对的设备'), findsNothing);
     expect(session.remembered, isEmpty);
     expect(
       prefs.getStringList('tv_lan_remembered_control_devices'),
@@ -1160,13 +1176,13 @@ void main() {
     await tester.tap(find.text('扫码输入'));
     await tester.pumpAndSettle();
 
-    // 分段胶囊：50 高、4 内边距、选中段 42 高；页面左右各留 16。
+    // 分段胶囊：54 高、4 内边距、选中段 46 高（与扫码控制页一致）；页面左右各留 16。
     final segments = tester.getRect(find.byKey(const Key('tv_input_segments')));
-    expect(segments.height, 50);
+    expect(segments.height, 54);
     expect(segments.left, 16);
     expect(segments.width, 328);
     final tab0 = tester.getRect(find.byKey(const Key('tv_input_tab:0')));
-    expect(tab0.height, 42);
+    expect(tab0.height, 46);
     expect(tab0.width, 160);
 
     // 二维码卡片：与电脑端同款 128 二维码（4px 白边）和同款卡片样式，
@@ -1741,8 +1757,10 @@ void main() {
     expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
   });
 
-  testWidgets('控制页遥控布局：方向键成十字三列，返回主页菜单同一行', (tester) async {
-    final uri = Uri.parse('http://127.0.0.1:9/?t=token123&m=control');
+  testWidgets('控制页连接后进入共用画面遥控页：方向键可用，返回后设备仍在列表', (
+    tester,
+  ) async {
+    final uri = Uri.parse('http://127.0.0.1:9/?t=token123&lcb=1');
     await TvLanHost.instance.start(
       TvLanMode.control,
       server: _FakeLanControlServer(uri),
@@ -1750,14 +1768,32 @@ void main() {
     addTearDown(TvLanHost.instance.stop);
     final session = TvLanControlSession.instance;
     session.disconnect();
-    session.pairingUri = uri;
-    session.deviceName = '测试电视';
+    addTearDown(session.disconnect);
+    final actions = <TvLanAction>[];
+    TvLanClient.debugInfoFetchOverride = (uri, http) async => {
+      'mode': 'control',
+      'device': '测试电视',
+    };
+    TvLanClient.debugFrameFetchOverride = (uri, http) async => null;
+    TvLanClient.debugActionSendOverride = (uri, action, http) async {
+      actions.add(action);
+    };
     addTearDown(() {
-      session.stopPolling();
-      session.disconnect();
+      TvLanClient.debugInfoFetchOverride = null;
+      TvLanClient.debugFrameFetchOverride = null;
+      TvLanClient.debugActionSendOverride = null;
     });
 
-    await _pumpApp(tester, width: 420, height: 1100);
+    await _pumpApp(
+      tester,
+      width: 420,
+      height: 1100,
+      prefs: {
+        'tv_lan_remembered_control_devices': [
+          jsonEncode(TvLanDevice(name: '测试电视', uri: uri).toJson()),
+        ],
+      },
+    );
     await tester.tap(find.text('设置').first);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('TV友好功能'));
@@ -1768,20 +1804,28 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('tv_control_tab:1')));
     await tester.pumpAndSettle();
-    session.stopPolling();
+
+    // 点已配对设备直接连接，进入与扫码输入「遥控」按钮共用的画面遥控页。
+    await tester.tap(find.byKey(const Key('tv_control_device:127.0.0.1:9')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tv_input_remote_title')), findsOneWidget);
+    expect(find.text('测试电视'), findsOneWidget);
+    expect(find.text('等待对方画面…'), findsOneWidget);
+    // 被控模式没有 inputFocused，但打字卡片仍可直接输入（文字走 text 动作）。
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('tv_input_remote_field')),
+    );
+    expect(field.enabled, isTrue);
+    expect(field.decoration?.hintText, '在这里输入');
 
     Rect key(String name) =>
-        tester.getRect(find.byKey(Key('tv_control_key_$name')));
+        tester.getRect(find.byKey(Key('tv_input_remote_key_$name')));
     final up = key('up');
     final left = key('left');
     final ok = key('ok');
     final right = key('right');
     final down = key('down');
-    final back = key('back');
-    final home = key('home');
-    final menu = key('menu');
-
-    // 十字方向键：上/下与确定同列，左/右与确定同行，不再一排一个。
+    // 十字方向键：上/下与确认同列，左/右与确认同行。
     expect(up.center.dx, closeTo(ok.center.dx, 1));
     expect(down.center.dx, closeTo(ok.center.dx, 1));
     expect(left.center.dy, closeTo(ok.center.dy, 1));
@@ -1790,19 +1834,32 @@ void main() {
     expect(down.top, greaterThan(ok.top));
     expect(left.right, lessThan(ok.left));
     expect(ok.right, lessThan(right.left));
-    expect(up.width, closeTo(ok.width, 1));
-    expect(up.width, lessThan(200));
 
-    // 返回 / 主页 / 菜单同一行、紧凑宽度，不再各自拉满整行。
-    expect(back.top, closeTo(home.top, 1));
-    expect(home.top, closeTo(menu.top, 1));
-    expect(back.right, lessThan(home.left));
-    expect(home.right, lessThan(menu.left));
-    expect(menu.right, lessThan(397));
-    expect(back.top, greaterThan(down.bottom));
+    await tester.tap(find.byKey(const Key('tv_input_remote_key_ok')));
+    await tester.pumpAndSettle();
+    expect(actions.single.type, TvLanActionType.key);
+    expect(actions.single.key, 'ok');
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump();
+    // 被控模式打字：先发 text 动作，再补确认键。
+    await tester.enterText(
+      find.byKey(const Key('tv_input_remote_field')),
+      '客厅电视',
+    );
+    await tester.tap(find.byKey(const Key('tv_input_remote_type_confirm')));
+    await tester.pumpAndSettle();
+    final textAction = actions
+        .where((a) => a.type == TvLanActionType.text)
+        .single;
+    expect(textAction.text, '客厅电视');
+    expect(actions.last.key, 'ok');
+
+    // 返回后设备仍在列表里，旧的会话连接状态已清掉。
+    await tester.tap(find.byKey(const Key('tv_input_remote_back')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tv_input_remote_title')), findsNothing);
+    expect(find.text('测试电视'), findsOneWidget);
+    expect(session.isConnected, isFalse);
+    expect(session.remembered, hasLength(1));
   });
 
   testWidgets('1.1.9 设置文案：TV友好功能与第三方环境插件配置可达', (tester) async {
