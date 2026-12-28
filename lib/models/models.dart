@@ -108,8 +108,10 @@ class MediaItem {
 
   /// 导航/推荐源（如「导航|万事顺遂」的 `csp_DoubanCAT`）给出的条目本身没有
   /// 播放地址，源用 `msearch:<站外id>` 前缀明确告诉宿主「这是去别处搜的入口」。
-  /// 原版点这类条目直接跳搜索页按片名搜，不进没有选集的详情页。
-  bool get isSearchLink => id.startsWith('msearch:');
+  /// 猫源自带的「豆瓣」站点（`nodejs_douban`）同样只有榜单元数据，detail/play
+  /// 都回空对象。原版两类条目都直接跳搜索页按片名搜，不进没有选集的详情页。
+  bool get isSearchLink =>
+      id.startsWith('msearch:') || isDoubanCatalogSiteKey(siteKey);
 
   /// Same record, re-tagged with [siteKey]. Used when the store attributes
   /// fixture cards to the sites the config declared.
@@ -737,6 +739,12 @@ String? defaultHomeSiteKey(Iterable<SiteInfo> sites) {
   }
   return null;
 }
+
+/// 猫源内置的「豆瓣」榜单站点：自定义 `豆瓣.js` 只给片名、海报与评分，
+/// `detail`/`play` 都返回 `{}`。点这类卡片应像原版一样按片名跳搜索，
+/// 而不是进一个没有剧集的详情页。
+bool isDoubanCatalogSiteKey(String? key) =>
+    key == 'douban' || key == 'nodejs_douban';
 
 class SiteInfo {
   const SiteInfo({

@@ -581,4 +581,18 @@ void main() {
     await SpiderClient(port).category('nodejs_jianpian', '3', tid: '1');
     expect(jsonDecode(seen!), {'id': '1', 'page': '1', 'filters': {}});
   });
+
+  test('Douban catalog cards are search links, not empty detail pages', () {
+    const item = MediaItem(
+      id: '1291546',
+      title: '霸王别姬',
+      siteKey: 'nodejs_douban',
+    );
+    expect(item.isSearchLink, isTrue);
+    expect(
+      const MediaItem(id: '1291546', title: '霸王别姬', siteKey: 'nodejs_czzy')
+          .isSearchLink,
+      isFalse,
+    );
+  });
 }
