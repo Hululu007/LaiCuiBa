@@ -95,17 +95,41 @@ void main() {
         uri.toString(),
         'http://127.0.0.1:${uri.port}${entry.value}?token=${server.token}',
       );
+      // 本机接收输入沿用原版 `/?t=...&lcb=1`；其他模式保持 laicuiba-sync: 前缀。
       expect(
         link,
-        'laicuiba-sync:http://127.0.0.1:${uri.port}${entry.value}?token=${server.token}',
+        entry.key == TvLanMode.input
+            ? 'http://127.0.0.1:${uri.port}/?t=${server.token}&lcb=1'
+            : 'laicuiba-sync:http://127.0.0.1:${uri.port}${entry.value}?token=${server.token}',
       );
       final parsed = TvLanClient.parsePairingUri(link);
       expect(parsed?.host, '127.0.0.1');
       expect(parsed?.port, uri.port);
-      expect(parsed?.queryParameters['token'], server.token);
+      expect(
+        parsed?.queryParameters['token'] ?? parsed?.queryParameters['t'],
+        server.token,
+      );
       expect(TvLanClient.modeOf(parsed!), entry.key);
       await server.stop();
     }
+  });
+
+  test('本机接收输入链接：/?t=...&lcb=1 识别为 input 模式，不再兼容 bcl=1', () {
+    const raw = 'http://172.16.101.47:19980/?t=2wt6jq7tkmntdjiu&lcb=1';
+    final parsed = TvLanClient.parsePairingUri(raw);
+    expect(parsed, isNotNull);
+    expect(parsed!.host, '172.16.101.47');
+    expect(parsed.port, 19980);
+    expect(parsed.queryParameters['t'], '2wt6jq7tkmntdjiu');
+    expect(parsed.queryParameters['lcb'], '1');
+    expect(TvLanClient.modeOf(parsed), TvLanMode.input);
+    expect(TvLanClient.pairingLink(parsed), raw);
+
+    final legacy = TvLanClient.parsePairingUri(
+      'http://172.16.101.47:19980/?t=2wt6jq7tkmntdjiu&bcl=1',
+    );
+    expect(TvLanClient.modeOf(legacy!), isNot(TvLanMode.input));
+    expect(TvLanClient.pairingLink(legacy), isNot(contains('lcb=1')));
   });
 
   test('扫码后的局域网检测：对端可访问且 token 有效才返回 true', () async {
@@ -201,7 +225,7 @@ void main() {
       expect(receivedBundle, bundle);
     });
 
-    test('扫码输入：发送文字到电视，空文字被拒绝', () async {
+    test('扫码输入：发送文字到电视，空文字被拒绝，确认会补发确认键', () async {
       final inputServer = TvLanPairingServer();
       final inputUri = await inputServer.start(
         mode: TvLanMode.input,
@@ -209,7 +233,9 @@ void main() {
       );
       addTearDown(inputServer.stop);
       final texts = <String>[];
+      final actions = <TvLanAction>[];
       inputServer.onInput = texts.add;
+      inputServer.onAction = actions.add;
 
       final probe = HttpClient();
       addTearDown(probe.close);
@@ -217,14 +243,88 @@ void main() {
       expect(page.statusCode, 200);
       expect(await utf8.decodeStream(page), contains('扫码输入'));
 
-      await TvLanClient.sendInput(inputUri, '在手机上打的中文');
+      // `/?t=...&lcb=1` 链接直接打开输入页，并通过该链接发送文字。
+      final lcbLink = TvLanClient.pairingLink(inputUri);
+      final lcbPage = await probe.getUrl(Uri.parse(lcbLink)).then((r) => r.close());
+      expect(lcbPage.statusCode, 200);
+      expect(await utf8.decodeStream(lcbPage), contains('扫码输入'));
+
+      await TvLanClient.sendInput(Uri.parse(lcbLink), '在手机上打的中文');
       expect(texts, ['在手机上打的中文']);
+      expect(actions, isEmpty);
+
+      await TvLanClient.sendInput(Uri.parse(lcbLink), '确认发送', confirm: true);
+      expect(texts.last, '确认发送');
+      expect(actions.single.type, TvLanActionType.key);
+      expect(actions.single.key, 'ok');
 
       await expectLater(
         TvLanClient.sendInput(inputUri, '   '),
         throwsA(isA<TvLanException>()),
       );
-      expect(texts, hasLength(1));
+      expect(texts, hasLength(2));
+
+      // 旧版 bcl=1 不再被当成输入链接：接收模式页面按当前模式返回配置页。
+      final receiveServer = TvLanPairingServer();
+      final receiveUri = await receiveServer.start(
+        mode: TvLanMode.receive,
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(receiveServer.stop);
+      final legacyPage = await probe
+          .getUrl(
+            Uri.parse(
+              'http://127.0.0.1:${receiveUri.port}/?t=${receiveServer.token}&bcl=1',
+            ),
+          )
+          .then((r) => r.close());
+      final legacyHtml = await utf8.decodeStream(legacyPage);
+      expect(legacyHtml, contains('发送到 LaiCuiBa'));
+      expect(legacyHtml, isNot(contains('id="text"')));
+    });
+
+    test('扫码输入：info 汇报输入框焦点与已有手机连接，input 模式支持画面与遥控', () async {
+      final frame = Uint8List.fromList([137, 80, 78, 71, 7]);
+      final actions = <TvLanAction>[];
+      var focused = false;
+      var clientChanges = 0;
+      final inputServer = TvLanPairingServer(
+        deviceName: 'Redmi 22041216C',
+        inputFocusProvider: () => focused,
+        frameProvider: () async => frame,
+        screenSizeProvider: () => const Size(1080, 1920),
+        onAction: actions.add,
+      );
+      inputServer.onInputClientsChanged = () => clientChanges++;
+      final inputUri = await inputServer.start(
+        mode: TvLanMode.input,
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(inputServer.stop);
+
+      expect(inputServer.hasInputClient, isFalse);
+      final info = await TvLanClient.fetchInfo(inputUri);
+      expect(info['mode'], 'input');
+      expect(info['device'], 'Redmi 22041216C');
+      expect(info['inputFocused'], isFalse);
+      expect(info['screen'], {'width': 1080, 'height': 1920});
+      expect(inputServer.hasInputClient, isTrue);
+      expect(clientChanges, 1);
+
+      focused = true;
+      expect((await TvLanClient.fetchInfo(inputUri))['inputFocused'], isTrue);
+      // 已连接状态不重复触发回调。
+      expect(clientChanges, 1);
+
+      expect(await TvLanClient.fetchFrame(inputUri), frame);
+      await TvLanClient.sendAction(
+        inputUri,
+        const TvLanAction(type: TvLanActionType.key, key: 'ok'),
+      );
+      expect(actions.single.key, 'ok');
+
+      await inputServer.stop();
+      expect(inputServer.hasInputClient, isFalse);
     });
 
     test('关闭服务后端口释放，再发送会给出明确错误', () async {
@@ -438,6 +538,27 @@ void main() {
         {'text': 'hello'},
       );
       expect(wrongMode.statusCode, 404);
+    });
+
+    test('fetchInfo 对 401 给出配对失效提示（旧 token / 被重置的二维码）', () async {
+      final server = TvLanPairingServer();
+      final uri = await server.start(
+        mode: TvLanMode.input,
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(server.stop);
+      final stale = uri.replace(queryParameters: {'token': 'stale-token'});
+
+      await expectLater(
+        TvLanClient.fetchInfo(stale),
+        throwsA(
+          isA<TvLanException>().having(
+            (e) => e.message,
+            'message',
+            pairExpiredMessage,
+          ),
+        ),
+      );
     });
   });
 }

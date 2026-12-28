@@ -82,7 +82,41 @@ void main() {
 
   testWidgets('文字动作写入当前聚焦输入框', (tester) async {
     final controller = TextEditingController();
+    final changed = <String>[];
     addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RepaintBoundary(
+            key: TvMirrorController.boundaryKey,
+            child: TextField(
+              controller: controller,
+              autofocus: true,
+              onChanged: changed.add,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(TvMirrorController.dispatchText('手机打的中文'), isTrue);
+    expect(controller.text, '手机打的中文');
+    // 走平台输入管线：搜索框这类靠 onChanged 同步的状态也必须收到。
+    expect(changed, ['手机打的中文']);
+    // 光标停在末尾时继续追加，和真实键盘输入一致。
+    expect(TvMirrorController.dispatchText('，继续'), isTrue);
+    expect(controller.text, '手机打的中文，继续');
+    expect(changed.last, '手机打的中文，继续');
+  });
+
+  testWidgets('TvLanBridge 收到文字写入聚焦输入框，没有输入框才走提示', (tester) async {
+    final controller = TextEditingController();
+    final notes = <String>[];
+    addTearDown(controller.dispose);
+    TvLanBridge.onUnfocusedInput = notes.add;
+    addTearDown(TvLanBridge.clear);
+
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -95,8 +129,18 @@ void main() {
     );
     await tester.pump();
 
-    expect(TvMirrorController.dispatchText('手机打的中文'), isTrue);
-    expect(controller.text, '手机打的中文');
+    final server = TvLanBridge.createServer();
+    server.onInput?.call('发送并确认的文字');
+    expect(controller.text, '发送并确认的文字');
+    expect(notes, isEmpty);
+
+    // 电视端离开输入框（例如切到别的页面）：服务回调不能再因为某个设置页
+    // 销毁而静默丢字，有输入框就继续写，没有输入框才走提示。
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    server.onInput?.call('没有输入框的文字');
+    expect(controller.text, '发送并确认的文字');
+    expect(notes, ['没有输入框的文字']);
   });
 
   testWidgets('TvLanBridge 把抓帧、动作与播放能力交给配对服务', (tester) async {

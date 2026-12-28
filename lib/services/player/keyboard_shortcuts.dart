@@ -37,6 +37,14 @@ PlayerShortcut? playerShortcutFor(LogicalKeyboardKey key) {
   if (key == LogicalKeyboardKey.keyP) return PlayerShortcut.miniWindow;
   if (key == LogicalKeyboardKey.space) return PlayerShortcut.togglePlay;
   if (key == LogicalKeyboardKey.select) return PlayerShortcut.togglePlay;
+  // 手机遥控页的快退 / 快进 / 播放暂停发的是媒体键，播放页按同样的语义处理。
+  if (key == LogicalKeyboardKey.mediaRewind) return PlayerShortcut.seekBack;
+  if (key == LogicalKeyboardKey.mediaFastForward) {
+    return PlayerShortcut.seekForward;
+  }
+  if (key == LogicalKeyboardKey.mediaPlayPause) {
+    return PlayerShortcut.togglePlay;
+  }
   return null;
 }
 
@@ -53,6 +61,11 @@ Map<ShortcutActivator, PlayerShortcut> get playerShortcutBindings =>
       SingleActivator(LogicalKeyboardKey.keyP): PlayerShortcut.miniWindow,
       SingleActivator(LogicalKeyboardKey.space): PlayerShortcut.togglePlay,
       SingleActivator(LogicalKeyboardKey.select): PlayerShortcut.togglePlay,
+      SingleActivator(LogicalKeyboardKey.mediaRewind): PlayerShortcut.seekBack,
+      SingleActivator(LogicalKeyboardKey.mediaFastForward):
+          PlayerShortcut.seekForward,
+      SingleActivator(LogicalKeyboardKey.mediaPlayPause):
+          PlayerShortcut.togglePlay,
     };
 
 /// 老板键：Ctrl+Alt+H。
@@ -95,6 +108,12 @@ Map<ShortcutActivator, PlayerShortcut> shortcutBindingsFor({
     mini: PlayerShortcut.miniWindow,
     const SingleActivator(LogicalKeyboardKey.space): PlayerShortcut.togglePlay,
     const SingleActivator(LogicalKeyboardKey.select):
+        PlayerShortcut.togglePlay,
+    const SingleActivator(LogicalKeyboardKey.mediaRewind):
+        PlayerShortcut.seekBack,
+    const SingleActivator(LogicalKeyboardKey.mediaFastForward):
+        PlayerShortcut.seekForward,
+    const SingleActivator(LogicalKeyboardKey.mediaPlayPause):
         PlayerShortcut.togglePlay,
   };
 }

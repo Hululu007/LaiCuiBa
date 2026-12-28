@@ -30,6 +30,21 @@ void main() {
       PlayerShortcut.togglePlay,
       reason: 'TV 遥控器 OK 键必须能播放/暂停',
     );
+    expect(
+      playerShortcutFor(LogicalKeyboardKey.mediaRewind),
+      PlayerShortcut.seekBack,
+      reason: '手机遥控快退键退 10 秒',
+    );
+    expect(
+      playerShortcutFor(LogicalKeyboardKey.mediaFastForward),
+      PlayerShortcut.seekForward,
+      reason: '手机遥控快进键进 10 秒',
+    );
+    expect(
+      playerShortcutFor(LogicalKeyboardKey.mediaPlayPause),
+      PlayerShortcut.togglePlay,
+      reason: '手机遥控播放暂停键切换播放',
+    );
   });
 
   test('其他键不抢：Esc、Enter、Ctrl+K、J/K/L/M 都不是播放动作', () {
@@ -56,9 +71,9 @@ void main() {
     );
   });
 
-  test('绑定表恰好七个单键，无修饰键', () {
+  test('绑定表恰好十个单键，无修饰键', () {
     final bindings = playerShortcutBindings;
-    expect(bindings, hasLength(7));
+    expect(bindings, hasLength(10));
     for (final activator in bindings.keys) {
       final single = activator as SingleActivator;
       expect(

@@ -12,16 +12,24 @@ import 'package:lai_cui_ba/core/app_info.dart' show LcbAppInfo;
 import 'package:lai_cui_ba/core/platform_info.dart'
     show debugMobilePlatformOverride, debugPlatformOverride, LcbPlatform;
 import 'package:lai_cui_ba/core/store_scope.dart';
+import 'package:lai_cui_ba/core/theme.dart' show LcbColors, LcbMetrics;
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/models/player_button_layout.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/services/tv_lan_control_session.dart'
     show TvLanControlSession, TvLanDevice;
 import 'package:lai_cui_ba/services/tv_lan_host.dart' show TvLanHost;
+import 'package:lai_cui_ba/services/tv_lan_input_session.dart'
+    show TvLanInputSession;
 import 'package:lai_cui_ba/services/tv_lan_input_settings.dart'
     show TvLanInputSettings;
 import 'package:lai_cui_ba/services/tv_lan_pairing.dart'
-    show TvLanMode, TvLanPairingServer;
+    show
+        TvLanAction,
+        TvLanActionType,
+        TvLanClient,
+        TvLanMode,
+        TvLanPairingServer;
 import 'package:lai_cui_ba/services/tvbox_host.dart'
     show TvBoxHost, TvBoxPhase, TvBoxStatus;
 import 'package:lai_cui_ba/services/ui_locale.dart';
@@ -50,6 +58,7 @@ Future<void> _pumpApp(
   WidgetTester tester, {
   double height = 1040,
   double width = 1920,
+  Map<String, Object> prefs = const {},
 }) async {
   // 每个用例都从默认简体中文起步，避免前一个用例切到英文污染界面文案。
   UiLocale.debugReset();
@@ -58,7 +67,7 @@ Future<void> _pumpApp(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
 
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues(prefs);
   final store = await AppStore.load();
   await tester.pumpWidget(LcbApp(store: store));
   await tester.pump(const Duration(milliseconds: 900));
@@ -1091,6 +1100,8 @@ void main() {
     expect(title.left - card.left, 228);
     expect(qr.top, greaterThan(card.top + 60));
     expect(qr.bottom, lessThan(card.bottom - 60));
+    expect(find.byKey(const Key('tv_input_status')), findsOneWidget);
+    expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
 
     // 输入时显示二维码：默认开，点一下落盘为关。
     final prefs = await SharedPreferences.getInstance();
@@ -1133,6 +1144,156 @@ void main() {
     expect(prefs.getBool(TvLanInputSettings.autoTriggerKey), isFalse);
   });
 
+  testWidgets('扫码输入页手机端：与电脑端同款样式，仅竖排布局不同', (tester) async {
+    final uri = Uri.parse('http://192.168.1.8:4321/input?token=token123');
+    final fake = _FakeInputServer(uri);
+    await TvLanHost.instance.start(TvLanMode.input, server: fake);
+    addTearDown(TvLanHost.instance.stop);
+
+    await _pumpApp(tester, width: 360, height: 1000);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('扫码输入'));
+    await tester.pumpAndSettle();
+
+    // 分段胶囊：50 高、4 内边距、选中段 42 高；页面左右各留 16。
+    final segments = tester.getRect(find.byKey(const Key('tv_input_segments')));
+    expect(segments.height, 50);
+    expect(segments.left, 16);
+    expect(segments.width, 328);
+    final tab0 = tester.getRect(find.byKey(const Key('tv_input_tab:0')));
+    expect(tab0.height, 42);
+    expect(tab0.width, 160);
+
+    // 二维码卡片：与电脑端同款 128 二维码（4px 白边）和同款卡片样式，
+    // 窄屏仅改为竖排居中；标题与状态行左内边距 20，两端均有地址状态行。
+    final card = tester.getRect(find.byKey(const Key('tv_input_card')));
+    expect(card.left, 16);
+    expect(card.width, 328);
+    expect(card.height, greaterThan(360));
+    expect(card.height, lessThan(460));
+    final qr = tester.getRect(find.byKey(const Key('tv_input_qr')));
+    expect(qr.width, 128);
+    expect(qr.center.dx, closeTo(card.center.dx, 0.5));
+    expect(qr.top - card.top, closeTo(24, 0.5));
+    final title = tester.getRect(find.text('用手机扫码，给本机打字'));
+    expect(title.left - card.left, 20);
+    expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
+    final status = tester.getRect(find.byKey(const Key('tv_input_status')));
+    expect(status.left - card.left, 20);
+
+    // 设置行卡片：与电脑端共用 _Group/_Row，行高为全局设置行高。
+    final showRow = tester.getRect(
+      find.byKey(const Key('tv_input_show_qr_row')),
+    );
+    final resetRow = tester.getRect(find.byKey(const Key('tv_input_reset_row')));
+    expect(showRow.height, LcbMetrics.settingsRowHeight);
+    expect(resetRow.height, LcbMetrics.settingsRowHeight);
+    expect(showRow.left, 16);
+    expect(showRow.width, 328);
+    expect(
+      tester.getRect(find.byKey(const Key('tv_input_qr'))).bottom,
+      lessThan(tester.getRect(find.byKey(const Key('tv_input_reset_row'))).top),
+    );
+
+    // 用本机打字：与电脑端同款行高，自动触发行说明最多两行不截断。
+    await tester.tap(find.byKey(const Key('tv_input_tab:1')));
+    await tester.pumpAndSettle();
+    final scanRow = tester.getRect(find.byKey(const Key('tv_input_scan_row')));
+    final autoRow = tester.getRect(
+      find.byKey(const Key('tv_input_auto_trigger_row')),
+    );
+    expect(scanRow.height, LcbMetrics.settingsRowHeight);
+    expect(autoRow.height, greaterThanOrEqualTo(LcbMetrics.settingsRowHeight));
+    expect(
+      find.text('在电视上打开搜索或任意输入框，扫它旁边的二维码；也可以在电视的这个页面里选“本机接收输入”显示二维码。'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('tv_input_auto_trigger_row')));
+    await tester.pumpAndSettle();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(TvLanInputSettings.autoTriggerKey), isFalse);
+  });
+
+  testWidgets('扫码输入页：宽窄屏样式一致，仅横排/竖排方向不同', (tester) async {
+    final uri = Uri.parse('http://192.168.1.8:4321/?t=token123&m=input');
+    final fake = _FakeInputServer(uri);
+    await TvLanHost.instance.start(TvLanMode.input, server: fake);
+    addTearDown(TvLanHost.instance.stop);
+
+    Future<void> openPage({required double width, required double height}) async {
+      await _pumpApp(tester, width: width, height: height);
+      await tester.tap(find.text('设置').first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('TV友好功能'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('TV友好功能'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('扫码输入'));
+      await tester.pumpAndSettle();
+    }
+
+    const titleText = '用手机扫码，给本机打字';
+    const bulletText = '· 本机出现输入框（搜索、填地址、登录…）时，旁边都会显示这个二维码。';
+    BoxDecoration cardDecoration() => tester.widget<DecoratedBox>(
+      find.ancestor(
+        of: find.byKey(const Key('tv_input_card')),
+        matching: find.byType(DecoratedBox),
+      ).first,
+    ).decoration as BoxDecoration;
+
+    await openPage(width: 1200, height: 800);
+    final wideTitle = tester.widget<Text>(find.text(titleText)).style;
+    final wideBullet = tester.widget<Text>(find.text(bulletText)).style;
+    final wideRadius = cardDecoration().borderRadius;
+    final wideQr = tester.getRect(find.byKey(const Key('tv_input_qr')));
+    final wideCard = tester.getRect(find.byKey(const Key('tv_input_card')));
+    final wideTitleRect = tester.getRect(find.text(titleText));
+    final wideRow = tester.getRect(
+      find.byKey(const Key('tv_input_show_qr_row')),
+    );
+
+    await openPage(width: 360, height: 1000);
+    final narrowTitle = tester.widget<Text>(find.text(titleText)).style;
+    final narrowBullet = tester.widget<Text>(find.text(bulletText)).style;
+    final narrowRadius = cardDecoration().borderRadius;
+    final narrowQr = tester.getRect(find.byKey(const Key('tv_input_qr')));
+    final narrowCard = tester.getRect(find.byKey(const Key('tv_input_card')));
+    final narrowTitleRect = tester.getRect(find.text(titleText));
+    final narrowRow = tester.getRect(
+      find.byKey(const Key('tv_input_show_qr_row')),
+    );
+
+    expect(narrowTitle, wideTitle);
+    expect(narrowBullet, wideBullet);
+    expect(narrowRadius, wideRadius);
+    expect(narrowQr.width, wideQr.width);
+    expect(narrowRow.height, wideRow.height);
+    expect(find.byKey(const Key('tv_input_status')), findsOneWidget);
+
+    // 仅方向不同：宽屏二维码在左、文案在右；窄屏二维码居中置顶、文案在下。
+    expect(wideQr.right, lessThan(wideTitleRect.left));
+    expect(wideQr.center.dy, greaterThan(wideCard.top + 60));
+    expect(narrowQr.bottom, lessThan(narrowTitleRect.top));
+    expect(narrowQr.center.dx, closeTo(narrowCard.center.dx, 0.5));
+
+    // 窄屏 + 系统大字号：标题用 FittedBox scaleDown 保持单行，不折行也不溢出。
+    final titleFit = find.ancestor(
+      of: find.text(titleText),
+      matching: find.byType(FittedBox),
+    );
+    expect(titleFit, findsOneWidget);
+    expect(tester.widget<FittedBox>(titleFit).fit, BoxFit.scaleDown);
+    expect(
+      tester.widget<FittedBox>(titleFit).alignment,
+      Alignment.centerLeft,
+    );
+  });
+
   testWidgets('扫码输入页无局域网：显示天线图标与提示，不出二维码', (tester) async {
     // 假服务没有局域网地址：模拟只有移动数据/VPN，不启动真实服务。
     final fake = _FakeControlServer(
@@ -1168,6 +1329,41 @@ void main() {
       server: _FakeLanControlServer(uri),
     );
     addTearDown(TvLanHost.instance.stop);
+
+    var focused = false;
+    final sent = <(String, bool)>[];
+    final actions = <TvLanAction>[];
+    TvLanClient.debugInfoFetchOverride = (uri, http) async => {
+      'mode': 'input',
+      'device': 'Redmi 22041216C',
+      'inputFocused': focused,
+    };
+    TvLanClient.debugSendInputOverride = (uri, text, {bool confirm = false, http}) async {
+      sent.add((text, confirm));
+    };
+    TvLanClient.debugFrameFetchOverride = (uri, http) async => null;
+    TvLanClient.debugActionSendOverride = (uri, action, http) async {
+      actions.add(action);
+    };
+    addTearDown(() {
+      TvLanClient.debugInfoFetchOverride = null;
+      TvLanClient.debugSendInputOverride = null;
+      TvLanClient.debugFrameFetchOverride = null;
+      TvLanClient.debugActionSendOverride = null;
+      TvLanInputSession.instance.stopWatching();
+    });
+    final orientations = <List<String>>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'SystemChrome.setPreferredOrientations') {
+            orientations.add((call.arguments as List).cast<String>());
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
 
     Future<void> openTypingTab() async {
       await _pumpApp(tester);
@@ -1225,24 +1421,324 @@ void main() {
     expect(find.text('这个二维码不是「扫码输入」的地址'), findsOneWidget);
     expect(find.byKey(const Key('tv_input_typing_field')), findsNothing);
 
-    // 扫到扫码输入的二维码：打开打字窗，输入框与发送按钮就绪。
+    // 扫到扫码输入的二维码：打开打字弹框；接收端没聚焦输入框时禁用发送。
     debugQrScanOverride = (context) async => const LcbQrScanResult.scanned(
       'laicuiba-sync:http://192.168.1.8:4321/input?token=token',
     );
     await tester.tap(find.byKey(const Key('tv_input_scan_row')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('tv_input_typing_field')), findsOneWidget);
-    expect(find.byKey(const Key('tv_input_typing_send')), findsOneWidget);
-    expect(find.textContaining('已连上电视 192.168.1.8'), findsOneWidget);
-    // 空文字不发送，提示先输入。
+    expect(find.text('输入到 Redmi 22041216C'), findsOneWidget);
+    expect(
+      find.text('对方现在没有输入框。在电视上打开搜索或任意输入框后，这里会自动接上。'),
+      findsOneWidget,
+    );
+    expect(find.text('在这里输入'), findsOneWidget);
+    ElevatedButton sendButton() => tester.widget<ElevatedButton>(
+      find.descendant(
+        of: find.byKey(const Key('tv_input_typing_send')),
+        matching: find.byType(ElevatedButton),
+      ),
+    );
+    expect(sendButton().onPressed, isNull);
+    // 禁用时点了不弹错误。
+    await tester.tap(find.byKey(const Key('tv_input_typing_send')));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入要发送的文字'), findsNothing);
+
+    // 接收端聚焦输入框后：副标题切换，发送按钮点亮；空文字提示先输入。
+    focused = true;
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pumpAndSettle();
+    expect(find.text('对方已准备好输入，打完字点「发送并确认」送到电视。'), findsOneWidget);
+    expect(sendButton().onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('tv_input_typing_send')));
     await tester.pumpAndSettle();
     expect(find.text('请输入要发送的文字'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('tv_input_typing_field')),
+      '在手机上打的中文',
+    );
+    await tester.tap(find.byKey(const Key('tv_input_typing_send')));
+    await tester.pumpAndSettle();
+    expect(sent, [('在手机上打的中文', true)]);
+    expect(find.text('已发送并确认'), findsOneWidget);
+
+    // 接收端离开输入框：按钮重新禁用。
+    focused = false;
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pumpAndSettle();
+    expect(sendButton().onPressed, isNull);
+
+    // 点「遥控」进入画面遥控页：标题是对方设备名，有返回/全屏按钮与按键底板。
+    await tester.tap(find.byKey(const Key('tv_input_typing_remote')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tv_input_remote_title')), findsOneWidget);
+    expect(find.text('Redmi 22041216C'), findsOneWidget);
+    expect(find.text('等待对方画面…'), findsOneWidget);
+    expect(
+      find.text('直接在画面上点、滑，就等于在电视上操作。视频画面不会传过来。'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('对方出现输入框时，可以在这里直接打字'),
+      findsOneWidget,
+    );
+    TextField remoteField() => tester.widget<TextField>(
+      find.byKey(const Key('tv_input_remote_field')),
+    );
+    // 接收端没聚焦输入框时：打字卡片禁用并显示「（暂无输入框）」，点确认不发请求。
+    expect(remoteField().enabled, isFalse);
+    expect(remoteField().decoration?.hintText, '（暂无输入框）');
+    await tester.tap(find.byKey(const Key('tv_input_remote_type_confirm')));
+    await tester.pumpAndSettle();
+    expect(actions, isEmpty);
+    expect(sent, [('在手机上打的中文', true)]);
+
+    // 底部按键：返回 / 上 / 菜单；左 / 确认 / 右；快退 / 下 / 快进；播放暂停。
+    await tester.tap(find.byKey(const Key('tv_input_remote_key_ok')));
+    await tester.pumpAndSettle();
+    expect(actions.single.type, TvLanActionType.key);
+    expect(actions.single.key, 'ok');
+    for (final key in [
+      'back',
+      'up',
+      'menu',
+      'left',
+      'right',
+      'down',
+      'rewind',
+      'forward',
+      'play_pause',
+    ]) {
+      await tester.tap(find.byKey(Key('tv_input_remote_key_$key')));
+    }
+    await tester.pumpAndSettle();
+    expect(
+      actions.skip(1).map((a) => a.key).toList(),
+      ['back', 'up', 'menu', 'left', 'right', 'down', 'rewind', 'forward', 'play_pause'],
+    );
+
+    // 长按确认：按住后连发确认键，松开后停止。
+    final beforeLong = actions.length;
+    final longPress = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('tv_input_remote_long_ok'))),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 400));
+    await longPress.up();
+    await tester.pumpAndSettle();
+    expect(
+      actions.skip(beforeLong).where((a) => a.key == 'ok').length,
+      greaterThanOrEqualTo(2),
+    );
+    final afterLong = actions.length;
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(actions.length, afterLong);
+
+    // 接收端聚焦输入框后：打字卡片点亮，输入文字点确认发到电视并清空。
+    focused = true;
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pumpAndSettle();
+    expect(remoteField().enabled, isTrue);
+    expect(remoteField().decoration?.hintText, '在这里输入');
+    await tester.enterText(
+      find.byKey(const Key('tv_input_remote_field')),
+      '遥控里打的字',
+    );
+    await tester.tap(find.byKey(const Key('tv_input_remote_type_confirm')));
+    await tester.pumpAndSettle();
+    expect(sent.last, ('遥控里打的字', true));
+    expect(find.text('遥控里打的字'), findsNothing);
+    // 空着点确认相当于遥控确认键。
+    final beforeEmpty = actions.length;
+    await tester.tap(find.byKey(const Key('tv_input_remote_type_confirm')));
+    await tester.pumpAndSettle();
+    expect(actions.length, beforeEmpty + 1);
+    expect(actions.last.key, 'ok');
+
+    // 接收端离开输入框：打字卡片重新禁用。
+    focused = false;
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pumpAndSettle();
+    expect(remoteField().enabled, isFalse);
+    expect(remoteField().decoration?.hintText, '（暂无输入框）');
+
+    // 放大后切到横屏：黑底居中显示对方画面，右上角退出图标；退出后恢复竖屏。
+    // 模拟手机竖屏（402×889）下点放大，缩小必须明确锁回 portraitUp，而不是
+    // 交回空列表（Android 关闭自动旋转时会继续停在横屏）。
+    tester.view.physicalSize = const Size(402, 889);
+    tester.view.devicePixelRatio = 1.0;
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tv_input_remote_expand')));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.close_fullscreen), findsOneWidget);
+    expect(find.byKey(const Key('tv_input_remote_title')), findsNothing);
+    expect(find.byKey(const Key('tv_input_remote_type_card')), findsNothing);
+    expect(orientations.last, [
+      'DeviceOrientation.landscapeLeft',
+      'DeviceOrientation.landscapeRight',
+    ]);
+    await tester.tap(find.byKey(const Key('tv_input_remote_expand')));
+    await tester.pumpAndSettle();
+    // 退出放大锁回竖屏并恢复竖屏布局。
+    expect(orientations.last, ['DeviceOrientation.portraitUp']);
+    expect(find.byKey(const Key('tv_input_remote_title')), findsOneWidget);
+    tester.view.physicalSize = const Size(1920, 1040);
+    tester.view.devicePixelRatio = 1.0;
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tv_input_remote_back')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tv_input_typing_field')), findsOneWidget);
+
     Navigator.of(
       tester.element(find.byKey(const Key('tv_input_typing_field'))),
     ).pop();
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('tv_input_typing_field')), findsNothing);
+
+    // 本机接收输入链接（`/?t=...&lcb=1`）也识别为扫码输入并打开打字窗。
+    debugQrScanOverride = (context) async => const LcbQrScanResult.scanned(
+      'http://192.168.1.8:4321/?t=token&lcb=1',
+    );
+    await tester.tap(find.byKey(const Key('tv_input_scan_row')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tv_input_typing_field')), findsOneWidget);
+    expect(find.text('输入到 Redmi 22041216C'), findsOneWidget);
+    expect(sendButton().onPressed, isNull);
+    Navigator.of(
+      tester.element(find.byKey(const Key('tv_input_typing_field'))),
+    ).pop();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tv_input_typing_field')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    TvLanInputSession.instance.stopWatching();
+  });
+
+  testWidgets('扫码输入页：已配对设备、在线状态、点击打开与长按移除', (tester) async {
+    TvLanClient.debugInfoFetchOverride = (uri, http) async => {
+      'mode': 'input',
+      'device': 'Redmi 22041216C',
+      'inputFocused': false,
+    };
+    addTearDown(() {
+      TvLanClient.debugInfoFetchOverride = null;
+      TvLanInputSession.instance.stopWatching();
+    });
+
+    await _pumpApp(
+      tester,
+      width: 360,
+      height: 1000,
+      prefs: {
+        'tv_lan_paired_input_devices': [
+          jsonEncode({
+            'name': '旧设备名',
+            'uri': 'http://172.16.101.47:19980/?t=abc&lcb=1',
+          }),
+        ],
+      },
+    );
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('扫码输入'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tv_input_tab:1')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已配对的设备'), findsOneWidget);
+    const pairedKey = Key('tv_input_paired:172.16.101.47:19980');
+    expect(find.byKey(pairedKey), findsOneWidget);
+    // 在线检测拿到真实设备名与绿色「在线」。
+    expect(find.text('Redmi 22041216C'), findsOneWidget);
+    expect(find.text('172.16.101.47 · 在线', findRichText: true), findsOneWidget);
+    expect(
+      find.text('点设备直接打开输入窗口，长按移除。只在本应用处于前台时检测。'),
+      findsOneWidget,
+    );
+    final row = tester.getRect(find.byKey(pairedKey));
+    expect(row.height, LcbMetrics.settingsRowHeight);
+    expect(row.left, 16);
+    expect(row.width, 328);
+
+    // 点击设备直接打开输入窗口。
+    await tester.tap(find.byKey(pairedKey));
+    await tester.pumpAndSettle();
+    expect(find.text('输入到 Redmi 22041216C'), findsOneWidget);
+    expect(find.byKey(const Key('tv_input_typing_field')), findsOneWidget);
+    expect(
+      find.text('对方现在没有输入框。在电视上打开搜索或任意输入框后，这里会自动接上。'),
+      findsOneWidget,
+    );
+    Navigator.of(
+      tester.element(find.byKey(const Key('tv_input_typing_field'))),
+    ).pop();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tv_input_typing_field')), findsNothing);
+
+    // 长按移除：先取消不移除，再确认移除并清掉落盘记录。
+    await tester.longPress(find.byKey(pairedKey));
+    await tester.pumpAndSettle();
+    expect(find.text('移除已配对设备？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(pairedKey), findsOneWidget);
+
+    await tester.longPress(find.byKey(pairedKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('移除'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(pairedKey), findsNothing);
+    expect(find.text('已配对的设备'), findsNothing);
+    expect(find.text('已移除「Redmi 22041216C」'), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getStringList('tv_lan_paired_input_devices'), isEmpty);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    TvLanInputSession.instance.stopWatching();
+  });
+
+  testWidgets('扫码输入页接收端：手机连接后状态显示绿色已有手机连接', (tester) async {
+    final uri = Uri.parse('http://192.168.1.8:4321/input?token=token123');
+    final fake = _FakeInputServer(uri);
+    await TvLanHost.instance.start(TvLanMode.input, server: fake);
+    addTearDown(TvLanHost.instance.stop);
+
+    await _pumpApp(tester, width: 360, height: 1000);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('扫码输入'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
+    Text status() => tester.widget<Text>(
+      find.byKey(const Key('tv_input_status')),
+    );
+    expect(status().style?.color, LcbColors.chevron);
+
+    fake.connected = true;
+    fake.onInputClientsChanged?.call();
+    await tester.pump();
+    expect(find.text('本机地址 192.168.1.8:4321 · 已有手机连接'), findsOneWidget);
+    expect(status().style?.color, LcbColors.sysGreen);
+    expect(status().style?.fontWeight, FontWeight.w600);
+
+    fake.connected = false;
+    fake.onInputClientsChanged?.call();
+    await tester.pump();
+    expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
   });
 
   testWidgets('控制页遥控布局：方向键成十字三列，返回主页菜单同一行', (tester) async {
@@ -2106,6 +2602,7 @@ class _FakeControlServer extends TvLanPairingServer {
     TvLanMode mode = TvLanMode.receive,
     InternetAddress? bindAddress,
     int port = 0,
+    String? token,
   }) async => fixedUri;
 
   @override
@@ -2124,12 +2621,17 @@ class _FakeInputServer extends _FakeLanControlServer {
 
   int starts = 0;
   int stops = 0;
+  bool connected = false;
+
+  @override
+  bool get hasInputClient => connected;
 
   @override
   Future<Uri> start({
     TvLanMode mode = TvLanMode.receive,
     InternetAddress? bindAddress,
     int port = 0,
+    String? token,
   }) async {
     starts++;
     return super.start(mode: mode, bindAddress: bindAddress, port: port);

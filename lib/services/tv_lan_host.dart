@@ -10,10 +10,36 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'device_name.dart' show lcbDeviceName;
 import 'tv_lan_pairing.dart'
     show TvLanMode, TvLanPairingServer;
 import 'tv_mirror.dart' show TvLanBridge;
+
+/// 常驻服务口令的持久化键：电视重启或切换服务后仍沿用同一口令，已记住的
+/// 手机/设备不会因为 token 轮换被 401；只有「重置二维码」才换新口令。
+String _tokenKey(TvLanMode mode) => 'tv_lan_host_token_${mode.name}';
+
+/// 读取上次持久化的口令；测试/无存储环境失败时退回 null（生成新口令）。
+Future<String?> _loadSavedToken(TvLanMode mode) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString(_tokenKey(mode))?.trim();
+    return (token == null || token.isEmpty) ? null : token;
+  } on Object {
+    return null;
+  }
+}
+
+Future<void> _saveToken(TvLanMode mode, String token) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_tokenKey(mode), token);
+  } on Object {
+    // 存储不可用时只在本次运行沿用口令，不阻断服务启动。
+  }
+}
 
 class TvLanHost extends ChangeNotifier {
   TvLanHost._();
@@ -46,6 +72,7 @@ class TvLanHost extends ChangeNotifier {
     TvLanMode value, {
     InternetAddress? bindAddress,
     TvLanPairingServer? server,
+    bool rotateToken = false,
   }) async {
     assert(
       value == TvLanMode.control ||
@@ -62,15 +89,30 @@ class TvLanHost extends ChangeNotifier {
       throw StateError('局域网服务已被其它启动请求取代');
     }
 
+    final fromBridge = server == null;
     final target = server ?? TvLanBridge.createServer();
+    if (fromBridge) {
+      target.deviceName = await lcbDeviceName();
+    }
+    // 扫码输入：重启后沿用同一口令，已记住设备/已配对手机不用重扫；只有
+    // 「重置二维码」用 [rotateToken] 强制换新。控制/网页端没有重置入口，仍按
+    // 原行为每次启动换口令，避免旧链接长期有效。注入的假服务不碰本机存储。
+    final persistToken = value == TvLanMode.input && (fromBridge || rotateToken);
+    final savedToken = persistToken && !rotateToken
+        ? await _loadSavedToken(value)
+        : null;
     try {
       final started = await target.start(
         mode: value,
         bindAddress: bindAddress,
+        token: savedToken,
       );
       if (generation != _generation) {
         await target.stop();
         throw StateError('局域网服务已被其它启动请求取代');
+      }
+      if (persistToken && target.token.isNotEmpty) {
+        await _saveToken(value, target.token);
       }
       this.server = target;
       mode = value;

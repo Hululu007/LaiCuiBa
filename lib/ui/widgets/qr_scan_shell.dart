@@ -55,13 +55,13 @@ class LcbQrScanShell extends StatelessWidget {
                 height: 52,
                 child: Row(
                   children: [
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 6),
                     GestureDetector(
                       key: backKey,
                       behavior: HitTestBehavior.opaque,
                       onTap: onBack,
                       child: SizedBox(
-                        width: 44,
+                        width: 40,
                         height: 44,
                         child: Icon(
                           CupertinoIcons.back,
@@ -70,7 +70,6 @@ class LcbQrScanShell extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 2),
                     Expanded(
                       child: Text(
                         title,
@@ -79,7 +78,7 @@ class LcbQrScanShell extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: LcbColors.text,
-                          fontSize: 20,
+                          fontSize: LcbType.heading,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -87,18 +86,18 @@ class LcbQrScanShell extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 6),
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(LcbRadius.sheetLarge),
+                    borderRadius: BorderRadius.circular(22),
                     child: preview,
                   ),
                 ),
               ),
               Padding(
-                padding: EdgeInsets.only(top: 20, bottom: 16 + bottomInset),
+                padding: EdgeInsets.only(top: 16, bottom: 16 + bottomInset),
                 child: bottom,
               ),
             ],

@@ -111,29 +111,31 @@ class LcbDialogShell extends StatelessWidget {
                     padding: const EdgeInsets.only(left: 7, right: 2),
                     child: Row(
                       children: [
-                        Flexible(
-                          // flex 必须为 0：否则与 Spacer 同权，各分一半剩余宽度，
-                          // 标题那半被浪费，关闭圆钮就被推到标题行中间。
-                          flex: 0,
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: LcbType.section,
-                              fontWeight: FontWeight.w600,
-                              color: LcbColors.dialogTitle,
-                            ),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: LcbType.section,
+                                    fontWeight: FontWeight.w600,
+                                    color: LcbColors.dialogTitle,
+                                  ),
+                                ),
+                              ),
+                              if (titleActions.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                for (final action in titleActions) ...[
+                                  action,
+                                  const SizedBox(width: 6),
+                                ],
+                              ],
+                            ],
                           ),
                         ),
-                        if (titleActions.isNotEmpty) ...[
-                          const SizedBox(width: 8),
-                          for (final action in titleActions) ...[
-                            action,
-                            const SizedBox(width: 6),
-                          ],
-                        ],
-                        const Spacer(),
                         // 1.1.9 实测：圆钮 28×28、距卡右缘 14、距卡顶 17，图标
                         // 墨迹仍是 8×8（size 14）。行内右边界在 540，向内 4px
                         // 平移即可落到 516..543，且不影响其它子项的布局。
@@ -192,6 +194,8 @@ class LcbDialogButton extends StatelessWidget {
     this.radius = 12,
     this.fontSize = 16,
     this.fontWeight = FontWeight.w700,
+    this.disabledFill,
+    this.disabledForeground,
   }) : fill = fill ?? LcbColors.primaryDim;
 
   final String label;
@@ -203,12 +207,18 @@ class LcbDialogButton extends StatelessWidget {
   final double fontSize;
   final FontWeight fontWeight;
 
+  /// 禁用态配色；省略时沿用 Material 默认灰色。
+  final Color? disabledFill;
+  final Color? disabledForeground;
+
   @override
   Widget build(BuildContext context) {
     final base = DefaultTextStyle.of(context).style;
     final baseStyle = ElevatedButton.styleFrom(
       backgroundColor: fill,
       foregroundColor: foreground,
+      disabledBackgroundColor: disabledFill,
+      disabledForegroundColor: disabledForeground,
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(radius),

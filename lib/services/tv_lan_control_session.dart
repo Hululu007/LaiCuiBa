@@ -39,9 +39,9 @@ class TvLanDevice {
 }
 
 class TvLanControlSession extends ChangeNotifier {
-  TvLanControlSession._();
+  TvLanControlSession();
 
-  static final TvLanControlSession instance = TvLanControlSession._();
+  static final TvLanControlSession instance = TvLanControlSession();
 
   static const _devicesKey = 'tv_lan_remembered_control_devices';
 

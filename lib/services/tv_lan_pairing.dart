@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
@@ -14,8 +13,9 @@ import 'backup.dart' show LcbBackup;
 ///
 /// 原版页脚写明「两台设备需在同一局域网」，因此不依赖云端网关：电视端在
 /// 本机起一个仅局域网可达的 HTTP 服务并显示二维码，手机/电脑扫码后打开页面
-/// 即可发送配置、打字、镜像操作或浏览收藏并播放。每次开启会话都会换一个随机
-/// token，POST 必须带 token。
+/// 即可发送配置、打字、镜像操作或浏览收藏并播放。每次开启会话默认换一个
+/// 随机 token，POST 必须带 token；常驻服务（扫码输入等）由宿主持久化口令，
+/// 只有「重置二维码」才轮换。
 enum TvLanMode { receive, input, control, web }
 
 class TvLanException implements Exception {
@@ -26,6 +26,9 @@ class TvLanException implements Exception {
   @override
   String toString() => message;
 }
+
+/// 对方以 401 拒绝本机口令（重置了二维码、或用了已失效的已记住设备）。
+const String pairExpiredMessage = '配对已失效，请在对方设备上重新扫码';
 
 /// 手机端发来的画面镜像操作：点击、滑动、方向键或文字输入。
 ///
@@ -129,9 +132,11 @@ class TvLanPairingServer {
     this.onFavorites,
     this.frameProvider,
     this.screenSizeProvider,
+    this.inputFocusProvider,
   });
 
-  final String deviceName;
+  /// 设备显示名：默认应用名，真机启动服务时由宿主换成系统型号（如 Redmi …）。
+  String deviceName;
   void Function(Set<String> categories, Map<String, dynamic> bundle)? onConfig;
   void Function(String text)? onInput;
   void Function(TvLanAction action)? onAction;
@@ -139,6 +144,12 @@ class TvLanPairingServer {
   Map<String, dynamic> Function()? onFavorites;
   Future<Uint8List?> Function()? frameProvider;
   Size? Function()? screenSizeProvider;
+
+  /// 扫码输入模式：本机当前是否聚焦着文本输入框，手机端据此决定能否发送。
+  bool Function()? inputFocusProvider;
+
+  /// 扫码输入模式下的手机连接变化（刚连上 / 全部超时离开）。
+  void Function()? onInputClientsChanged;
 
   /// 最近一帧缓存，避免手机高频率轮询时重复抓帧。
   Uint8List? _lastFrame;
@@ -151,25 +162,72 @@ class TvLanPairingServer {
   Uri? _uri;
   List<String> _addresses = const [];
 
+  /// 扫码输入模式下最近还在访问本服务的手机（IP → 最近一次请求时间）。
+  /// 手机打开输入窗后会定时拉 `/api/info` 刷新状态，停止访问超过窗口即视为离线。
+  final Map<String, int> _inputClients = <String, int>{};
+  Timer? _inputClientTimer;
+  static const int _inputClientWindowMs = 8000;
+
   bool get isRunning => _server != null;
   String get token => _token;
   TvLanMode get mode => _mode;
   Uri? get uri => _uri;
   List<String> get addresses => List.unmodifiable(_addresses);
 
+  /// 扫码输入模式下是否有手机连着（卡片底部显示「已有手机连接」）。
+  bool get hasInputClient {
+    _pruneInputClients();
+    return _inputClients.isNotEmpty;
+  }
+
+  void _pruneInputClients() {
+    if (_inputClients.isEmpty) return;
+    final cutoff = DateTime.now().millisecondsSinceEpoch - _inputClientWindowMs;
+    _inputClients.removeWhere((_, at) => at < cutoff);
+  }
+
+  void _touchInputClient(HttpRequest request) {
+    if (_mode != TvLanMode.input) return;
+    final wasEmpty = !hasInputClient;
+    final address = request.connectionInfo?.remoteAddress.address ?? 'client';
+    _inputClients[address] = DateTime.now().millisecondsSinceEpoch;
+    _inputClientTimer ??= Timer.periodic(
+      const Duration(seconds: 2),
+      (_) {
+        final had = _inputClients.isNotEmpty;
+        _pruneInputClients();
+        if (had && _inputClients.isEmpty) {
+          _inputClientTimer?.cancel();
+          _inputClientTimer = null;
+          onInputClientsChanged?.call();
+        }
+      },
+    );
+    if (wasEmpty) onInputClientsChanged?.call();
+  }
+
   /// 绑定局域网端口。测试可传 [bindAddress: InternetAddress.loopbackIPv4] 跑在
   /// 回环地址上；真机默认 anyIPv4，让同一局域网的手机能扫码访问。
+  ///
+  /// [token] 非空时沿用该口令（扫码输入常驻服务重启后仍保持已配对手机/已记住
+  /// 设备能连上），为空则生成新的随机口令。
   Future<Uri> start({
     TvLanMode mode = TvLanMode.receive,
     InternetAddress? bindAddress,
     int port = 0,
+    String? token,
   }) async {
     await stop();
-    final random = Random.secure();
-    final bytes = Uint8List.fromList(
-      List<int>.generate(16, (_) => random.nextInt(256)),
-    );
-    _token = base64Url.encode(bytes).replaceAll('=', '');
+    final provided = token?.trim() ?? '';
+    if (provided.isNotEmpty) {
+      _token = provided;
+    } else {
+      final random = Random.secure();
+      final bytes = Uint8List.fromList(
+        List<int>.generate(16, (_) => random.nextInt(256)),
+      );
+      _token = base64Url.encode(bytes).replaceAll('=', '');
+    }
     _mode = mode;
     final bind = bindAddress ?? InternetAddress.anyIPv4;
     final server = await HttpServer.bind(bind, port);
@@ -191,6 +249,9 @@ class TvLanPairingServer {
     final server = _server;
     _server = null;
     _uri = null;
+    _inputClientTimer?.cancel();
+    _inputClientTimer = null;
+    _inputClients.clear();
     if (server != null) {
       await server.close(force: true);
     }
@@ -211,11 +272,16 @@ class TvLanPairingServer {
           if (byPath != null) {
             effectiveMode = byPath;
           } else {
-            final modeText = request.uri.queryParameters['m'];
-            effectiveMode = TvLanMode.values.firstWhere(
-              (m) => m.name == modeText,
-              orElse: () => _mode,
-            );
+            // 本机接收输入链接为 `/?t=<token>&lcb=1`；旧版 `bcl=1` 不再兼容。
+            final query = request.uri.queryParameters;
+            final inputFlag = query['lcb'] == '1';
+            final modeText = query['m'];
+            effectiveMode = inputFlag
+                ? TvLanMode.input
+                : TvLanMode.values.firstWhere(
+                    (m) => m.name == modeText,
+                    orElse: () => _mode,
+                  );
           }
           response.statusCode = HttpStatus.ok;
           response.headers.contentType =
@@ -231,6 +297,7 @@ class TvLanPairingServer {
           await response.close();
           return;
         }
+        _touchInputClient(request);
         final info = <String, dynamic>{
           'app': LcbAppInfo.name,
           'device': deviceName,
@@ -239,7 +306,10 @@ class TvLanPairingServer {
             for (final key in LcbBackup.categoryKeys) key,
           ],
         };
-        if (_mode == TvLanMode.control) {
+        if (_mode == TvLanMode.input) {
+          info['inputFocused'] = inputFocusProvider?.call() ?? false;
+        }
+        if (_mode == TvLanMode.control || _mode == TvLanMode.input) {
           final size = screenSizeProvider?.call();
           info['screen'] = size == null
               ? null
@@ -298,6 +368,7 @@ class TvLanPairingServer {
           await response.close();
           return;
         }
+        _touchInputClient(request);
         final body = await _readJson(request);
         final text = body['text'];
         if (text is! String || text.trim().isEmpty) {
@@ -311,11 +382,16 @@ class TvLanPairingServer {
           return;
         }
         onInput?.call(text);
+        if (body['confirm'] == true) {
+          onAction?.call(
+            const TvLanAction(type: TvLanActionType.key, key: 'ok'),
+          );
+        }
         _writeJson(response, {'ok': true});
         return;
       }
       if (path == '/api/frame' && request.method == 'GET') {
-        if (_mode != TvLanMode.control) {
+        if (_mode != TvLanMode.control && _mode != TvLanMode.input) {
           response.statusCode = HttpStatus.notFound;
           await response.close();
           return;
@@ -325,6 +401,7 @@ class TvLanPairingServer {
           await response.close();
           return;
         }
+        _touchInputClient(request);
         final frame = await _frame();
         if (frame == null || frame.isEmpty) {
           _writeJson(response, {'ok': false, 'error': '画面尚未就绪'},
@@ -339,7 +416,7 @@ class TvLanPairingServer {
         return;
       }
       if (path == '/api/action' && request.method == 'POST') {
-        if (_mode != TvLanMode.control) {
+        if (_mode != TvLanMode.control && _mode != TvLanMode.input) {
           response.statusCode = HttpStatus.notFound;
           await response.close();
           return;
@@ -349,6 +426,7 @@ class TvLanPairingServer {
           await response.close();
           return;
         }
+        _touchInputClient(request);
         final body = await _readJson(request);
         final action = TvLanAction.fromJson(body);
         if (action == null) {
@@ -764,6 +842,27 @@ abstract class TvLanClient {
   /// 配对链接前缀，与网页地址拼接成 `laicuiba-sync:http://host:port/...`。
   static const String pairingScheme = 'laicuiba-sync';
 
+  /// 测试缝：widget 测试没有真实局域网，用来代替以下网络调用。
+  @visibleForTesting
+  static Future<Map<String, dynamic>> Function(Uri pairingUri, HttpClient? http)?
+      debugInfoFetchOverride;
+  @visibleForTesting
+  static Future<void> Function(
+    Uri pairingUri,
+    String text, {
+    bool confirm,
+    HttpClient? http,
+  })? debugSendInputOverride;
+  @visibleForTesting
+  static Future<Uint8List?> Function(Uri pairingUri, HttpClient? http)?
+      debugFrameFetchOverride;
+  @visibleForTesting
+  static Future<void> Function(
+    Uri pairingUri,
+    TvLanAction action,
+    HttpClient? http,
+  )? debugActionSendOverride;
+
   /// 各模式在 http 地址里的路径；接收配置对齐原版用 `/sync`。
   static String modePath(TvLanMode mode) => switch (mode) {
         TvLanMode.receive => '/sync',
@@ -772,8 +871,9 @@ abstract class TvLanClient {
         TvLanMode.web => '/web',
       };
 
-  /// 从解析后的配对地址判断模式：新链接看路径，旧链接（`/?t=...&m=...`）
-  /// 看 `m` 参数；都没有时返回 null，交给调用方或服务端兜底。
+  /// 从解析后的配对地址判断模式：新链接看路径；本机接收输入的链接
+  /// `/?t=...&lcb=1` 看 `lcb`；旧链接看 `m` 参数；都没有时返回 null，
+  /// 交给调用方或服务端兜底。
   static TvLanMode? modeOf(Uri pairingUri) {
     var path = pairingUri.path.toLowerCase();
     if (path.length > 1 && path.endsWith('/')) {
@@ -787,7 +887,11 @@ abstract class TvLanClient {
       _ => null,
     };
     if (byPath != null) return byPath;
-    final modeText = pairingUri.queryParameters['m'];
+    final query = pairingUri.queryParameters;
+    if (query['lcb'] == '1') {
+      return TvLanMode.input;
+    }
+    final modeText = query['m'];
     if (modeText != null) {
       for (final mode in TvLanMode.values) {
         if (mode.name == modeText) return mode;
@@ -796,11 +900,31 @@ abstract class TvLanClient {
     return null;
   }
 
-  /// 把内部 http 地址还原成与原版同构的配对链接：
-  /// `laicuiba-sync:http://<ip>:<port>/sync?token=<token>`。
+  /// 本机接收输入的链接格式：
+  /// `http://<ip>:<port>/?t=<token>&lcb=1`。
+  static String inputLink(Uri pairingUri) {
+    final normalized = parsePairingUri(pairingUri.toString()) ?? pairingUri;
+    final token =
+        normalized.queryParameters['token'] ??
+        normalized.queryParameters['t'] ??
+        '';
+    final http = Uri(
+      scheme: normalized.scheme == 'https' ? 'https' : 'http',
+      host: normalized.host,
+      port: normalized.hasPort ? normalized.port : null,
+      path: '/',
+      queryParameters: {'t': token, 'lcb': '1'},
+    );
+    return http.toString();
+  }
+
+  /// 把内部 http 地址还原成配对链接：
+  /// `laicuiba-sync:http://<ip>:<port>/sync?token=<token>`；
+  /// 本机接收输入则保持 `http://<ip>:<port>/?t=<token>&lcb=1`。
   static String pairingLink(Uri pairingUri) {
     final normalized = parsePairingUri(pairingUri.toString()) ?? pairingUri;
     final mode = modeOf(normalized) ?? TvLanMode.receive;
+    if (mode == TvLanMode.input) return inputLink(normalized);
     final token =
         normalized.queryParameters['token'] ??
         normalized.queryParameters['t'] ??
@@ -887,13 +1011,22 @@ abstract class TvLanClient {
   static Future<void> sendInput(
     Uri pairingUri,
     String text, {
+    bool confirm = false,
     HttpClient? http,
   }) async {
     final uri = _apiUri(pairingUri, '/api/input');
     if (text.trim().isEmpty) {
       throw const TvLanException('请输入要发送的文字');
     }
-    await _post(uri, {'text': text}, http: http);
+    final debug = debugSendInputOverride;
+    if (debug != null) {
+      return debug(pairingUri, text, confirm: confirm, http: http);
+    }
+    await _post(
+      uri,
+      {'text': text, if (confirm) 'confirm': true},
+      http: http,
+    );
   }
 
   /// 读取被控设备信息，用于「控制（本机扫码）」建立连接前校验地址与 token。
@@ -901,6 +1034,8 @@ abstract class TvLanClient {
     Uri pairingUri, {
     HttpClient? http,
   }) async {
+    final debug = debugInfoFetchOverride;
+    if (debug != null) return debug(pairingUri, http);
     final uri = _apiUri(pairingUri, '/api/info');
     final client = http ?? HttpClient();
     final ownsClient = http == null;
@@ -909,6 +1044,10 @@ abstract class TvLanClient {
             const Duration(seconds: 8),
           ).then((request) => request.close());
       final payload = await utf8.decodeStream(response);
+      if (response.statusCode == HttpStatus.unauthorized) {
+        // 对方换了口令（重置二维码 / 用旧记录直连）：说明这台设备已经掉配对。
+        throw const TvLanException(pairExpiredMessage);
+      }
       if (response.statusCode != HttpStatus.ok) {
         throw TvLanException(_errorOf(payload) ?? '连接被控设备失败（${response.statusCode}）');
       }
@@ -933,6 +1072,8 @@ abstract class TvLanClient {
     Uri pairingUri, {
     HttpClient? http,
   }) async {
+    final debug = debugFrameFetchOverride;
+    if (debug != null) return debug(pairingUri, http);
     final base = _apiUri(pairingUri, '/api/frame');
     final uri = base.replace(queryParameters: {
       ...base.queryParameters,
@@ -965,6 +1106,10 @@ abstract class TvLanClient {
     TvLanAction action, {
     HttpClient? http,
   }) async {
+    final debug = debugActionSendOverride;
+    if (debug != null) {
+      return debug(pairingUri, action, http);
+    }
     await _post(
       _apiUri(pairingUri, '/api/action'),
       action.toJson(),

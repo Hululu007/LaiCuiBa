@@ -229,7 +229,7 @@ void main() {
     // SingleActivator 没有覆写 ==/hashCode，按 Map key 取值永远拿不到；
     // 运行时 CallbackShortcuts 也是遍历 keys 调 accepts，所以这里按 value 找条目。
     final bindings = shortcutBindingsFor(miniWindowKey: 'P|112');
-    expect(bindings.length, 7);
+    expect(bindings.length, 10);
     _expectSameActivator(
       bindings.entries
           .singleWhere((e) => e.value == PlayerShortcut.miniWindow)

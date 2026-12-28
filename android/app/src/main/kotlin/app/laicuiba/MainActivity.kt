@@ -11,5 +11,7 @@ class MainActivity : FlutterActivity() {
         NodeRuntime.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         // Hands a verified update APK to the system installer.
         ApkInstaller.attach(this, flutterEngine.dartExecutor.binaryMessenger)
+        // Device model name shown to LAN peers.
+        DeviceInfo.attach(flutterEngine.dartExecutor.binaryMessenger)
     }
 }

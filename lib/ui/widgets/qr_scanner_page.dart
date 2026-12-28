@@ -316,14 +316,15 @@ class _LcbQrScannerPageState extends State<LcbQrScannerPage> {
               ),
             )
           : Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 38),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Text(
                 config.hint,
                 key: const Key('qr_scan_hint'),
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   color: LcbColors.sysGray,
-                  fontSize: 14,
-                  height: 1.4,
+                  fontSize: 13.5,
+                  height: 1.5,
                 ),
               ),
             ),

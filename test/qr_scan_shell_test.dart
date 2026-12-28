@@ -27,15 +27,15 @@ void main() {
 
     expect(find.text('扫描同步码'), findsOneWidget);
     final title = tester.widget<Text>(find.byKey(const Key('qr_scan_title')));
-    expect(title.style?.fontSize, 20);
+    expect(title.style?.fontSize, 18);
     expect(title.style?.fontWeight, FontWeight.w700);
     expect(find.byKey(const Key('scan_bottom')), findsOneWidget);
     expect(find.text('底部说明内容'), findsOneWidget);
 
-    // 预览区左右各留 20，底部说明在预览下方。
+    // 预览区左右各留 18，底部说明在预览下方。
     final preview = tester.getRect(find.byKey(const Key('scan_preview')));
-    expect(preview.left, 20);
-    expect(preview.right, 340);
+    expect(preview.left, 18);
+    expect(preview.right, 342);
     expect(
       tester.getRect(find.byKey(const Key('scan_bottom'))).top,
       greaterThan(preview.bottom),

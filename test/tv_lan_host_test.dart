@@ -136,4 +136,35 @@ void main() {
     await session.loadRemembered();
     expect(session.remembered, isEmpty);
   });
+
+  test('扫码输入常驻口令持久化：重启沿用同一 token，重置才轮换', () async {
+    await TvLanHost.instance.start(
+      TvLanMode.input,
+      bindAddress: InternetAddress.loopbackIPv4,
+    );
+    final token1 = TvLanHost.instance.server!.token;
+    expect(token1, isNotEmpty);
+    await TvLanHost.instance.stop();
+
+    // 电视重启/重新进入输入页：已记住设备里的旧 token 仍应有效。
+    final second = await TvLanHost.instance.start(
+      TvLanMode.input,
+      bindAddress: InternetAddress.loopbackIPv4,
+    );
+    expect(
+      TvLanHost.instance.server!.token,
+      token1,
+      reason: '重启后应沿用已持久化的口令，已记住设备/已配对手机不用重新扫码',
+    );
+    expect(second.queryParameters['token'], token1);
+    await TvLanHost.instance.stop();
+
+    // 重置二维码：强制换新口令，旧手机随之失效。
+    await TvLanHost.instance.start(
+      TvLanMode.input,
+      bindAddress: InternetAddress.loopbackIPv4,
+      rotateToken: true,
+    );
+    expect(TvLanHost.instance.server!.token, isNot(token1));
+  });
 }

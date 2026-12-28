@@ -28,6 +28,7 @@ class _FakeTvLanServer extends TvLanPairingServer {
     TvLanMode mode = TvLanMode.receive,
     InternetAddress? bindAddress,
     int port = 0,
+    String? token,
   }) async =>
       fixedUri;
 
