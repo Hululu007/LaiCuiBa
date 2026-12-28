@@ -531,14 +531,18 @@ class SpiderClient {
         final name = raw['name'];
         if (key is! String || key.isEmpty || name is! String) continue;
         final bare = key.startsWith('nodejs_') ? key.substring(7) : key;
-        // 「配置」和「网页入口」 are management pages, not content sites.
-        if (bare == 'baseset' || bare == 'webpage') continue;
-        final storeKey = 'nodejs_$bare';
-        if (name.trim().isEmpty) continue;
+        // 「网页入口」 is a management page, not a content site. 「配置」
+        // (baseset) is kept: the original shows it as the first selectable
+        // platform, and dropping it here made the config panel unreachable
+        // after an import or resync.
+        if (bare == 'webpage') continue;
+        final storeKey = bare == 'baseset' ? kCatConfigSiteKey : 'nodejs_$bare';
+        final cleanName = name.trim();
+        if (cleanName.isEmpty && bare != 'baseset') continue;
         sites.add(
           SiteInfo(
             key: storeKey,
-            name: name.trim(),
+            name: cleanName.isEmpty ? '配置' : cleanName,
             type: '${raw['type'] ?? 3}',
             api: storeKey,
             enabled: raw['enable'] != false,

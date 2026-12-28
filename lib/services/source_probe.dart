@@ -143,6 +143,14 @@ class SourceProbe {
     for (final site in sites) {
       if (site.key == source.homeSite) return site;
     }
+    // An explicit homeSite may name 「配置」; an unset one must start on a
+    // content site, matching [AppStore.homeSite] and the original app.
+    final preferred = defaultHomeSiteKey(sites);
+    if (preferred != null) {
+      for (final site in sites) {
+        if (site.key == preferred) return site;
+      }
+    }
     return sites.first;
   }
 }

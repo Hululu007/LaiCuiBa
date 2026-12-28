@@ -15,7 +15,7 @@ import 'package:lai_cui_ba/services/store.dart';
 /// 直接失败，永远走不到联网那一步。这里验证检测会先从订阅里解析站点写回。
 void main() {
   group('parseCatSites', () {
-    test('reads content sites, skips config/webpage, decodes escapes', () {
+    test('keeps the config site, skips webpage, decodes escapes', () {
       final sites = parseCatSites(
         'meta:{key:"fixture",name:"\u5939\u5177",type:3};'
         'meta:{key:"baseset",name:"设",type:3};'
@@ -23,8 +23,13 @@ void main() {
         'meta:{key:"jianpian",name:"\u300C\u76D8\u300D\u591A\u591A",type:3};',
       );
 
-      expect(sites.map((s) => s.key), ['nodejs_fixture', 'nodejs_jianpian']);
+      expect(sites.map((s) => s.key), [
+        'nodejs_fixture',
+        'nodejs_baseset',
+        'nodejs_jianpian',
+      ]);
       expect(sites.first.name, '夹具');
+      expect(sites[1].name, '配置');
       expect(sites.last.name, '「盘」多多');
       expect(sites.every((s) => s.type == '3'), isTrue);
     });

@@ -129,7 +129,7 @@ Future<SourceInfo> _adoptFetchedSites(
       .toList(growable: false);
   final home = sites.any((s) => s.key == source.homeSite)
       ? source.homeSite
-      : (sites.isEmpty ? '' : sites.first.key);
+      : (defaultHomeSiteKey(sites) ?? '');
   final updated = source.copyWith(
     type: fetched.isPureCms ? 'cms' : source.type,
     sites: sites,
@@ -266,7 +266,7 @@ Future<({String line, bool ok})> probeSourceQuietly(
   }
   final home = source.homeSite.isNotEmpty
       ? source.homeSite
-      : (result.sites.isEmpty ? '' : result.sites.first.key);
+      : (defaultHomeSiteKey(result.sites) ?? '');
   await store.updateSource(
     source.copyWith(
       // A config that turned out to be pure CMS interfaces is not a TVBox

@@ -175,9 +175,11 @@ void main() {
         final sites = await probe.siteList();
         expect(sites, isNotNull);
         expect(sites!.map((s) => s.key).toList(), [
+          'nodejs_baseset',
           'nodejs_fixture',
           'nodejs_dynamic',
         ]);
+        expect(sites.first.name, '配置');
         expect(sites.last.enabled, isFalse);
 
         final client = HttpClient();

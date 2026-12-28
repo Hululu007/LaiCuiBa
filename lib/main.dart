@@ -101,6 +101,13 @@ Future<void> main() async {
   // load() is called by the test suite, and deleting files from the real
   // data directory would be the test suite's business, not the app's.
   unawaited(store.pruneUnreferencedLocalCopies());
+  // 之前导入/同步被过滤掉的猫源「配置」平台条目补回存量源，让切换平台里
+  // 始终能选到「配置」。与上面的迁移一样只在启动入口执行，不进 load()。
+  try {
+    await store.restoreMissingCatConfigSites();
+  } on Object catch (error) {
+    debugPrint('LcbCat: config site restore skipped: $error');
+  }
   NetworkSettings.apply(store.settings);
   // 上次测速得到的最佳镜像只在 24 小时内有效；随后把用户选择交给运行时。
   await MirrorProbe.restore();

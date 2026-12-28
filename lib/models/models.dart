@@ -713,6 +713,28 @@ int _topLevelColon(String part) {
   return -1;
 }
 
+/// The 「配置」site in a catvod source's site list.
+///
+/// The original's panel DB ships `nodejs_baseset` as its first site. Unlike a
+/// content site it serves 「通用配置」 plus the config-panel URL as its home
+/// cards, but it is still a normal selectable platform in the switcher: keep
+/// the entry through imports and resyncs so the panel stays reachable.
+const String kCatConfigSiteKey = 'nodejs_baseset';
+
+bool isCatConfigSiteKey(String key) =>
+    key == kCatConfigSiteKey ||
+    (key.startsWith('nodejs_') && key.substring(7) == 'baseset');
+
+/// Site key used as the initial/fallback home when the source has not named
+/// one. The original lists 「配置」 first, but starts on a content site; only
+/// an explicit user selection may make 「配置」 the home site.
+String? defaultHomeSiteKey(Iterable<SiteInfo> sites) {
+  for (final site in sites) {
+    if (site.enabled && !isCatConfigSiteKey(site.key)) return site.key;
+  }
+  return null;
+}
+
 class SiteInfo {
   const SiteInfo({
     required this.key,

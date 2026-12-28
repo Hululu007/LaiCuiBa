@@ -391,7 +391,7 @@ Future<ImportOutcome> importZipConfigs(
                 ext: _absolutize(site.ext, configDir),
               ),
           ],
-          homeSite: parsed.sites.first.key,
+          homeSite: defaultHomeSiteKey(parsed.sites) ?? '',
           groupName: packageName.trim(),
         ),
       );
@@ -530,7 +530,7 @@ Future<void> _importOne(
           name: parentName,
           url: path,
           sites: parsed.sites,
-          homeSite: parsed.sites.first.key,
+          homeSite: defaultHomeSiteKey(parsed.sites) ?? '',
           spider: parsed.spider,
         ),
       );
@@ -691,7 +691,7 @@ void _addCatSource(
         name: label,
         url: Uri.file(index.path).toString(),
         sites: sites,
-        homeSite: sites.first.key,
+        homeSite: defaultHomeSiteKey(sites) ?? '',
         groupName: groupName?.trim().isEmpty == false ? groupName!.trim() : '',
       ),
     );

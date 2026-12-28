@@ -25,8 +25,12 @@ final RegExp _catEscapeRe = RegExp(
 /// proxy error page or a truncated body, never a checksum.
 final RegExp _md5HexRe = RegExp(r'^[0-9a-f]{32}$');
 
-/// The 「设」config panel and the type-7 网页入口 are not content sites.
-const Set<String> _catNonSites = {'baseset', 'webpage'};
+/// The type-7 网页入口 is a management page, not a content site.
+/// `baseset`「配置」 is deliberately kept: the original ships it as a normal
+/// selectable platform in the switcher (its home shows 「通用配置」 and the
+/// panel URL), and dropping it here made the panel unreachable after an
+/// import or resync.
+const Set<String> _catNonSites = {'webpage'};
 
 String _decodeCatName(String raw) => raw.replaceAllMapped(
   _catEscapeRe,
@@ -64,12 +68,13 @@ List<SiteInfo> parseCatSites(String indexJs) {
   for (final match in _catMetaRe.allMatches(indexJs)) {
     final key = match.group(1)!;
     if (_catNonSites.contains(key) || !seen.add(key)) continue;
+    final storeKey = key == 'baseset' ? kCatConfigSiteKey : 'nodejs_$key';
     sites.add(
       SiteInfo(
-        key: 'nodejs_$key',
-        name: _decodeCatName(match.group(2)!),
+        key: storeKey,
+        name: key == 'baseset' ? '配置' : _decodeCatName(match.group(2)!),
         type: match.group(3)!,
-        api: 'nodejs_$key',
+        api: storeKey,
       ),
     );
   }

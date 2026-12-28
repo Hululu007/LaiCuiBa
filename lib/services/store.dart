@@ -263,6 +263,9 @@ class AppStore extends ChangeNotifier
   static const _kCurrent = 'current';
   static const _kSettings = 'settings';
   static const _kSeeded = 'seeded';
+  /// One-time migration flag for putting the catvod 「配置」 site back into
+  /// sources that were synced/imported before it was preserved.
+  static const _kCatConfigSiteRestored = 'catConfigSiteRestored';
 
   /// Set once the fixture rows left behind by earlier builds are gone.
   static const _kPurgedFixtures = 'purgedFixtureRows';
@@ -3113,7 +3116,13 @@ class AppStore extends ChangeNotifier
       for (final site in declared)
         if (site.enabled) site,
     ];
-    return enabled.isEmpty ? null : enabled.first;
+    if (enabled.isEmpty) return null;
+    // The original lists 「配置」 first but does not start on it: only an
+    // explicit [source.homeSite] may select the config site as the home feed.
+    for (final site in enabled) {
+      if (!isCatConfigSiteKey(site.key)) return site;
+    }
+    return enabled.first;
   }
 
   /// The sites a source really has: the declared list, or the single site a
@@ -3402,9 +3411,17 @@ class AppStore extends ChangeNotifier
         // the field so the store can pick again once something is enabled.
         var replacement = '';
         for (final site in merged) {
-          if (site.enabled) {
+          if (site.enabled && !isCatConfigSiteKey(site.key)) {
             replacement = site.key;
             break;
+          }
+        }
+        if (replacement.isEmpty) {
+          for (final site in merged) {
+            if (site.enabled) {
+              replacement = site.key;
+              break;
+            }
           }
         }
         _sources[index] = current.copyWith(homeSite: replacement);
@@ -3413,6 +3430,39 @@ class AppStore extends ChangeNotifier
       }
     }
     return runtime.length;
+  }
+
+  /// One-time restoration of the catvod 「配置」 site on existing sources.
+  ///
+  /// Sources imported or synced before the runtime site list stopped dropping
+  /// `nodejs_baseset` lost their config-panel entry. Called from the app entry
+  /// point rather than [load] (which the test suite calls directly), guarded by
+  /// a one-time preference flag. Only source records gain the management entry
+  /// at the front of their site list; no files are touched.
+  Future<int> restoreMissingCatConfigSites() async {
+    if (_prefs.getBool(_kCatConfigSiteRestored) == true) return 0;
+    var restored = 0;
+    for (var i = 0; i < _sources.length; i++) {
+      final source = _sources[i];
+      if (spiderAddressOf(source) == null) continue;
+      if (source.sites.any((s) => isCatConfigSiteKey(s.key))) continue;
+      _sources[i] = source.copyWith(sites: [
+        const SiteInfo(
+          key: kCatConfigSiteKey,
+          name: '配置',
+          type: '3',
+          api: kCatConfigSiteKey,
+        ),
+        ...source.sites,
+      ]);
+      restored++;
+    }
+    await _prefs.setBool(_kCatConfigSiteRestored, true);
+    if (restored > 0) {
+      await _persistSources();
+      notifyListeners();
+    }
+    return restored;
   }
 
   /// A mount is checked by asking the server for its library counts, which is

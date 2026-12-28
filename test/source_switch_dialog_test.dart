@@ -297,4 +297,39 @@ void main() {
     expect(regionOf(const ValueKey('source-switch-locate')).cursor,
         SystemMouseCursors.click);
   });
+
+  testWidgets('猫源的「配置」作为普通平台显示并可选为首页', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    await store.addSource(const SourceInfo(
+      id: 'switch-cat',
+      type: 'cat',
+      name: '猫源',
+      url: 'https://example.invalid/dist/index.js.md5',
+      homeSite: 'nodejs_dmbus',
+      sites: [
+        SiteInfo(key: 'nodejs_baseset', name: '配置', type: '3'),
+        SiteInfo(key: 'nodejs_dmbus', name: '动漫巴士', type: '3'),
+      ],
+    ));
+    await store.selectSource('switch-cat');
+    await _open(tester, store, tab: SourceSwitchTab.platform);
+
+    expect(find.byKey(const ValueKey('source-switch-site-nodejs_baseset')),
+        findsOneWidget);
+    final configRect = tester.getRect(
+      find.byKey(const ValueKey('source-switch-site-nodejs_baseset')),
+    );
+    final otherRect = tester.getRect(
+      find.byKey(const ValueKey('source-switch-site-nodejs_dmbus')),
+    );
+    expect(configRect.top, lessThan(otherRect.top));
+
+    await tester.tap(
+      find.byKey(const ValueKey('source-switch-site-nodejs_baseset')),
+    );
+    await tester.pumpAndSettle();
+    expect(store.homeSite?.key, 'nodejs_baseset');
+    expect(find.text('切换平台'), findsNothing);
+  });
 }
