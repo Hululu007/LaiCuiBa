@@ -136,7 +136,13 @@ class LcbPageHeader extends ChangeNotifier {
 
   /// Shows a sub-page title with a back arrow.
   void push(String title, VoidCallback onBack, {bool showSearch = true}) {
-    if (_title == title && _onBack != null && _showSearch == showSearch) return;
+    // 同标题换回调也要生效：详情与它落到的二级网格可能同名（例如「通用配置」），
+    // 只比标题会留下旧的返回回调，点返回清不掉新的页面而卡在二级页。
+    if (_title == title &&
+        _onBack == onBack &&
+        _showSearch == showSearch) {
+      return;
+    }
     _title = title;
     _subtitle = null;
     _onBack = onBack;

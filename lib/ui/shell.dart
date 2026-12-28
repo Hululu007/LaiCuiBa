@@ -446,6 +446,23 @@ class _ShellState extends State<Shell> {
   bool _isSourceAction(MediaItem item) =>
       (item.action?.trim().isNotEmpty ?? false);
 
+  /// 「配置」站点（猫源 baseset）的卡片：通用配置 / 弹幕服务 / 网页入口。
+  /// 它们不是影视，源在 detail 里顺手把配置网页交给浏览器打开并回一份空壳。
+  bool _isCatConfigCard(MediaItem item) =>
+      isCatConfigSiteKey(item.siteKey ?? '');
+
+  /// 点「配置」卡片只触发源的那次 detail 调用（由它打开浏览器），不换页。
+  /// 若继续进详情，空壳会被空壳兜底当成「没标 folder 的合集」去试探分类，
+  /// 而配置站的分类原样返回同一批卡片，结果是把用户带进一个重复的二级列表。
+  Future<void> _openCatConfigCard(MediaItem item) async {
+    try {
+      final full = await _store.detailReal(item);
+      if (mounted && full == null) _toast('源没有响应这个操作');
+    } on Object {
+      if (mounted) _toast('源没有响应这个操作');
+    }
+  }
+
   void _toast(String message) {
     if (!mounted) return;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -479,6 +496,11 @@ class _ShellState extends State<Shell> {
     // 给源，壳子不枚举、不解释；进详情对它没有意义。
     if (_isSourceAction(item)) {
       unawaited(_forwardAction(item));
+      return;
+    }
+    // 「配置」站点的卡片只让源打开配置网页，不进入详情页。
+    if (_isCatConfigCard(item)) {
+      unawaited(_openCatConfigCard(item));
       return;
     }
     // 导航源的条目（id = msearch:<站外id>）自身没有播放地址：进详情只会得到
@@ -917,6 +939,11 @@ class _ShellState extends State<Shell> {
     // 带 action 的卡片一律交还源执行，不开播放器。
     if (_isSourceAction(item)) {
       unawaited(_forwardAction(item));
+      return;
+    }
+    // 「配置」卡片的「播放」与点击一致：只触发源打开网页，不打开播放器。
+    if (_isCatConfigCard(item)) {
+      unawaited(_openCatConfigCard(item));
       return;
     }
     // 轮播/网格/继续观看的「播放」按钮与卡片点击一样：导航源（msearch:）条目
