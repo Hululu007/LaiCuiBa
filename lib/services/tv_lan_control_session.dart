@@ -104,7 +104,9 @@ class TvLanControlSession extends ChangeNotifier {
     notifyListeners();
     try {
       final info = await TvLanClient.fetchInfo(uri, http: http);
-      if (info['mode'] != TvLanMode.control.name) {
+      // 扫码输入与被控共用同一服务，任一入口启动的服务都能被这里控制。
+      final mode = info['mode'];
+      if (mode != TvLanMode.control.name && mode != TvLanMode.input.name) {
         throw const TvLanException('这个二维码不是「扫码控制 → 被控」的地址');
       }
       pairingUri = uri;

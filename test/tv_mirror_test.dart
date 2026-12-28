@@ -110,6 +110,52 @@ void main() {
     expect(changed.last, '手机打的中文，继续');
   });
 
+  testWidgets('扫码输入网页读写聚焦输入框的占位、密文与整段内容', (tester) async {
+    final controller = TextEditingController(text: '旧内容');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RepaintBoundary(
+            key: TvMirrorController.boundaryKey,
+            child: TextField(
+              controller: controller,
+              obscureText: true,
+              decoration: const InputDecoration(hintText: '搜索影片'),
+              autofocus: true,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final state = TvMirrorController.inputFieldState();
+    expect(state.active, isTrue);
+    expect(state.text, '旧内容');
+    expect(state.placeholder, '搜索影片');
+    expect(state.obscure, isTrue);
+
+    // 网页页走整段覆盖：空串也允许，表示清空。
+    expect(TvMirrorController.replaceFocusedText('新文字'), isTrue);
+    expect(controller.text, '新文字');
+    expect(TvMirrorController.replaceFocusedText(''), isTrue);
+    expect(controller.text, '');
+    expect(TvMirrorController.inputFieldState().text, '');
+
+    final server = TvLanBridge.createServer();
+    expect(server.inputStateProvider?.call().active, isTrue);
+    expect(server.webTextHandler?.call('桥接写入'), isTrue);
+    expect(controller.text, '桥接写入');
+
+    // 离开输入框后状态回到未激活，网页不能写入。
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    expect(TvMirrorController.inputFieldState().active, isFalse);
+    expect(TvMirrorController.replaceFocusedText('写不进去'), isFalse);
+    expect(controller.text, '桥接写入');
+  });
+
   testWidgets('TvLanBridge 收到文字写入聚焦输入框，没有输入框才走提示', (tester) async {
     final controller = TextEditingController();
     final notes = <String>[];

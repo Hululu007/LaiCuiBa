@@ -19,7 +19,18 @@ import 'tv_mirror.dart' show TvLanBridge;
 
 /// 常驻服务口令的持久化键：电视重启或切换服务后仍沿用同一口令，已记住的
 /// 手机/设备不会因为 token 轮换被 401；只有「重置二维码」才换新口令。
-String _tokenKey(TvLanMode mode) => 'tv_lan_host_token_${mode.name}';
+///
+/// 扫码输入与扫码控制（被控）共用同一个服务，也就共用同一份口令，
+/// 统一记在 input 的键下（兼容已记住输入设备的旧记录）。
+String _tokenKey(TvLanMode mode) =>
+    'tv_lan_host_token_${(mode.isInputHost ? TvLanMode.input : mode).name}';
+
+/// 扫码输入/被控（原版同一服务）与网页端的固定端口；被占用时退回随机端口。
+int? _fixedPortOf(TvLanMode mode) => switch (mode) {
+      TvLanMode.web => 8765,
+      TvLanMode.input || TvLanMode.control => 19980,
+      TvLanMode.receive => null,
+    };
 
 /// 读取上次持久化的口令；测试/无存储环境失败时退回 null（生成新口令）。
 Future<String?> _loadSavedToken(TvLanMode mode) async {
@@ -68,9 +79,14 @@ class TvLanHost extends ChangeNotifier {
     super.notifyListeners();
   }
 
-  bool isRunning(TvLanMode value) => _running && mode == value;
+  bool isRunning(TvLanMode value) =>
+      _running && mode != null && mode!.sharesHostWith(value);
 
-  /// 启动或复用常驻服务。切换模式时先停掉旧服务，避免占用两个端口。
+  /// 启动或复用常驻服务。
+  ///
+  /// 扫码输入与扫码控制（被控）是原版同一个服务：任一入口已启动时，另一个
+  /// 入口直接复用同一实例、端口、口令与二维码，不重启服务。切换到网页端等
+  /// 其它模式时先停掉旧服务，避免占用两个端口。
   ///
   /// [server] 仅供测试注入假服务；正常运行时由 [TvLanBridge] 创建。
   Future<Uri> start(
@@ -87,7 +103,12 @@ class TvLanHost extends ChangeNotifier {
     );
     final generation = ++_generation;
     if (_running && this.server != null) {
-      if (mode == value && uri != null) return uri!;
+      if (mode != null &&
+          mode!.sharesHostWith(value) &&
+          uri != null &&
+          !rotateToken) {
+        return uri!;
+      }
       await _closeServer();
     }
     if (generation != _generation) {
@@ -100,23 +121,25 @@ class TvLanHost extends ChangeNotifier {
     if (fromBridge) {
       target.deviceName = await lcbDeviceName();
     }
-    // 扫码输入：重启后沿用同一口令，已记住设备/已配对手机不用重扫；只有
-    // 「重置二维码」用 [rotateToken] 强制换新。控制/网页端没有重置入口，仍按
-    // 原行为每次启动换口令，避免旧链接长期有效。注入的假服务不碰本机存储。
-    final persistToken = value == TvLanMode.input && (fromBridge || rotateToken);
+    // 扫码输入/被控共享服务：重启后沿用同一口令，已记住设备/已配对手机不用
+    // 重扫；只有「重置二维码」用 [rotateToken] 强制换新。网页端没有重置入口，
+    // 仍按原行为每次启动换口令，避免旧链接长期有效。注入的假服务不碰本机存储。
+    final persistToken =
+        value.isInputHost && (fromBridge || rotateToken);
     final savedToken = persistToken && !rotateToken
         ? await _loadSavedToken(value)
         : null;
     try {
       Uri started;
-      if (server == null && value == TvLanMode.web) {
-        // 网页端固定用原版端口 8765，地址栏里直接是 http://<本机IP>:8765；
-        // 端口被占用时退回随机端口，避免整个网页端开不起来。
+      final fixedPort = _fixedPortOf(value);
+      if (fixedPort != null) {
+        // 扫码输入/被控固定用原版端口 19980（网页端 8765），二维码里的地址
+        // 与两个入口保持一致；端口被占用时退回随机端口，避免整个服务开不起来。
         try {
           started = await target.start(
             mode: value,
             bindAddress: bindAddress,
-            port: 8765,
+            port: fixedPort,
             token: savedToken,
           );
         } on SocketException {
@@ -141,8 +164,9 @@ class TvLanHost extends ChangeNotifier {
       if (persistToken && target.token.isNotEmpty) {
         await _saveToken(value, target.token);
       }
-      // 访问码连续输错自动轮换后，通知监听者刷新设置页显示的访问码。
+      // 访问码连续输错自动轮换、手机连接状态变化时通知监听者刷新设置页。
       target.onAccessCodeChanged = notifyListeners;
+      target.onInputClientsChanged = notifyListeners;
       this.server = target;
       mode = value;
       uri = started;

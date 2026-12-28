@@ -16,7 +16,12 @@ import 'package:flutter/services.dart';
 
 import '../core/app_info.dart';
 import 'tv_lan_pairing.dart'
-    show TvLanAction, TvLanActionType, TvLanPairingServer, TvWebMedia;
+    show
+        TvLanAction,
+        TvLanActionType,
+        TvLanInputState,
+        TvLanPairingServer,
+        TvWebMedia;
 
 abstract final class TvMirrorController {
   /// Shell 内容树的 RepaintBoundary：抓帧和归一化坐标都相对它。
@@ -230,11 +235,46 @@ abstract final class TvMirrorController {
     return dispatcher != null;
   }
 
-  /// 当前本机是否聚焦在文本输入框上（扫码输入「发送并确认」据此点亮）。
-  static bool get hasFocusedInput {
+  static EditableTextState? _focusedEditableState() {
     final context = FocusManager.instance.primaryFocus?.context;
-    if (context == null) return false;
-    return context.findAncestorStateOfType<EditableTextState>() != null;
+    if (context == null) return null;
+    return context.findAncestorStateOfType<EditableTextState>();
+  }
+
+  /// 当前本机是否聚焦在文本输入框上（扫码输入「发送并确认」据此点亮）。
+  static bool get hasFocusedInput => _focusedEditableState() != null;
+
+  /// 当前聚焦输入框的状态：网页输入页据此显示提示文字、密文与已有内容。
+  static TvLanInputState inputFieldState() {
+    final state = _focusedEditableState();
+    if (state == null) return const TvLanInputState();
+    final decoration = state.context
+        .findAncestorWidgetOfExactType<InputDecorator>()
+        ?.decoration;
+    return TvLanInputState(
+      active: true,
+      text: state.widget.controller.text,
+      placeholder: decoration?.hintText ?? decoration?.labelText ?? '',
+      obscure: state.widget.obscureText,
+    );
+  }
+
+  /// 用 [text] 覆盖当前聚焦输入框的全部内容（扫码输入网页页实时同步用，
+  /// 与手机原生端 [dispatchText] 的「光标处插入」不同）。
+  /// 没有聚焦输入框或输入框只读时返回 false。
+  static bool replaceFocusedText(String text) {
+    final state = _focusedEditableState();
+    if (state == null || state.widget.readOnly) return false;
+    final value = state.widget.controller.value;
+    if (value.text == text) return true;
+    state.updateEditingValue(
+      value.copyWith(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+        composing: TextRange.empty,
+      ),
+    );
+    return state.widget.controller.text == text;
   }
 
   /// 往当前聚焦的输入框插入文字；未聚焦输入框时返回 false。
@@ -312,6 +352,8 @@ abstract final class TvLanBridge {
         frameProvider: frameProvider,
         screenSizeProvider: screenSizeProvider,
         inputFocusProvider: () => TvMirrorController.hasFocusedInput,
+        inputStateProvider: TvMirrorController.inputFieldState,
+        webTextHandler: TvMirrorController.replaceFocusedText,
       );
 
   static void clear() {

@@ -67,7 +67,6 @@ import '../../services/tv_lan_pairing.dart'
         TvLanClient,
         TvLanException,
         TvLanMode,
-        TvLanPairingServer,
         lanIpv4Addresses,
         pairExpiredMessage;
 import '../../services/tv_mirror.dart' show TvLanBridge;
@@ -7501,6 +7500,153 @@ const _tvControlBullets =
 /// 1.1.9「扫码输入」子页：本机接收输入（电视显示二维码）与用本机打字
 /// （手机扫电视二维码后直接打字）两段。接收端由 [TvLanHost] 常驻持有 input
 /// 模式服务；手机端打字走 [TvLanClient.sendInput]，网页输入框由服务自带。
+///
+/// 「本机接收输入」与「扫码控制 → 被控」的中间卡片共用本组件：同样的
+/// 186 二维码、卡片高度、标题与要点层级，只替换各自的文案与状态内容。
+class _TvQrCard extends StatelessWidget {
+  const _TvQrCard({
+    required this.compact,
+    required this.cardKey,
+    required this.qrKey,
+    required this.showQr,
+    required this.link,
+    required this.placeholder,
+    required this.title,
+    required this.bullets,
+    required this.warning,
+    this.status,
+  });
+
+  final bool compact;
+  final Key cardKey;
+  final Key qrKey;
+  final bool showQr;
+  final String link;
+  final Widget placeholder;
+  final String title;
+  final List<String> bullets;
+  final Widget warning;
+  final Widget? status;
+
+  @override
+  Widget build(BuildContext context) {
+    const leftPad = 44.0;
+    const qrWidth = 186.0;
+    const gap = 44.0;
+
+    final qr = Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(LcbRadius.card),
+      ),
+      child: QrImageView(
+        data: link,
+        key: qrKey,
+        size: 186,
+        padding: const EdgeInsets.all(4),
+        version: QrVersions.auto,
+        backgroundColor: Colors.white,
+      ),
+    );
+    final qrContent = showQr ? qr : placeholder;
+
+    final copyColumn = <Widget>[
+      // 窄屏与系统大字号叠加时标题放不下，等比缩小而不是折行或溢出。
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          title,
+          style: TextStyle(
+            fontSize: LcbType.display,
+            height: 1.2,
+            fontWeight: FontWeight.w600,
+            color: LcbColors.dialogTitle,
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      for (var i = 0; i < bullets.length; i++)
+        Padding(
+          padding: EdgeInsets.only(top: i == 0 ? 0 : 6),
+          child: Text(
+            '· ${bullets[i]}',
+            style: TextStyle(
+              fontSize: LcbType.bodyLarge,
+              height: 1.6,
+              color: LcbColors.settingsQuiet,
+            ),
+          ),
+        ),
+      if (showQr && status != null) ...[
+        const SizedBox(height: 13),
+        status!,
+      ],
+    ];
+
+    if (compact) {
+      return _Card(
+        radius: LcbRadius.sheetLarge,
+        child: Padding(
+          key: cardKey,
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(child: qrContent),
+              const SizedBox(height: 64),
+              ...copyColumn,
+              if (!showQr) ...[const SizedBox(height: 16), warning],
+            ],
+          ),
+        ),
+      );
+    }
+
+    // 电脑端：卡片定高，二维码在左、文案在右，整体垂直居中；
+    // 无局域网时提示固定在左下角。
+    return _Card(
+      radius: LcbRadius.sheetLarge,
+      child: SizedBox(
+        key: cardKey,
+        height: 308,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(leftPad, 0, 32, 0),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: qrWidth,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [qrContent],
+                      ),
+                    ),
+                    const SizedBox(width: gap),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: copyColumn,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (!showQr) Positioned(left: 24, bottom: 22, child: warning),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _TvInputSection extends StatefulWidget {
   const _TvInputSection();
 
@@ -7510,7 +7656,8 @@ class _TvInputSection extends StatefulWidget {
 
 class _TvInputSectionState extends State<_TvInputSection>
     with WidgetsBindingObserver {
-  int _tab = 0;
+  // 默认停在「用本机打字」：进入页面就是拿本机给电视打字，接收端需切到第一段。
+  int _tab = 1;
   bool _showQrOnInput = true;
   bool _autoTrigger = true;
 
@@ -7528,10 +7675,11 @@ class _TvInputSectionState extends State<_TvInputSection>
     TvLanBridge.onUnfocusedInput = _onRemoteInput;
     unawaited(_loadSettings());
     unawaited(_preparePaired());
-    // 有局域网才自动开启被控服务并显示二维码；没网只显示无网络图标与提示。
+    // 只有停在「本机接收输入」时才自动开启接收服务并显示二维码；默认的
+    // 「用本机打字」是本机去连电视，不需要本机开端口。
     // 放到帧后，避免 start()/stop() 通知设置页 ValueListenableBuilder 时正处在 build。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _ensureReceiver();
+      if (mounted && _tab == 0) _ensureReceiver();
     });
   }
 
@@ -7594,20 +7742,6 @@ class _TvInputSectionState extends State<_TvInputSection>
     );
   }
 
-  void _onInputClientsChanged() {
-    if (mounted) setState(() {});
-  }
-
-  /// 给常驻服务挂上「已有手机连接」状态回调。
-  ///
-  /// 不再覆盖 `server.onInput`：之前挂的是依赖 State.mounted 的闭包，电视切到
-  /// 别的页面输入时设置页已销毁，文字会被静默丢掉；现在写入输入框固定由
-  /// [TvLanBridge.createServer] 的默认回调负责，本页只接收「没有输入框」的提示。
-  void _attachServer(TvLanPairingServer? server) {
-    if (server == null) return;
-    server.onInputClientsChanged = _onInputClientsChanged;
-  }
-
   /// 确保 input 模式常驻服务在跑；已有假服务且没有局域网地址时先停掉它。
   Future<void> _ensureReceiver() async {
     final host = TvLanHost.instance;
@@ -7616,10 +7750,7 @@ class _TvInputSectionState extends State<_TvInputSection>
       await host.stop();
       return;
     }
-    if (host.isRunning(TvLanMode.input)) {
-      _attachServer(host.server);
-      return;
-    }
+    if (host.isRunning(TvLanMode.input)) return;
     final addresses = await lanIpv4Addresses();
     if (!mounted) return;
     if (addresses.isEmpty) {
@@ -7630,7 +7761,6 @@ class _TvInputSectionState extends State<_TvInputSection>
     }
     try {
       await host.start(TvLanMode.input);
-      _attachServer(host.server);
     } on Object catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -7672,7 +7802,6 @@ class _TvInputSectionState extends State<_TvInputSection>
         server: previous,
         rotateToken: true,
       );
-      _attachServer(host.server);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('二维码已重置，请重新扫码')),
@@ -7818,18 +7947,6 @@ class _TvInputSectionState extends State<_TvInputSection>
     );
   }
 
-  Widget _bullet(String text) => Padding(
-    padding: const EdgeInsets.only(top: 7),
-    child: Text(
-      '· $text',
-      style: TextStyle(
-        fontSize: LcbType.body,
-        height: 1.5,
-        color: LcbColors.settingsQuiet,
-      ),
-    ),
-  );
-
   Widget _receiveRows() => _Group(
     rows: [
       _Row(
@@ -7885,137 +8002,47 @@ class _TvInputSectionState extends State<_TvInputSection>
     final hasLan = running && (host.server?.addresses.isNotEmpty ?? false);
     final showQr = hasLan && uri != null;
     final link = uri == null ? '' : TvLanClient.pairingLink(uri);
-    const leftPad = 44.0;
-    const qrWidth = 140.0;
-    const gap = 44.0;
-    const qrSize = 128.0;
-
-    final qr = Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(LcbRadius.card),
+    final connected = host.server?.hasInputClient ?? false;
+    return _TvQrCard(
+      compact: compact,
+      cardKey: const Key('tv_input_card'),
+      qrKey: const Key('tv_input_qr'),
+      showQr: showQr,
+      link: link,
+      placeholder: Icon(
+        CupertinoIcons.antenna_radiowaves_left_right,
+        size: 34,
+        color: LcbColors.sidebarLabel,
       ),
-      child: QrImageView(
-        data: link,
-        key: const Key('tv_input_qr'),
-        size: qrSize,
-        version: QrVersions.auto,
-        backgroundColor: Colors.white,
-      ),
-    );
-    final placeholder = Icon(
-      CupertinoIcons.antenna_radiowaves_left_right,
-      size: 34,
-      color: LcbColors.sidebarLabel,
-    );
-    final qrContent = showQr ? qr : placeholder;
-
-    Widget status() {
-      final connected = host.server?.hasInputClient ?? false;
-      final address = uri;
-      if (address == null) return const SizedBox.shrink();
-      return Text(
-        '本机地址 ${address.host}:${address.port} · ${connected ? '已有手机连接' : '等待扫码…'}',
-        key: const Key('tv_input_status'),
-        style: TextStyle(
-          fontSize: LcbType.caption,
-          height: 1.2,
-          fontWeight: connected ? FontWeight.w600 : null,
-          color: connected ? LcbColors.sysGreen : LcbColors.chevron,
-        ),
-      );
-    }
-
-    final warning = ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: compact ? double.infinity : 200),
-      child: Text(
-        '没有连到局域网（当前只有移动数据或 VPN），请先连上和手机相同的 Wi-Fi 或网线',
-        style: TextStyle(
-          fontSize: LcbType.body,
-          height: 1.25,
-          color: LcbColors.settingsQuiet,
-        ),
-      ),
-    );
-
-    final copyColumn = <Widget>[
-      // 窄屏与系统大字号叠加时标题放不下，等比缩小而不是折行或溢出。
-      FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
+      title: '用手机扫码，给本机打字',
+      bullets: const [
+        '本机出现输入框（搜索、填地址、登录…）时，旁边都会显示这个二维码。',
+        '手机上用本应用扫：之后本机一出现输入框，手机会自动弹出输入窗口。',
+        '没装本应用的手机用微信或相机扫，会打开一个网页输入框。',
+      ],
+      status: uri == null
+          ? null
+          : Text(
+              '本机地址 ${uri.host}:${uri.port} · ${connected ? '已有手机连接' : '等待扫码…'}',
+              key: const Key('tv_input_status'),
+              style: TextStyle(
+                fontSize: LcbType.body,
+                height: 1.2,
+                fontWeight: connected ? FontWeight.w600 : null,
+                color: connected ? LcbColors.sysGreen : LcbColors.chevron,
+              ),
+            ),
+      warning: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: compact ? double.infinity : 200),
         child: Text(
-          '用手机扫码，给本机打字',
+          '没有连到局域网（当前只有移动数据或 VPN），请先连上和手机相同的 Wi-Fi 或网线',
           style: TextStyle(
-            fontSize: LcbType.display,
-            fontWeight: FontWeight.w600,
-            color: LcbColors.dialogTitle,
+            fontSize: LcbType.body,
+            height: 1.25,
+            color: LcbColors.settingsQuiet,
           ),
         ),
       ),
-      _bullet('本机出现输入框（搜索、填地址、登录…）时，旁边都会显示这个二维码。'),
-      _bullet('手机上用本应用扫：之后本机一出现输入框，手机会自动弹出输入窗口。'),
-      _bullet('没装本应用的手机用微信或相机扫，会打开一个网页输入框。'),
-      if (showQr) ...[
-        const SizedBox(height: 11),
-        status(),
-      ],
-    ];
-
-    // 两端共用同一套卡片参数：仅排列方向随宽度变化（宽屏横排、窄屏竖排）。
-    return _Card(
-      radius: LcbRadius.sheetLarge,
-      child: compact
-          ? Padding(
-              key: const Key('tv_input_card'),
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 22),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(child: qrContent),
-                  const SizedBox(height: 24),
-                  ...copyColumn,
-                  if (!showQr) ...[const SizedBox(height: 16), warning],
-                ],
-              ),
-            )
-          : SizedBox(
-              key: const Key('tv_input_card'),
-              height: 308,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(leftPad, 0, 32, 0),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: qrWidth,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [qrContent],
-                            ),
-                          ),
-                          const SizedBox(width: gap),
-                          Expanded(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: copyColumn,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (!showQr)
-                    Positioned(left: 24, bottom: 22, child: warning),
-                ],
-              ),
-            ),
     );
   }
 
@@ -8140,7 +8167,10 @@ class _TvInputTypingDialogState extends State<_TvInputTypingDialog> {
     try {
       final info = await TvLanClient.fetchInfo(widget.uri, http: _http);
       if (!mounted) return;
-      final modeOk = info['mode'] == TvLanMode.input.name;
+      // 扫码输入与被控共用同一服务，两种 mode 都视为可输入的目标。
+      final mode = info['mode'];
+      final modeOk =
+          mode == TvLanMode.input.name || mode == TvLanMode.control.name;
       final focused = modeOk && info['inputFocused'] == true;
       final rawName = info['device'];
       final name = rawName is String && rawName.trim().isNotEmpty
@@ -8316,10 +8346,18 @@ class _TvInputTypingDialogState extends State<_TvInputTypingDialog> {
 /// 下方按对方屏幕比例显示实时画面，点/滑画面与下方方向键都转成
 /// [TvLanAction] 发给电视（扫码输入服务在 input 模式也接受画面与动作请求）。
 class _TvInputRemotePage extends StatefulWidget {
-  const _TvInputRemotePage({required this.uri, required this.deviceName});
+  const _TvInputRemotePage({
+    required this.uri,
+    required this.deviceName,
+    this.controlEntry = false,
+  });
 
   final Uri uri;
   final String deviceName;
+
+  /// 从「扫码控制 → 控制（本机扫码）」进入：共享服务无论由哪个入口启动，
+  /// 都按控制端页面的习惯始终可打字（文字走 `/api/action` 的 text 动作）。
+  final bool controlEntry;
 
   @override
   State<_TvInputRemotePage> createState() => _TvInputRemotePageState();
@@ -8338,10 +8376,11 @@ class _TvInputRemotePageState extends State<_TvInputRemotePage> {
   bool _expanded = false;
   bool _focused = false;
   bool _sendingText = false;
-  /// 对方 `/api/info` 报的模式：input 才看 `inputFocused`，control 始终可发文字。
+  /// 对方 `/api/info` 报的模式：input 看 `inputFocused`，control 始终可发文字。
   String? _serverMode;
-  /// 被控（control）模式：文字走 `/api/action` 的 text 动作而不是 `/api/input`。
-  bool get _controlMode => _serverMode == TvLanMode.control.name;
+  /// 控制端入口或被控（control）模式：文字走 `/api/action` 的 text 动作。
+  bool get _controlMode =>
+      widget.controlEntry || _serverMode == TvLanMode.control.name;
   /// 是否可以直接打字：扫码输入看对方焦点，被控模式始终可用。
   bool get _typingReady => _focused || _controlMode;
   // 放大前记录原本方向，缩小/离开时明确锁回去。不能用空列表恢复：Android 上
@@ -9071,16 +9110,18 @@ class _TvControlSection extends StatefulWidget {
 }
 
 class _TvControlSectionState extends State<_TvControlSection> {
-  int _tab = 0;
+  // 默认停在「控制（本机扫码）」：进入页面是拿本机去控制电视，被控服务需切到第一段。
+  int _tab = 1;
 
   @override
   void initState() {
     super.initState();
     unawaited(TvLanControlSession.instance.loadRemembered());
-    // 有局域网才自动开启被控服务并显示二维码；没网只显示无网络图标与提示。
+    // 只有停在「被控（本机显示二维码）」时才自动开启被控服务并显示二维码；
+    // 默认的「控制（本机扫码）」不需要本机被控。
     // 放到帧后，避免 stop() 通知设置页 ValueListenableBuilder 时正处在 build 阶段。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _startControlled();
+      if (mounted && _tab == 0) _startControlled();
     });
   }
 
@@ -9137,7 +9178,11 @@ class _TvControlSectionState extends State<_TvControlSection> {
     // 本页只保留扫码与已配对设备列表；返回后记住的设备仍在列表里。
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => _TvInputRemotePage(uri: uri, deviceName: name),
+        builder: (_) => _TvInputRemotePage(
+          uri: uri,
+          deviceName: name,
+          controlEntry: true,
+        ),
       ),
     );
     if (!mounted) return;
@@ -9223,20 +9268,6 @@ class _TvControlSectionState extends State<_TvControlSection> {
     );
   }
 
-  /// 卡片内的要点：每条单独排版，条目之间留 6px（原版实测行距 20.4、
-  /// 条目间距 26.6）。
-  Widget _cardBullet(String text, {bool first = false}) => Padding(
-    padding: EdgeInsets.only(top: first ? 0 : 6),
-    child: Text(
-      '· $text',
-      style: TextStyle(
-        fontSize: LcbType.bodyLarge,
-        height: 1.6,
-        color: LcbColors.settingsQuiet,
-      ),
-    ),
-  );
-
   /// 卡片下方的说明段落：段内按行折行，行高 20.4。
   Widget _bulletsNote({double top = 0}) => Padding(
     padding: EdgeInsets.fromLTRB(10, top, 10, 8),
@@ -9270,137 +9301,39 @@ class _TvControlSectionState extends State<_TvControlSection> {
     // 有局域网直接显示二维码；连不上局域网时才回退到投屏图标与提示。
     final hasLan = running && (host.server?.addresses.isNotEmpty ?? false);
     final showQr = hasLan && uri != null;
+    // 与「本机接收输入」共用同一个服务与连接状态：任一入口被手机连上，两边都显示已连接。
+    final connected = host.server?.hasInputClient ?? false;
     final link = uri == null ? '' : TvLanClient.pairingLink(uri);
-    const leftPad = 44.0;
-    // 电脑端左槽与二维码同宽（两端同一尺寸的 186 二维码）。
-    const qrWidth = 186.0;
-    const gap = 44.0;
-
-    // 两端共用同一套卡片参数：186 二维码自带 4px 留白（深色区 178）、
-    // 20/w600 标题、13 号要点与地址状态行；仅排列方向随宽度变化。
-    final qr = Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(LcbRadius.card),
-      ),
-      child: QrImageView(
-        data: link,
-        key: const Key('tv_control_qr'),
-        size: 186,
-        padding: const EdgeInsets.all(4),
-        version: QrVersions.auto,
-        backgroundColor: Colors.white,
-      ),
-    );
-    final placeholder = Icon(
-      Icons.cast,
-      size: 34,
-      color: LcbColors.settingsQuiet,
-    );
-    final qrContent = showQr ? qr : placeholder;
-
-    final warning = ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: compact ? double.infinity : 200),
-      child: Text(
-        '没有连到局域网（当前只有移动数据或 VPN），请先连上和手机相同的 Wi-Fi 或网线',
-        style: TextStyle(
-          fontSize: LcbType.body,
-          height: 1.25,
-          color: LcbColors.settingsQuiet,
-        ),
-      ),
-    );
-
-    final copyColumn = <Widget>[
-      // 窄屏与系统大字号叠加时标题放不下，等比缩小而不是折行或溢出。
-      FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Text(
-          '用手机扫码控制本机',
-          style: TextStyle(
-            fontSize: LcbType.display,
-            height: 1.2,
-            fontWeight: FontWeight.w600,
-            color: LcbColors.dialogTitle,
-          ),
-        ),
-      ),
-      const SizedBox(height: 10),
-      _cardBullet(_tvControlCardBullets[0], first: true),
-      _cardBullet(_tvControlCardBullets[1]),
-      _cardBullet(_tvControlCardBullets[2]),
-      if (showQr) ...[
-        const SizedBox(height: 13),
-        Text(
-          '本机地址 ${uri.host}:${uri.port} · 等待扫码…',
-          key: const Key('tv_control_status'),
-          style: TextStyle(
-            fontSize: LcbType.body,
-            height: 1.2,
-            color: LcbColors.chevron,
-          ),
-        ),
-      ],
-    ];
-
-    if (compact) {
-      return _Card(
-        radius: LcbRadius.sheetLarge,
-        child: Padding(
-          key: const Key('tv_control_card'),
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(child: qrContent),
-              const SizedBox(height: 64),
-              ...copyColumn,
-              if (!showQr) ...[const SizedBox(height: 16), warning],
-            ],
-          ),
-        ),
-      );
-    }
-
-    // 电脑端：卡片定高，二维码在左、文案在右，整体垂直居中；
-    // 无局域网时提示固定在左下角。
-    return _Card(
-      radius: LcbRadius.sheetLarge,
-      child: SizedBox(
-        key: const Key('tv_control_card'),
-        height: 308,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(leftPad, 0, 32, 0),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: qrWidth,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [qrContent],
-                      ),
-                    ),
-                    const SizedBox(width: gap),
-                    Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: copyColumn,
-                      ),
-                    ),
-                  ],
-                ),
+    return _TvQrCard(
+      compact: compact,
+      cardKey: const Key('tv_control_card'),
+      qrKey: const Key('tv_control_qr'),
+      showQr: showQr,
+      link: link,
+      placeholder: Icon(Icons.cast, size: 34, color: LcbColors.settingsQuiet),
+      title: '用手机扫码控制本机',
+      bullets: _tvControlCardBullets,
+      status: uri == null
+          ? null
+          : Text(
+              '本机地址 ${uri.host}:${uri.port} · ${connected ? '已有手机连接' : '等待扫码…'}',
+              key: const Key('tv_control_status'),
+              style: TextStyle(
+                fontSize: LcbType.body,
+                height: 1.2,
+                fontWeight: connected ? FontWeight.w600 : null,
+                color: connected ? LcbColors.sysGreen : LcbColors.chevron,
               ),
             ),
-            if (!showQr) Positioned(left: 24, bottom: 22, child: warning),
-          ],
+      warning: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: compact ? double.infinity : 200),
+        child: Text(
+          '没有连到局域网（当前只有移动数据或 VPN），请先连上和手机相同的 Wi-Fi 或网线',
+          style: TextStyle(
+            fontSize: LcbType.body,
+            height: 1.25,
+            color: LcbColors.settingsQuiet,
+          ),
         ),
       ),
     );

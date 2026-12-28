@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/app_info.dart';
 import 'backup.dart' show LcbBackup;
+import 'tv_input_portal.dart' show tvInputPortalHtml;
 import 'tv_web_portal.dart' show tvWebPortalHtml;
 
 /// 1.1.9「TV友好功能」的局域网配对模式。
@@ -17,7 +18,22 @@ import 'tv_web_portal.dart' show tvWebPortalHtml;
 /// 即可发送配置、打字、镜像操作或浏览收藏并播放。每次开启会话默认换一个
 /// 随机 token，POST 必须带 token；常驻服务（扫码输入等）由宿主持久化口令，
 /// 只有「重置二维码」才轮换。
-enum TvLanMode { receive, input, control, web }
+///
+/// 扫码输入（本机接收输入）与扫码控制（被控）在原版里是同一个服务：固定
+/// 端口、同一口令、同一二维码，任一入口被手机连接后另一入口也显示已连接。
+enum TvLanMode {
+  receive,
+  input,
+  control,
+  web;
+
+  /// 扫码输入（本机接收输入）与扫码控制（被控）共用的本机服务。
+  bool get isInputHost => this == TvLanMode.input || this == TvLanMode.control;
+
+  /// 是否可与 [other] 复用同一个常驻服务：同模式或同属扫码输入/被控共享组。
+  bool sharesHostWith(TvLanMode other) =>
+      this == other || (isInputHost && other.isInputHost);
+}
 
 class TvLanException implements Exception {
   const TvLanException(this.message);
@@ -130,6 +146,35 @@ class TvWebMedia {
   final Map<String, String> headers;
 }
 
+/// 扫码输入网页页读取的电视端输入框状态：页面轮询 `/state` 用它刷新
+/// 连接提示、占位文字、是否密文以及电视上已有的文字。
+class TvLanInputState {
+  const TvLanInputState({
+    this.active = false,
+    this.text = '',
+    this.placeholder = '',
+    this.obscure = false,
+  });
+
+  /// 电视端当前是否聚焦在可写的文字输入框上。
+  final bool active;
+
+  /// 聚焦输入框里已有的文字。
+  final String text;
+
+  /// 聚焦输入框的提示文字；为空时页面用默认的「在这里输入」。
+  final String placeholder;
+
+  /// 聚焦输入框是否为密码/密文输入。
+  final bool obscure;
+
+  bool sameAs(TvLanInputState other) =>
+      active == other.active &&
+      text == other.text &&
+      placeholder == other.placeholder &&
+      obscure == other.obscure;
+}
+
 /// TV 端局域网配对服务：显示二维码、接收配置与扫码输入的文字，
 /// 并提供画面镜像控制与网页端收藏浏览/播放。
 class TvLanPairingServer {
@@ -146,6 +191,8 @@ class TvLanPairingServer {
     this.frameProvider,
     this.screenSizeProvider,
     this.inputFocusProvider,
+    this.inputStateProvider,
+    this.webTextHandler,
   });
 
   /// 设备显示名：默认应用名，真机启动服务时由宿主换成系统型号（如 Redmi …）。
@@ -180,6 +227,14 @@ class TvLanPairingServer {
   /// 扫码输入模式：本机当前是否聚焦着文本输入框，手机端据此决定能否发送。
   bool Function()? inputFocusProvider;
 
+  /// 扫码输入网页页：读取电视端聚焦输入框的完整状态；未提供时退回
+  /// [inputFocusProvider] 的焦点布尔值。
+  TvLanInputState Function()? inputStateProvider;
+
+  /// 扫码输入网页页：把字打到电视当前聚焦的输入框（覆盖整段文字，可为空串）；
+  /// 返回 false 表示当前没有可写的输入框。
+  bool Function(String text)? webTextHandler;
+
   /// 扫码输入模式下的手机连接变化（刚连上 / 全部超时离开）。
   void Function()? onInputClientsChanged;
 
@@ -202,11 +257,32 @@ class TvLanPairingServer {
   static const int _webMaxLoginFailures = 5;
   static final Random _secureRandom = Random.secure();
 
-  /// 扫码输入模式下最近还在访问本服务的手机（IP → 最近一次请求时间）。
-  /// 手机打开输入窗后会定时拉 `/api/info` 刷新状态，停止访问超过窗口即视为离线。
+  /// 扫码输入/被控共享服务下最近还在访问本服务的手机（IP → 最近一次请求
+  /// 时间）。手机打开输入窗后会定时拉 `/api/info` 刷新状态，停止访问超过
+  /// 窗口即视为离线；两个入口共用同一份连接状态（任一入口显示已连接）。
   final Map<String, int> _inputClients = <String, int>{};
   Timer? _inputClientTimer;
   static const int _inputClientWindowMs = 8000;
+
+  /// 扫码输入网页页 `/state` 序号：仅状态变化时递增，长轮询据此唤醒页面。
+  int _inputSeq = 0;
+  TvLanInputState? _inputSnapshot;
+  String _inputSessionId = '';
+  static const int _inputStatePollMs = 120;
+  static const Duration _inputStateWait = Duration(seconds: 20);
+  static const Set<String> _webInputKeys = <String>{
+    'up',
+    'down',
+    'left',
+    'right',
+    'ok',
+    'back',
+    'home',
+    'menu',
+    'rewind',
+    'forward',
+    'play_pause',
+  };
 
   bool get isRunning => _server != null;
   String get token => _token;
@@ -217,7 +293,7 @@ class TvLanPairingServer {
   /// 网页端访问码（6 位数字）；非网页端模式为空字符串。
   String get accessCode => _accessCode;
 
-  /// 扫码输入模式下是否有手机连着（卡片底部显示「已有手机连接」）。
+  /// 扫码输入/被控共享服务下是否有手机连着（卡片底部显示「已有手机连接」）。
   bool get hasInputClient {
     _pruneInputClients();
     return _inputClients.isNotEmpty;
@@ -230,7 +306,7 @@ class TvLanPairingServer {
   }
 
   void _touchInputClient(HttpRequest request) {
-    if (_mode != TvLanMode.input) return;
+    if (!_mode.isInputHost) return;
     final wasEmpty = !hasInputClient;
     final address = request.connectionInfo?.remoteAddress.address ?? 'client';
     _inputClients[address] = DateTime.now().millisecondsSinceEpoch;
@@ -249,11 +325,58 @@ class TvLanPairingServer {
     if (wasEmpty) onInputClientsChanged?.call();
   }
 
+  TvLanInputState _readInputState() {
+    final provided = inputStateProvider?.call();
+    if (provided != null) return provided;
+    return TvLanInputState(active: inputFocusProvider?.call() ?? false);
+  }
+
+  /// 按最新状态登记序号：内容有变化就递增 seq，长轮询据此唤醒页面。
+  void _recordInputState([TvLanInputState? state]) {
+    final current = state ?? _readInputState();
+    final previous = _inputSnapshot;
+    if (previous == null || !previous.sameAs(current)) {
+      _inputSnapshot = current;
+      _inputSeq++;
+    }
+  }
+
+  Future<void> _writeInputState(
+    HttpResponse response, {
+    required bool wait,
+    required int? since,
+  }) async {
+    _recordInputState();
+    if (wait && since != null && since == _inputSeq && isRunning) {
+      final deadline = DateTime.now().add(_inputStateWait);
+      while (isRunning &&
+          since == _inputSeq &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(
+          const Duration(milliseconds: _inputStatePollMs),
+        );
+        if (!isRunning) break;
+        _recordInputState();
+      }
+    }
+    final current = _inputSnapshot ?? _readInputState();
+    _writeJson(response, {
+      'app': LcbAppInfo.name,
+      'id': _inputSessionId,
+      'name': deviceName,
+      'seq': _inputSeq,
+      'active': current.active,
+      'text': current.text,
+      'placeholder': current.placeholder,
+      'obscure': current.obscure,
+    });
+  }
+
   /// 绑定局域网端口。测试可传 [bindAddress: InternetAddress.loopbackIPv4] 跑在
   /// 回环地址上；真机默认 anyIPv4，让同一局域网的手机能扫码访问。
   ///
-  /// [token] 非空时沿用该口令（扫码输入常驻服务重启后仍保持已配对手机/已记住
-  /// 设备能连上），为空则生成新的随机口令。
+  /// [token] 非空时沿用该口令（扫码输入/被控共享服务重启后仍保持已配对
+  /// 手机/已记住设备能连上），为空则生成新的随机口令。
   Future<Uri> start({
     TvLanMode mode = TvLanMode.receive,
     InternetAddress? bindAddress,
@@ -276,6 +399,11 @@ class TvLanPairingServer {
     _webSessions.clear();
     _webMedia.clear();
     _accessCode = mode == TvLanMode.web ? _generateAccessCode() : '';
+    _inputSeq = 0;
+    _inputSnapshot = null;
+    _inputSessionId = mode.isInputHost
+        ? _newWebSessionId().substring(0, 8)
+        : '';
     final bind = bindAddress ?? InternetAddress.anyIPv4;
     final server = await HttpServer.bind(bind, port);
     _server = server;
@@ -304,6 +432,9 @@ class TvLanPairingServer {
     _webLoginFailures = 0;
     _webSessions.clear();
     _webMedia.clear();
+    _inputSeq = 0;
+    _inputSnapshot = null;
+    _inputSessionId = '';
     if (server != null) {
       await server.close(force: true);
     }
@@ -396,16 +527,99 @@ class TvLanPairingServer {
             for (final key in LcbBackup.categoryKeys) key,
           ],
         };
-        if (_mode == TvLanMode.input) {
+        if (_mode.isInputHost) {
+          // 共享服务：扫码输入需要 inputFocused，扫码控制需要 screen，两者都返回。
           info['inputFocused'] = inputFocusProvider?.call() ?? false;
-        }
-        if (_mode == TvLanMode.control || _mode == TvLanMode.input) {
           final size = screenSizeProvider?.call();
           info['screen'] = size == null
               ? null
               : {'width': size.width, 'height': size.height};
         }
         _writeJson(response, info);
+        return;
+      }
+      if (path == '/state' && request.method == 'GET') {
+        if (!_mode.isInputHost) {
+          response.statusCode = HttpStatus.notFound;
+          await response.close();
+          return;
+        }
+        if (!_validToken(token)) {
+          response.statusCode = HttpStatus.unauthorized;
+          await response.close();
+          return;
+        }
+        _touchInputClient(request);
+        final wait = request.uri.queryParameters['wait'] == '1';
+        final since = int.tryParse(request.uri.queryParameters['seq'] ?? '');
+        await _writeInputState(response, wait: wait, since: since);
+        return;
+      }
+      if (path == '/input' && request.method == 'POST') {
+        if (!_mode.isInputHost) {
+          response.statusCode = HttpStatus.notFound;
+          await response.close();
+          return;
+        }
+        if (!_validToken(token)) {
+          response.statusCode = HttpStatus.unauthorized;
+          await response.close();
+          return;
+        }
+        _touchInputClient(request);
+        final body = await _readJson(request);
+        final rawText = body['text'];
+        final text = rawText is String ? rawText : '';
+        final submit = body['submit'] == true;
+        final current = _readInputState();
+        var ok = false;
+        if (current.active) {
+          final handler = webTextHandler;
+          if (handler != null) {
+            ok = handler(text);
+          } else {
+            if (text.isNotEmpty) onInput?.call(text);
+            ok = true;
+          }
+          if (ok && submit) {
+            onAction?.call(
+              const TvLanAction(type: TvLanActionType.key, key: 'ok'),
+            );
+          }
+        }
+        _recordInputState();
+        _writeJson(
+          response,
+          ok
+              ? {'ok': true}
+              : {'ok': false, 'active': false},
+        );
+        return;
+      }
+      if (path == '/key' && request.method == 'POST') {
+        if (!_mode.isInputHost) {
+          response.statusCode = HttpStatus.notFound;
+          await response.close();
+          return;
+        }
+        if (!_validToken(token)) {
+          response.statusCode = HttpStatus.unauthorized;
+          await response.close();
+          return;
+        }
+        _touchInputClient(request);
+        final body = await _readJson(request);
+        final rawKey = body['key'];
+        final rawName = rawKey is String ? rawKey : '';
+        // 原版页面把播放/暂停叫 play，本机键盘管线统一叫 play_pause。
+        final keyName = rawName == 'play' ? 'play_pause' : rawName;
+        final accepted = _webInputKeys.contains(keyName);
+        if (accepted) {
+          onAction?.call(
+            TvLanAction(type: TvLanActionType.key, key: keyName),
+          );
+        }
+        _writeJson(response, {'ok': accepted});
         return;
       }
       if (path == '/api/config' && request.method == 'POST') {
@@ -448,7 +662,8 @@ class TvLanPairingServer {
         return;
       }
       if (path == '/api/input' && request.method == 'POST') {
-        if (_mode != TvLanMode.input) {
+        // 共享服务：被控入口启动的服务同样接受手机「扫码输入」发来的文字。
+        if (!_mode.isInputHost) {
           response.statusCode = HttpStatus.notFound;
           await response.close();
           return;
@@ -481,7 +696,7 @@ class TvLanPairingServer {
         return;
       }
       if (path == '/api/frame' && request.method == 'GET') {
-        if (_mode != TvLanMode.control && _mode != TvLanMode.input) {
+        if (!_mode.isInputHost) {
           response.statusCode = HttpStatus.notFound;
           await response.close();
           return;
@@ -506,7 +721,7 @@ class TvLanPairingServer {
         return;
       }
       if (path == '/api/action' && request.method == 'POST') {
-        if (_mode != TvLanMode.control && _mode != TvLanMode.input) {
+        if (!_mode.isInputHost) {
           response.statusCode = HttpStatus.notFound;
           await response.close();
           return;
@@ -916,8 +1131,9 @@ class TvLanPairingServer {
 
   String _portalHtml(TvLanMode mode, String token) => switch (mode) {
         TvLanMode.receive => _configPortalHtml(token),
-        TvLanMode.input => _inputPortalHtml(token),
-        TvLanMode.control => _controlPortalHtml(token),
+        // 扫码输入与扫码控制的二维码同为 `/?t=...&lcb=1`，网页用同一份原版
+        // 遥控输入页；页面按当前模式走 /state、/input、/key。
+        TvLanMode.input || TvLanMode.control => _inputPortalHtml(token),
         TvLanMode.web => tvWebPortalHtml(LcbAppInfo.name),
       };
 
@@ -982,103 +1198,11 @@ $script
     );
   }
 
-  String _inputPortalHtml(String token) {
-    final safeDevice = const HtmlEscape().convert(deviceName);
-    final safeToken = const HtmlEscape().convert(token);
-    return _pageShell(
-      title: '扫码输入',
-      body: '''
-      <h1>扫码输入</h1>
-      <p>在手机上打字，点「发送文字」直接送到 $safeDevice。</p>
-      <textarea id="text" rows="5" placeholder="在这里输入要发送到电视的文字"></textarea>
-      <button id="send">发送文字</button>''',
-      script: '''
-      document.getElementById('send').onclick = async () => {
-        const text = document.getElementById('text').value;
-        const r = await fetch('/api/input?token=' + encodeURIComponent('$safeToken'),
-          {method:'POST', headers:{'Content-Type':'application/json'},
-           body: JSON.stringify({text})});
-        const j = await r.json();
-        show(j.ok ? '已发送到电视' : (j.error || '发送失败'), j.ok);
-      };''',
-    );
-  }
+  String _inputPortalHtml(String token) => tvInputPortalHtml(
+        appName: LcbAppInfo.name,
+        deviceName: deviceName,
+      );
 
-  String _controlPortalHtml(String token) {
-    final safeDevice = const HtmlEscape().convert(deviceName);
-    final safeToken = const HtmlEscape().convert(token);
-    return _pageShell(
-      title: '扫码控制',
-      extraCss: '''
-.stage{position:relative;width:100%;border-radius:12px;overflow:hidden;
-background:#1c1c1e;touch-action:none;margin:14px 0;aspect-ratio:16/9}
-.stage img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
-#overlay{position:absolute;inset:0;cursor:crosshair}
-.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
-.pad button{padding:12px 0;font-size:15px;background:#efeff2;color:#1c1c1e}
-.pad button.primary{background:#5b4bdb;color:#fff}
-.row{display:flex;gap:8px;margin-top:10px}
-.row input{flex:1;min-width:0;padding:12px;border:1px solid #d1d1d6;
-border-radius:10px;font-size:15px}
-.row button{width:auto;padding:12px 18px;white-space:nowrap}''',
-      body: '''
-      <h1>扫码控制 · $safeDevice</h1>
-      <p>点画面直接操作，或滑动切换；下方方向键等同电视遥控器。两台设备需在同一局域网。</p>
-      <div class="stage"><img id="frame" alt="电视画面"><div id="overlay"></div></div>
-      <div class="pad">
-        <span></span><button data-key="up">▲ 上</button><span></span>
-        <button data-key="left">◀ 左</button><button class="primary" data-key="ok">确定</button>
-        <button data-key="right">▶ 右</button>
-        <span></span><button data-key="down">▼ 下</button><span></span>
-      </div>
-      <div class="row"><button data-key="back">返回</button>
-        <button data-key="home">主页</button><button data-key="menu">菜单</button></div>
-      <div class="row"><input id="text" placeholder="输入文字送到电视当前输入框">
-        <button id="send-text">发送文字</button></div>''',
-      script: '''
-      const T = '$safeToken';
-      const api = p => '/api/' + p + '?token=' + encodeURIComponent(T);
-      async function post(path, data, okMsg){
-        const r = await fetch(api(path), {method:'POST',
-          headers:{'Content-Type':'application/json'}, body: JSON.stringify(data)});
-        const j = await r.json();
-        show(j.ok ? (okMsg || '') : (j.error || '发送失败'), j.ok);
-        return j.ok;
-      }
-      let busy = false;
-      function refresh(){
-        if (busy) return;
-        busy = true;
-        const img = document.getElementById('frame');
-        img.onload = img.onerror = () => { busy = false; };
-        img.src = api('frame') + '&_=' + Date.now();
-      }
-      setInterval(refresh, 400); refresh();
-      const overlay = document.getElementById('overlay');
-      const norm = e => {
-        const r = overlay.getBoundingClientRect();
-        return {x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
-                y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))};
-      };
-      let start = null;
-      overlay.addEventListener('pointerdown', e => {
-        start = norm(e); overlay.setPointerCapture(e.pointerId);
-      });
-      overlay.addEventListener('pointerup', e => {
-        if (!start) return;
-        const p = norm(e), dx = p.x - start.x, dy = p.y - start.y;
-        if (Math.hypot(dx, dy) > 0.04)
-          post('action', {type:'swipe', x:start.x, y:start.y, dx:dx, dy:dy});
-        else
-          post('action', {type:'tap', x:p.x, y:p.y});
-        start = null;
-      });
-      document.querySelectorAll('[data-key]').forEach(b =>
-        b.onclick = () => post('action', {type:'key', key:b.dataset.key}));
-      document.getElementById('send-text').onclick = () =>
-        post('action', {type:'text', text:document.getElementById('text').value}, '已发送文字');''',
-    );
-  }
 }
 
 class _WebMediaEntry {

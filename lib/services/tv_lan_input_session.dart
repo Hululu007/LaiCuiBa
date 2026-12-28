@@ -182,7 +182,9 @@ class TvLanInputSession extends ChangeNotifier {
         String? name;
         try {
           final info = await TvLanClient.fetchInfo(device.uri, http: _http);
-          if (info['mode'] == TvLanMode.input.name) {
+          // 扫码输入与被控共用同一服务，任一入口启动的服务都算在线。
+          final mode = info['mode'];
+          if (mode == TvLanMode.input.name || mode == TvLanMode.control.name) {
             online = true;
             final rawName = info['device'];
             if (rawName is String && rawName.trim().isNotEmpty) {

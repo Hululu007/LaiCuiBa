@@ -137,7 +137,7 @@ void main() {
     expect(TvLanClient.pairingLink(legacy), isNot(contains('lcb=1')));
   });
 
-  test('扫码控制（被控）：lcb 链接打开控制页，/api/info 报 control', () async {
+  test('扫码控制（被控）：lcb 链接打开原版输入页，/api/info 报 control', () async {
     final controlServer = TvLanPairingServer();
     final controlUri = await controlServer.start(
       mode: TvLanMode.control,
@@ -159,8 +159,12 @@ void main() {
     final page = await probe.getUrl(parsed).then((r) => r.close());
     expect(page.statusCode, 200);
     final html = await utf8.decodeStream(page);
-    expect(html, contains('扫码控制 · '));
-    expect(html, contains('data-key="ok"'));
+    // 被控与扫码输入共用同一份原版页面，不再有单独的旧镜像页。
+    expect(html, contains('<title>LaiCuiBa 输入</title>'));
+    expect(html, contains('和电视在同一个局域网时，可以在这里打字、当遥控器用。'));
+    expect(html, contains("api('/key'"));
+    expect(html, isNot(contains('扫码控制 · ')));
+    expect(html, isNot(contains('id="frame"')));
     expect(html, isNot(contains('发送到 LaiCuiBa')));
   });
 
@@ -273,13 +277,24 @@ void main() {
       addTearDown(probe.close);
       final page = await probe.getUrl(inputUri).then((r) => r.close());
       expect(page.statusCode, 200);
-      expect(await utf8.decodeStream(page), contains('扫码输入'));
+      final pageHtml = await utf8.decodeStream(page);
+      // 网页换成原版的遥控输入页：标题用应用名，正文标题用设备名。
+      expect(pageHtml, contains('<title>LaiCuiBa 输入</title>'));
+      expect(pageHtml, contains('<h1>LaiCuiBa</h1>'));
+      expect(pageHtml, contains('和电视在同一个局域网时，可以在这里打字、当遥控器用。'));
+      expect(pageHtml, contains('清空'));
+      expect(pageHtml, contains('发送并确认'));
+      expect(pageHtml, contains('长按确认'));
+      expect(pageHtml, contains("api('/state?wait=1&seq=' + seq)"));
+      expect(pageHtml, contains("api('/key'"));
 
       // `/?t=...&lcb=1` 链接直接打开输入页，并通过该链接发送文字。
       final lcbLink = TvLanClient.pairingLink(inputUri);
       final lcbPage = await probe.getUrl(Uri.parse(lcbLink)).then((r) => r.close());
       expect(lcbPage.statusCode, 200);
-      expect(await utf8.decodeStream(lcbPage), contains('扫码输入'));
+      final lcbHtml = await utf8.decodeStream(lcbPage);
+      expect(lcbHtml, contains('在这里输入'));
+      expect(lcbHtml, contains('发送并确认'));
 
       await TvLanClient.sendInput(Uri.parse(lcbLink), '在手机上打的中文');
       expect(texts, ['在手机上打的中文']);
@@ -359,6 +374,176 @@ void main() {
       expect(inputServer.hasInputClient, isFalse);
     });
 
+    test('扫码输入网页：状态长轮询、输入覆盖与遥控按键按原版接口工作', () async {
+      final actions = <TvLanAction>[];
+      final typed = <String>[];
+      var state = const TvLanInputState();
+      final inputServer = TvLanPairingServer(
+        deviceName: 'Redmi 22041216C',
+        inputFocusProvider: () => state.active,
+        inputStateProvider: () => state,
+        webTextHandler: (text) {
+          if (!state.active) return false;
+          typed.add(text);
+          state = TvLanInputState(
+            active: true,
+            text: text,
+            placeholder: state.placeholder,
+            obscure: state.obscure,
+          );
+          return true;
+        },
+        onAction: actions.add,
+      );
+      final inputUri = await inputServer.start(
+        mode: TvLanMode.input,
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(inputServer.stop);
+      final client = HttpClient();
+      addTearDown(client.close);
+      final base = 'http://127.0.0.1:${inputUri.port}';
+      final token = inputServer.token;
+
+      // 没有口令不能读状态，也不能往电视写字或发按键。
+      final denied = await _requestJson(client, 'GET', Uri.parse('$base/state'));
+      expect(denied.status, 401);
+      final deniedInput = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/input?t=wrong'),
+        json: {'text': '打不进去'},
+      );
+      expect(deniedInput.status, 401);
+      final deniedKey = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/key?t=wrong'),
+        json: {'key': 'ok'},
+      );
+      expect(deniedKey.status, 401);
+      expect(actions, isEmpty);
+
+      // 无输入框：返回原版字段，active 为 false。
+      final initial = await _requestJson(
+        client,
+        'GET',
+        Uri.parse('$base/state?t=$token'),
+      );
+      expect(initial.status, 200);
+      expect(initial.body['name'], 'Redmi 22041216C');
+      expect(initial.body['app'], 'LaiCuiBa');
+      expect((initial.body['id'] as String).length, 8);
+      expect(initial.body['active'], isFalse);
+      expect(initial.body['text'], '');
+      expect(initial.body['placeholder'], '');
+      expect(initial.body['obscure'], isFalse);
+      final seq0 = initial.body['seq'] as int;
+
+      // 未聚焦时提交输入：仍返回 200，但 ok / active 都是 false。
+      final rejected = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/input?t=$token'),
+        json: {'text': '打不进去', 'submit': true},
+      );
+      expect(rejected.status, 200);
+      expect(rejected.body, {'ok': false, 'active': false});
+      expect(typed, isEmpty);
+      expect(actions, isEmpty);
+
+      // 聚焦输入框后状态变化：seq 递增，并回传已有文字、占位与密文标记。
+      state = const TvLanInputState(
+        active: true,
+        text: '已有',
+        placeholder: '搜索影片',
+        obscure: true,
+      );
+      final focused = await _requestJson(
+        client,
+        'GET',
+        Uri.parse('$base/state?t=$token'),
+      );
+      expect(focused.body['active'], isTrue);
+      expect(focused.body['text'], '已有');
+      expect(focused.body['placeholder'], '搜索影片');
+      expect(focused.body['obscure'], isTrue);
+      final seq1 = focused.body['seq'] as int;
+      expect(seq1, greaterThan(seq0));
+
+      // 长轮询：seq 还是最新时请求会挂起，状态变化后带着新 seq 返回。
+      final started = DateTime.now();
+      final pending = _requestJson(
+        client,
+        'GET',
+        Uri.parse('$base/state?wait=1&seq=$seq1&t=$token'),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      state = const TvLanInputState(
+        active: true,
+        text: '正在输入',
+        placeholder: '搜索影片',
+      );
+      final updated = await pending;
+      expect(
+        DateTime.now().difference(started).inMilliseconds,
+        greaterThanOrEqualTo(250),
+      );
+      expect(updated.body['seq'], greaterThan(seq1));
+      expect(updated.body['text'], '正在输入');
+      expect(updated.body['obscure'], isFalse);
+
+      // /input：整段覆盖电视输入框；submit 时补发确认键。
+      final typedResp = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/input?t=$token'),
+        json: {'text': '新文字', 'submit': true},
+      );
+      expect(typedResp.status, 200);
+      expect(typedResp.body, {'ok': true});
+      expect(typed, ['新文字']);
+      expect(actions.single.type, TvLanActionType.key);
+      expect(actions.single.key, 'ok');
+
+      // 清空：传空串也要写进去，把电视端输入框清空，但不补确认键。
+      final cleared = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/input?t=$token'),
+        json: {'text': ''},
+      );
+      expect(cleared.body, {'ok': true});
+      expect(typed.last, '');
+      expect(actions, hasLength(1));
+
+      // /key：原版 play 映射为本机 play_pause；长按确认也走 ok；未知键拒绝。
+      final play = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/key?t=$token'),
+        json: {'key': 'play', 'long': false},
+      );
+      expect(play.body, {'ok': true});
+      expect(actions.last.key, 'play_pause');
+      final longOk = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/key?t=$token'),
+        json: {'key': 'ok', 'long': true},
+      );
+      expect(longOk.body, {'ok': true});
+      expect(actions.last.key, 'ok');
+      final unknown = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/key?t=$token'),
+        json: {'key': 'zoom'},
+      );
+      expect(unknown.body, {'ok': false});
+      expect(actions, hasLength(3));
+    });
+
     test('关闭服务后端口释放，再发送会给出明确错误', () async {
       await server.stop();
       expect(server.isRunning, isFalse);
@@ -389,21 +574,28 @@ void main() {
       addTearDown(server.stop);
     });
 
-    test('镜像页带 token，并提供画面帧与屏幕尺寸', () async {
+    test('被控网页与扫码输入同用原版页面，并提供画面帧与屏幕尺寸', () async {
       final client = HttpClient();
       addTearDown(client.close);
       final base = 'http://127.0.0.1:${uri.port}';
 
-      final page = await client
-          .getUrl(uri)
-          .then((r) => r.close());
+      // 被控二维码同样打开 `/?t=...&lcb=1`，页面应与扫码输入完全一致，
+      // 不再返回旧的镜像页。
+      final link = Uri.parse(
+        'http://127.0.0.1:${uri.port}/?t=${server.token}&lcb=1',
+      );
+      final page = await client.getUrl(link).then((r) => r.close());
+      expect(page.statusCode, 200);
       final html = await utf8.decodeStream(page);
-      expect(html, contains('id="frame"'));
-      expect(html, contains('id="overlay"'));
-      expect(html, contains('data-key="up"'));
-      expect(html, contains("api('frame')"));
-      expect(html, contains("post('action'"));
-      expect(html, contains(server.token));
+      expect(html, contains('<title>LaiCuiBa 输入</title>'));
+      expect(html, contains('<h1>LaiCuiBa</h1>'));
+      expect(html, contains('和电视在同一个局域网时，可以在这里打字、当遥控器用。'));
+      expect(html, contains("api('/state?wait=1&seq=' + seq)"));
+      expect(html, contains("api('/input'"));
+      expect(html, contains("api('/key'"));
+      expect(html, isNot(contains('id="frame"')));
+      expect(html, isNot(contains('id="overlay"')));
+      expect(html, isNot(contains("api('frame')")));
 
       final infoResponse = await client
           .getUrl(Uri.parse('$base/api/info?t=${server.token}'))
@@ -423,6 +615,117 @@ void main() {
           .getUrl(Uri.parse('$base/api/frame'))
           .then((r) => r.close());
       expect(noToken.statusCode, 401);
+    });
+
+    test('控制模式下 /state、/input、/key 与输入模式同样可用', () async {
+      var state = const TvLanInputState(
+        active: true,
+        text: '已有',
+        placeholder: '搜索影片',
+      );
+      final typed = <String>[];
+      final apiTyped = <String>[];
+      final webServer = TvLanPairingServer(
+        deviceName: '示例电视',
+        inputFocusProvider: () => state.active,
+        inputStateProvider: () => state,
+        onInput: apiTyped.add,
+        webTextHandler: (text) {
+          if (!state.active) return false;
+          typed.add(text);
+          state = TvLanInputState(
+            active: true,
+            text: text,
+            placeholder: state.placeholder,
+            obscure: state.obscure,
+          );
+          return true;
+        },
+        onAction: actions.add,
+      );
+      final webUri = await webServer.start(
+        mode: TvLanMode.control,
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(webServer.stop);
+      final client = HttpClient();
+      addTearDown(client.close);
+      final base = 'http://127.0.0.1:${webUri.port}';
+      final token = webServer.token;
+
+      final page = await client.getUrl(webUri).then((r) => r.close());
+      expect(
+        await utf8.decodeStream(page),
+        contains('<h1>示例电视</h1>'),
+      );
+
+      final status = await _requestJson(
+        client,
+        'GET',
+        Uri.parse('$base/state?t=$token'),
+      );
+      expect(status.status, 200);
+      expect(status.body['name'], '示例电视');
+      expect(status.body['active'], isTrue);
+      expect(status.body['text'], '已有');
+      expect(status.body['placeholder'], '搜索影片');
+
+      final input = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/input?t=$token'),
+        json: {'text': '电视上打字', 'submit': true},
+      );
+      expect(input.status, 200);
+      expect(input.body, {'ok': true});
+      expect(typed, ['电视上打字']);
+      expect(actions.last.type, TvLanActionType.key);
+      expect(actions.last.key, 'ok');
+
+      final key = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/key?t=$token'),
+        json: {'key': 'play', 'long': false},
+      );
+      expect(key.body, {'ok': true});
+      expect(actions.last.key, 'play_pause');
+
+      // 共享服务：被控入口的 /api/info 也返回输入框焦点，/api/input 也能收文字。
+      final info = await TvLanClient.fetchInfo(webUri);
+      expect(info['mode'], 'control');
+      expect(info['inputFocused'], isTrue);
+      expect(webServer.hasInputClient, isTrue);
+      await TvLanClient.sendInput(webUri, '手机文字', confirm: true);
+      expect(apiTyped, ['手机文字']);
+      expect(actions.last.type, TvLanActionType.key);
+      expect(actions.last.key, 'ok');
+
+      // 没有聚焦输入框时，控制模式的 /input 同样返回 ok:false。
+      state = const TvLanInputState();
+      final inactive = await _requestJson(
+        client,
+        'POST',
+        Uri.parse('$base/input?t=$token'),
+        json: {'text': '打不进去'},
+      );
+      expect(inactive.status, 200);
+      expect(inactive.body, {'ok': false, 'active': false});
+      expect(typed, hasLength(1));
+
+      // 其他模式（如接收配置）仍拒绝这些接口。
+      final receive = TvLanPairingServer();
+      final receiveUri = await receive.start(
+        mode: TvLanMode.receive,
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(receive.stop);
+      final wrongMode = await _requestJson(
+        client,
+        'GET',
+        Uri.parse('http://127.0.0.1:${receiveUri.port}/state?t=${receive.token}'),
+      );
+      expect(wrongMode.status, 404);
     });
 
     test('点击、滑动与方向键动作按 token 校验后回调，非法动作被拒绝', () async {

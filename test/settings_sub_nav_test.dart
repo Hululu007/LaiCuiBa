@@ -876,17 +876,19 @@ void main() {
 
     expect(find.text('被控（本机显示二维码）'), findsOneWidget);
     expect(find.text('控制（本机扫码）'), findsOneWidget);
+    // 默认停在第二段「控制（本机扫码）」。
+    expect(find.text('扫码'), findsOneWidget);
+    expect(find.text('扫描被控设备显示的二维码'), findsOneWidget);
+    expect(find.textContaining('连接后手机上显示对方当前的界面'), findsOneWidget);
+    expect(find.text('用手机扫码控制本机'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('tv_control_tab:0')));
+    await tester.pumpAndSettle();
     expect(find.text('用手机扫码控制本机'), findsOneWidget);
     expect(find.textContaining('没有连到局域网'), findsOneWidget);
     expect(find.byIcon(Icons.cast), findsOneWidget);
     expect(find.text('停止服务'), findsNothing);
     expect(find.textContaining('画面和操作在局域网里明文传输'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('tv_control_tab:1')));
-    await tester.pumpAndSettle();
-    expect(find.text('扫码'), findsOneWidget);
-    expect(find.text('扫描被控设备显示的二维码'), findsOneWidget);
-    expect(find.textContaining('连接后手机上显示对方当前的界面'), findsOneWidget);
   });
 
   testWidgets('扫码控制被控页：有网直接出二维码，两端均显示状态行且无复制地址条', (tester) async {
@@ -904,6 +906,8 @@ void main() {
       await tester.tap(find.text('TV友好功能'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('扫码控制'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('tv_control_tab:0')));
       await tester.pumpAndSettle();
     }
 
@@ -1117,6 +1121,12 @@ void main() {
 
     expect(find.text('本机接收输入'), findsOneWidget);
     expect(find.text('用本机打字'), findsOneWidget);
+    // 默认停在第二段「用本机打字」，不会自动开启本机接收服务。
+    expect(find.byKey(const Key('tv_input_scan_row')), findsOneWidget);
+    expect(find.byKey(const Key('tv_input_card')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('tv_input_tab:0')));
+    await tester.pumpAndSettle();
     expect(find.text('用手机扫码，给本机打字'), findsOneWidget);
     expect(find.textContaining('本机出现输入框（搜索、填地址、登录…）时'), findsOneWidget);
     expect(find.textContaining('手机上用本应用扫：之后本机一出现输入框'), findsOneWidget);
@@ -1126,18 +1136,21 @@ void main() {
     expect(find.text('重置二维码'), findsOneWidget);
     expect(find.text('之前扫过码的手机全部失效，需要重新扫'), findsOneWidget);
 
-    // 卡片与扫码控制同款：定高 308、二维码在左槽居中、标题与卡片左侧的
-    // 距离和原版一致（44 左内边距 + 140 二维码槽 + 44 间隔）。
+    // 卡片与扫码控制完全同款：定高 308、186 二维码在左槽居中、标题与卡片
+    // 左侧的距离（44 左内边距 + 186 二维码槽 + 44 间隔）。
     final card = tester.getRect(find.byKey(const Key('tv_input_card')));
     final qr = tester.getRect(find.byKey(const Key('tv_input_qr')));
     final title = tester.getRect(find.text('用手机扫码，给本机打字'));
     expect(card.height, 308);
-    expect(qr.width, 128);
+    expect(qr.width, 186);
     expect(qr.left, greaterThan(card.left));
     expect(qr.right, lessThan(title.left));
-    expect(title.left - card.left, 228);
+    expect(title.left - card.left, 274);
     expect(qr.top, greaterThan(card.top + 60));
     expect(qr.bottom, lessThan(card.bottom - 60));
+    final titleWidget = tester.widget<Text>(find.text('用手机扫码，给本机打字'));
+    expect(titleWidget.style?.fontSize, 20);
+    expect(titleWidget.style?.height, 1.2);
     expect(find.byKey(const Key('tv_input_status')), findsOneWidget);
     expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
 
@@ -1197,6 +1210,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('扫码输入'));
     await tester.pumpAndSettle();
+    // 进入默认是「用本机打字」，切回「本机接收输入」测二维码卡片布局。
+    expect(find.byKey(const Key('tv_input_scan_row')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tv_input_tab:0')));
+    await tester.pumpAndSettle();
 
     // 分段胶囊：54 高、4 内边距、选中段 46 高（与扫码控制页一致）；页面左右各留 16。
     final segments = tester.getRect(find.byKey(const Key('tv_input_segments')));
@@ -1207,22 +1224,22 @@ void main() {
     expect(tab0.height, 46);
     expect(tab0.width, 160);
 
-    // 二维码卡片：与电脑端同款 128 二维码（4px 白边）和同款卡片样式，
-    // 窄屏仅改为竖排居中；标题与状态行左内边距 20，两端均有地址状态行。
+    // 二维码卡片：与扫码控制同款 186 二维码、24 内边距与同一套卡片样式，
+    // 窄屏仅改为竖排居中；标题与状态行左内边距 24，两端均有地址状态行。
     final card = tester.getRect(find.byKey(const Key('tv_input_card')));
     expect(card.left, 16);
     expect(card.width, 328);
-    expect(card.height, greaterThan(360));
-    expect(card.height, lessThan(460));
+    expect(card.height, greaterThan(460));
+    expect(card.height, lessThan(560));
     final qr = tester.getRect(find.byKey(const Key('tv_input_qr')));
-    expect(qr.width, 128);
+    expect(qr.width, 186);
     expect(qr.center.dx, closeTo(card.center.dx, 0.5));
     expect(qr.top - card.top, closeTo(24, 0.5));
     final title = tester.getRect(find.text('用手机扫码，给本机打字'));
-    expect(title.left - card.left, 20);
+    expect(title.left - card.left, 24);
     expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
     final status = tester.getRect(find.byKey(const Key('tv_input_status')));
-    expect(status.left - card.left, 20);
+    expect(status.left - card.left, 24);
 
     // 设置行卡片：与电脑端共用 _Group/_Row，行高为全局设置行高。
     final showRow = tester.getRect(
@@ -1272,6 +1289,8 @@ void main() {
       await tester.tap(find.text('TV友好功能'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('扫码输入'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('tv_input_tab:0')));
       await tester.pumpAndSettle();
     }
 
@@ -1348,6 +1367,8 @@ void main() {
     await tester.tap(find.text('TV友好功能'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('扫码输入'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tv_input_tab:0')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('tv_input_card')), findsOneWidget);
@@ -1759,6 +1780,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('扫码输入'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tv_input_tab:0')));
+    await tester.pumpAndSettle();
 
     expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
     Text status() => tester.widget<Text>(
@@ -1777,6 +1800,69 @@ void main() {
     fake.onInputClientsChanged?.call();
     await tester.pump();
     expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
+  });
+
+  testWidgets('扫码输入与被控共用同一服务：两端同地址同二维码，连接状态互通', (tester) async {
+    final uri = Uri.parse('http://192.168.1.8:4321/input?token=token123');
+    final fake = _FakeInputServer(uri);
+    await TvLanHost.instance.start(TvLanMode.input, server: fake);
+    addTearDown(TvLanHost.instance.stop);
+
+    await _pumpApp(tester);
+    await tester.tap(find.text('设置').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TV友好功能'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('扫码输入'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tv_input_tab:0')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('tv_input_qr')), findsOneWidget);
+    expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
+    expect(fake.starts, 1);
+
+    // 手机在扫码输入连上后，切到扫码控制「被控」：同一服务、同一二维码与连接状态。
+    fake.connected = true;
+    fake.onInputClientsChanged?.call();
+    await tester.pump();
+    expect(find.text('本机地址 192.168.1.8:4321 · 已有手机连接'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('扫码控制'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tv_control_tab:0')));
+    await tester.pumpAndSettle();
+
+    expect(fake.starts, 1, reason: '共用服务不重启，也不换端口与口令');
+    expect(TvLanHost.instance.server, same(fake));
+    expect(TvLanHost.instance.isRunning(TvLanMode.input), isTrue);
+    expect(TvLanHost.instance.isRunning(TvLanMode.control), isTrue);
+    expect(find.byKey(const Key('tv_control_qr')), findsOneWidget);
+    expect(find.text('本机地址 192.168.1.8:4321 · 已有手机连接'), findsOneWidget);
+    final status = tester.widget<Text>(
+      find.byKey(const Key('tv_control_status')),
+    );
+    expect(status.style?.color, LcbColors.sysGreen);
+    expect(status.style?.fontWeight, FontWeight.w600);
+
+    // 手机断开后，两个入口都回到等待扫码。
+    fake.connected = false;
+    fake.onInputClientsChanged?.call();
+    await tester.pump();
+    expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('扫码输入'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tv_input_tab:0')));
+    await tester.pumpAndSettle();
+    expect(find.text('本机地址 192.168.1.8:4321 · 等待扫码…'), findsOneWidget);
+    expect(fake.starts, 1);
   });
 
   testWidgets('控制页连接后进入共用画面遥控页：方向键可用，返回后设备仍在列表', (
