@@ -91,6 +91,45 @@ void main() {
       expect(out.message, contains('AppId/AppSecret'));
     });
 
+    test('a credential-less official source is skipped without any request',
+        () async {
+      fake = await FakeDanmaku.start();
+      final asked = <String>[];
+      final service = DanmakuService(
+        apiFor: (source) {
+          asked.add(source.id);
+          return DanmakuApi(source);
+        },
+      );
+      final out = await service.load(
+        title: FakeDanmaku.anime,
+        episode: '第3集',
+        sources: [
+          DanmakuSource.builtin,
+          fake.source(id: 'douer', name: '豆儿弹幕'),
+        ],
+      );
+      expect(out.hasContent, isTrue);
+      expect(out.episode!.source.id, 'douer');
+      // 内置弹弹play 没填凭据：连客户端都不建，直接轮到后面的源。
+      expect(asked, ['douer']);
+      expect(fake.requests, hasLength(2));
+    });
+
+    test('only a credential-less official source says what to fill', () async {
+      final service = DanmakuService(
+        apiFor: (_) => throw StateError('不该为没凭据的官方源发请求'),
+      );
+      final out = await service.load(
+        title: FakeDanmaku.anime,
+        episode: '第3集',
+        sources: [DanmakuSource.builtin],
+      );
+      expect(out.hasContent, isFalse);
+      expect(out.message, contains('AppId/AppSecret'));
+      expect(out.message, isNot(contains('还没有可用的弹幕源')));
+    });
+
     test('no enabled source is a different message from no match', () async {
       fake = await FakeDanmaku.start();
       final service = DanmakuService();

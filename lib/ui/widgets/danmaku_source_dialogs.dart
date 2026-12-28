@@ -206,7 +206,7 @@ class _LogVarSourceDialogState extends State<_LogVarSourceDialog> {
               hint: 'http://192.168.1.2:9321/87654321',
               icon: Icons.link,
             ),
-            _note('填写到 token 为止的根地址，不要带 /api/v2。保存前会试搜一次确认可用。'),
+            _note('填写到 token 为止的根地址，不要带 /api/v2。'),
             if (_error != null) _errorText(_error!),
             const SizedBox(height: 18),
             _saveButton(key: _saveKey, label: '保存', onPressed: _save),
@@ -295,7 +295,7 @@ class _DandanSourceDialogState extends State<_DandanSourceDialog> {
               obscure: true,
             ),
             _note(
-              '弹弹play 的接口要用开发者自己的应用凭证：在弹弹play 开放平台开发者中心注册并创建应用后得到 AppId 和 AppSecret。凭证只保存在本机，备份和同步不会带走 AppSecret。保存前会试搜一次。',
+              '弹弹play 的接口要用开发者自己的应用凭证：在弹弹play 开放平台开发者中心注册并创建应用后得到 AppId 和 AppSecret。凭证只保存在本机，备份和同步不会带走 AppSecret。',
             ),
             if (_error != null) _errorText(_error!),
             const SizedBox(height: 18),

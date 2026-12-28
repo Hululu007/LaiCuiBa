@@ -39,6 +39,9 @@ class DanmakuOutcome {
 /// 顺序与原版一致：先按片名和集数搜（播放页本来就知道这两样），搜不到再拿拼出来
 /// 的文件名去 `/match`。一个源通了就不再问下一个；全部落空时把最有用的一句错误
 /// 带上去（凭据问题比"没匹配到"更值得说）。
+///
+/// 需要凭据却还没填的源（默认的内置弹弹play）直接跳过：发出去只会得到 401，
+/// 既白等一次请求，它的提示还会盖过后面源的真实结果。
 class DanmakuService {
   DanmakuService({
     DanmakuApi Function(DanmakuSource source)? apiFor,
@@ -66,11 +69,19 @@ class DanmakuService {
     if (usable.isEmpty) {
       return const DanmakuOutcome.empty('还没有可用的弹幕源，去 设置 → 弹幕 里加一个');
     }
+    final askable = usable
+        .where((s) => !s.needsCredentials || s.hasCredentials)
+        .toList();
+    if (askable.isEmpty) {
+      return const DanmakuOutcome.empty(
+        '弹弹play 需要 AppId/AppSecret：到 设置 → 弹幕源 里填写，或者添加一个自建弹幕服务器',
+      );
+    }
     final number = episodeNumber(episode);
     final fileName = _fileName(title, episode);
     String? firstError;
 
-    for (final source in usable) {
+    for (final source in askable) {
       final key = '$title|${number ?? episode}|${source.id}';
       final cached = _cache[key];
       if (cached != null) return DanmakuOutcome.ready(cached);

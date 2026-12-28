@@ -77,7 +77,7 @@ void main() {
 
     expect(find.text('添加弹幕服务器'), findsOneWidget);
     expect(
-      find.text('填写到 token 为止的根地址，不要带 /api/v2。保存前会试搜一次确认可用。'),
+      find.text('填写到 token 为止的根地址，不要带 /api/v2。'),
       findsOneWidget,
     );
     const url = 'http://192.168.1.2:9321/87654321';
@@ -108,7 +108,7 @@ void main() {
 
     expect(
       find.text(
-        '弹弹play 的接口要用开发者自己的应用凭证：在弹弹play 开放平台开发者中心注册并创建应用后得到 AppId 和 AppSecret。凭证只保存在本机，备份和同步不会带走 AppSecret。保存前会试搜一次。',
+        '弹弹play 的接口要用开发者自己的应用凭证：在弹弹play 开放平台开发者中心注册并创建应用后得到 AppId 和 AppSecret。凭证只保存在本机，备份和同步不会带走 AppSecret。',
       ),
       findsOneWidget,
     );
