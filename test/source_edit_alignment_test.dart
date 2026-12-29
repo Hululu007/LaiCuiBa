@@ -173,6 +173,13 @@ void main() {
     ]) {
       expect(find.text(text), findsOneWidget, reason: 'missing $text');
     }
+    final saveButton = tester.widget<LcbDialogButton>(
+      find.ancestor(
+        of: find.text('保存'),
+        matching: find.byType(LcbDialogButton),
+      ),
+    );
+    expect(saveButton.height, 50);
     // 1.1.9 没有这 5 个字段，本轮只对齐已有字段，不放假开关。
     for (final text in ['备用地址', '首页分类', '搜索优先级', '直播频道', '网络代理']) {
       expect(find.text(text), findsNothing, reason: 'unimplemented $text');

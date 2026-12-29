@@ -1352,27 +1352,9 @@ class _EditSourceDialogState extends State<_EditSourceDialog> {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 38,
-                            child: RemoteGestureDetector(
-                              onTap: _save,
-                              child: Container(
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: LcbColors.primary,
-                                  borderRadius: BorderRadius.circular(LcbRadius.control),
-                                ),
-                                child: const Text(
-                                  '保存',
-                                  style: TextStyle(
-                                    fontSize: LcbType.title,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
+                          LcbDialogButton(
+                            label: '保存',
+                            onPressed: () => _save(),
                           ),
                           if (!keyboardVisible) ...[
                             const SizedBox(height: 8),

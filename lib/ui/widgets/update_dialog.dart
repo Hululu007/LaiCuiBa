@@ -573,12 +573,12 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       isAndroid: platform == LcbPlatform.android,
       isWindows: platform == LcbPlatform.windows,
     );
-    // Match the browse panel's dialog width: 12px gutters and the full
-    // remaining width on a phone, a fixed 591px card on desktop.
+    // Match the standard dialog width: 12px gutters and the full remaining
+    // width on a phone, a fixed 558px card on desktop.
     final compact = updateDialogIsCompact(MediaQuery.sizeOf(context).width);
     return LcbDialogShell(
       title: title,
-      width: compact ? double.maxFinite : 591,
+      width: compact ? double.maxFinite : 558,
       expand: compact,
       // The shell default (38px) matches the original desktop card's full-width
       // bottom button. On a phone this dialog ends with a small 关闭 TextButton

@@ -25,6 +25,15 @@ void main() {
     );
 
     expect(find.text('这一集打不开'), findsOneWidget);
+    final box = tester.widget<ConstrainedBox>(
+      find
+          .ancestor(
+            of: find.text('这一集打不开'),
+            matching: find.byType(ConstrainedBox),
+          )
+          .first,
+    );
+    expect(box.constraints.maxWidth, 558);
     // 一句能动手的人话；mpv 原文（含地址）不摆给观众。
     expect(
       find.text('无法创建播放画面：这台机器（或远程桌面）不支持当前的渲染方式'),
@@ -78,6 +87,15 @@ void main() {
     );
     // 影视仍给一句人话，不是空白。
     expect(find.text('这一集打不开'), findsOneWidget);
+    final box = tester.widget<ConstrainedBox>(
+      find
+          .ancestor(
+            of: find.text('这一集打不开'),
+            matching: find.byType(ConstrainedBox),
+          )
+          .first,
+    );
+    expect(box.constraints.maxWidth, 558);
   });
 
   testWidgets('重试中按钮不重复触发，有别的线路时给切换出口', (tester) async {

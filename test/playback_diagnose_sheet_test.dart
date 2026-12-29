@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:lai_cui_ba/core/theme.dart' show LcbColors, LcbRadius;
 import 'package:lai_cui_ba/services/ai/ai_repair.dart';
 import 'package:lai_cui_ba/services/ai/playback_diagnose.dart';
 import 'package:lai_cui_ba/ui/widgets/playback_diagnose_sheet.dart';
@@ -63,6 +64,28 @@ void main() {
     );
 
     expect(find.text('AI 播放诊断'), findsOneWidget);
+    final sheet = tester.widget<BottomSheet>(find.byType(BottomSheet));
+    expect(sheet.backgroundColor, LcbColors.card);
+    expect(
+      sheet.shape,
+      const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(LcbRadius.sheet),
+        ),
+      ),
+    );
+    final rect = tester.getRect(
+      find
+          .descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    expect(rect.width, 558, reason: '诊断底部抽屉应与标准白卡同为 558 宽');
+    expect(rect.bottom, 900, reason: '诊断面板必须贴底，保持底部抽屉形态');
+    expect(rect.top, greaterThan(0), reason: '抽屉应保持内容高度，不占满全屏');
+    expect(rect.center.dx, 600, reason: '收窄后应水平居中');
     expect(find.textContaining('还没有配置大模型'), findsOneWidget);
     expect(find.text('开始诊断'), findsNothing);
   });

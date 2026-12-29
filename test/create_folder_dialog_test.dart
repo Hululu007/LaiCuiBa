@@ -53,7 +53,7 @@ void main() {
     expect(find.text('收藏夹名称'), findsOneWidget);
 
     final confirmFinder = find.byKey(const ValueKey('create-folder-confirm'));
-    expect(tester.widget<SizedBox>(confirmFinder).height, 48);
+    expect(tester.widget<SizedBox>(confirmFinder).height, 50);
     expect(
       find.descendant(
         of: confirmFinder,

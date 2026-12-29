@@ -146,7 +146,7 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
           const SizedBox(height: 17),
           SizedBox(
             key: _CreateFolderDialog.confirmKey,
-            height: 48,
+            height: 50,
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: LcbColors.primaryDim,

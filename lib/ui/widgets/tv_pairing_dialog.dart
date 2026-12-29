@@ -861,7 +861,6 @@ class _TvSendDialogState extends State<_TvSendDialog> {
           LcbDialogButton(
             key: const Key('tv_send_submit'),
             label: _sending ? '发送中…' : '发送',
-            height: 48,
             radius: 16,
             fontSize: 17,
             onPressed: _sending ? null : _send,

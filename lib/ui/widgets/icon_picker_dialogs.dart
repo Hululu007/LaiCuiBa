@@ -63,7 +63,6 @@ class _IconSourceDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     return LcbDialogShell(
       title: title,
-      width: 460,
       bottomPadding: 20,
       child: Padding(
         padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
@@ -164,7 +163,6 @@ class _IconPackDialogState extends State<_IconPackDialog> {
         .toList();
     return LcbDialogShell(
       title: '图标包',
-      width: 560,
       bottomPadding: 18,
       child: SizedBox(
         height: 540,

@@ -82,7 +82,6 @@ class _SubtitleSearchDialogState extends State<SubtitleSearchDialog> {
   Widget build(BuildContext context) {
     return LcbDialogShell(
       title: '字幕网站',
-      width: 540,
       child: Padding(
         padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
         child: Column(

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:lai_cui_ba/services/app_update.dart';
+import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/update_dialog.dart';
 
 void main() {
@@ -53,6 +54,7 @@ void main() {
     await open(tester);
 
     expect(find.text('已是最新版本'), findsOneWidget);
+    expect(tester.widget<LcbDialogShell>(find.byType(LcbDialogShell)).width, 558);
     final notes = find.byType(SingleChildScrollView);
     expect(notes, findsOneWidget);
     final size = tester.getSize(notes);

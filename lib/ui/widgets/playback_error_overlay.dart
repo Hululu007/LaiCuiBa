@@ -48,7 +48,7 @@ class PlaybackErrorOverlay extends StatelessWidget {
       color: const Color(0xB3000000),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
+          constraints: const BoxConstraints(maxWidth: 558),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

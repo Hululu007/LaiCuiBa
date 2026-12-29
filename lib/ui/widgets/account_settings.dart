@@ -1577,7 +1577,7 @@ class _ActionButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          height: 44,
+          height: 50,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: color,

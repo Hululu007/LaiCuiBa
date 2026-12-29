@@ -2100,6 +2100,13 @@ void main() {
     expect(store.settings.secondHome, isFalse);
     expect((await AppStore.load()).settings.secondHome, isFalse);
 
+    // 首页平台字数限制弹框与标准白卡同宽。
+    await tester.tap(find.text('首页平台字数限制'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<LcbDialogShell>(find.byType(LcbDialogShell)).width, 558);
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+
     // 导航栏是子页：居中说明 + 底栏行为 + 四个入口（开关 + 把手）。
     await tester.tap(find.text('导航栏'));
     await tester.pumpAndSettle();
@@ -2115,6 +2122,7 @@ void main() {
     for (final label in ['始终显示', '滚动折叠（上滑时收成一个按钮，搜索保留）', '滚动隐藏（上滑时整个底栏藏起来）']) {
       expect(find.text(label), findsWidgets, reason: '底栏行为弹框缺少 $label');
     }
+    expect(tester.widget<LcbDialogShell>(find.byType(LcbDialogShell)).width, 558);
     await tester.tap(find.text('滚动折叠（上滑时收成一个按钮，搜索保留）'));
     await tester.pumpAndSettle();
     expect(store.settings.navBehavior, 'fold');
@@ -2242,6 +2250,7 @@ void main() {
     expect(find.text('当前资源是 Emby 时，同时搜索全部 Emby 服务器'), findsOneWidget);
     expect(find.text('当前资源是 TVBox/Py 时，同时搜索全部 TVBox/Py 资源'), findsOneWidget);
     expect(find.textContaining('只聚合与当前资源同一类的资源'), findsOneWidget);
+    expect(tester.widget<LcbDialogShell>(find.byType(LcbDialogShell)).width, 558);
     await tester.tap(find.text('TVBox / Py'));
     await tester.pumpAndSettle();
     expect(store.settings.aggregateSearchMode, 'tvbox');
@@ -2254,6 +2263,7 @@ void main() {
     for (final label in ['关闭（用系统输入法）', '全键盘', '九宫格']) {
       expect(find.text(label), findsOneWidget);
     }
+    expect(tester.widget<LcbDialogShell>(find.byType(LcbDialogShell)).width, 558);
     await tester.tap(find.text('九宫格'));
     await tester.pumpAndSettle();
     expect(find.textContaining('尚未接入'), findsWidgets);

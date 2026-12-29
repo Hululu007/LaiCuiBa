@@ -88,7 +88,7 @@ class _ConfirmButton extends StatelessWidget {
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Container(
-          height: 44,
+          height: 50,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: color,

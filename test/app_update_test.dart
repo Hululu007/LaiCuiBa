@@ -416,7 +416,8 @@ void main() {
       expect(updateDialogIsCompact(599), isTrue);
     });
 
-    test('desktop widths keep the fixed 591px card and original row', () {
+    test('desktop widths stay off the compact dialog layout', () {
+      // The 558 width itself is asserted in update_dialog_overflow_test.
       expect(updateDialogIsCompact(600), isFalse);
       expect(updateDialogIsCompact(1920), isFalse);
     });

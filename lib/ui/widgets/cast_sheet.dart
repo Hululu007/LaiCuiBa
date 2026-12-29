@@ -50,7 +50,6 @@ class _CastSheetState extends State<_CastSheet> {
   Widget build(BuildContext context) {
     return LcbDialogShell(
       title: '投屏',
-      width: 460,
       bottomPadding: 18,
       child: Padding(
         padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),

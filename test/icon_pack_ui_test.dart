@@ -19,6 +19,7 @@ import 'package:lai_cui_ba/ui/pages/settings_page.dart'
         iconPackNameConfirmKey,
         iconPackNameFieldKey,
         iconPackNameShellKey;
+import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart' show LcbDialogShell;
 import 'package:lai_cui_ba/ui/widgets/source_icon_picker.dart';
 
 Directory _dir() => Directory.systemTemp.createTempSync('lcb_iconui_');
@@ -201,6 +202,7 @@ void main() {
     await _flush(tester);
 
     expect(find.text('自定义源图标'), findsOneWidget);
+    expect(tester.widget<LcbDialogShell>(find.byType(LcbDialogShell)).width, 558);
     for (final label in ['图标包', '从相册选择', '从文件选择']) {
       expect(find.text(label), findsOneWidget);
     }
@@ -215,6 +217,7 @@ void main() {
     await _flush(tester);
 
     expect(find.text('派大星图标包'), findsOneWidget);
+    expect(tester.widget<LcbDialogShell>(find.byType(LcbDialogShell)).width, 558);
     expect(find.text('搜索图标名称'), findsOneWidget);
     final icons = await loadAppIcons();
     expect(icons, isNotEmpty);

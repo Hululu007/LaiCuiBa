@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart';
 
 Future<void> _openStorage(WidgetTester tester) async {
   tester.view.physicalSize = const Size(1920, 1040);
@@ -46,6 +47,15 @@ void main() {
     expect(find.text('填写 TMDB API Key'), findsNothing);
     expect(find.text('本机数据'), findsNothing);
     expect(find.text('0 条'), findsOneWidget);
+  });
+
+  testWidgets('播放日志弹框沿用 558 标准白卡宽度', (tester) async {
+    await _openStorage(tester);
+    await tester.tap(find.text('播放日志'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('每次播放单独存一个日志文件'), findsOneWidget);
+    expect(tester.widget<LcbDialogShell>(find.byType(LcbDialogShell)).width, 558);
   });
 
   testWidgets('备份与恢复是子页，七类开关与 WebDAV 行都按原版摆出', (tester) async {

@@ -497,7 +497,7 @@ class _MirrorButton extends StatelessWidget {
     onTap: onTap,
     borderRadius: BorderRadius.circular(LcbRadius.control),
     child: Container(
-      height: 44,
+      height: 50,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: fill,

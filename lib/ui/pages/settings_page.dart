@@ -2503,7 +2503,6 @@ class _SettingsPageState extends State<SettingsPage> {
         (value: 'hide', label: '滚动隐藏（上滑时整个底栏藏起来）', hint: null),
       ],
       isCurrent: (v) => v == store.settings.navBehavior,
-      contentWidth: 480,
     );
     if (picked == null) return;
     await store.updateSettings(store.settings.copyWith(navBehavior: picked));
@@ -2795,7 +2794,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ],
       isCurrent: (v) => v == store.settings.aggregateSearchMode,
-      contentWidth: 420,
       footer:
           '只聚合与当前资源同一类的资源：当前是 Emby 就搜全部 Emby，'
           '当前是 TVBox/Py 就搜全部 TVBox/Py。',
@@ -2817,7 +2815,6 @@ class _SettingsPageState extends State<SettingsPage> {
         (value: 'nine', label: '九宫格', hint: null),
       ],
       isCurrent: (v) => v == 'off',
-      contentWidth: 380,
     );
     if (picked == null || picked == 'off' || !mounted) return;
     _toast(
@@ -5320,7 +5317,7 @@ class _DanmakuSourceEmptyState extends StatelessWidget {
         const SizedBox(height: 20),
         SizedBox(
           key: const Key('danmaku_source_empty_add'),
-          height: 42,
+          height: 50,
           child: ElevatedButton(
             onPressed: onAdd,
             style: ElevatedButton.styleFrom(
@@ -5816,7 +5813,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
             onTap: _busy ? null : _export,
             behavior: HitTestBehavior.opaque,
             child: Container(
-              height: 44,
+              height: 50,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: _busy ? LcbColors.primaryContainer : LcbColors.primary,
@@ -6583,7 +6580,6 @@ class _WebDavConfigDialogState extends State<_WebDavConfigDialog> {
         const SizedBox(height: 16),
         LcbDialogButton(
           label: _testing ? '正在测试…' : '测试连接',
-          height: 44,
           fill: LcbColors.dialogField,
           foreground: LcbColors.dialogTitle,
           onPressed: _testing ? null : _test,
@@ -6692,7 +6688,6 @@ class _WebDavRestoreScopeDialogState extends State<_WebDavRestoreScopeDialog> {
         const SizedBox(height: 12),
         LcbDialogButton(
           label: _picked.length == widget.categories.length ? '全不选' : '全选',
-          height: 44,
           fill: LcbColors.dialogField,
           foreground: LcbColors.dialogTitle,
           onPressed: () => setState(() {
@@ -6841,7 +6836,6 @@ class _PlatformLimitDialogState extends State<_PlatformLimitDialog> {
   Widget build(BuildContext context) {
     return LcbDialogShell(
       title: '首页平台字数限制',
-      width: 480,
       child: Padding(
         padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
         child: Column(
@@ -8318,7 +8312,6 @@ class _TvInputTypingDialogState extends State<_TvInputTypingDialog> {
                 child: LcbDialogButton(
                   key: const Key('tv_input_typing_remote'),
                   label: '遥控',
-                  height: 52,
                   fill: LcbColors.primary.withValues(alpha: 0.14),
                   foreground: LcbColors.primary,
                   onPressed: _openRemote,
@@ -8329,7 +8322,6 @@ class _TvInputTypingDialogState extends State<_TvInputTypingDialog> {
                 child: LcbDialogButton(
                   key: const Key('tv_input_typing_send'),
                   label: _sending ? '发送中…' : '发送并确认',
-                  height: 52,
                   disabledFill: LcbColors.primaryDim.withValues(alpha: 0.5),
                   disabledForeground: Colors.white,
                   onPressed: canSend ? _send : null,

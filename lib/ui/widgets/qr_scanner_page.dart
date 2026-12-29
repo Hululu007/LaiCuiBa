@@ -222,7 +222,7 @@ class _LcbQrScannerPageState extends State<LcbQrScannerPage> {
                   behavior: HitTestBehavior.opaque,
                   onTap: () => _finish(const LcbQrScanResult.manual()),
                   child: Container(
-                    height: 46,
+                    height: 50,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: LcbColors.primaryDim,

@@ -18,9 +18,12 @@ Future<void> showPlaybackDiagnoseSheet(
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    constraints: const BoxConstraints(maxWidth: 558),
     backgroundColor: LcbColors.card,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(LcbRadius.sheet)),
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(LcbRadius.sheet),
+      ),
     ),
     builder: (_) => _PlaybackDiagnoseSheet(
       config: config,

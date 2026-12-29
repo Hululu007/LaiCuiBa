@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:lai_cui_ba/services/subtitle/sites.dart';
+import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart' show LcbDialogShell;
 import 'package:lai_cui_ba/ui/widgets/subtitle_search_dialog.dart';
 
 void main() {
@@ -62,6 +63,7 @@ void main() {
         home: Scaffold(body: SubtitleSearchDialog(sites: [])),
       ),
     );
+    expect(tester.widget<LcbDialogShell>(find.byType(LcbDialogShell)).width, 558);
     expect(find.text('没有可用的字幕网站，点这里设置'), findsOneWidget);
     expect(
       find.text(

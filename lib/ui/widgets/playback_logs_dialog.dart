@@ -66,7 +66,6 @@ class _PlaybackLogsDialogState extends State<_PlaybackLogsDialog> {
   Widget build(BuildContext context) {
     return LcbDialogShell(
       title: '播放日志',
-      width: 620,
       bottomPadding: 22,
       child: Column(
         mainAxisSize: MainAxisSize.min,
