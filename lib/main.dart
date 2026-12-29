@@ -36,6 +36,7 @@ import 'services/tvbox_controller.dart'
 import 'services/tmdb.dart';
 import 'services/tvbox_engine_layout.dart' show migrateLegacyEngineLayout;
 import 'services/ui_locale.dart';
+import 'services/user_agreement.dart' show UserAgreementStore;
 import 'services/widgets/widget_center.dart';
 import 'services/widgets/widget_models.dart';
 import 'services/widgets/widget_runtime.dart';
@@ -343,11 +344,16 @@ Future<void> main() async {
     });
   }
 
-  // 1.1.9「每次启动后台检查，发现更新后显示红点」。一次性静默检查，不是
-  // 常驻后台服务；运行时已就绪，fire-and-forget 不阻塞首帧。
-  unawaited(checkShortDramaOnStartup(store));
-
-  runApp(LcbApp(store: store, initialFontFamily: initialFontFamily));
+  // 首次使用（或协议更新）必须先完整阅读用户协议，再进入主界面。读取放在
+  // 启动入口而不是 AppStore.load()：load() 被测试大量调用，不能混进偏好门禁。
+  final agreementAccepted = await const UserAgreementStore().isAccepted();
+  runApp(
+    LcbApp(
+      store: store,
+      initialFontFamily: initialFontFamily,
+      initialAgreementAccepted: agreementAccepted,
+    ),
+  );
 }
 
 class LcbApp extends StatefulWidget {
@@ -357,6 +363,9 @@ class LcbApp extends StatefulWidget {
     this.statusBarApplier,
     this.initialFontFamily = '',
     this.platformBrightness,
+    this.initialAgreementAccepted = true,
+    this.agreementStore = const UserAgreementStore(),
+    this.agreementExit,
   });
 
   final AppStore store;
@@ -372,6 +381,16 @@ class LcbApp extends StatefulWidget {
   /// 测试注入的平台亮度；生产留空走系统值，用于「跟随系统」外观模式。
   final Brightness? platformBrightness;
 
+  /// 已完整阅读并同意当前版本用户协议；false 时首页内容区显示协议视图。
+  /// 默认 true 让仅测业务页面的 widget test 不必处理启动协议。
+  final bool initialAgreementAccepted;
+
+  /// 协议接受状态的读写；测试可替换为假实现，不碰 SharedPreferences。
+  final UserAgreementStore agreementStore;
+
+  /// 「不同意并退出」的退出动作；测试可注入记录器，生产走平台退出。
+  final Future<void> Function()? agreementExit;
+
   @override
   State<LcbApp> createState() => _LcbAppState();
 }
@@ -384,6 +403,9 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
   late String _themeMode;
   late String _tvMode;
   late Brightness _platformBrightness;
+  late bool _agreementAccepted;
+  bool _postAgreementTasksStarted = false;
+  bool _declining = false;
   Timer? _updateTimer;
   Timer? _tvboxAutostartTimer;
   Timer? _startupHistorySyncTimer;
@@ -419,6 +441,19 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     _catPanelMessageSub = CatPanelMessages.instance.stream.listen(
       _onCatPanelMessage,
     );
+    _agreementAccepted = widget.initialAgreementAccepted;
+    if (_agreementAccepted) _startPostAgreementTasks();
+  }
+
+  /// 协议尚未阅读完时不跑启动后的同步、更新弹窗与 TVBox 自启，避免弹窗
+  /// 盖在协议视图上或抢先触发后续流程。
+  void _startPostAgreementTasks() {
+    if (_postAgreementTasksStarted) return;
+    _postAgreementTasksStarted = true;
+    // 1.1.9「每次启动后台检查，发现更新后显示红点」。一次性静默检查，不是
+    // 常驻后台服务；有追更记录时会请求源接口，放在协议通过之后避免未同意
+    // 就先触网。
+    unawaited(checkShortDramaOnStartup(widget.store));
     // 打开应用时同步一次观看历史与收藏/追更；延迟一秒避开首帧和首页片单加载。
     _startupHistorySyncTimer = Timer(
       const Duration(seconds: 1),
@@ -435,6 +470,32 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
         const Duration(seconds: 4),
         _startupTvBoxAutostart,
       );
+    }
+  }
+
+  Future<void> _acceptAgreement() async {
+    await widget.agreementStore.accept();
+    if (!mounted) return;
+    setState(() => _agreementAccepted = true);
+    _startPostAgreementTasks();
+  }
+
+  Future<void> _declineAgreement() async {
+    // 退出只应发起一次；重复点击不应反复关窗或弹系统返回。
+    if (_declining) return;
+    _declining = true;
+    if (widget.agreementExit != null) {
+      await widget.agreementExit!();
+      return;
+    }
+    try {
+      if (Platform.isAndroid) {
+        await SystemNavigator.pop();
+      } else {
+        await windowManager.close();
+      }
+    } on Object {
+      exit(0);
     }
   }
 
@@ -616,7 +677,13 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
         // 不进语义树；播放页自己也包了一层，双保险。
         builder: (context, child) =>
             ExcludeSemantics(child: child ?? const SizedBox.shrink()),
-        home: const Shell(),
+        // 协议按 1.1.9 挂在首页内容区，侧栏保持可见可切；切走不写已接受标记，
+        // 未确认时下次启动回到首页仍会重新展示。
+        home: Shell(
+          agreementAccepted: _agreementAccepted,
+          onAgreementAccept: _acceptAgreement,
+          agreementExit: _declineAgreement,
+        ),
       ),
     );
   }

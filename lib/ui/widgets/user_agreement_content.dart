@@ -1,12 +1,14 @@
 import 'package:flutter/cupertino.dart';
 
 import '../../core/theme.dart';
+import '../../services/user_agreement.dart' show kUserAgreementVersion;
 import 'l10n_text.dart';
 
 /// 1.1.9「用户协议」子页结构（九节、卡片与项目符号）对齐原版。
 ///
 /// 正文按 LaiCuiBa 自身情况重写，不复用原版文案。
-/// 这是静态说明页，没有开关、没有确认动作，也不依赖任何设置。
+/// 这是静态说明页，没有开关、没有确认动作，也不依赖任何设置；
+/// 首次启动的强制阅读门禁复用本组件，不另写一份协议。
 class UserAgreementContent extends StatelessWidget {
   const UserAgreementContent({super.key});
 
@@ -113,16 +115,17 @@ class UserAgreementContent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _dateCard(),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           for (final section in _sections) ...[
             _SectionCard(section: section),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
           ],
         ],
       );
 
+  /// 1.1.9 量取：卡片左右留白 16、间距 14、日期卡高 58。
   Widget _dateCard() => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.fromLTRB(22, 15, 22, 15),
         decoration: BoxDecoration(
           color: LcbColors.dialogGroup,
           borderRadius: BorderRadius.circular(LcbRadius.panel),
@@ -142,11 +145,12 @@ class UserAgreementContent extends StatelessWidget {
                 color: LcbColors.primaryDim,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 6),
             LText(
-              '最后更新：2026-12-04',
+              '最后更新：$kUserAgreementVersion',
               style: TextStyle(
                 fontSize: LcbType.bodyLarge,
+                fontWeight: FontWeight.w600,
                 color: LcbColors.dialogQuiet,
               ),
             ),
@@ -176,13 +180,14 @@ class _SectionCard extends StatelessWidget {
 
   static TextStyle get _body => TextStyle(
         fontSize: LcbType.bodyLarge,
-        height: 1.55,
+        height: 1.6,
         color: LcbColors.dialogQuiet,
       );
 
+  /// 1.1.9 量取：正文左右缩进 22、上下 20，条目行距约 26。
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
         decoration: BoxDecoration(
           color: LcbColors.dialogGroup,
           borderRadius: BorderRadius.circular(LcbRadius.panel),
@@ -199,17 +204,17 @@ class _SectionCard extends StatelessWidget {
                 height: 1.4,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 10),
             for (final paragraph in section.paragraphs) ...[
               LText(paragraph, style: _body),
-              const SizedBox(height: 6),
+              const SizedBox(height: 12),
             ],
             for (final bullet in section.bullets) ...[
               _Bullet(text: bullet),
-              const SizedBox(height: 2),
+              const SizedBox(height: 6),
             ],
             if (section.trailing != null) ...[
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               LText(section.trailing!, style: _body),
             ],
           ],

@@ -60,6 +60,15 @@ void main() {
     );
     expect(find.textContaining('BieCuiLe'), findsNothing);
 
+    // 设置页子页与首次启动门禁共用同一套卡片，沿用 1.1.9 实测内边距。
+    final sectionCard = tester.widget<Container>(
+      find.ancestor(
+        of: find.text('1. 接受条款'),
+        matching: find.byType(Container),
+      ).first,
+    );
+    expect(sectionCard.padding, const EdgeInsets.fromLTRB(22, 20, 22, 20));
+
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
     expect(find.text('匿名启动统计'), findsOneWidget);

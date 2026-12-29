@@ -54,6 +54,7 @@ import 'widgets/add_source_menu.dart';
 import 'widgets/source_dialogs.dart';
 import 'widgets/source_switch_dialog.dart';
 import 'widgets/confirm_dialog.dart' show showLcbConfirmDialog;
+import 'widgets/user_agreement_gate.dart' show UserAgreementGate;
 
 /// 首页顶部平台按钮的文字上限。0 表示整名显示；按 rune 截断，避免切坏 emoji。
 String clipPlatformName(String name, int limit) {
@@ -83,7 +84,21 @@ int? resumeEpisodeAfterPlayback({
 }
 
 class Shell extends StatefulWidget {
-  const Shell({super.key});
+  const Shell({
+    super.key,
+    this.agreementAccepted = true,
+    this.onAgreementAccept,
+    this.agreementExit,
+  }) : assert(
+          agreementAccepted || onAgreementAccept != null,
+          'an unaccepted agreement gate needs onAgreementAccept',
+        );
+
+  /// 首次启动（或协议版本变更）未完成阅读时，协议仅占用首页内容区，
+  /// 侧栏保持可见可切；只有点「同意并继续」才写入已接受版本。
+  final bool agreementAccepted;
+  final VoidCallback? onAgreementAccept;
+  final Future<void> Function()? agreementExit;
 
   @override
   State<Shell> createState() => _ShellState();
@@ -91,6 +106,11 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   LcbPage _page = LcbPage.home;
+
+  /// 原版语义：协议挂在首页，侧栏可以切换；切到其它页协议即消失，
+  /// 未确认时下次启动回到首页还会再弹。
+  bool get _showAgreementGate =>
+      !widget.agreementAccepted && _page == LcbPage.home;
   final _header = LcbPageHeader('首页');
 
   /// 搜索框卸载后把焦点接回这里。Ctrl+K / Esc 绑在子树里的
@@ -387,6 +407,9 @@ class _ShellState extends State<Shell> {
 
   /// Enters 搜索 mode and puts the caret in the field.
   void _openSearch() {
+    // 协议门禁展示时首页被整块替换，Ctrl+K 不能在这里打开搜索并抢走焦点，
+    // 否则接受协议后会直接落到搜索页。
+    if (_showAgreementGate) return;
     RemoteFocusRegistry.cancelPendingContentFocus();
     if (_search.isOpen) {
       _search.focus.requestFocus();
@@ -2059,19 +2082,36 @@ class _ShellState extends State<Shell> {
                             children: [
                               ShellHeader(
                                 compact: compact,
-                                content: _HeaderContent(
-                                  page: _page,
-                                  detail: _detail != null,
-                                  onOpenSearch: _openSearch,
-                                  onCloseSearch: _closeSearch,
-                                  onSelectPage: _select,
-                                  onOpenBrowse: _openBrowse,
-                                  browseOpen: _homeBrowseOpen,
-                                  grid: _grid != null,
-                                  resources: _resources,
-                                  compact: compact,
-                                  onScraped: _refreshAfterScrape,
-                                ),
+                                content: _showAgreementGate
+                                    ? Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          24,
+                                          0,
+                                          8,
+                                          0,
+                                        ),
+                                        child: LText(
+                                          '用户协议',
+                                          style: TextStyle(
+                                            fontSize: compact ? 24 : 28,
+                                            fontWeight: FontWeight.w700,
+                                            color: LcbColors.text,
+                                          ),
+                                        ),
+                                      )
+                                    : _HeaderContent(
+                                        page: _page,
+                                        detail: _detail != null,
+                                        onOpenSearch: _openSearch,
+                                        onCloseSearch: _closeSearch,
+                                        onSelectPage: _select,
+                                        onOpenBrowse: _openBrowse,
+                                        browseOpen: _homeBrowseOpen,
+                                        grid: _grid != null,
+                                        resources: _resources,
+                                        compact: compact,
+                                        onScraped: _refreshAfterScrape,
+                                      ),
                               ),
                               Expanded(
                                 child: Row(
@@ -2107,11 +2147,23 @@ class _ShellState extends State<Shell> {
                                                 // opens the detail page while the search
                                                 // stays open, so going back returns to the
                                                 // results.
-                                                builder: (ctx) => _detail != null
-                                                    ? _body()
-                                                    : (LcbSearchScope.of(ctx).isOpen
-                                                          ? const SearchPage()
-                                                          : _body()),
+                                                builder: (ctx) =>
+                                                    _showAgreementGate
+                                                        ? UserAgreementGate(
+                                                            onAccept:
+                                                                widget
+                                                                    .onAgreementAccept ??
+                                                                () {},
+                                                            onDecline:
+                                                                widget
+                                                                    .agreementExit,
+                                                          )
+                                                        : (_detail != null
+                                                            ? _body()
+                                                            : (LcbSearchScope.of(ctx)
+                                                                  .isOpen
+                                                                ? const SearchPage()
+                                                                : _body())),
                                               ),
                                             ),
                                             // 手机端顶栏隐藏了 ⊞ 分类入口，改由右下角悬浮按钮
@@ -2120,6 +2172,7 @@ class _ShellState extends State<Shell> {
                                             // 关闭该开关时同样不显示，规则与顶栏 ⊞ 一致。
                                             if (compact &&
                                                 _page == LcbPage.home &&
+                                                !_showAgreementGate &&
                                                 _detail == null &&
                                                 _grid == null &&
                                                 !_search.isOpen &&
