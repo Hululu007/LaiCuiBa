@@ -227,6 +227,7 @@ class _HeroBannerState extends State<HeroBanner> {
   ) {
     final height = (width * 0.42).clamp(154.0, 190.0);
     final posterHeight = height - 30;
+    final overview = cleanOverview(item.overview);
     return SizedBox(
       height: height,
       width: double.infinity,
@@ -326,10 +327,10 @@ class _HeroBannerState extends State<HeroBanner> {
                               ],
                             ),
                           ],
-                          if ((item.overview ?? '').trim().isNotEmpty) ...[
+                          if (overview != null && overview.isNotEmpty) ...[
                             const SizedBox(height: 7),
                             Text(
-                              item.overview!.trim(),
+                              overview,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -456,7 +457,7 @@ class _HeroCopy extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final overview = (item.overview ?? '').trim();
+    final overview = cleanOverview(item.overview) ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,

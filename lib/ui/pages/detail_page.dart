@@ -526,6 +526,7 @@ class _Hero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final overview = cleanOverview(item.overview);
     if (shellUsesBottomNav(MediaQuery.sizeOf(context).width)) {
       return _phoneHero(context);
     }
@@ -606,14 +607,14 @@ class _Hero extends StatelessWidget {
                       ),
                       const SizedBox(height: 13),
                       _MetaChips(item: item),
-                      if (item.overview != null && item.overview!.isNotEmpty) ...[
+                      if (overview != null && overview.isNotEmpty) ...[
                         const SizedBox(height: 14),
                         // The synopsis column is far narrower than the band: the
                         // original wraps it at ~845 rather than at the window edge.
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 845),
                           child: SimpleMarkdownText(
-                            item.overview!,
+                            overview,
                             maxLines: 2,
                             style: const TextStyle(
                               fontSize: LcbType.bodyLarge,
@@ -649,6 +650,7 @@ class _Hero extends StatelessWidget {
   /// Keep the cover and title together, then give the chips and actions the
   /// full card width instead of a crushed 90px column.
   Widget _phoneHero(BuildContext context) {
+    final overview = cleanOverview(item.overview);
     return Stack(
       children: [
         Positioned.fill(
@@ -722,10 +724,10 @@ class _Hero extends StatelessWidget {
                   ),
                 ],
               ),
-              if (item.overview != null && item.overview!.isNotEmpty) ...[
+              if (overview != null && overview.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 SimpleMarkdownText(
-                  item.overview!,
+                  overview,
                   maxLines: 3,
                   style: const TextStyle(
                     fontSize: LcbType.body,
