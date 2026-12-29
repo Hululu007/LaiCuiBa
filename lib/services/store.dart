@@ -817,6 +817,18 @@ class AppStore extends ChangeNotifier
     notifyListeners();
   }
 
+  /// 设置里的 TMDB API Key，供加密凭据包收集；普通备份导出时仍会剔除。
+  @override
+  String get tmdbApiKey => _settings.tmdbApiKey;
+
+  /// 把加密凭据包里的 TMDB Key 写回设置。
+  @override
+  Future<void> applyTmdbApiKey(String key) async {
+    final next = key.trim();
+    if (next.isEmpty || next == _settings.tmdbApiKey) return;
+    await updateSettings(_settings.copyWith(tmdbApiKey: next));
+  }
+
   /// Applies one restored credential record to the matching source, leaving all
   /// other source fields and unmatched sources untouched.
   @override

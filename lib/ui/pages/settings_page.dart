@@ -5547,7 +5547,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
       if (!mounted) return;
       _toast(
         credentials > 0
-            ? '已上传 ${file.name}（${_fmtBytes(file.size)}），并加密备份 $credentials 个凭据'
+            ? '已上传 ${file.name}（${_fmtBytes(file.size)}），并加密备份 $credentials 项凭据'
             : '已上传 ${file.name}（${_fmtBytes(file.size)}）',
       );
     } on CredentialDecryptException catch (e) {
@@ -5661,10 +5661,10 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
     if (_webdavBusy || !_requireWebdav()) return;
     final confirmed = await showLcbConfirmDialog(
       context: context,
-      title: '从 WebDAV 恢复网盘凭据？',
+      title: '从 WebDAV 恢复凭据？',
       message:
           '将用当前服务器配置的凭据备份密码解密，'
-          '并把 lcb-credentials.json 里的账号、密码与 Token 写回对应资源。',
+          '并把 lcb-credentials.json 里的账号、密码、Token 与 TMDB API Key 写回本机。',
       confirmLabel: '恢复',
     );
     if (confirmed != true || !mounted) return;
@@ -5679,7 +5679,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
         CredentialBackup.passphraseOf(_webdav),
       );
       if (!mounted) return;
-      _toast('已从 WebDAV 恢复 $count 个网盘凭据');
+      _toast('已从 WebDAV 恢复 $count 项凭据');
     } on CredentialDecryptException catch (e) {
       if (!mounted) return;
       setState(() => _error = '恢复凭据失败：${e.message}');
@@ -5883,7 +5883,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
               icon: CupertinoIcons.lock_shield,
               color: LcbColors.sysOrange,
               title: '网盘凭据备份',
-              subtitle: '上传备份时加密备份各网账号、密码与 Token，主备份不留明文',
+              subtitle: '上传备份时加密备份各网账号、密码、Token 与 TMDB Key，主备份不留明文',
               toggle: true,
               toggleValue: _webdav.credentialBackup,
               onToggle: _toggleCredentialBackup,
@@ -5891,15 +5891,16 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
             _Row(
               icon: CupertinoIcons.arrow_up_circle,
               color: LcbColors.sysBlue,
-              title: '从 WebDAV 恢复网盘凭据',
+              title: '从 WebDAV 恢复凭据',
               onTap: _restoreCredentials,
             ),
           ],
         ),
         const _Note(
           '使用上方勾选的类别上传备份；恢复时仍可单独选择类别。WebDAV 账号只保存在本机。'
-          '开启「网盘凭据备份」后，凭据以 AES-256-GCM 存成 lcb-credentials.json，'
-          '加密密码留空时沿用 WebDAV 密码，换设备填同一个账号即可恢复。',
+          '开启「网盘凭据备份」后，源凭据与 TMDB API Key 以 AES-256-GCM 存成 '
+          'lcb-credentials.json，加密密码留空时沿用 WebDAV 密码，换设备填同一个'
+          '账号即可恢复。',
         ),
         const SizedBox(height: 10),
         const _GroupLabel('观看历史自动同步'),
