@@ -48,9 +48,8 @@ class Dlna {
         final datagram = socket?.receive();
         if (datagram == null) return;
         final text = utf8.decode(datagram.data, allowMalformed: true);
-        final match = RegExp(r'^LOCATION:/s*(.+)$', multiLine: true, caseSensitive: false)
-            .firstMatch(text);
-        if (match != null) locations.add(match.group(1)!.trim());
+        final location = parseLocation(text);
+        if (location != null) locations.add(location);
       });
 
       final request = utf8.encode(
@@ -78,6 +77,16 @@ class Dlna {
     } finally {
       socket?.close();
     }
+  }
+
+  /// 从 SSDP 响应头里抽 LOCATION（大小写不敏感，兼容 `LOCATION:` / `location :`）。
+  static String? parseLocation(String response) {
+    final match = RegExp(
+      r'^[ \t]*LOCATION[ \t]*:[ \t]*(.+)$',
+      multiLine: true,
+      caseSensitive: false,
+    ).firstMatch(response);
+    return match?.group(1)?.trim();
   }
 
   /// 解析设备的 description XML。抽成纯函数，测试不必发 UDP。

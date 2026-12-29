@@ -11,6 +11,70 @@ List<String> _lcbStrings(Object? raw) => (raw as List?)
         .toList(growable: false) ??
     const <String>[];
 
+/// Strips HTML markup and decodes entities from a synopsis (`vod_content`).
+/// Catvod sources often copy a scraped `<p>...</p>` blurb verbatim; keeping
+/// the tags raw leaks `<p>` into the hero banner and detail page, including
+/// for records already stored in a cache written before this cleanup.
+// 严格按标签语法匹配：标签名后只允许合法属性，避免把正文里的
+// 「a<b && c>d」这类比较表达式误当成 HTML 标签删掉。
+final RegExp _overviewTag = RegExp(
+  r'</?[A-Za-z][A-Za-z0-9-]*'
+  r'''(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>]+))?)*'''
+  r'\s*/?>',
+);
+final RegExp _overviewScript =
+    RegExp(r'<script\b[^>]*>[\s\S]*?</script>', caseSensitive: false);
+final RegExp _overviewStyle =
+    RegExp(r'<style\b[^>]*>[\s\S]*?</style>', caseSensitive: false);
+final RegExp _overviewEntity =
+    RegExp(r'&(#x[0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]+);');
+final RegExp _overviewSpaces = RegExp(r'\s+');
+const Map<String, String> _overviewEntities = {
+  'nbsp': ' ',
+  'amp': '&',
+  'lt': '<',
+  'gt': '>',
+  'quot': '"',
+  'apos': "'",
+  'ldquo': '“',
+  'rdquo': '”',
+  'lsquo': '‘',
+  'rsquo': '’',
+  'mdash': '—',
+  'ndash': '–',
+  'hellip': '…',
+  'middot': '·',
+};
+
+String? cleanOverview(String? raw) {
+  if (raw == null) return null;
+  final stripped = raw
+      .replaceAll(_overviewScript, ' ')
+      .replaceAll(_overviewStyle, ' ')
+      .replaceAll(_overviewTag, ' ')
+      .replaceAllMapped(_overviewEntity, (match) {
+    final entity = match.group(1) ?? '';
+    if (entity.startsWith('#')) {
+      final hex = entity.length > 2 &&
+          (entity[1] == 'x' || entity[1] == 'X');
+      final code = int.tryParse(
+        entity.substring(hex ? 2 : 1),
+        radix: hex ? 16 : 10,
+      );
+      if (code != null &&
+          code > 0 &&
+          code <= 0x10FFFF &&
+          !(code >= 0xD800 && code <= 0xDFFF)) {
+        return String.fromCharCode(code);
+      }
+      return match.group(0)!;
+    }
+    return _overviewEntities[entity.toLowerCase()] ?? match.group(0)!;
+  });
+  final cleaned = stripped.replaceAll(_overviewSpaces, ' ').trim();
+  return cleaned.isEmpty ? null : cleaned;
+}
+
 /// One rating from a single source, shown side by side in the original's
 /// rating row (e.g. 豆瓣「豆」+ TMDB 渐变标, each with its own score).
 class MediaRating {

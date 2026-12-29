@@ -492,9 +492,7 @@ class SpiderClient {
       tag: remarks.isEmpty ? null : remarks,
       latest: remarks.isEmpty ? null : remarks,
       year: int.tryParse('${vod['vod_year'] ?? ''}'),
-      overview: (vod['vod_content'] as String?)?.trim().isNotEmpty == true
-          ? vod['vod_content'] as String
-          : null,
+      overview: cleanOverview(vod['vod_content'] as String?),
       area: (vod['vod_area'] as String?)?.trim().isNotEmpty == true
           ? vod['vod_area'] as String
           : null,

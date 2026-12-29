@@ -114,6 +114,44 @@ void main() {
     expect(bodyCache, contains('"id":"575857"'));
   });
 
+  test('vod_content HTML markup and entities are stripped from the overview', () {
+    const raw = '<p>十八岁网文作者陈小练&nbsp;遭遇空难，'
+        '被戏称为 &ldquo;NPC&rdquo;， players&#39; world...</p>';
+    final item = SpiderClient.vodToItem({
+      'vod_id': 'p-tag',
+      'vod_name': '天启之门',
+      'vod_content': raw,
+    }, null);
+    expect(item.overview, isNotNull);
+    expect(item.overview, isNot(contains('<')));
+    expect(item.overview, isNot(contains('>')));
+    expect(item.overview, contains('十八岁网文作者陈小练 遭遇空难'));
+    expect(item.overview, contains('“NPC”'));
+    expect(item.overview, contains("players' world"));
+
+    // Cached records written before this fix still carry raw <p> tags; the
+    // display helper must clean them as well.
+    expect(cleanOverview(raw), item.overview);
+    expect(cleanOverview('<p>   </p>'), isNull);
+    expect(cleanOverview(null), isNull);
+    expect(cleanOverview('5 < 10 且 > 3'), '5 < 10 且 > 3');
+    // 标签名后跟比较符号时不是标签，正文必须完整保留。
+    expect(cleanOverview('a<b && c>d'), 'a<b && c>d');
+    // script / style 的正文一并丢弃，带属性与换行的标签也能识别。
+    expect(
+      cleanOverview(
+        '前段<script type="text/javascript">alert(1)</script>'
+        '<style>.a{color:red}</style><p class="intro">后段<br/>续行</p>',
+      ),
+      '前段 后段 续行',
+    );
+    // 无分号、未知名称、越界或代理码位的实体保持原样，不产生乱码。
+    expect(cleanOverview('&nbsp 与 &unknown; 与 &#99999999; 与 &#xD800;'),
+        '&nbsp 与 &unknown; 与 &#99999999; 与 &#xD800;');
+    // 段落换行折叠为空格，符合简介两行展示的预期。
+    expect(cleanOverview('<p>第一段</p>\n<p>第二段</p>'), '第一段 第二段');
+  });
+
   test('comma-joined type and actor fields split into one entry each', () {
     // Some catvod sources use commas instead of the usual slash. The detail
     // page must show four genre chips, not one "剧情,喜剧,爱情,同性" chip.

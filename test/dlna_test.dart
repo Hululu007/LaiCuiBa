@@ -19,6 +19,21 @@ const _xml = '''<?xml version="1.0"?>
 </root>''';
 
 void main() {
+  test('真实 SSDP 响应的 LOCATION 头能被解析', () {
+    const ssdp = 'HTTP/1.1 200 OK\r\n'
+        'CACHE-CONTROL: max-age=1800\r\n'
+        'EXT:\r\n'
+        'LOCATION: http://192.168.1.9:1900/desc.xml\r\n'
+        'SERVER: Linux/3.14 UPnP/1.0\r\n'
+        'ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n'
+        '\r\n';
+    expect(Dlna.parseLocation(ssdp), 'http://192.168.1.9:1900/desc.xml');
+    expect(
+      Dlna.parseLocation('location : http://127.0.0.1:80/d.xml\r\n'),
+      'http://127.0.0.1:80/d.xml',
+    );
+  });
+
   test('设备描述解析出名字和绝对 controlURL', () {
     final device = Dlna.parseDescription(
       'http://192.168.1.9:80/desc.xml',

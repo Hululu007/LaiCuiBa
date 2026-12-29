@@ -13,5 +13,7 @@ class MainActivity : FlutterActivity() {
         ApkInstaller.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         // Device model name shown to LAN peers.
         DeviceInfo.attach(flutterEngine.dartExecutor.binaryMessenger)
+        // Phone's system cast / screen mirroring entry point.
+        CastSettings.attach(this, flutterEngine)
     }
 }
