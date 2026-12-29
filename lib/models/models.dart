@@ -200,32 +200,51 @@ class MediaItem {
   /// Same record with manually scraped TMDB artwork/meta applied. Only the
   /// display fields change; episodes, play lines and site identity stay put so
   /// a scrape can never break playback. [match] holds TMDB's real fields.
-  MediaItem withTmdbMeta(Map<String, String> match) => MediaItem(
-    id: id,
-    title: title,
-    subtitle: subtitle,
-    score: score,
-    tag: tag,
-    year: match['year'] == null ? year : int.tryParse(match['year']!) ?? year,
-    overview: (match['overview'] == null || match['overview']!.isEmpty)
-        ? overview
-        : match['overview'],
-    posterSeed: posterSeed,
-    image: (match['image'] == null || match['image']!.isEmpty)
-        ? image
-        : match['image'],
-    latest: latest,
-    area: area,
-    categories: categories,
-    actors: actors,
-    episodes: episodes,
-    playLines: playLines,
-    siteKey: siteKey,
-    sourceName: sourceName,
-    live: live,
-    action: action,
-    isFolder: isFolder,
-  );
+  MediaItem withTmdbMeta(Map<String, String> match) {
+    List<String> listOf(String key, List<String> fallback) {
+      final raw = match[key];
+      if (raw == null || raw.isEmpty) return fallback;
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          final values = [for (final e in decoded) '$e'.trim()];
+          values.removeWhere((e) => e.isEmpty);
+          if (values.isNotEmpty) return values;
+        }
+      } on Object {
+        // 不是 JSON：按旧记录的分隔方式回退，不让一次坏值丢掉源信息。
+      }
+      final parts = raw.split('\u0001').where((e) => e.trim().isNotEmpty);
+      return parts.isEmpty ? fallback : parts.toList();
+    }
+
+    return MediaItem(
+      id: id,
+      title: title,
+      subtitle: subtitle,
+      score: score,
+      tag: tag,
+      year: match['year'] == null ? year : int.tryParse(match['year']!) ?? year,
+      overview: (match['overview'] == null || match['overview']!.isEmpty)
+          ? overview
+          : match['overview'],
+      posterSeed: posterSeed,
+      image: (match['image'] == null || match['image']!.isEmpty)
+          ? image
+          : match['image'],
+      latest: latest,
+      area: area,
+      categories: listOf('categories', categories),
+      actors: listOf('actors', actors),
+      episodes: episodes,
+      playLines: playLines,
+      siteKey: siteKey,
+      sourceName: sourceName,
+      live: live,
+      action: action,
+      isFolder: isFolder,
+    );
+  }
 
   /// Persisted only for the home feed cache: cold start paints last week's
   /// real answer before the source is asked again. Detail-only fields

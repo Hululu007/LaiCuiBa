@@ -4,6 +4,8 @@ import 'dart:convert';
 import '../source_host.dart';
 import 'widget_models.dart';
 
+// ignore_for_file: prefer_initializing_formals
+
 /// 一只组件从 WidgetMetadata 读出的模块（Dart 侧）。
 class WidgetModuleMeta {
   const WidgetModuleMeta({
@@ -167,29 +169,70 @@ class WidgetRuntime implements WidgetRuntimeApi {
     String tmdbBaseUrl = '',
     String storagePath = '',
     this.callTimeout = const Duration(seconds: 35),
-  }) : _host = SourceHost(
-          executable: nodePath,
-          script: hostScript,
-          label: '组件',
-          callTimeout: const Duration(seconds: 35),
-          // TMDB Key 只进宿主进程的环境变量。组件脚本跑在 vm 上下文里，
-          // 没有 process/require，拿不到它，只能调用受限的 Widget.tmdb.get。
-          // baseUrl 只是给离线测试用的缝，默认走官方地址。
-          // 组件存储的落盘位置也走环境变量；不传时宿主退回纯内存。
-          environment: {
-            if (tmdbApiKey.trim().isNotEmpty)
-              'LCB_WIDGET_TMDB_KEY': tmdbApiKey.trim(),
-            if (tmdbBaseUrl.trim().isNotEmpty)
-              'LCB_WIDGET_TMDB_BASE': tmdbBaseUrl.trim(),
-            if (storagePath.trim().isNotEmpty)
-              'LCB_WIDGET_STORAGE': storagePath.trim(),
-          },
-        );
+  }) : _nodePath = nodePath,
+       _hostScript = hostScript,
+       _storagePath = storagePath,
+       _tmdbKey = tmdbApiKey.trim(),
+       _tmdbBase = tmdbBaseUrl.trim() {
+    _host = _buildHost();
+  }
 
-  final SourceHost _host;
+  final String _nodePath;
+  final String _hostScript;
+  final String _storagePath;
+  String _tmdbKey;
+  String _tmdbBase;
+  late SourceHost _host;
   final Duration callTimeout;
   bool _started = false;
   String? _proxyUrl;
+
+  SourceHost _buildHost() => SourceHost(
+    executable: _nodePath,
+    script: _hostScript,
+    label: '组件',
+    callTimeout: const Duration(seconds: 35),
+    // TMDB Key 只进宿主进程的环境变量。组件脚本跑在 vm 上下文里，
+    // 没有 process/require，拿不到它，只能调用受限的 Widget.tmdb.get。
+    // baseUrl 只是给离线测试与自建接口用的缝，默认走官方地址。
+    // 组件存储的落盘位置也走环境变量；不传时宿主退回纯内存。
+    environment: {
+      if (_tmdbKey.isNotEmpty) 'LCB_WIDGET_TMDB_KEY': _tmdbKey,
+      if (_tmdbBase.isNotEmpty) 'LCB_WIDGET_TMDB_BASE': _tmdbBase,
+      if (_storagePath.trim().isNotEmpty)
+        'LCB_WIDGET_STORAGE': _storagePath.trim(),
+    },
+  );
+
+  /// 设置里改了 TMDB Key / 接口地址后热更新：宿主环境变量只在启动时读，
+  /// 已经跑着就重启一次并重新送代理；没启动则下次启动自然带上新值。
+  Future<void> updateTmdb({
+    required String apiKey,
+    required String baseUrl,
+  }) async {
+    final nextKey = apiKey.trim();
+    final nextBase = baseUrl.trim();
+    if (nextKey == _tmdbKey && nextBase == _tmdbBase) return;
+    _tmdbKey = nextKey;
+    _tmdbBase = nextBase;
+    if (!_started) {
+      _host = _buildHost();
+      return;
+    }
+    final wasStarted = _started;
+    _started = false;
+    try {
+      await _host.stop();
+    } on Object {
+      // 宿主已经退出时 stop 可能报错，下面直接换新进程即可。
+    }
+    _host = _buildHost();
+    if (wasStarted) {
+      await _host.start();
+      _started = true;
+      await _syncProxy();
+    }
+  }
 
   Future<void> _ensure() async {
     if (_started) return;

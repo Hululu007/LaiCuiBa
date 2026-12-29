@@ -13,6 +13,8 @@ import '../../services/node_channel.dart'
     show canInstallNode, isNodeSetupError;
 import '../../services/source_catalogue.dart';
 import '../../services/store.dart';
+import '../../services/tmdb.dart';
+import '../../core/search_state.dart';
 import '../widgets/hero_banner.dart';
 import '../widgets/l10n_text.dart';
 import '../widgets/live_card.dart';
@@ -23,7 +25,16 @@ import '../widgets/source_switch_dialog.dart'
     show SourceSwitchTab, showSourceSwitchDialog;
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, this.browseBar, this.inlineContent});
+  const HomePage({
+    super.key,
+    this.browseBar,
+    this.inlineContent,
+    this.onSearchTitle,
+  });
+
+  /// 「首页 TMDB 数据」开启时，点 TMDB 推荐条目改为用片名搜索播放资源；
+  /// 壳层把搜索结果页的入口传进来，独立测试不传时退回当前搜索态。
+  final ValueChanged<String>? onSearchTitle;
 
   /// 1.1.9's category filter row, placed *after* the hero banner. The shell
   /// owns the open/choice state; the home page only gives it a slot so the
@@ -382,6 +393,21 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
+    // 原版 1.1.9「首页 TMDB 数据」：默认显示 TMDB 推荐，点击后搜索播放资源。
+    // 关掉后立即回到源首页，不改变已有的片单与分类状态。
+    if (widget.inlineContent == null &&
+        store.settings.extra['tmdbHomeData'] == true) {
+      final apiKey = store.settings.tmdbApiKey.trim();
+      return _TmdbHomeView(
+        key: ValueKey(
+          'tmdb-home|$apiKey|${TmdbConfig.apiBase}|${store.settings.language}',
+        ),
+        apiKey: apiKey,
+        bannerEnabled: store.settings.homeBannerEnabled,
+        adaptiveColor: store.settings.adaptiveColor,
+        onSearchTitle: widget.onSearchTitle,
+      );
+    }
     _ensureFeedTarget(store);
     final continueWatching = store.continueWatching;
     final answered = _sections;
@@ -1102,6 +1128,205 @@ class _EmptyCatalogue extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 首页 TMDB 数据
+// ---------------------------------------------------------------------------
+
+/// 首页的 TMDB 推荐视图：真片单来自 TMDB（热门电影 / 热门剧集），点一张卡
+/// 按片名去搜索播放资源，不进入没有播放线路的 TMDB 空详情。Key 未填或加载
+/// 失败都如实说明，不拿假片单充数。
+class _TmdbHomeView extends StatefulWidget {
+  const _TmdbHomeView({
+    super.key,
+    required this.apiKey,
+    required this.bannerEnabled,
+    required this.adaptiveColor,
+    this.onSearchTitle,
+  });
+
+  final String apiKey;
+  final bool bannerEnabled;
+  final bool adaptiveColor;
+  final ValueChanged<String>? onSearchTitle;
+
+  @override
+  State<_TmdbHomeView> createState() => _TmdbHomeViewState();
+}
+
+class _TmdbHomeViewState extends State<_TmdbHomeView> {
+  List<MediaItem> _movies = const [];
+  List<MediaItem> _shows = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (widget.apiKey.isEmpty) {
+      setState(() {
+        _loading = false;
+        _error = null;
+      });
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final pages = await Future.wait([
+        TmdbService.trending(widget.apiKey, kind: 'movie'),
+        TmdbService.trending(widget.apiKey, kind: 'tv'),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _movies = pages[0];
+        _shows = pages[1];
+        _loading = false;
+        _error = null;
+      });
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'TMDB 推荐加载失败，请检查 Key、接口或网络';
+      });
+    }
+  }
+
+  void _search(String title) {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty) return;
+    final cb = widget.onSearchTitle;
+    if (cb != null) {
+      cb(trimmed);
+      return;
+    }
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<LcbSearchScope>();
+    final search = scope?.notifier;
+    if (search == null) return;
+    search.open();
+    search.text.text = trimmed;
+    search.setQuery(trimmed);
+    search.submit();
+  }
+
+  List<MediaItem> get _heroItems {
+    final merged = <MediaItem>[..._movies.take(4), ..._shows.take(4)];
+    return merged.take(6).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.apiKey.isEmpty) {
+      return Center(
+        child: HomeNotice(
+          icon: CupertinoIcons.tray_2,
+          title: '还没有配置 TMDB',
+          subtitle: '请在 设置 › 账号管理 › TMDB 配置 API Key，首页就能显示 TMDB 推荐。',
+          onPrimaryAction: () =>
+              LcbNavScope.openOf(context, LcbPage.settings),
+          primaryActionLabel: '去设置',
+        ),
+      );
+    }
+    if (_loading) {
+      return const Center(
+        child: SizedBox(
+          width: 28,
+          height: 28,
+          child: CircularProgressIndicator(strokeWidth: 2.6),
+        ),
+      );
+    }
+    if (_error != null) {
+      return Center(
+        child: HomeNotice(
+          icon: CupertinoIcons.exclamationmark_triangle,
+          title: 'TMDB 推荐加载失败',
+          subtitle: _error!,
+          onRetry: _load,
+        ),
+      );
+    }
+    final movies = _movies;
+    final shows = _shows;
+    if (movies.isEmpty && shows.isEmpty) {
+      return Center(
+        child: HomeNotice(
+          icon: CupertinoIcons.tray_2,
+          title: 'TMDB 暂时没有推荐内容',
+          subtitle: '稍后再试，或检查 TMDB 接口与网络。',
+          onRetry: _load,
+        ),
+      );
+    }
+    final hero = _heroItems;
+    final pad = LcbMetrics.pagePaddingFor(MediaQuery.sizeOf(context).width);
+    final posterWidth = HomePage.posterWidthFor(
+      MediaQuery.sizeOf(context).width,
+    );
+    const railGap = LcbMetrics.posterGap;
+    const sectionGap = 35.0;
+
+    Widget rail(String title, List<MediaItem> items) {
+      if (items.isEmpty) return const SizedBox.shrink();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: pad),
+            child: SectionHeader(title: title),
+          ),
+          const SizedBox(height: 17),
+          LcbRail(
+            height: posterWidth * 1.5 + 10 + 20,
+            artHeight: posterWidth * 1.5,
+            cardWidth: posterWidth,
+            gap: railGap,
+            leading: pad,
+            itemCount: items.length,
+            itemBuilder: (_, i) {
+              final item = items[i];
+              return PosterCard(
+                item: item,
+                width: posterWidth,
+                onTap: () => _search(item.title),
+              );
+            },
+          ),
+          const SizedBox(height: sectionGap),
+        ],
+      );
+    }
+
+    return LcbDetailScope(
+      open: (item, {int? episodeIndex}) => _search(item.title),
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: true),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (hero.isNotEmpty && widget.bannerEnabled)
+                HeroBanner(items: hero, adaptiveColor: widget.adaptiveColor),
+              SizedBox(height: hero.isNotEmpty && widget.bannerEnabled ? 17 : 24),
+              rail('TMDB 热门电影', movies),
+              rail('TMDB 热门剧集', shows),
+              const SizedBox(height: 14),
+            ],
+          ),
         ),
       ),
     );

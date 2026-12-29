@@ -16,7 +16,7 @@ import '../../services/data_locale.dart';
 import '../../services/follow_client.dart' show FollowClient;
 import '../../services/store.dart' show AppStore;
 import '../../services/system_browser.dart' show openInSystemBrowser;
-import '../../services/tmdb.dart' show TmdbService;
+import '../../services/tmdb.dart' show TmdbConfig, TmdbService;
 import '../../services/tmdb_cache.dart' show TmdbCache;
 import '../widgets/follow_account_dialogs.dart'
     show showTraktLoginDialog;
@@ -442,14 +442,11 @@ class _TmdbSettingsContentState extends State<TmdbSettingsContent> {
       _toast(context, 'TMDB 配置已保存');
       return;
     }
-    final base = _base.text.trim().isEmpty
-        ? 'https://api.themoviedb.org/3'
-        : _base.text.trim();
+    // 设置刚写进 store；这里同步刷新进程快照，保证测试连接用的就是页面上
+    // 的接口地址/代理，而不是上一份配置。
+    TmdbConfig.apply(store.settings);
     try {
-      final uri = Uri.parse(
-        '$base/configuration?api_key=${Uri.encodeComponent(_key.text.trim())}',
-      );
-      await TmdbService.fetchBody(uri);
+      await TmdbService.testConnection(_key.text.trim());
       if (mounted) _toast(context, 'TMDB 连接成功');
     } on Object catch (error) {
       if (mounted) _toast(context, 'TMDB 连接失败：$error');
@@ -539,6 +536,19 @@ class _TmdbSettingsContentState extends State<TmdbSettingsContent> {
               ),
             ),
             const _Divider(),
+            _SwitchRow(
+              icon: Icons.photo_library_outlined,
+              color: LcbColors.sysPurple,
+              title: '选集显示 TMDB 的分集剧照卡片',
+              subtitle: '详情页背景总是优先用 TMDB 横版剧照',
+              value: _extraBool(store.settings, 'tmdbEpisodeStills'),
+              leadingIndent: 12,
+              onChanged: (value) => _saveExtra(
+                store,
+                {'tmdbEpisodeStills': value},
+              ),
+            ),
+            const _Divider(),
             _Row(
               icon: Icons.public,
               color: LcbColors.sysGreen,
@@ -615,7 +625,8 @@ class _TmdbSettingsContentState extends State<TmdbSettingsContent> {
           '不再重新刮削；连载中的剧会在后台更新分集。',
         ),
         const _Note(
-          'Key 保存在本机，不随普通设置备份或同步。刮削会向接口发送片名；'
+          'Key 保存在本机，不随普通设置备份；开启「网盘凭据备份」时只进加密的 '
+          'lcb-credentials.json，不出现在主备份里。刮削会向接口发送片名；'
           '播放器内的 TheIntroDB 匹配还会发送 TMDB ID、季/集编号与视频时长，'
           '不发送视频地址。',
         ),

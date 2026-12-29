@@ -24,6 +24,7 @@ import '../services/short_drama_preload.dart';
 import '../services/short_drama_preload_coordinator.dart';
 import '../services/ai/subtitle_translate.dart';
 import '../services/store.dart';
+import '../services/tmdb.dart';
 import '../services/track_choice.dart';
 import '../services/tv_lan_host.dart' show TvLanHost;
 import '../services/tv_mirror.dart' show TvLanBridge, TvMirrorController;
@@ -144,6 +145,15 @@ class _ShellState extends State<Shell> {
   /// 用户分不清是在加载、失败还是真的没剧集。
   bool _detailLoading = false;
   String? _detailError;
+
+  /// 详情页的 TMDB 刮削结果。与 [_detail] 同一部片才生效；视频预览即使没开
+  /// 详情刮削也会取一次预告片 key，所以与 [_detailTmdbApplied] 分开记。
+  TmdbDetail? _detailTmdb;
+  Map<int, String> _detailStills = const {};
+  bool _detailTmdbApplied = false;
+  String? _detailTmdbId;
+  String? _detailTmdbSig;
+  int _detailTmdbToken = 0;
 
   /// Non-null while a home rail's 「查看全部」 grid is open. The detail page
   /// can be pushed on top of it, so going back from a poster returns to the
@@ -344,11 +354,17 @@ class _ShellState extends State<Shell> {
     setState(() {
       _page = page;
       _settingsInitialSub = page == LcbPage.settings ? settingsSub : null;
+      _detailTmdbToken++;
       _detail = null;
       _detailRaw = null;
       _detailEpisode = null;
       _detailLoading = false;
       _detailError = null;
+      _detailTmdb = null;
+      _detailTmdbId = null;
+      _detailStills = const {};
+      _detailTmdbApplied = false;
+      _detailTmdbSig = null;
       _grid = null;
     });
     _search.close();
@@ -377,11 +393,17 @@ class _ShellState extends State<Shell> {
       return;
     }
     setState(() {
+      _detailTmdbToken++;
       _detail = null;
       _detailRaw = null;
       _detailEpisode = null;
       _detailLoading = false;
       _detailError = null;
+      _detailTmdb = null;
+      _detailTmdbId = null;
+      _detailStills = const {};
+      _detailTmdbApplied = false;
+      _detailTmdbSig = null;
     });
     _search.open();
     _header.push('', () {}, showSearch: false);
@@ -396,11 +418,17 @@ class _ShellState extends State<Shell> {
   void _openSearchFor(String keyword) {
     if (keyword.trim().isEmpty) return;
     setState(() {
+      _detailTmdbToken++;
       _detail = null;
       _detailRaw = null;
       _detailEpisode = null;
       _detailLoading = false;
       _detailError = null;
+      _detailTmdb = null;
+      _detailTmdbId = null;
+      _detailStills = const {};
+      _detailTmdbApplied = false;
+      _detailTmdbSig = null;
       if (_search.isOpen) _search.close();
       _search.open();
     });
@@ -489,6 +517,139 @@ class _ShellState extends State<Shell> {
     return match == null ? item : item.withTmdbMeta(match);
   }
 
+  /// 详情页需要走的 TMDB 功能开关（设置 -> TMDB）。
+  bool get _tmdbScrapeOn => _store.settings.extra['tmdbDetailScrape'] == true;
+  bool get _tmdbPreviewOn => _store.settings.extra['tmdbVideoPreview'] == true;
+
+  /// 源条目更像剧集还是电影：多集、或最新集带「更新/集」按剧集猜；
+  /// 单集电影不硬猜，交给匹配时按类型打分。
+  bool? _preferTv(MediaItem item) {
+    if (item.episodes.length > 1) return true;
+    final latest = item.latest ?? '';
+    if (latest.contains('集') || latest.contains('更新')) return true;
+    return null;
+  }
+
+  /// 从标题里取「第 N 季」的季号；取不到按第 1 季。
+  int _seasonNumber(String title) {
+    final match = RegExp(r'第\s*(\d+)\s*季').firstMatch(title);
+    return int.tryParse(match?.group(1) ?? '') ?? 1;
+  }
+
+  Future<TmdbDetail?> _manualTmdbDetail(
+    String apiKey,
+    int id,
+    String? kindHint,
+    MediaItem item,
+  ) async {
+    final preferred = kindHint == 'tv' || kindHint == 'movie'
+        ? kindHint!
+        : (_preferTv(item) == true ? 'tv' : 'movie');
+    try {
+      return await TmdbService.detail(apiKey, preferred, id);
+    } on Object {
+      try {
+        return await TmdbService.detail(
+          apiKey,
+          preferred == 'tv' ? 'movie' : 'tv',
+          id,
+        );
+      } on Object {
+        return null;
+      }
+    }
+  }
+
+  /// 打开详情后按设置自动刮削 TMDB：可靠匹配才覆盖海报/简介/演员/分类，
+  /// 不确定保留源信息；同时取分集剧照和预告片 key。失败静默，不打断详情。
+  Future<void> _startDetailTmdb(MediaItem raw, {bool force = false}) async {
+    final settings = _store.settings;
+    final apiKey = settings.tmdbApiKey.trim();
+    final manual = _store.manualTmdbFor(raw.title);
+    final scrapeOn = _tmdbScrapeOn;
+    final previewOn = _tmdbPreviewOn;
+    final manualOn = manual != null;
+    final enabled = apiKey.isNotEmpty && (scrapeOn || previewOn || manualOn);
+    final preferTv = _preferTv(raw);
+    // 用 preferTv 而非集数作签名：轻量卡补拉成完整详情后若类型判断没变，
+    // 不应因此再刮削一次。
+    final sig = '${raw.id}|${raw.title}|${raw.year}|$preferTv|'
+        '$apiKey|$scrapeOn|$previewOn';
+    if (!force && _detailTmdbSig == sig) return;
+
+    if (!enabled) {
+      _detailTmdbSig = sig;
+      if (mounted &&
+          _detail?.id == raw.id &&
+          (_detailTmdb != null || _detailTmdbApplied)) {
+        final base = _detailRaw ?? raw;
+        setState(() {
+          _detailTmdb = null;
+          _detailTmdbId = null;
+          _detailStills = const {};
+          _detailTmdbApplied = false;
+          _detail = _withManualTmdb(base);
+        });
+      }
+      return;
+    }
+    _detailTmdbSig = sig;
+    final token = ++_detailTmdbToken;
+    final detailId = raw.id;
+    try {
+      TmdbDetail? detail;
+      if (manual != null) {
+        final id = int.tryParse(manual['id'] ?? '');
+        if (id != null) {
+          detail = await _manualTmdbDetail(apiKey, id, manual['kind'], raw);
+        }
+      } else {
+        detail = await TmdbService.scrape(
+          apiKey,
+          title: raw.title,
+          year: raw.year,
+          preferTv: _preferTv(raw),
+        );
+      }
+      if (detail == null) return;
+      // 只开视频预览时不会展示剧照，不必为一季剧照多发一次请求。
+      final applied = scrapeOn || manualOn;
+      var stills = const <int, String>{};
+      if (applied && detail.kind == 'tv') {
+        final wanted = _seasonNumber(raw.title);
+        final season = detail.seasons.contains(wanted)
+            ? wanted
+            : (detail.seasons.isNotEmpty ? detail.seasons.first : wanted);
+        try {
+          stills = await TmdbService.episodeStills(
+            apiKey,
+            detail.id,
+            season: season,
+          );
+        } on Object {
+          stills = const {};
+        }
+      }
+      if (!mounted || _detail?.id != detailId || token != _detailTmdbToken) {
+        return;
+      }
+      final base = _detailRaw;
+      setState(() {
+        _detailTmdb = detail;
+        _detailTmdbId = detailId;
+        _detailStills = stills;
+        _detailTmdbApplied = applied;
+        if (base != null) {
+          _detail = applied
+              ? base.withTmdbMeta(detail!.toMetaMap())
+              : _withManualTmdb(base);
+        }
+      });
+    } on Object {
+      // 刮削失败保留源信息；预告/剧照的位置保持为空，不影响详情与播放。
+    }
+  }
+
   /// Pushes the detail page into the content column; the sidebar keeps its
   /// selection so the back arrow returns exactly where the user came from.
   void _openDetail(MediaItem item, {int? episodeIndex}) {
@@ -532,6 +693,7 @@ class _ShellState extends State<Shell> {
     });
     _header.push(resolved.title, _closeDetail, showSearch: false);
     _focusContentSoon();
+    unawaited(_startDetailTmdb(raw));
 
     // A TVBox/jar card already carries the full detail payload: vodToItem
     // parses vod_play_url / vod_content / vod_actor straight off the home,
@@ -586,12 +748,16 @@ class _ShellState extends State<Shell> {
       }
       final rawFull = full.withPosterFrom(resolved);
       if (!mounted) return;
+      _detailRaw = rawFull;
+      final loadedTmdb = _detailTmdbId == rawFull.id ? _detailTmdb : null;
       setState(() {
-        _detailRaw = rawFull;
-        _detail = _withManualTmdb(rawFull);
+        _detail = loadedTmdb != null && _detailTmdbApplied
+            ? rawFull.withTmdbMeta(loadedTmdb.toMetaMap())
+            : _withManualTmdb(rawFull);
         _detailLoading = false;
         _detailError = null;
       });
+      unawaited(_startDetailTmdb(rawFull));
     });
   }
 
@@ -617,12 +783,16 @@ class _ShellState extends State<Shell> {
         return;
       }
       final rawFull = full.withPosterFrom(raw);
+      final loadedTmdb = _detailTmdbId == rawFull.id ? _detailTmdb : null;
       setState(() {
         _detailRaw = rawFull;
-        _detail = _withManualTmdb(rawFull);
+        _detail = loadedTmdb != null && _detailTmdbApplied
+            ? rawFull.withTmdbMeta(loadedTmdb.toMetaMap())
+            : _withManualTmdb(rawFull);
         _detailLoading = false;
         _detailError = null;
       });
+      unawaited(_startDetailTmdb(rawFull, force: true));
     });
   }
 
@@ -630,18 +800,30 @@ class _ShellState extends State<Shell> {
   Future<void> _refreshAfterScrape() async {
     final raw = _detailRaw;
     if (raw == null) return;
+    _detailTmdb = null;
+    _detailTmdbId = null;
+    _detailStills = const {};
+    _detailTmdbApplied = false;
+    _detailTmdbSig = null;
     setState(() => _detail = _withManualTmdb(raw));
+    await _startDetailTmdb(raw, force: true);
   }
 
   void _closeDetail() {
     if (!mounted) return;
     final grid = _grid;
+    _detailTmdbToken++;
     setState(() {
       _detail = null;
       _detailRaw = null;
       _detailEpisode = null;
       _detailLoading = false;
       _detailError = null;
+      _detailTmdb = null;
+      _detailTmdbId = null;
+      _detailStills = const {};
+      _detailTmdbApplied = false;
+      _detailTmdbSig = null;
     });
     if (grid != null) {
       // Came from a grid: back lands on that category, not on 首页.
@@ -662,11 +844,17 @@ class _ShellState extends State<Shell> {
     String? siteKey,
   }) {
     setState(() {
+      _detailTmdbToken++;
       _detail = null;
       _detailRaw = null;
       _detailEpisode = null;
       _detailLoading = false;
       _detailError = null;
+      _detailTmdb = null;
+      _detailTmdbId = null;
+      _detailStills = const {};
+      _detailTmdbApplied = false;
+      _detailTmdbSig = null;
       _gridSerial++;
       _grid = (
         title: title,
@@ -684,11 +872,17 @@ class _ShellState extends State<Shell> {
   /// so the grid shows all of them without a category request.
   void _openLocalGrid(String title, List<MediaItem> items) {
     setState(() {
+      _detailTmdbToken++;
       _detail = null;
       _detailRaw = null;
       _detailEpisode = null;
       _detailLoading = false;
       _detailError = null;
+      _detailTmdb = null;
+      _detailTmdbId = null;
+      _detailStills = const {};
+      _detailTmdbApplied = false;
+      _detailTmdbSig = null;
       _gridSerial++;
       _grid = (
         title: title,
@@ -1455,6 +1649,8 @@ class _ShellState extends State<Shell> {
   Widget _body() {
     final detail = _detail;
     if (detail != null) {
+      final tmdb = _detailTmdbId == detail.id ? _detailTmdb : null;
+      final tmdbOn = tmdb != null;
       return DetailPage(
         key: ValueKey('detail-${detail.id}'),
         item: detail,
@@ -1464,6 +1660,13 @@ class _ShellState extends State<Shell> {
         detailError: _detailError,
         onRetryDetail: _retryDetail,
         onPlay: (i, line) => _openPlayer(detail, i, line),
+        tmdbBackdrop: tmdbOn && _detailTmdbApplied ? tmdb.backdrop : null,
+        tmdbStills: tmdbOn && _detailTmdbApplied
+            ? _detailStills
+            : const {},
+        tmdbTrailerKey: tmdb?.trailerKey,
+        videoPreview: _tmdbPreviewOn,
+        stillCardsDefault: _store.settings.extra['tmdbEpisodeStills'] == true,
       );
     }
     final grid = _grid;
@@ -1491,6 +1694,7 @@ class _ShellState extends State<Shell> {
         // 也一并忽略，直播频道直接从首页分组 rail 浏览。
         final canBrowse = !_store.hasLiveHome;
         return HomePage(
+          onSearchTitle: _openSearchFor,
           browseBar: canBrowse && _homeBrowseOpen
               ? HomeBrowseBar(selection: choice, onPick: _onHomeBrowsePick)
               : null,

@@ -15,6 +15,7 @@ import '../widgets/shell_bottom_nav.dart';
 import '../widgets/simple_markdown.dart';
 import '../widgets/remote_focusable.dart';
 import '../widgets/score_badge.dart';
+import '../widgets/tmdb_video_preview.dart';
 
 /// 详情页 — 影片详情（hero + 选集 + 演员阵容 + 分类）。
 ///
@@ -36,6 +37,11 @@ class DetailPage extends StatefulWidget {
     this.detailLoading = false,
     this.detailError,
     this.onRetryDetail,
+    this.tmdbBackdrop,
+    this.tmdbStills = const {},
+    this.tmdbTrailerKey,
+    this.videoPreview = false,
+    this.stillCardsDefault = false,
   });
 
   final MediaItem item;
@@ -59,6 +65,21 @@ class DetailPage extends StatefulWidget {
   final String? detailError;
   final VoidCallback? onRetryDetail;
 
+  /// TMDB 刮削出的横版剧照；为空时详情页背景仍用海报模糊铺底。
+  final String? tmdbBackdrop;
+
+  /// 一季分集剧照（episode_number → URL），来自 TMDB `still_path`。
+  final Map<int, String> tmdbStills;
+
+  /// TMDB 预告片的 YouTube key，有值时海报上按设置加载静音预览。
+  final String? tmdbTrailerKey;
+
+  /// 设置「视频预览优先」：先显示首张海报，再加载静音预览。
+  final bool videoPreview;
+
+  /// 设置「选集显示 TMDB 的分集剧照卡片」的默认态；详情页内还可手动切换。
+  final bool stillCardsDefault;
+
   @override
   State<DetailPage> createState() => _DetailPageState();
 }
@@ -74,6 +95,7 @@ class _DetailPageState extends State<DetailPage> {
   bool _lineChosen = false;
   bool _originalNames = false;
   bool _descending = false;
+  late bool _stillCards = widget.stillCardsDefault && widget.tmdbStills.isNotEmpty;
 
   static const _rangeSize = 20;
 
@@ -208,6 +230,23 @@ class _DetailPageState extends State<DetailPage> {
     if (!_lineChosen && widget.initialLine != oldWidget.initialLine) {
       setState(() => _line = widget.initialLine);
     }
+    if (widget.stillCardsDefault != oldWidget.stillCardsDefault ||
+        widget.tmdbStills.isNotEmpty != oldWidget.tmdbStills.isNotEmpty) {
+      _stillCards = widget.stillCardsDefault && widget.tmdbStills.isNotEmpty;
+    }
+  }
+
+  /// 第 [index] 集对应的 TMDB 剧照：先按集名里的数字找，找不到退回 index+1；
+  /// 没有剧照返回 null，让该集继续显示文字 chip，不塞占位图。
+  String? _stillForIndex(int index) {
+    if (widget.tmdbStills.isEmpty || index < 0 || index >= episodes.length) {
+      return null;
+    }
+    final match = RegExp(r'\d+').firstMatch(episodes[index]);
+    final number = match == null ? null : int.tryParse(match.group(0)!);
+    final url = (number == null ? null : widget.tmdbStills[number]) ??
+        widget.tmdbStills[index + 1];
+    return (url == null || url.isEmpty) ? null : url;
   }
 
   @override
@@ -260,6 +299,11 @@ class _DetailPageState extends State<DetailPage> {
                 ),
         ),
     ];
+    final stillsByIndex = <int, String>{
+      for (var i = 0; i < episodes.length; i++)
+        if (_stillForIndex(i) != null) i: _stillForIndex(i)!,
+    };
+    final stillMode = _stillCards && stillsByIndex.isNotEmpty;
 
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: true),
@@ -269,6 +313,9 @@ class _DetailPageState extends State<DetailPage> {
           children: [
             _Hero(
               item: item,
+              backdrop: widget.tmdbBackdrop,
+              trailerKey: widget.tmdbTrailerKey,
+              videoPreview: widget.videoPreview,
               resumeLabel: _resumeLabel,
               favorite: _isFavorite,
               onFavorite: _toggleFavorite,
@@ -332,6 +379,10 @@ class _DetailPageState extends State<DetailPage> {
                         () => _range = _rangeOf(widget.episodeIndex),
                       ),
                       onRefresh: widget.onRetryDetail,
+                      hasStills: stillsByIndex.isNotEmpty,
+                      stillCards: stillMode,
+                      onToggleStills: () =>
+                          setState(() => _stillCards = !_stillCards),
                       // The real site the record came from; the original shows
                       // the same chip, only there it is `「直」荐片` because its
                       // home feed was drawn from that site.
@@ -347,6 +398,7 @@ class _DetailPageState extends State<DetailPage> {
                       current: widget.episodeIndex,
                       offset: start,
                       kind: kind,
+                      stillsByIndex: stillMode ? stillsByIndex : const {},
                       onEpisode: _onPlayEpisode,
                     ),
                   ] else
@@ -388,6 +440,9 @@ class _DetailPageState extends State<DetailPage> {
 class _Hero extends StatelessWidget {
   const _Hero({
     required this.item,
+    required this.backdrop,
+    required this.trailerKey,
+    required this.videoPreview,
     required this.resumeLabel,
     required this.favorite,
     required this.onFavorite,
@@ -399,6 +454,9 @@ class _Hero extends StatelessWidget {
   });
 
   final MediaItem item;
+  final String? backdrop;
+  final String? trailerKey;
+  final bool videoPreview;
   final String resumeLabel;
   final bool favorite;
   final VoidCallback onFavorite;
@@ -423,7 +481,7 @@ class _Hero extends StatelessWidget {
     return Stack(
       children: [
         Positioned.fill(
-          child: _Backdrop(image: item.image, seed: item.posterSeed),
+          child: _Backdrop(image: backdrop ?? item.image, seed: item.posterSeed),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(
@@ -454,6 +512,10 @@ class _Hero extends StatelessWidget {
                             ? Alignment.center
                             : Alignment.topCenter,
                       ),
+                      if (videoPreview &&
+                          trailerKey != null &&
+                          trailerKey!.isNotEmpty)
+                        TmdbVideoPreview(videoKey: trailerKey!),
                       MediaBadgeRow(
                         item: item,
                         settings: StoreScope.of(context).settings,
@@ -532,7 +594,7 @@ class _Hero extends StatelessWidget {
     return Stack(
       children: [
         Positioned.fill(
-          child: _Backdrop(image: item.image, seed: item.posterSeed),
+          child: _Backdrop(image: backdrop ?? item.image, seed: item.posterSeed),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(
@@ -566,6 +628,10 @@ class _Hero extends StatelessWidget {
                                 ? Alignment.center
                                 : Alignment.topCenter,
                           ),
+                          if (videoPreview &&
+                              trailerKey != null &&
+                              trailerKey!.isNotEmpty)
+                            TmdbVideoPreview(videoKey: trailerKey!),
                           MediaBadgeRow(
                             item: item,
                             settings: StoreScope.of(context).settings,
@@ -910,6 +976,9 @@ class _EpisodeHeader extends StatelessWidget {
     required this.onDescending,
     required this.onLocate,
     this.onRefresh,
+    this.hasStills = false,
+    this.stillCards = false,
+    this.onToggleStills,
   });
 
   final List<int> ranges;
@@ -939,6 +1008,11 @@ class _EpisodeHeader extends StatelessWidget {
 
   /// 强制刷新剧集（绕过详情缓存）。null 时不画刷新钮。
   final VoidCallback? onRefresh;
+
+  /// 有 TMDB 分集剧照时才出现「剧照卡片 / 分集」切换。
+  final bool hasStills;
+  final bool stillCards;
+  final VoidCallback? onToggleStills;
 
   static const _pageSize = 20;
 
@@ -988,6 +1062,12 @@ class _EpisodeHeader extends StatelessWidget {
                 selectedLine: selectedLine,
                 onSelectLine: onSelectLine,
               ),
+              if (hasStills)
+                _FilterChip(
+                  label: stillCards ? '分集' : '剧照卡片',
+                  icon: CupertinoIcons.photo_on_rectangle,
+                  onTap: onToggleStills ?? () {},
+                ),
               // 1.1.9 的切换按钮不改底色，只换文字：当前显示整理后时
               // 按钮写「原集名」，切到原集名后写「整理后」以便切回去。
               _FilterChip(
@@ -1072,6 +1152,12 @@ class _EpisodeHeader extends StatelessWidget {
                     selectedLine: selectedLine,
                     onSelectLine: onSelectLine,
                   ),
+                  if (hasStills)
+                    _FilterChip(
+                      label: stillCards ? '分集' : '剧照卡片',
+                      icon: CupertinoIcons.photo_on_rectangle,
+                      onTap: onToggleStills ?? () {},
+                    ),
                   // 同上：按钮文字是「切到哪一边」，不靠选中底色表达状态。
                   _FilterChip(
                     label: originalNames ? '整理后' : '原集名',
@@ -1253,6 +1339,7 @@ class _EpisodeGrid extends StatelessWidget {
     required this.kind,
     required this.onEpisode,
     this.indices,
+    this.stillsByIndex = const {},
   });
 
   /// The short number shown on the chip plus the full name for long-press.
@@ -1263,6 +1350,9 @@ class _EpisodeGrid extends StatelessWidget {
 
   /// Index of [labels]' first entry within the full episode list.
   final int offset;
+
+  /// 非空时，有剧照的集改画 16:9 剧照卡片；没有剧照的集仍画文字 chip。
+  final Map<int, String> stillsByIndex;
 
   /// Invoked with the absolute episode index (offset + i) on tap.
   final ValueChanged<int> onEpisode;
@@ -1281,24 +1371,143 @@ class _EpisodeGrid extends StatelessWidget {
         final chipWidth = uniform ? (constraints.maxWidth - _gap * 3) / 4 : null;
         // 电影版本名按整行可用宽度放宽上限，长名不必挤在 180px 里。
         final maxWidth = kind == EpisodeKind.film ? constraints.maxWidth : null;
-        return Wrap(
-          spacing: _gap,
-          runSpacing: 10,
-          children: [
-            for (final (i, label) in labels.indexed)
-              _EpisodeChip(
-                key: ValueKey('episode-chip-${indices?[i] ?? i + offset}'),
+        final cards = <Widget>[];
+        final phone = shellUsesBottomNav(constraints.maxWidth);
+        final stillWidth = phone
+            ? (constraints.maxWidth - _gap) / 2
+            : 196.0;
+        final stillHeight = stillWidth * 9 / 16;
+        for (var i = 0; i < labels.length; i++) {
+          final label = labels[i];
+          final abs = indices?[i] ?? i + offset;
+          final still = stillsByIndex[abs];
+          if (still != null) {
+            cards.add(
+              _EpisodeStillCard(
+                key: ValueKey('episode-still-$abs'),
                 label: label.badge,
                 tooltip: label.tooltip,
-                width: chipWidth,
-                maxWidth: maxWidth,
-                selected:
-                    current != null && current == (indices?[i] ?? i + offset),
-                onTap: () => onEpisode(indices?[i] ?? i + offset),
+                image: still,
+                width: stillWidth,
+                height: stillHeight,
+                selected: current != null && current == abs,
+                onTap: () => onEpisode(abs),
               ),
-          ],
-        );
+            );
+            continue;
+          }
+          cards.add(
+            _EpisodeChip(
+              key: ValueKey('episode-chip-$abs'),
+              label: label.badge,
+              tooltip: label.tooltip,
+              width: chipWidth,
+              maxWidth: maxWidth,
+              selected: current != null && current == abs,
+              onTap: () => onEpisode(abs),
+            ),
+          );
+        }
+        return Wrap(spacing: _gap, runSpacing: 10, children: cards);
       },
+    );
+  }
+}
+
+/// TMDB 分集剧照卡片：16:9 横图，底部压一层渐变放集号。
+class _EpisodeStillCard extends StatefulWidget {
+  const _EpisodeStillCard({
+    super.key,
+    required this.label,
+    required this.tooltip,
+    required this.image,
+    required this.width,
+    required this.height,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final String tooltip;
+  final String image;
+  final double width;
+  final double height;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_EpisodeStillCard> createState() => _EpisodeStillCardState();
+}
+
+class _EpisodeStillCardState extends State<_EpisodeStillCard> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = widget.selected;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: ClickGestureDetector(
+        onTap: widget.onTap,
+        child: Tooltip(
+          message: widget.tooltip,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            width: widget.width,
+            height: widget.height,
+            decoration: BoxDecoration(
+              color: const Color(0xFF232327),
+              borderRadius: BorderRadius.circular(LcbRadius.card),
+              border: Border.all(
+                color: selected
+                    ? LcbColors.episodeAccent
+                    : (_hover ? Colors.white24 : Colors.transparent),
+                width: selected ? 2 : 1,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                PosterArt(
+                  seed: widget.label.hashCode,
+                  image: widget.image,
+                  fit: BoxFit.cover,
+                  plain: false,
+                ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x00000000), Color(0xCC000000)],
+                      stops: [0.5, 1.0],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 10,
+                  right: 10,
+                  bottom: 8,
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: LcbType.body,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                      shadows: [Shadow(blurRadius: 4, color: Colors.black54)],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

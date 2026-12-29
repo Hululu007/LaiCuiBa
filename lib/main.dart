@@ -33,6 +33,7 @@ import 'services/spider_session.dart';
 import 'services/store.dart';
 import 'services/tvbox_controller.dart'
     show tvboxAutostartKey, tvboxController;
+import 'services/tmdb.dart';
 import 'services/tvbox_engine_layout.dart' show migrateLegacyEngineLayout;
 import 'services/ui_locale.dart';
 import 'services/widgets/widget_center.dart';
@@ -109,6 +110,7 @@ Future<void> main() async {
     debugPrint('LcbCat: config site restore skipped: $error');
   }
   NetworkSettings.apply(store.settings);
+  TmdbConfig.apply(store.settings);
   // 上次测速得到的最佳镜像只在 24 小时内有效；随后把用户选择交给运行时。
   await MirrorProbe.restore();
   GitHubMirrors.apply(store.settings.githubMirror);
@@ -316,6 +318,7 @@ Future<void> main() async {
       nodePath: runtime.node,
       hostScript: runtime.widgetHost,
       tmdbApiKey: store.settings.tmdbApiKey,
+      tmdbBaseUrl: TmdbConfig.apiBase,
       // 组件自己的键值存储，与原版同名的数据根文件。
       storagePath: '$dataRoot${sep}widget_storage.json',
     );
@@ -535,6 +538,18 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     NetworkSettings.apply(widget.store.settings);
     GitHubMirrors.apply(widget.store.settings.githubMirror);
     DataLocale.apply(widget.store.settings);
+    TmdbConfig.apply(widget.store.settings);
+    // 组件宿主的 TMDB Key / 接口地址来自进程环境变量：设置一改就重启宿主
+    // 带上新值，不必等下次启动。
+    final widgets = widget.store.widgets;
+    if (widgets is WidgetRuntime) {
+      unawaited(
+        widgets.updateTmdb(
+          apiKey: widget.store.settings.tmdbApiKey,
+          baseUrl: TmdbConfig.apiBase,
+        ),
+      );
+    }
     final wantedLocale = widget.store.settings.uiLanguage;
     if (wantedLocale != UiLocale.currentCode) {
       unawaited(UiLocale.load(wantedLocale));
