@@ -1033,7 +1033,12 @@ class _PlayerPageState extends State<PlayerPage> {
     _showNotice('片尾：以后每集提前 ${remaining.inSeconds} 秒结束');
   }
 
-  void _showComments() => showCommentsDialog(context);
+  void _showComments() => showCommentsDialog(
+        context,
+        title: widget.title,
+        year: widget.badgeItem?.year,
+        posterUrl: widget.badgeItem?.image,
+      );
 
   /// AI 播放诊断：把这一场的真实状态和滚动日志交给用户自己配的大模型。
   /// 没配置 Key 时明确说清楚，不发请求，也不摆一个点了没反应的按钮。

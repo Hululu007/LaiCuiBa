@@ -829,6 +829,17 @@ class AppStore extends ChangeNotifier
     await updateSettings(_settings.copyWith(tmdbApiKey: next));
   }
 
+  /// 豆瓣登录 Cookie；与 TMDB Key 一样只进加密凭据包，不进普通备份。
+  @override
+  String get doubanCookie => _prefs.getString('doubanCookie') ?? '';
+
+  @override
+  Future<void> applyDoubanCookie(String cookie) async {
+    final next = cookie.trim();
+    if (next.isEmpty || next == doubanCookie) return;
+    await _prefs.setString('doubanCookie', next);
+  }
+
   /// Applies one restored credential record to the matching source, leaving all
   /// other source fields and unmatched sources untouched.
   @override

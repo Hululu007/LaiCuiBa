@@ -60,6 +60,10 @@ abstract class CredentialBackupStore {
   String get tmdbApiKey;
   Future<void> applyCredentials(CredentialBackupEntry entry);
   Future<void> applyTmdbApiKey(String key);
+
+  /// 豆瓣登录 Cookie；与 TMDB Key 一样只进加密凭据包。
+  String get doubanCookie;
+  Future<void> applyDoubanCookie(String cookie);
 }
 
 /// Error raised when the passphrase is wrong or the envelope was tampered with.
@@ -117,12 +121,16 @@ class CredentialBackup {
   /// Removes credentials from a bundle before uploading it, so enabling
   /// credential backup leaves only the encrypted copy on the server.
   /// 普通设置导出本来就去掉了 tmdbApiKey；这里再兜底清一次，避免旧包或调用方
-  /// 自带 settings 把 Key 漏进明文主备份。
+  /// 自带 settings 把 Key、豆瓣 Cookie 漏进明文主备份。
   static Map<String, dynamic> stripCredentials(Map<String, dynamic> bundle) {
     final out = Map<String, dynamic>.from(bundle);
     final settings = out['settings'];
-    if (settings is Map && settings.containsKey('tmdbApiKey')) {
-      final clean = Map<String, dynamic>.from(settings)..remove('tmdbApiKey');
+    if (settings is Map &&
+        (settings.containsKey('tmdbApiKey') ||
+            settings.containsKey('doubanCookie'))) {
+      final clean = Map<String, dynamic>.from(settings)
+        ..remove('tmdbApiKey')
+        ..remove('doubanCookie');
       out['settings'] = clean;
     }
     final raw = out['sources'];
@@ -249,16 +257,20 @@ class CredentialBackup {
   ) async {
     final entries = collect(store.sources);
     final tmdbKey = store.tmdbApiKey.trim();
+    final doubanCookie = store.doubanCookie.trim();
     final payload = <String, dynamic>{
       'entries': [for (final entry in entries) entry.toJson()],
       if (tmdbKey.isNotEmpty) 'tmdbApiKey': tmdbKey,
+      if (doubanCookie.isNotEmpty) 'doubanCookie': doubanCookie,
     };
     final envelope = encrypt(payload, passphrase);
     final client = WebDavSyncClient(config: config);
     try {
       await client.ensureFolder();
       await client.writeFile(fileName, utf8.encode(envelope));
-      return entries.length + (tmdbKey.isNotEmpty ? 1 : 0);
+      return entries.length +
+          (tmdbKey.isNotEmpty ? 1 : 0) +
+          (doubanCookie.isNotEmpty ? 1 : 0);
     } finally {
       client.close();
     }
@@ -293,10 +305,15 @@ class CredentialBackup {
       await store.applyCredentials(entry);
       applied++;
     }
-    // 旧版凭据包没有 tmdbApiKey 字段：缺省不动本机现有的 Key。
+    // 旧版凭据包没有 tmdbApiKey / doubanCookie 字段：缺省不动本机现有值。
     final tmdbKey = payload['tmdbApiKey'];
     if (tmdbKey is String && tmdbKey.trim().isNotEmpty) {
       await store.applyTmdbApiKey(tmdbKey.trim());
+      applied++;
+    }
+    final cookie = payload['doubanCookie'];
+    if (cookie is String && cookie.trim().isNotEmpty) {
+      await store.applyDoubanCookie(cookie.trim());
       applied++;
     }
     return applied;

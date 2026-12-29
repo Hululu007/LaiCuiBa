@@ -405,7 +405,12 @@ class _DetailPageState extends State<DetailPage> {
                   item: widget.item,
                 );
               },
-              onComments: () => showCommentsDialog(context),
+              onComments: () => showCommentsDialog(
+                context,
+                title: widget.item.title,
+                year: widget.item.year,
+                posterUrl: widget.item.image,
+              ),
             ),
             Padding(
               padding: EdgeInsets.fromLTRB(pad, 25, pad, 0),
