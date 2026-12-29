@@ -155,9 +155,9 @@ flutter test                    # full suite (1329 tests)
 ```
 
 Windows builds require `nuget.exe` on `PATH`. The embedded trailer preview uses
-`flutter_inappwebview_windows`, whose CMake step installs the WebView2 / WIL
-packages with NuGet; the repo-root `NuGet.Config` pins the package source to
-nuget.org.
+`flutter_inappwebview_windows`, whose CMake step installs the WebView2 / WIL /
+C++/WinRT packages with NuGet; the repo-root `NuGet.Config` pins the package
+source to nuget.org.
 
 ### Release build
 
