@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,8 @@ import 'package:window_manager/window_manager.dart';
 import 'core/app_info.dart';
 import 'core/store_scope.dart';
 import 'core/theme.dart';
+import 'services/android_jar_host.dart';
+import 'services/android_quickjs_host.dart';
 import 'services/chaquopy_py_host.dart';
 import 'services/cat_bundle.dart' show CatBundle;
 import 'services/cat_message_bridge.dart' show CatMessageBridge, CatPanelMessages;
@@ -25,6 +28,9 @@ import 'services/image_disk_cache.dart' show migrateLegacyImageCache;
 import 'services/mirror_probe.dart';
 import 'services/network_settings.dart';
 import 'services/node_channel.dart';
+import 'services/node_project_android.dart';
+import 'services/node_project_http.dart';
+import 'services/node_project_manager.dart';
 import 'services/player/playback_log_store.dart';
 import 'services/script_runtime.dart';
 import 'services/runtime_paths.dart';
@@ -249,31 +255,45 @@ Future<void> main() async {
     }),
   );
 
-  // The TVBox script runtimes: CPython serves `.py` sites, Node serves `.js`
-  // sites. Either can be missing without disabling the other. Sources pulled
-  // from a config are fetched once and kept under `pysrc/`.
+  // The TVBox script runtimes: CPython serves `.py` sites, Node (desktop) or
+  // the bundled GPLv3 QuickJS runtime (Android) serves `.js` sites. Either can
+  // be missing without disabling the other. Sources pulled from a config are
+  // fetched once and kept under `pysrc/`.
   //
-  // On desktop a `csp_*` jar site is served by the TVBox compat guest's RPC
-  // host; Android keeps its in-process Chaquopy Python host only (no bundled
-  // GPL QuickJS / jar runtime in this MIT build).
+  // A `csp_*` jar site always needs a host from the injected factory: Android
+  // uses the in-process catvod DexClassLoader host, desktop the TVBox compat
+  // guest's RPC. This build has no jar fallback of its own, so both platforms
+  // must answer `jar` here -- `supportsJar` reads that factory.
   final pyPaths = PyRuntimePaths.resolve(executableDir: executableDir);
   final jsAvailable = runtime != null && runtime.jsAvailable;
+  // On Android both Python and js run in-process: Chaquopy for `.py`, the
+  // QuickJS/catvod runtime bundled in the APK for single-file `.js` sites.
+  // Neither needs node.exe, so js is always available on Android.
   final pyReady = Platform.isAndroid || pyPaths.available;
-  if (pyReady || jsAvailable) {
+  final jsReady = Platform.isAndroid || jsAvailable;
+  if (pyReady || jsReady) {
     store.scripts = ScriptRuntime(
       pythonPath: pyPaths.python,
       hostScript: pyPaths.hostScript,
       cacheDir: Directory('$dataRoot${sep}pysrc'),
-      nodePath: jsAvailable ? runtime.node : null,
-      jsHostScript: jsAvailable ? runtime.jsSiteHost : null,
-      jsDataDir: jsAvailable ? '$dataRoot${sep}jssrc' : null,
+      nodePath: jsAvailable && !Platform.isAndroid ? runtime.node : null,
+      jsHostScript: jsAvailable && !Platform.isAndroid
+          ? runtime.jsSiteHost
+          : null,
+      jsDataDir:
+          jsAvailable && !Platform.isAndroid ? '$dataRoot${sep}jssrc' : null,
+      // Android answers all three kinds in-process, so `jarAvailable` is left
+      // null and `supportsJar` infers "yes" from this factory. The MIT build
+      // has to pass `jarAvailable: false` here instead, because its factory
+      // only answers `py`.
+      androidJsHost: Platform.isAndroid,
       hostFactory: Platform.isAndroid
-          ? (kind) => kind == 'py' ? ChaquopyPyHost() : null
+          ? (kind) => kind == 'jar'
+              ? AndroidJarHost()
+              : kind == 'js'
+              ? AndroidQuickJsHost()
+              : ChaquopyPyHost()
           : (kind) => kind == 'jar' ? tvboxController.host.jarHost() : null,
-      // Android's factory only answers `py`; without this, supportsJar reads
-      // the non-null factory as "jar works here" and the failure surfaces as
-      // a missing runtime after the user has already picked the site.
-      jarAvailable: !Platform.isAndroid,
       // Resolve the current `spider` from the subscription at use time: the
       // stored snapshot is taken at import/check and goes stale when the
       // author moves the jar. Both platforms share this one resolver. The
@@ -307,7 +327,7 @@ Future<void> main() async {
       },
     );
     debugPrint(
-      'LcbScript: python=$pyReady js=$jsAvailable',
+      'LcbScript: python=$pyReady js=$jsReady',
     );
   } else {
     debugPrint('LcbScript: runtime absent, TVBox sources unavailable');
@@ -327,6 +347,29 @@ Future<void> main() async {
       WidgetProxy.fromJson(store.settings.widgetProxy),
     );
   }
+
+  // 本机 Node.js 项目（IPTV 面板、导出 M3U 的本地服务）：桌面用自带
+  // node.exe 直接托管登记过的项目，不跑 npm 安装，入口与依赖由项目自带；
+  // Android 由原生 runner（libnode_runner.so）以独立进程运行，复用设置页
+  // 安装的 nodejs-mobile 运行环境。
+  if (Platform.isAndroid) {
+    store.attachNodeProjects(
+      NodeProjectManager(
+        dataRoot: dataRoot,
+        backend: AndroidNodeProjectBackend(),
+        verifyPort: nodeProjectPathReachable,
+      ),
+    );
+  } else {
+    store.attachNodeProjects(
+      NodeProjectManager(
+        dataRoot: dataRoot,
+        nodePath: runtime?.node ?? '',
+        verifyPort: nodeProjectPathReachable,
+      ),
+    );
+  }
+  unawaited(store.nodeProjects!.load());
 
   const options = WindowOptions(
     size: Size(1360, 860),
@@ -517,6 +560,14 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(content: Text(message)),
     );
+  }
+
+  /// 关闭窗口/退出应用前先停掉本机 Node.js 项目：子进程不会自动跟着父进程
+  /// 退出，留着会占住端口和项目目录。
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    await widget.store.nodeProjects?.shutdown();
+    return AppExitResponse.exit;
   }
 
   void _kickCollectionSyncs() {

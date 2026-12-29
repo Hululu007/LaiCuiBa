@@ -130,6 +130,7 @@ class ScriptRuntime implements ScriptSources {
     this.jsHostScript,
     this.jsDataDir,
     this.hostFactory,
+    this.androidJsHost = false,
     this.jarAvailable,
     this.spiderResolver,
   });
@@ -153,7 +154,18 @@ class ScriptRuntime implements ScriptSources {
 
   /// Whether a jar runtime can exist on this platform at all. Null means
   /// "infer from [hostFactory]"; see [supportsJar].
+  ///
+  /// Two assemblies need this, for opposite reasons:
+  /// - Android in the MIT build injects a factory that only answers `py`, so a
+  ///   non-null factory there must not be read as "jar works".
+  /// - Android in the GPL build injects a real in-process jar host, so the
+  ///   inference is already right and this stays null.
   final bool? jarAvailable;
+
+  /// True when `.js` sites are served by the in-process Android QuickJS host
+  /// rather than a Node child process. Set through the constructor so desktop
+  /// tests keep the old path and its assertions.
+  final bool androidJsHost;
 
   /// A source file larger than this is not a source. Bounded so a URL that
   /// points at a video cannot fill the disk.
@@ -210,18 +222,20 @@ class ScriptRuntime implements ScriptSources {
 
   bool get isRunning => _hosts.isNotEmpty;
 
-  /// Whether a `.js` site can run at all: the synced Node binary,
-  /// js_site_host.js and a writable js data directory are all required.
-  bool get supportsJs =>
-      nodePath != null && jsHostScript != null && jsDataDir != null;
+  /// Whether a `.js` site can run at all.
+  ///
+  /// On Android the GPLv3 QuickJS runtime is bundled in the app, so there is
+  /// no node.exe to probe: [hostFactory] supplies the in-process host instead.
+  /// Desktop still needs the synced Node binary and js_site_host.js.
+  bool get supportsJs => androidJsHost
+      ? hostFactory != null
+      : nodePath != null && jsHostScript != null && jsDataDir != null;
 
   /// True when a `csp_*` jar site can run.
   ///
-  /// A non-null [hostFactory] is not enough to answer this. Android's factory
-  /// only claims `py` (the in-process Python), so a non-null factory there used
-  /// to advertise a jar runtime that [_startHost] could not deliver -- the user
-  /// was told "没有可用的 jar 运行时" instead of "this platform has none".
-  /// Assemblies whose factory answers a subset pass [jarAvailable] instead.
+  /// A non-null [hostFactory] is not enough to answer this: an assembly may
+  /// inject a factory that answers only some kinds. Those assemblies pass
+  /// [jarAvailable] to say so; the rest fall back to "the factory is there".
   bool get supportsJar => jarAvailable ?? hostFactory != null;
 
   /// The current `spider` address for [source].
@@ -306,9 +320,15 @@ class ScriptRuntime implements ScriptSources {
       return null;
     }
     if (jarSite && !supportsJar) {
-      _lastError =
-          '这个源是 jar 站点（${site.api}），本版不含 jar 运行时'
-          '（它由 Windows 端的 TVBox 兼容环境插件提供）';
+      // Two causes, deliberately worded apart. An assembly that passes
+      // `jarAvailable: false` made a deliberate build choice -- it ships
+      // without a jar runtime and the user needs to know where that runtime
+      // comes from instead. A null factory means this build has no jar host at
+      // all, which is a platform statement, not a packaging one.
+      _lastError = jarAvailable == false
+          ? '这个源是 jar 站点（${site.api}），本版不含 jar 运行时'
+                '（Windows 端由 TVBox 兼容环境插件提供）'
+          : '这个源是 jar 站点（${site.api}），当前平台不支持 jar 运行时';
       return null;
     }
 
@@ -338,7 +358,7 @@ class ScriptRuntime implements ScriptSources {
     final api = site.api.trim();
     final existing = _sources[key];
     if (existing != null && existing.path == path && existing.api == api) {
-      if (jarSite) host.bind(key, jar: path, api: api);
+      if (jarSite) host.bind(key, jar: path, api: site.api.trim());
       _activeHost = host;
       return existing;
     }
@@ -346,7 +366,9 @@ class ScriptRuntime implements ScriptSources {
     // the old one, so release it first. Binding before releasing would lose
     // the new api: both jar hosts drop their Dart-side binding in [release].
     if (existing != null) await existing.host.release(key);
-    if (jarSite) host.bind(key, jar: path, api: api);
+    if (jarSite) {
+      host.bind(key, jar: path, api: site.api.trim());
+    }
 
     final created = TvBoxSource(
       host: host,
@@ -557,8 +579,9 @@ class ScriptRuntime implements ScriptSources {
   }
 
   SourceHost? _buildHost(String kind) {
-    // A jar host can only come from the injected factory (the TVBox compat
-    // guest's RPC); there is no local DexClassLoader fallback.
+    // A jar host can only come from the injected factory: Android uses the
+    // in-process DexClassLoader host, desktop the compat guest's RPC. Neither
+    // is reachable from here, so this build has no local jar fallback.
     if (kind == 'jar') return null;
     if (kind == 'js') {
       final node = nodePath;

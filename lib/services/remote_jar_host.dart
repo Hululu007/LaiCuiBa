@@ -94,8 +94,8 @@ class RemoteJarHost extends SourceHost {
   bool _started = false;
   String? _lastError;
 
-  /// Why the last [ping] failed: a wrong token and a dead emulator must not
-  /// collapse into one message.
+  /// Why the last [ping] failed, for the same reason [AndroidJarHost] keeps it:
+  /// a wrong token and a dead emulator must not collapse into one message.
   String? get lastError => _lastError;
 
   @override

@@ -27,3 +27,6 @@ plugins {
 }
 
 include(":app")
+// GPLv3 spider runtimes imported from FongMi/TV for TVBox js sources.
+include(":catvod")
+include(":quickjs")

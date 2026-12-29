@@ -8,6 +8,10 @@
          installer. The user still grants "install unknown apps" once in
          Settings; a plain APK cannot install silently. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- Keeps the app process (and its project runner children) alive while
+         local Node.js projects are running in the background. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <application
         android:label="LaiCuiBa"
         android:name=".LcbApplication"
@@ -41,6 +45,16 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Foreground service that keeps locally hosted Node.js projects
+             running while the UI is in the background. -->
+        <service
+            android:name=".NodeProjectService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="local_node_js_projects"/>
+        </service>
         <!-- Exposes the APK downloaded into the app's own external-files dir
              to the system installer as a content:// URI (API 24+ forbids
              file://). Points at res/xml/file_paths.xml. -->

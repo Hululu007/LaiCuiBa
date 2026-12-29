@@ -1,6 +1,6 @@
 name: lai_cui_ba
 description: "LaiCuiBa - a self-maintained Flutter desktop media client."
-license: MIT
+license: GPL-3.0
 homepage: https://github.com/zhujinrun/LaiCuiBa
 repository: https://github.com/zhujinrun/LaiCuiBa
 publish_to: 'none'
@@ -25,8 +25,8 @@ dependencies:
   crypto: ^3.0.8
   path: ^1.9.1
   # Pure-Dart AES for the TVBox `2423` encrypted-subscription format. Kept
-  # dependency-light and platform-neutral so Windows decodes the same bytes;
-  # mirrors the upstream Decoder.verify cbc() path.
+  # dependency-light and platform-neutral so both Windows and Android decode
+  # the same bytes; mirrors the upstream Decoder.verify cbc() path.
   pointycastle: ^3.9.1
   # Mature building blocks for the update check/download path. Both are pure
   # Dart (no native libraries), so they replace hand-rolled HTTP streaming and

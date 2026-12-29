@@ -6,7 +6,7 @@
 abstract final class LcbBuildChannel {
   static const release = 'release';
   static const develop = 'develop';
-  static const name = release;
+  static const name = develop;
 
   static bool get isDevelop => name == develop;
 }

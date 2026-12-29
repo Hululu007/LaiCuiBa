@@ -1076,6 +1076,7 @@ class SourceInfo {
     this.iconId = '',
     this.iconPath = '',
     this.spider = '',
+    this.nodeProjectId = '',
   });
 
   final String id;
@@ -1130,6 +1131,10 @@ class SourceInfo {
   /// the store then falls back to the first active site.
   final String homeSite;
 
+  /// 由本机 Node.js 项目启动时自动注入的直播源：指向该项目的 id。
+  /// 空表示普通手工源；非空时首页/检测会先确保项目在运行。
+  final String nodeProjectId;
+
   /// Sites that should take part in search, category fetches and site counts.
   ///
   /// Only enabled content sites: the catvod 「配置」 platform stays in [sites]
@@ -1140,8 +1145,9 @@ class SourceInfo {
       .toList(growable: false);
 
   /// Enabled sites shown in the platform switcher, including 「配置」.
-  List<SiteInfo> get platformSites =>
-      sites.where((site) => site.enabled).toList(growable: false);
+  List<SiteInfo> get platformSites => sites
+      .where((site) => site.enabled)
+      .toList(growable: false);
 
   SourceInfo copyWith({
     String? type,
@@ -1162,6 +1168,7 @@ class SourceInfo {
     String? iconId,
     String? iconPath,
     String? spider,
+    String? nodeProjectId,
   }) => SourceInfo(
     id: id,
     type: type ?? this.type,
@@ -1182,6 +1189,7 @@ class SourceInfo {
     iconId: iconId ?? this.iconId,
     iconPath: iconPath ?? this.iconPath,
     spider: spider ?? this.spider,
+    nodeProjectId: nodeProjectId ?? this.nodeProjectId,
   );
 
   /// Replaces one site by key, leaving the rest in order. Used by the editor to
@@ -1217,6 +1225,7 @@ class SourceInfo {
     if (iconId.isNotEmpty) 'iconId': iconId,
     if (iconPath.isNotEmpty) 'iconPath': iconPath,
     if (spider.isNotEmpty) 'spider': spider,
+    if (nodeProjectId.isNotEmpty) 'nodeProjectId': nodeProjectId,
   };
 
   factory SourceInfo.fromJson(Map<String, dynamic> json) => SourceInfo(
@@ -1242,6 +1251,7 @@ class SourceInfo {
     iconId: json['iconId'] as String? ?? '',
     iconPath: json['iconPath'] as String? ?? '',
     spider: json['spider'] as String? ?? '',
+    nodeProjectId: json['nodeProjectId'] as String? ?? '',
   );
 }
 

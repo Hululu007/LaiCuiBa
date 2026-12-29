@@ -24,5 +24,11 @@ gradle.beforeSettings { settings ->
         maven { url = mirrorUrl }
         google()
         mavenCentral()
+        // The GPLv3 catvod runtime imports sardine-android, which exists only
+        // on JitPack. It is already declared at project level in
+        // build.gradle.kts; declare it here too so resolution succeeds under
+        // either repositoriesMode (the Flutter included build ':gradle' uses
+        // FAIL_ON_PROJECT_REPOS, where settings-level repos are the only ones).
+        maven { url = 'https://jitpack.io' }
     }
 }

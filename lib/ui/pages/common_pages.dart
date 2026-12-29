@@ -9,7 +9,9 @@ import '../../core/resources_state.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
+import '../../models/node_project.dart';
 import '../../services/jar_cache_status.dart';
+import '../../services/node_project_manager.dart';
 import '../../services/script_runtime.dart' show isCspApi;
 import '../../services/store.dart';
 import 'follow_calendar_page.dart';
@@ -18,6 +20,7 @@ import '../widgets/choice_dialog.dart'
     show LcbChoiceOption, showLcbChoiceDialog;
 import '../widgets/l10n_text.dart';
 import '../widgets/media_card.dart';
+import '../widgets/node_project_dialogs.dart';
 import '../widgets/poster_art.dart';
 import '../widgets/remote_focusable.dart';
 import '../widgets/search_field.dart';
@@ -42,18 +45,23 @@ class ResourcesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
     return ListenableBuilder(
-      listenable: state,
+      // Node 项目有自己的进程/日志状态，和资源页的筛选/多选状态一起监听。
+      listenable: Listenable.merge([state, store.nodeProjects]),
       builder: (context, _) {
-        final store = StoreScope.of(context);
         final all = store.sources;
-        if (all.isEmpty) {
+        final nodeManager = store.nodeProjects;
+        final nodes = nodeManager?.projects ?? const <NodeProject>[];
+        if (all.isEmpty && nodes.isEmpty) {
           return Center(
             child: _EmptyHint(
               // Same glyph as the 资源 bottom-nav entry (lcbNavEntrySource).
               icon: CupertinoIcons.tray_2,
               title: '还没有资源',
-              subtitle: '添加 Emby 服务器或 TVBox 影视源后，就能在“首页”里看到海报墙。',
+              subtitle: nodeManager == null
+                  ? '添加 Emby 服务器或 TVBox 影视源后，就能在“首页”里看到海报墙。'
+                  : '添加 Emby 服务器、TVBox 影视源，或登记本机 Node.js 项目后，就能在“首页”里看到海报墙。',
               actionLabel: '添加资源',
               onAction: () => showAddSourceMenu(context),
             ),
@@ -70,6 +78,10 @@ class ResourcesPage extends StatelessWidget {
           for (final source in all)
             if (query.isEmpty || _matches(source, query)) source,
         ];
+        final visibleNodes = <NodeProject>[
+          for (final project in nodes)
+            if (query.isEmpty || _projectMatches(project, query)) project,
+        ];
 
         final width = MediaQuery.sizeOf(context).width;
         final padding = EdgeInsets.fromLTRB(
@@ -79,12 +91,18 @@ class ResourcesPage extends StatelessWidget {
           40,
         );
         final searchBar = state.filtering
-            ? _ResourceSearchBar(state: state, total: all.length)
+            ? _ResourceSearchBar(
+                state: state,
+                total: all.length + nodes.length,
+              )
             : null;
         final footer = state.selecting
             ? _SelectFooter(
                 state: state,
-                visibleIds: [for (final source in visible) source.id],
+                visibleIds: [
+                  for (final source in visible) source.id,
+                  for (final project in visibleNodes) project.id,
+                ],
               )
             : null;
 
@@ -102,6 +120,16 @@ class ResourcesPage extends StatelessWidget {
             child: ReorderableListView(
               padding: padding,
               header: searchBar,
+              // Node 项目不参与源排序：放进 footer 固定排在源卡片之后，
+              // 拖动只重排源列表，索引和 store.reorderSources 一一对应。
+              footer: visibleNodes.isEmpty || nodeManager == null
+                  ? null
+                  : Column(
+                      children: [
+                        for (final project in visibleNodes)
+                          _nodeCard(context, project, nodeManager),
+                      ],
+                    ),
               // Flutter's desktop default stacks an Icons.drag_handle (the
               // two bars in the screenshot) on every item's trailing edge.
               // The original has no handle: wrap the whole card in a delayed
@@ -125,13 +153,24 @@ class ResourcesPage extends StatelessWidget {
         } else {
           final children = <Widget>[
             if (searchBar != null) searchBar,
-            if (visible.isEmpty)
+            if (visible.isEmpty && visibleNodes.isEmpty)
               _NoMatchHint(query: state.query)
-            else if (state.grouped)
-              ..._grouped(context, visible, current, jarIndex)
-            else
+            else if (state.grouped) ...[
+              ..._grouped(context, visible, current, jarIndex),
+              if (nodeManager != null)
+                ..._nodeGroup(
+                  context,
+                  visibleNodes,
+                  nodeManager,
+                  first: visible.isEmpty,
+                ),
+            ] else ...[
               for (final source in visible)
                 _card(context, source, current, jarIndex),
+              if (nodeManager != null)
+                for (final project in visibleNodes)
+                  _nodeCard(context, project, nodeManager),
+            ],
           ];
           list = ScrollConfiguration(
             behavior: ScrollConfiguration.of(
@@ -195,6 +234,67 @@ class ResourcesPage extends StatelessWidget {
     ids.removeAt(from);
     ids.insert(to, moved);
     StoreScope.of(context).reorderSources(ids);
+  }
+
+  /// 资源页上 Node 项目的分组标题，同时也是搜索别名。
+  static const String nodeGroupLabel = 'Node.js';
+
+  /// Node 项目卡片的路由：点击打开运行面板（不是切源），多选时勾选；
+  /// ⋯ 打开项目菜单。
+  Widget _nodeCard(
+    BuildContext context,
+    NodeProject project,
+    NodeProjectManager manager,
+  ) => _NodeProjectCard(
+    key: ValueKey('node-card-${project.id}'),
+    project: project,
+    manager: manager,
+    selecting: state.selecting,
+    checked: state.selected.contains(project.id),
+    onTap: state.selecting
+        ? () => state.toggleSelected(project.id)
+        : () => showNodeProjectPanel(context, project.id),
+    onMenu: state.selecting
+        ? null
+        : () => showNodeProjectMenu(context, project),
+  );
+
+  /// Node 项目的分组视图：和源的类型分组共用组头与折叠状态，排在最后。
+  /// 页面上只有 Node 项目时它就是第一组，按「默认打开第一个分组」展开。
+  List<Widget> _nodeGroup(
+    BuildContext context,
+    List<NodeProject> projects,
+    NodeProjectManager manager, {
+    required bool first,
+  }) {
+    if (projects.isEmpty) return const [];
+    final collapsed = state.isCollapsed(
+      nodeGroupLabel,
+      defaultCollapsed: !first,
+    );
+    return [
+      _GroupHeader(
+        key: const ValueKey('resource-group-node'),
+        label: nodeGroupLabel,
+        count: projects.length,
+        collapsed: collapsed,
+        onTap: () => state.toggleCollapsed(
+          nodeGroupLabel,
+          defaultCollapsed: !first,
+        ),
+      ),
+      if (!collapsed)
+        for (final project in projects) _nodeCard(context, project, manager),
+    ];
+  }
+
+  /// Node 项目没有站点，按名称、目录、入口和地址搜索；类型名也参与匹配。
+  static bool _projectMatches(NodeProject project, String query) {
+    if (project.name.toLowerCase().contains(query)) return true;
+    if (project.address.toLowerCase().contains(query)) return true;
+    if (project.directory.toLowerCase().contains(query)) return true;
+    if (project.entry.toLowerCase().contains(query)) return true;
+    return nodeGroupLabel.toLowerCase().contains(query);
   }
 
   /// Groups the visible cards. A source the user put in their own group goes
@@ -417,9 +517,35 @@ class _SelectFooter extends StatelessWidget {
   Future<void> _confirmDelete(BuildContext context) async {
     final store = StoreScope.of(context);
     final ids = state.selected.toList();
-    final ok = await showDeleteSourcesConfirm(context, ids);
+    final manager = store.nodeProjects;
+    // Node 项目不在 store.sources 里：按 id 分开两路删，混选时用一个确认。
+    final nodeIds = manager == null
+        ? const <String>[]
+        : [
+            for (final id in ids)
+              if (manager.byId(id) != null) id,
+          ];
+    final sourceIds = [
+      for (final id in ids)
+        if (!nodeIds.contains(id)) id,
+    ];
+    final bool? ok;
+    if (nodeIds.isNotEmpty) {
+      ok = await showDeleteNodeProjectsConfirm(
+        context,
+        nodeIds.length,
+        sourceCount: sourceIds.length,
+      );
+    } else {
+      ok = await showDeleteSourcesConfirm(context, ids);
+    }
     if (ok != true) return;
-    await store.removeSources(ids);
+    if (sourceIds.isNotEmpty) await store.removeSources(sourceIds);
+    if (manager != null) {
+      for (final id in nodeIds) {
+        await manager.remove(id);
+      }
+    }
     state.clearSelected();
     state.toggleSelecting();
   }
@@ -824,6 +950,214 @@ class _SourceCard extends StatelessWidget {
                 behavior: HitTestBehavior.opaque,
                 borderRadius: LcbRadius.panel,
                 debugLabel: 'source-menu:${source.id}',
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 14, 16, 14),
+                  child: Icon(
+                    CupertinoIcons.ellipsis,
+                    size: 18,
+                    color: LcbColors.textTertiary,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 资源页里一条 Node.js 项目卡片：和源卡片同一外壳（白卡、16 圆角、浅蓝
+/// 描边基准），状态行显示进程阶段而不是「当前使用」，右侧没有延迟数值。
+class _NodeProjectCard extends StatelessWidget {
+  const _NodeProjectCard({
+    super.key,
+    required this.project,
+    required this.manager,
+    required this.selecting,
+    required this.checked,
+    required this.onTap,
+    required this.onMenu,
+  });
+
+  final NodeProject project;
+  final NodeProjectManager manager;
+  final bool selecting;
+  final bool checked;
+  final VoidCallback onTap;
+  final VoidCallback? onMenu;
+
+  (String, Color) get _status {
+    switch (manager.phaseOf(project.id)) {
+      case NodeProjectPhase.starting:
+        return ('启动中…', LcbColors.sysGreen);
+      case NodeProjectPhase.running:
+        final pid = manager.pidOf(project.id);
+        return (pid == null ? '运行中' : '运行中 · PID $pid', LcbColors.sysGreen);
+      case NodeProjectPhase.exited:
+        return ('已结束 · 退出码 0', LcbColors.textTertiary);
+      case NodeProjectPhase.failed:
+        return (manager.errorOf(project.id) ?? '启动失败', LcbColors.sysRed);
+      case NodeProjectPhase.stopped:
+        return ('已停止', LcbColors.textTertiary);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (status, color) = _status;
+    final resolvedUrl = manager.outputUrlOf(project);
+    final outputSpec = project.outputSpec;
+    final active = manager.isActive(project.id);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        decoration: BoxDecoration(
+          color: LcbColors.card,
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
+          border: Border.all(color: const Color(0xFFE2EDF7), width: 1),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: RemoteGestureDetector(
+                onTap: onTap,
+                behavior: HitTestBehavior.opaque,
+                borderRadius: LcbRadius.panel,
+                debugLabel: 'node-card:${project.id}',
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 0, 14),
+                  child: Row(
+                    children: [
+                      if (selecting) ...[
+                        Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            color: checked
+                                ? LcbColors.primary
+                                : Colors.transparent,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: checked
+                                  ? LcbColors.primary
+                                  : LcbColors.controlBorder,
+                              width: 1.5,
+                            ),
+                          ),
+                          child: checked
+                              ? const Icon(
+                                  CupertinoIcons.checkmark_alt,
+                                  size: 12,
+                                  color: Colors.white,
+                                )
+                              : null,
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: LcbColors.dialogField,
+                          borderRadius: BorderRadius.circular(
+                            LcbRadius.control,
+                          ),
+                        ),
+                        child: Icon(
+                          CupertinoIcons.chevron_left_slash_chevron_right,
+                          size: 20,
+                          color: LcbColors.dialogTitle,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              project.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: LcbType.section,
+                                fontWeight: FontWeight.w700,
+                                color: LcbColors.text,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              status,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: LcbType.body,
+                                color: color,
+                              ),
+                            ),
+                            if (resolvedUrl.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                resolvedUrl,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: LcbType.labelSmall,
+                                  color: LcbColors.textTertiary,
+                                ),
+                              ),
+                            ] else if (outputSpec.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                active
+                                    ? '端口检测中… · $outputSpec'
+                                    : '$outputSpec · 启动后自动检测端口并生成源',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: LcbType.labelSmall,
+                                  color: LcbColors.textTertiary,
+                                ),
+                              ),
+                            ] else ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                project.address.trim().isEmpty
+                                    ? '未填输出路径 · 启动后不生成可切换的源'
+                                    : '输出路径无效 · 不会生成可切换的源',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: LcbType.labelSmall,
+                                  color: active
+                                      ? LcbColors.sysOrange
+                                      : LcbColors.textTertiary,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        ResourcesPage.nodeGroupLabel,
+                        style: TextStyle(
+                          fontSize: LcbType.labelSmall,
+                          fontWeight: FontWeight.w500,
+                          color: LcbColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (onMenu != null)
+              RemoteGestureDetector(
+                onTap: onMenu!,
+                behavior: HitTestBehavior.opaque,
+                borderRadius: LcbRadius.panel,
+                debugLabel: 'node-menu:${project.id}',
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 14, 16, 14),
                   child: Icon(

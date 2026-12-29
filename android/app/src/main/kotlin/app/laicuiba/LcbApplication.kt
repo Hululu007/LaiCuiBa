@@ -10,8 +10,15 @@ import com.chaquo.python.android.AndroidPlatform
 class LcbApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Catvod jars need the resumed Activity (not the Application Context)
+        // to build their own panels and toasts.
+        LcbActivityRef.install(this)
         if (!Python.isStarted()) {
             Python.start(AndroidPlatform(this))
         }
+        // QuickJS sources need an Android Context for the catvod Spider base.
+        app.laicuiba.quickjs.QuickJsBridge.init(this)
+        // Jar-backed spiders (`csp_*`) share the same Runtime/Context setup.
+        app.laicuiba.jar.JarBridge.init(this)
     }
 }

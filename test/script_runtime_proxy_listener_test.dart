@@ -33,12 +33,9 @@ void main() {
       pythonPath: '',
       hostScript: '',
       cacheDir: Directory.systemTemp,
-      // master 没有 androidJsHost 这一个开关：js 可跑由 node 三件套是否
-      // 齐全表达（supportsJs）。这里给占位值即可——hostFactory 兜住每
-      // 一种 kind，_buildHost 不会被调到，也就不会真起 node。
-      nodePath: 'node',
-      jsHostScript: 'js_site_host.js',
-      jsDataDir: Directory.systemTemp.path,
+      // js 可跑由 androidJsHost 表达（GDPL 线的 Android 装配），hostFactory
+      // 兜住每一种 kind，_buildHost 不会被调到，也就不会真起 node。
+      androidJsHost: true,
       hostFactory: (kind) => _RecordingHost(kind, ports),
     );
     addTearDown(runtime.dispose);
@@ -84,12 +81,7 @@ void main() {
       pythonPath: '',
       hostScript: '',
       cacheDir: Directory.systemTemp,
-      // master 没有 androidJsHost 这一个开关：js 可跑由 node 三件套是否
-      // 齐全表达（supportsJs）。这里给占位值即可——hostFactory 兜住每
-      // 一种 kind，_buildHost 不会被调到，也就不会真起 node。
-      nodePath: 'node',
-      jsHostScript: 'js_site_host.js',
-      jsDataDir: Directory.systemTemp.path,
+      androidJsHost: true,
       hostFactory: (kind) => _RecordingHost(kind, {}, failStart: kind == 'jar'),
     );
     addTearDown(runtime.dispose);

@@ -71,6 +71,12 @@ jobs:
     with:
       version: ${{ needs.preflight.outputs.version }}
       build-number: ${{ needs.preflight.outputs.build_number }}
+      # The GPLv3 runtimes on this branch compile with sourceCompatibility 21
+      # and against a compileSdk the runner does not ship, so both lines are
+      # pinned here. master's build tolerates the same values, which keeps one
+      # file valid on both branches instead of forking the release path.
+      java-version: '21'
+      android-sdk-platform: '37.0'
     secrets: inherit
 
   release:

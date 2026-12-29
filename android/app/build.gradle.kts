@@ -9,12 +9,17 @@ plugins {
 
 android {
     namespace = "app.laicuiba"
-    compileSdk = flutter.compileSdkVersion
+    // okhttp 5.5.1 (from the GPLv3 catvod runtime) requires compileSdk 37.
+    // targetSdk stays on Flutter's default so runtime behaviour is unchanged.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
+    // QuickJS runtime (imported from FongMi/TV) uses Java 21 pattern matching
+    // for instanceof and records, which javac 17 cannot compile.
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     defaultConfig {
@@ -101,15 +106,28 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Staged libnode_runner.so 让项目以独立进程运行（见 CMakeLists.txt）。
+            externalNativeBuild {
+                cmake {
+                    arguments += "-DNODE_RUNNER_STAGE=${layout.buildDirectory.dir("generated/node-runner/debug").get().asFile.absolutePath.replace('\\', '/')}"
+                }
+            }
+        }
         release {
+            externalNativeBuild {
+                cmake {
+                    arguments += "-DNODE_RUNNER_STAGE=${layout.buildDirectory.dir("generated/node-runner/release").get().asFile.absolutePath.replace('\\', '/')}"
+                }
+            }
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
             }
-            // The Python bridge is referenced only by name from Dart. Keep it
-            // through R8 instead of shipping a release APK that silently loses
-            // its Python runtime while debug still works.
+            // The JNI bridge classes are referenced only by name from Dart.
+            // Keep them through R8 instead of letting a release APK silently
+            // lose its script/jar runtimes while debug still works.
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -117,11 +135,28 @@ android {
             )
         }
     }
+
+    sourceSets {
+        getByName("debug").jniLibs.srcDir(
+            layout.buildDirectory.dir("generated/node-runner/debug").get().asFile,
+        )
+        getByName("release").jniLibs.srcDir(
+            layout.buildDirectory.dir("generated/node-runner/release").get().asFile,
+        )
+    }
+
+    // libnode_runner.so 必须以可执行文件落盘（Android 10+ 禁止从可写目录
+    // exec，只能执行 nativeLibraryDir 里的文件），因此保留解压安装原生库。
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 kotlin {
     compilerOptions {
-        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
     }
 }
 
@@ -132,6 +167,20 @@ flutter {
 // Python sources run in-process via Chaquopy. Versions mirror the original
 // BieCuiLe 1.1.4 APK so TVBox `.py` sites work unchanged. `buildPython` must
 // be the same 3.11 minor; override with LAI_CUI_BA_BUILD_PYTHON if relocated.
+dependencies {
+    // GPLv3 spider runtimes: QuickJS hosts single-file TVBox .js sources,
+    // with the catvod runtime providing the shared Spider contract/network.
+    implementation(project(":quickjs"))
+    implementation(project(":catvod"))
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    // JarBridge's home-document refresh policy and its read-only copy naming
+    // live in plain Kotlin (src/main/kotlin/app/laicuiba/jar/HomeDocFallback.kt,
+    // JarReadOnlyCopy.kt) so JVM tests can cover them: the fallback only fires
+    // for a few csp jars and a jar cannot be loaded off a device, so these rules
+    // had no coverage at all. Run with `./gradlew :app:testDebugUnitTest`.
+    testImplementation("junit:junit:4.13.2")
+}
+
 chaquopy {
     defaultConfig {
         version = "3.11"

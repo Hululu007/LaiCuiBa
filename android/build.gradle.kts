@@ -2,6 +2,8 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // GPLv3 catvod runtime imports sardine-android, which is only on JitPack.
+        maven { url = uri("https://jitpack.io") }
     }
 }
 

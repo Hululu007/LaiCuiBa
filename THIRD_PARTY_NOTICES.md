@@ -1,8 +1,37 @@
 # 第三方组件与许可证声明
 
-本项目本体（`lib/`、`windows/`、`tool/` 与各平台 runner）以 **MIT** 授权，
-见根目录 [LICENSE](LICENSE)。以下组件各自保留原有许可证，不因本项目授权而
-改变。
+**本分支（`develop`）分发的是一个包含 GPLv3 代码的作品，因此整个项目按 GPLv3
+授权**，见根目录 [LICENSE](LICENSE)。`master` 分支不含下节列出的 GPLv3 组件，
+按 MIT 授权，其声明见该分支的同名文件。下列组件各自保留原有许可证，不因本
+项目授权而改变。
+
+## GPLv3 组件：Android TVBox js / jar 运行时
+
+LaiCuiBa 的安卓端为支持单文件 TVBox `.js` 站点与 `csp_*` jar 站点，内置了以下
+源自 [FongMi/TV](https://github.com/FongMi/TV) 的运行时代码（GPLv3）：
+
+- `android/catvod/` — catvod Spider 接口、网络栈与运行时基础（`com.github.catvod.*`）
+- `android/quickjs/` — QuickJS Java 绑定、`libquickjs-wrapper.so`、JS 爬虫桥
+  （`com.fongmi.quickjs.*` 及 `assets/js/`）
+- `android/app/src/main/kotlin/app/laicuiba/quickjs/QuickJsBridge.kt` — 将上述
+  QuickJS 运行时接入本应用的桥接层
+- `android/app/src/main/kotlin/app/laicuiba/jar/`、`.../dialog/SpiderDialog.kt`
+  —— 基于上述 catvod `DexClassLoader` 的 jar spider 宿主
+
+这些代码在 GPLv3 下使用、修改和分发。FongMi/TV 上游源码获取地址：
+https://github.com/FongMi/TV 。本应用中对应的修改是：
+
+- 作为 Gradle module 接入（`android/catvod`、`android/quickjs`）；
+- 由 `QuickJsBridge` / `JarBridge` 提供 Android Context 与 JSON 协议入口；
+- `QuickJSLoader` 改为直接加载主 APK 内的 `libquickjs-wrapper.so`，
+  `BundledAssets` 改为直接从主 APK 读取 `assets/js/` 桥资源
+  （上游原本从单独安装的插件 APK 读取并校验其签名）；
+- Java 编译目标提升到 21，`compileSdk` 提升到 37 以满足 okhttp 5.5.1。
+
+完整对应源码随本项目一同提供，上游许可证全文见根目录 [LICENSE](LICENSE)。
+
+依据 GPLv3 的要求：这些组件以 GPLv3 授权；因此整个 LaiCuiBa 项目按 GPLv3
+分发（见 [LICENSE](LICENSE) 与 [README](README.md) 的许可证段落）。
 
 ## 随包分发的 TVBox 兼容宿主 APK
 
@@ -69,7 +98,8 @@ SHA-256。`tool/verify_windows_bundle.dart` 会在构建期核对产物里那份
 LaiCuiBa **不内置** `libnode.so`：`android/app/src/main/jni/node_shim.c` 只是一个
 `dlopen` 壳，用户从「猫源配置与网盘登录」入口安装 18.20.4 的 `libnode.so`（按
 ABI 校验 SHA256）后由 shim 载入。每个 ABI 因此少 40–47 MB 包体，运行时的获取
-留在用户侧。
+留在用户侧。安卓端单文件 `.js` 站点另有一条不走 Node 的路径：随 APK 内置的
+QuickJS 运行时（见首节），两者共用同一套 catvod Spider 契约。
 
 由此产生的行为差异是预期内的，并非缺陷：
 
@@ -82,6 +112,6 @@ ABI 校验 SHA256）后由 shim 载入。每个 ABI 因此少 40–47 MB 包体�
 
 LaiCuiBa 是从零重写的客户端，与「别催了」（BieCuiLe）1.0.6 原版不共享源码。
 上游参考实现是独立的开源项目 [FongMi/TV](https://github.com/FongMi/TV)，不是从
-原版反编译所得。本分支（master）不含任何 GPLv3 源码；Android 端的 GPLv3 组件
-（`catvod`、QuickJS）只在 `develop` 分支及其发行包中出现，其声明见该分支的
-同名文件。
+原版反编译所得。本分支（`develop`）含 GPLv3 组件（`android/catvod`、
+`android/quickjs` 及其 Android 桥接层），因此整体按 GPLv3 分发；`master` 分支
+不含这些组件，按 MIT 授权。
