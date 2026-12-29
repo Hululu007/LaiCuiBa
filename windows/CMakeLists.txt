@@ -10,6 +10,14 @@ set(BINARY_NAME "LaiCuiBa")
 # versions of CMake.
 cmake_policy(VERSION 3.14...3.25)
 
+# flutter_inappwebview_windows 0.6.0 在 add_custom_command(TARGET ...) 里带了
+# DEPENDS，CMake 3.31 起 CMP0175 视其为无效参数（当前只是开发警告，NEW 下会报错）。
+# 插件自己的 cmake_policy(VERSION ...) 会把插件的 CMP0175 重置为 unset，所以这里给
+# 未显式设置的 CMP0175 指定默认 OLD，保持与 CMake <= 3.30 一致；插件修复后可删。
+if(POLICY CMP0175)
+  set(CMAKE_POLICY_DEFAULT_CMP0175 OLD)
+endif()
+
 # Define build configuration option.
 get_property(IS_MULTICONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(IS_MULTICONFIG)
@@ -56,6 +64,20 @@ add_subdirectory("runner")
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
+
+# flutter_inappwebview_windows 依赖的 WIL 头文件会引入 <experimental/coroutine>，
+# MSVC 14.52（VS 2026）起默认报 STL1011 静态断言错误。定义抑制宏后新老 MSVC 都能编过，
+# 与 GCC/Clang 无关；等插件换成 C++20 <coroutine> 后可删。
+if(TARGET flutter_inappwebview_windows_plugin)
+  target_compile_definitions(flutter_inappwebview_windows_plugin PRIVATE
+    _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+  if(MSVC)
+    target_compile_options(flutter_inappwebview_windows_plugin PRIVATE
+      /utf-8
+      /wd4244   # __int64 转 int
+      /wd4458)  # WebView2 头文件里形参遮蔽成员
+  endif()
+endif()
 
 
 # === Installation ===
