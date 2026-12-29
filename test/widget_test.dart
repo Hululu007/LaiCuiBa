@@ -153,7 +153,7 @@ void main() {
         reason: 'sidebar label "$label" missing',
       );
     }
-    expect(find.text('继续观看'), findsOneWidget);
+    expect(find.text('加载失败'), findsOneWidget);
     // The header's two chips name the real source and the site the feed was
     // drawn from; both come from the store, not from string literals.
     expect(find.text('示例源'), findsOneWidget);
@@ -349,9 +349,9 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
 
-    // Back on the home feed: the explainer is gone and the hero is back.
+    // Back on the home feed: the explainer is gone and the home notice is back.
     expect(find.text('搜索影视'), findsNothing);
-    expect(find.text('继续观看'), findsOneWidget);
+    expect(find.text('加载失败'), findsOneWidget);
   });
 
   testWidgets('a committed query groups results by site and 严格 filters them', (
@@ -1658,12 +1658,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
     await tester.pump(const Duration(milliseconds: 400));
 
-    // 不能说「源坏了」，也不能端出乙站的片单顶在甲站名下；按原版保持空白。
+    // 分类下没有片单时如实给出失败原因和重试，不端出乙站的片单顶在甲站名下。
     expect(find.text('乙站片'), findsNothing);
-    expect(find.byType(HomeNotice), findsNothing);
-    expect(find.text('加载失败'), findsNothing);
-    expect(find.text('重试'), findsNothing);
-    expect(find.text('换个平台'), findsNothing);
+    expect(find.byType(HomeNotice), findsOneWidget);
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.text('甲站 的前 1 个分类下暂时没有片单'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.text('这里空空如也'), findsNothing);
 
     // 顶栏的平台入口仍在，能打开合并弹框切换平台。
     await tester.tap(find.byKey(const ValueKey('home-platform-button')));
@@ -1694,13 +1695,13 @@ void main() {
     await tester.pumpWidget(LcbApp(store: store));
     await tester.pump(const Duration(milliseconds: 900));
 
-    // No fixture stands in for the missing answer: the source failure stays
-    // blank like the original instead of surfacing an error block.
+    // No fixture stands in for the missing answer: the source failure is
+    // reported plainly with a retry, like the original.
     expect(find.text(demo.homeSections.first.title), findsNothing);
-    expect(find.byType(HomeNotice), findsNothing);
-    expect(find.text('加载失败'), findsNothing);
-    expect(find.text('重试'), findsNothing);
-    expect(find.text('换个平台'), findsNothing);
+    expect(find.byType(HomeNotice), findsOneWidget);
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.text('选择站点'), findsNothing);
     expect(find.text('这里空空如也'), findsNothing);
     expect(find.text('还没有资源'), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);

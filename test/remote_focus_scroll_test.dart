@@ -150,8 +150,19 @@ void main() {
     await tester.pumpWidget(LcbApp(store: store));
     await tester.pump(const Duration(milliseconds: 900));
 
-    // 首页空态/加载中内容区还没有可聚焦卡片：侧栏右键应落到顶栏切换源按钮。
+    // 示例源答不上来时首页是整页失败态，内容区唯一的可聚焦操作是「重试」：
+    // 侧栏右键先落到它上面，再按上键能回到顶栏切换源按钮。
+    final retry = find.text('重试');
+    expect(retry, findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    final retryFocus = FocusManager.instance.primaryFocus!;
+    expect(
+      retryFocus.rect.contains(tester.getRect(retry).center),
+      isTrue,
+      reason: '首页失败态右键应先落到重试按钮，实际 ${retryFocus.rect}',
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pumpAndSettle();
     final sourceFocus = FocusManager.instance.primaryFocus!;
     expect(
@@ -159,7 +170,7 @@ void main() {
         sourceFocus.rect.center,
       ),
       isTrue,
-      reason: '侧栏右键应能到达切换源按钮，实际 ${sourceFocus.rect}',
+      reason: '从重试按上键应能到达切换源按钮，实际 ${sourceFocus.rect}',
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();

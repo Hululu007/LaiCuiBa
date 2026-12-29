@@ -1,3 +1,9 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -27,6 +33,16 @@ HistoryEntry _cmsHistory() => const HistoryEntry(
 /// A MoonTV-style source must reach the front page through the same path as a
 /// cat source: parse the config, see its CMS sites, draw their rails. The stub
 /// stands in for the HTTP interface, which widget tests cannot open.
+/// 桌面端用例必须在函数体内复位平台覆盖，否则测试收尾校验会报 debug 变量被改动。
+Future<void> _onWindows(Future<void> Function() body) async {
+  debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+  try {
+    await body();
+  } finally {
+    debugDefaultTargetPlatformOverride = null;
+  }
+}
+
 void main() {
   setUp(() {
     AppStore.seedSampleUserData = false;
@@ -95,7 +111,9 @@ void main() {
     expect(find.text('电影'), findsWidgets);
   });
 
-  testWidgets('CMS 接口失败时按原版保持空白，不画错误块', (tester) async {
+  testWidgets('CMS 接口失败时显示加载失败与原因，可重试或下拉刷新', (
+    tester,
+  ) async {
     final store = await cmsStore();
     store.cmsCatalogueStub = (site) async =>
         CatalogueFeed.failure('首页加载失败：甲资源 请求超时', siteName: site.name);
@@ -106,12 +124,117 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('还没有资源'), findsNothing);
-    expect(find.byType(HomeNotice), findsNothing);
-    expect(find.text('加载失败'), findsNothing);
-    expect(find.text('甲资源 请求超时'), findsNothing);
-    expect(find.text('重试'), findsNothing);
-    expect(find.text('换个平台'), findsNothing);
+    expect(find.byType(HomeNotice), findsOneWidget);
+    expect(find.byType(RefreshIndicator), findsOneWidget);
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.text('甲资源 请求超时'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.text('这里空空如也'), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('失败页下拉刷新会重新取数并恢复片单', (tester) async {
+    final store = await cmsStore();
+    var calls = 0;
+    store.cmsCatalogueStub = (site) async {
+      calls++;
+      return calls == 1
+          ? CatalogueFeed.failure('首页加载失败：甲资源 请求超时', siteName: site.name)
+          : const CatalogueFeed(
+              siteName: '甲资源',
+              sections: [HomeSection(title: '电影', items: [])],
+            );
+    };
+
+    await tester.pumpWidget(
+      MaterialApp(home: StoreScope(store: store, child: const HomePage())),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(calls, 1);
+
+    await tester.drag(
+      find.byKey(const ValueKey('home-pull-refresh')),
+      const Offset(0, 180),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(calls, 2);
+    expect(find.text('加载失败'), findsNothing);
+    expect(find.text('电影'), findsOneWidget);
+  });
+
+  testWidgets('桌面端鼠标按住下拉能触发首页刷新', (tester) async {
+    await _onWindows(() async {
+      final store = await cmsStore();
+      var calls = 0;
+      store.cmsCatalogueStub = (site) async {
+        calls++;
+        return calls == 1
+            ? CatalogueFeed.failure(
+                '首页加载失败：甲资源 请求超时',
+                siteName: site.name,
+              )
+            : const CatalogueFeed(
+                siteName: '甲资源',
+                sections: [HomeSection(title: '电影', items: [])],
+              );
+      };
+
+      await tester.pumpWidget(
+        MaterialApp(home: StoreScope(store: store, child: const HomePage())),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('加载失败'), findsOneWidget);
+
+      await tester.drag(
+        find.byKey(const ValueKey('home-pull-refresh')),
+        const Offset(0, 180),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(calls, 2);
+      expect(find.text('电影'), findsOneWidget);
+    });
+  });
+
+  testWidgets('桌面端滚轮到顶继续向上滚能触发首页刷新', (tester) async {
+    await _onWindows(() async {
+      final store = await cmsStore();
+      var calls = 0;
+      store.cmsCatalogueStub = (site) async {
+        calls++;
+        return calls == 1
+            ? CatalogueFeed.failure(
+                '首页加载失败：甲资源 请求超时',
+                siteName: site.name,
+              )
+            : const CatalogueFeed(
+                siteName: '甲资源',
+                sections: [HomeSection(title: '电影', items: [])],
+              );
+      };
+
+      await tester.pumpWidget(
+        MaterialApp(home: StoreScope(store: store, child: const HomePage())),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('加载失败'), findsOneWidget);
+
+      final center = tester.getCenter(
+        find.byKey(const ValueKey('home-pull-refresh')),
+      );
+      await tester.sendEventToBinding(
+        PointerScrollEvent(position: center, scrollDelta: const Offset(0, -120)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(calls, 2);
+      expect(find.text('电影'), findsOneWidget);
+    });
   });
 
   testWidgets('首页继续观看只展示当前源的记录，其他源的历史不显示', (tester) async {
@@ -133,7 +256,116 @@ void main() {
     expect(find.text('尚公主'), findsNothing);
   });
 
-  testWidgets('加载失败但有继续观看时按原版只展示继续观看，不显示错误块', (tester) async {
+  testWidgets('站点明确没有片单时，即使有继续观看也显示居中空态', (tester) async {
+    final store = await cmsStore();
+    await store.putHistory(_cmsHistory());
+    expect(store.continueWatching, isNotEmpty);
+    store.cmsCatalogueStub = (site) async =>
+        CatalogueFeed(siteName: site.name, sections: const []);
+
+    await tester.pumpWidget(
+      MaterialApp(home: StoreScope(store: store, child: const HomePage())),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('这里空空如也'), findsOneWidget);
+    expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsOneWidget);
+    expect(find.text('选择站点'), findsOneWidget);
+    expect(find.text('继续观看'), findsNothing);
+  });
+
+  testWidgets('空站点刷新失败时显示加载失败，不把故障误报成没有推荐内容', (
+    tester,
+  ) async {
+    final store = await cmsStore();
+    var calls = 0;
+    store.cmsCatalogueStub = (site) async {
+      calls++;
+      return calls == 1
+          ? CatalogueFeed(siteName: site.name, sections: const [])
+          : CatalogueFeed.failure(
+              '首页加载失败：甲资源 请求超时',
+              siteName: site.name,
+            );
+    };
+
+    await tester.pumpWidget(
+      MaterialApp(home: StoreScope(store: store, child: const HomePage())),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('这里空空如也'), findsOneWidget);
+
+    await tester.drag(
+      find.byKey(const ValueKey('home-pull-refresh')),
+      const Offset(0, 180),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, 2);
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.text('甲资源 请求超时'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.text('这里空空如也'), findsNothing);
+  });
+
+  testWidgets('刷新失败横幅可关闭，保留片单；重复重试不会并发请求', (
+    tester,
+  ) async {
+    final store = await cmsStore();
+    var calls = 0;
+    final retryGate = Completer<CatalogueFeed>();
+    store.cmsCatalogueStub = (site) async {
+      calls++;
+      if (calls == 1) {
+        return const CatalogueFeed(
+          siteName: '甲资源',
+          sections: [HomeSection(title: '电影', items: [])],
+        );
+      }
+      if (calls == 2) {
+        return CatalogueFeed.failure(
+          '首页加载失败：甲资源 请求超时',
+          siteName: site.name,
+        );
+      }
+      return retryGate.future;
+    };
+
+    await tester.pumpWidget(
+      MaterialApp(home: StoreScope(store: store, child: const HomePage())),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('电影'), findsOneWidget);
+
+    await tester.drag(
+      find.byKey(const ValueKey('home-pull-refresh')),
+      const Offset(0, 180),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, 2);
+    expect(find.textContaining('加载失败：甲资源 请求超时'), findsOneWidget);
+    expect(find.bySemanticsLabel('关闭提示'), findsOneWidget);
+
+    // 上一次重试还在飞行时连续点两次，只应发出一次请求。
+    await tester.tap(find.text('重试'));
+    await tester.tap(find.text('重试'));
+    expect(calls, 3);
+    retryGate.complete(
+      CatalogueFeed.failure(
+        '首页加载失败：甲资源 请求超时',
+        siteName: store.currentSource!.name,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, 3);
+    expect(find.bySemanticsLabel('关闭提示'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('关闭提示'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('加载失败：甲资源 请求超时'), findsNothing);
+    expect(find.text('电影'), findsOneWidget);
+  });
+
+  testWidgets('加载失败时显示错误态与重试，不以继续观看掩盖故障', (tester) async {
     final store = await cmsStore();
     // 历史是当前源记下的，首页才会展示「继续观看」。
     await store.putHistory(_cmsHistory());
@@ -146,14 +378,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('加载失败'), findsNothing);
-    expect(find.text('重试'), findsNothing);
-    expect(find.byType(HomeNotice), findsNothing);
-    expect(find.text('继续观看'), findsOneWidget);
-    expect(find.text('尚公主'), findsWidgets);
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.text('甲资源 请求超时'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.byType(HomeNotice), findsOneWidget);
+    expect(find.text('继续观看'), findsNothing);
+    expect(find.text('尚公主'), findsNothing);
   });
 
-  testWidgets('运行环境缺失时即使有继续观看也显示靠上的错误卡片和安装入口', (tester) async {
+  testWidgets('运行环境缺失时显示居中的安装入口与次级重试', (tester) async {
     final store = await cmsStore();
     await store.putHistory(_cmsHistory());
     expect(store.continueWatching, isNotEmpty);
@@ -171,13 +404,13 @@ void main() {
     expect(find.text('猫源还不能工作'), findsOneWidget);
     expect(find.text(nodeMissingNotice), findsOneWidget);
     expect(find.text('去安装 Node.js'), findsOneWidget);
-    expect(find.text('重试'), findsNothing);
-    expect(find.text('换个平台'), findsNothing);
-    final center = tester.getCenter(find.byType(HomeNotice));
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.text('选择站点'), findsNothing);
+    final center = tester.getCenter(find.byKey(const ValueKey('home-notice-card')));
     expect(center.dx, moreOrLessEquals(400));
-    // 比死居中（300）靠上，但也不能顶到页头。
-    expect(center.dy, lessThan(300));
-    expect(center.dy, greaterThan(120));
+    // 与原版错误态一致：在内容区居中，不顶到页头也不沉到底部。
+    expect(center.dy, lessThan(420));
+    expect(center.dy, greaterThan(200));
   });
 
   testWidgets('CMS 站点答了但没片单时静默跳过，不画空态块', (tester) async {

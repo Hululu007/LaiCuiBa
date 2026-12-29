@@ -50,7 +50,7 @@ void main() {
     expect(installed, 1);
   });
 
-  testWidgets('手机宽度下错误卡片使用页面边距且内边距收窄', (tester) async {
+  testWidgets('手机宽度下错误态居中且文案不越出页面边距', (tester) async {
     tester.view.physicalSize = const Size(411, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -60,7 +60,7 @@ void main() {
       const MaterialApp(
         home: Scaffold(
           body: HomeNotice(
-            icon: CupertinoIcons.exclamationmark_triangle,
+            icon: CupertinoIcons.wifi_exclamationmark,
             title: '猫源还不能工作',
             subtitle: nodeUnsupportedNotice,
           ),
@@ -68,11 +68,10 @@ void main() {
       ),
     );
 
-    final card = tester.getRect(find.byKey(const ValueKey('home-notice-card')));
-    expect(card.left, 16);
-    expect(card.right, 411 - 16);
     final title = tester.getRect(find.text('猫源还不能工作'));
-    expect(title.left, greaterThan(card.left + 20));
+    expect(title.left, greaterThanOrEqualTo(16));
+    expect(title.right, lessThanOrEqualTo(411 - 16));
+    expect(title.center.dx, closeTo(411 / 2, 1));
   });
 
   testWidgets('架构不支持：只如实说明，不给安装路径和按钮', (tester) async {
@@ -101,7 +100,8 @@ void main() {
     expect(find.text('重试'), findsNothing);
   });
 
-  testWidgets('普通源故障：照旧只有重试/换平台，不冒出安装按钮', (tester) async {
+  testWidgets('HomeNotice 非 Node 故障：给重试与选择站点，不冒出安装按钮',
+      (tester) async {
     var retried = 0;
     await tester.pumpWidget(
       notice(
@@ -113,13 +113,13 @@ void main() {
     );
 
     expect(find.text('重试'), findsOneWidget);
-    expect(find.text('换个平台'), findsOneWidget);
+    expect(find.text('选择站点'), findsOneWidget);
     expect(find.text('去安装 Node.js'), findsNothing);
     await tester.tap(find.text('重试'));
     expect(retried, 1);
   });
 
-  testWidgets('站点没答上来：说加载失败并给原因，不说成站点没内容', (tester) async {
+  testWidgets('站点没答上来：说加载失败并给原因，只留重试', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -140,11 +140,11 @@ void main() {
     expect(find.text('这里空空如也'), findsNothing);
     expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsNothing);
     expect(find.text('重试'), findsOneWidget);
-    expect(find.text('换个平台'), findsOneWidget);
+    expect(find.text('选择站点'), findsNothing);
     expect(find.text('去安装 Node.js'), findsNothing);
   });
 
-  testWidgets('站点答了但没片单：仍用没有推荐内容的说法', (tester) async {
+  testWidgets('站点答了但没片单：仍用没有推荐内容的说法和选择站点', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -161,6 +161,8 @@ void main() {
 
     expect(find.text('这里空空如也'), findsOneWidget);
     expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsOneWidget);
+    expect(find.text('选择站点'), findsOneWidget);
     expect(find.text('加载失败'), findsNothing);
+    expect(find.text('重试'), findsNothing);
   });
 }

@@ -128,10 +128,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('还没有资源'), findsNothing);
-    // 拉不到列表属于源的问题：按原版不画错误块，也不回落「没有内容」空态。
-    expect(find.byType(HomeNotice), findsNothing);
-    expect(find.text('加载失败'), findsNothing);
-    expect(find.text('网络超时'), findsNothing);
+    // 拉不到列表属于源的问题：如实显示错误原因和重试，不回落「没有内容」空态。
+    expect(find.byType(HomeNotice), findsOneWidget);
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.text('网络超时'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
     expect(find.text('这里空空如也'), findsNothing);
     expect(find.text('这个站点没有推荐内容，换一个站点试试。'), findsNothing);
   });

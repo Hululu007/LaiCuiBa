@@ -15,6 +15,8 @@ import 'package:lai_cui_ba/ui/pages/common_pages.dart';
 import 'package:lai_cui_ba/ui/pages/home_page.dart';
 import 'package:lai_cui_ba/ui/shell.dart';
 
+import 'support/fake_home_spider.dart';
+
 /// 「接着看」这条路：卡片上写着第39集，点进去就得是第39集。
 ///
 /// 三处以前各说各话：继续观看卡片的 id 是 `源|站点|vodId` 这种复合串（拿它
@@ -28,7 +30,11 @@ void main() {
 
   Future<AppStore> seededStore() async {
     SharedPreferences.setMockInitialValues({});
-    return AppStore.load();
+    final store = await AppStore.load();
+    // 示例源地址不可达：给首页一条会答话的假片单，否则失败整页会盖住继续观看。
+    store.spider = FakeHomeSpider();
+    addTearDown(() => store.spider = null);
+    return store;
   }
 
   testWidgets('继续观看卡片打开它记着的那一集', (tester) async {
@@ -55,7 +61,7 @@ void main() {
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.text('继续观看'), findsOneWidget);
     await tester.tap(find.text('尚公主').first);

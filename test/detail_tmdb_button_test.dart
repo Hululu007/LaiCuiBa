@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/main.dart';
 
+import 'support/fake_home_spider.dart';
+
 /// 1.1.9 详情页标题栏的 TMDB 按钮：点开「手动刮削」，真搜索、真落库，
 /// 底部红按钮「不使用 TMDB」清除关联。
 void main() {
@@ -19,7 +21,11 @@ void main() {
 
   Future<AppStore> seededStore() async {
     SharedPreferences.setMockInitialValues({});
-    return AppStore.load();
+    final store = await AppStore.load();
+    // 示例源地址不可达：给首页一条会答话的假片单，避免整页落在失败态。
+    store.spider = FakeHomeSpider();
+    addTearDown(() => store.spider = null);
+    return store;
   }
 
   testWidgets('详情页标题旁出现 TMDB 按钮，分类网格没有', (tester) async {
