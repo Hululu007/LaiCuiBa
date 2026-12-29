@@ -408,6 +408,37 @@ class SpiderClient {
     );
   }
 
+  /// 评分前缀与数字，对齐原版 normalizeRemark 的正则。猫源 `豆瓣.js` 不返回
+  /// `vod_score`，而是把豆瓣分写进 `vod_remarks: "评分:8.4"`；其它源可能直接
+  /// 给 `vod_score`。两者都归到 [MediaItem.score]，并把评分串从备注里剥掉，
+  /// 避免同一分数既显示绿「豆」标又显示成普通标签。
+  static final RegExp _remarkScore = RegExp(
+    r'^(?:(?:评分|豆瓣评分|豆瓣|得分|score|rating)\s*[:：]?\s*)?'
+    r'(\d{1,2}(?:\.\d{1,2})?)\s*分?$',
+    caseSensitive: false,
+  );
+
+  static const _scoreKeys = [
+    'vod_score',
+    'vod_douban_score',
+    'douban_score',
+    'score',
+  ];
+
+  static double? _parseScore(Object? raw) {
+    if (raw is num) {
+      final value = raw.toDouble();
+      return value > 0 && value <= 10 ? value : null;
+    }
+    if (raw is String) {
+      final match = _remarkScore.firstMatch(raw.trim());
+      if (match == null) return null;
+      final value = double.tryParse(match.group(1) ?? '');
+      return value != null && value > 0 && value <= 10 ? value : null;
+    }
+    return null;
+  }
+
   /// Maps one catvod `vod` row onto [MediaItem]. `siteKey` is the store's
   /// prefixed key; pass null from a batch where the caller tags them itself.
   ///
@@ -415,7 +446,24 @@ class SpiderClient {
   /// object — catvod inherited the field names — so `TvBoxSource` reuses this
   /// rather than keeping a second, drifting copy of the mapping.
   static MediaItem vodToItem(Map<String, dynamic> vod, String? siteKey) {
-    final remarks = vod['vod_remarks'] as String? ?? '';
+    var remarks = (vod['vod_remarks'] as String? ?? '').trim();
+    double? score;
+    for (final key in _scoreKeys) {
+      score = _parseScore(vod[key]);
+      if (score != null) break;
+    }
+    if (score == null) {
+      final match = _remarkScore.firstMatch(remarks);
+      if (match != null) {
+        final parsed = double.tryParse(match.group(1) ?? '');
+        if (parsed != null && parsed > 0 && parsed <= 10) {
+          score = parsed;
+          remarks = '';
+        }
+      }
+    } else if (_remarkScore.hasMatch(remarks)) {
+      remarks = '';
+    }
     final typeName = vod['type_name'] as String? ?? '';
     final actor = vod['vod_actor'] as String? ?? '';
     final lines = parsePlayLines(vod['vod_play_from'], vod['vod_play_url']);
@@ -437,6 +485,10 @@ class SpiderClient {
       image: (vod['vod_pic'] as String?)?.trim().isNotEmpty == true
           ? vod['vod_pic'] as String
           : null,
+      score: score,
+      ratings: [
+        if (score != null) MediaRating(MediaRating.sourceDouban, score),
+      ],
       tag: remarks.isEmpty ? null : remarks,
       latest: remarks.isEmpty ? null : remarks,
       year: int.tryParse('${vod['vod_year'] ?? ''}'),

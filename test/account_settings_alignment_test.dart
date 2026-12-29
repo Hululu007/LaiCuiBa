@@ -29,7 +29,7 @@ Future<void> _openAccount(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('账号管理按原版两组八行摆开，文案与右侧状态一致', (tester) async {
+  testWidgets('账号管理按原版两组摆开，新增 Trakt 评分独立一栏', (tester) async {
     await _pumpApp(tester);
     await _openAccount(tester);
 
@@ -39,6 +39,7 @@ void main() {
       '服务代理',
       '字幕网站',
       'MDBList 评分',
+      'Trakt 评分',
       '影视服务',
       '短剧追更',
       'Trakt 追更',
@@ -69,8 +70,9 @@ void main() {
     expect(find.text('豆瓣短评（登录后可看最新短评）'), findsOneWidget);
 
     // 未配置 / 未登录 / 未开通是真实状态，不冒充已经连上。
+    expect(find.text('填了 Client ID 后评分那一排多出 Trakt'), findsOneWidget);
     expect(find.text('未配置'), findsOneWidget);
-    expect(find.text('未填写'), findsOneWidget);
+    expect(find.text('未填写'), findsNWidgets(2));
     expect(find.text('未开通'), findsOneWidget);
     expect(find.text('未登录'), findsNWidgets(3));
   });
@@ -82,7 +84,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('MDBList API Key'), findsOneWidget);
-    expect(find.textContaining('评分那一排免设置就有 TMDB、Trakt、豆瓣'), findsOneWidget);
+    expect(find.textContaining('在 mdbList.com 登录后到 Preferences 里免费申请'), findsOneWidget);
     expect(find.text('API Key（留空保存即清除）'), findsOneWidget);
     final field = find.byWidgetPredicate(
       (widget) =>
@@ -96,6 +98,29 @@ void main() {
 
     final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
     expect(store.settings.extra['mdblistApiKey'], 'mdblist-key');
+    expect(find.text('已填写'), findsOneWidget);
+  });
+
+  testWidgets('Trakt 评分是独立一栏弹框，保存 Client ID 后回显已填写', (tester) async {
+    await _pumpApp(tester);
+    await _openAccount(tester);
+    await tester.tap(find.text('Trakt 评分'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Trakt 评分'), findsWidgets);
+    expect(find.textContaining('在 trakt.tv 创建应用后把 Client ID 填在这里'), findsOneWidget);
+    final field = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          widget.decoration?.hintText == 'Client ID（留空保存即清除）',
+    );
+    expect(field, findsOneWidget);
+    await tester.enterText(field, 'trakt-client-id');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    final store = tester.widget<StoreScope>(find.byType(StoreScope)).notifier!;
+    expect(store.settings.extra['traktClientId'], 'trakt-client-id');
     expect(find.text('已填写'), findsOneWidget);
   });
 
@@ -203,6 +228,7 @@ void main() {
     expect(find.text('登录到 Trakt'), findsOneWidget);
     expect(find.textContaining('会打开浏览器的 Trakt 授权页'), findsOneWidget);
     expect(find.textContaining('已授权的应用可在 Trakt'), findsOneWidget);
+    expect(find.text('Trakt Client ID'), findsNothing);
     expect(find.text('保存'), findsNothing);
   });
 

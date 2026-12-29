@@ -161,8 +161,10 @@ class TmdbDetail {
     required this.id,
     required this.kind,
     required this.title,
+    this.originalTitle,
     this.overview,
     this.year,
+    this.score,
     this.poster,
     this.backdrop,
     this.actors = const [],
@@ -174,8 +176,14 @@ class TmdbDetail {
   final int id;
   final String kind;
   final String title;
+
+  /// TMDB `original_title` / `original_name`：Trakt 按英文原名检索时用。
+  final String? originalTitle;
   final String? overview;
   final int? year;
+
+  /// TMDB `vote_average`（0–10）；无评分时为 null，不拿 0 冒充分数。
+  final double? score;
   final String? poster;
   final String? backdrop;
   final List<String> actors;
@@ -191,6 +199,9 @@ class TmdbDetail {
     'title': title,
     if (overview != null && overview!.isNotEmpty) 'overview': overview!,
     if (year != null) 'year': '$year',
+    if (score != null) 'score': '$score',
+    // `tag` 属于源备注（TC中字 / 更新至12集），不能借它标记 TMDB 来源：
+    // 播放器副标题与 chip 都读这个字段。TMDB 来源从 ratings 推导。
     if (poster != null && poster!.isNotEmpty) 'image': poster!,
     if (backdrop != null && backdrop!.isNotEmpty) 'backdrop': backdrop!,
     if (actors.isNotEmpty) 'actors': jsonEncode(actors),
@@ -366,9 +377,14 @@ class TmdbService {
         ? map['id'] as int
         : int.tryParse('${map['id'] ?? ''}') ?? 0;
     final title = '${map['title'] ?? map['name'] ?? ''}'.trim();
+    final originalRaw =
+        '${map[mediaKind == 'tv' ? 'original_name' : 'original_title'] ?? ''}'
+            .trim();
     final overviewRaw = '${map['overview'] ?? ''}'.trim();
     final date = '${map[mediaKind == 'tv' ? 'first_air_date' : 'release_date'] ?? ''}';
     final year = int.tryParse(date.length >= 4 ? date.substring(0, 4) : '');
+    final vote = map['vote_average'];
+    final score = vote is num && vote > 0 && vote <= 10 ? vote.toDouble() : null;
     final posterPath = '${map['poster_path'] ?? ''}';
     final backdropPath = '${map['backdrop_path'] ?? ''}';
     final genres = <String>[];
@@ -405,8 +421,10 @@ class TmdbService {
       id: id,
       kind: mediaKind,
       title: title,
+      originalTitle: originalRaw.isEmpty ? null : originalRaw,
       overview: overviewRaw.isEmpty ? null : overviewRaw,
       year: year,
+      score: score,
       poster: posterPath.isEmpty || posterPath == 'null'
           ? null
           : TmdbConfig.imageUrl(posterPath, size: 'w500'),
@@ -700,7 +718,12 @@ class TmdbService {
           subtitle: '${raw['overview'] ?? ''}'.trim().isEmpty
               ? null
               : '${raw['overview']}',
-          score: score is num ? score.toDouble() : null,
+          overview: '${raw['overview'] ?? ''}'.trim().isEmpty
+              ? null
+              : '${raw['overview']}'.trim(),
+          score: score is num && score > 0 && score <= 10
+              ? score.toDouble()
+              : null,
           tag: 'TMDB',
           year: year,
           image: poster.isEmpty || poster == 'null'

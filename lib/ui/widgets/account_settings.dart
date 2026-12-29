@@ -76,6 +76,7 @@ class AccountSettingsContent extends StatelessWidget {
     final store = StoreScope.of(context);
     final tmdbReady = store.settings.tmdbApiKey.trim().isNotEmpty;
     final mdblist = _extraString(store.settings, 'mdblistApiKey');
+    final traktClientId = _extraString(store.settings, 'traktClientId');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -105,6 +106,15 @@ class AccountSettingsContent extends StatelessWidget {
               title: '字幕网站',
               subtitle: '播放页搜索在线字幕用的 SubHD、射手网、OpenSubtitles',
               onTap: () => onOpen('账号字幕网站'),
+            ),
+            const _Divider(),
+            _Row(
+              icon: Icons.check_circle,
+              color: LcbColors.sysPink,
+              title: 'Trakt 评分',
+              subtitle: '填了 Client ID 后评分那一排多出 Trakt',
+              value: traktClientId.isEmpty ? '未填写' : '已填写',
+              onTap: () => showTraktRatingDialog(context),
             ),
             const _Divider(),
             _Row(
@@ -187,9 +197,9 @@ Future<void> showMdblistDialog(BuildContext context) async {
           // ignore: prefer_const_constructors
           SizedBox(height: 12),
           LText(
-            '评分那一排免设置就有 TMDB、Trakt、豆瓣。在 mdbList.com 登录后到 '
-            'Preferences 里免费申请 API Key 填在这里，就会再显示 IMDb、烂番茄、'
-            '爆米花和 Metacritic，只保存在本机。',
+            '在 mdbList.com 登录后到 Preferences 里免费申请 '
+            'API Key 填在这里，就会再显示 IMDb、烂番茄、爆米花和 Metacritic 评分，'
+            '只保存在本机。',
             style: TextStyle(fontSize: LcbType.bodyLarge, height: 1.5, color: LcbColors.dialogQuiet),
           ),
           const SizedBox(height: 16),
@@ -205,6 +215,47 @@ Future<void> showMdblistDialog(BuildContext context) async {
   );
   if (key == null) return;
   await _saveExtra(store, {'mdblistApiKey': key});
+}
+
+/// Trakt 评分：与 MDBList 评分并列的独立一栏，只管 Trakt Client ID，
+/// 不混进「Trakt 追更」的登录弹框。
+Future<void> showTraktRatingDialog(BuildContext context) async {
+  final store = StoreScope.of(context);
+  final controller = TextEditingController(
+    text: _extraString(store.settings, 'traktClientId'),
+  );
+  final clientId = await showRemoteDialog<String>(
+    context: context,
+    builder: (_) => LcbDialogShell(
+      title: 'Trakt 评分',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 12),
+          LText(
+            '在 trakt.tv 创建应用后把 Client ID 填在这里，评分排才会显示 Trakt；'
+            '留空保存即关闭 Trakt 评分。Client ID 是公开标识、'
+            '不是密钥，只保存在本机。',
+            style: TextStyle(
+              fontSize: LcbType.bodyLarge,
+              height: 1.5,
+              color: LcbColors.dialogQuiet,
+            ),
+          ),
+          const SizedBox(height: 16),
+          _Field(controller: controller, hint: 'Client ID（留空保存即清除）'),
+          const SizedBox(height: 14),
+          _ActionButton(
+            label: '保存',
+            onTap: () => Navigator.of(context).pop(controller.text.trim()),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (clientId == null) return;
+  await _saveExtra(store, {'traktClientId': clientId});
 }
 
 /// Trakt：原版弹框里只有一行「登录到 Trakt」+ 说明；真授权复用现成的

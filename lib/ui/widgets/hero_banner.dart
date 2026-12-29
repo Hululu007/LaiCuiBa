@@ -300,20 +300,43 @@ class _HeroBannerState extends State<HeroBanner> {
                               ],
                             ),
                           ),
-                          if (item.score != null || item.tag != null) ...[
+                          if (item.ratings.isNotEmpty ||
+                              item.score != null ||
+                              (item.tag != null && item.tag != 'TMDB')) ...[
                             const SizedBox(height: 7),
-                            // Row + mainAxisSize.min: a Wrap hands its children
-                            // the full available width, and _MetaTag's centred
-                            // Container stretched 「正片」 across the entire
-                            // copy column on a phone (44px on desktop).
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
+                            // Wrap 允许七源评分在窄屏换行；_MetaTag 包一层
+                            // Row(mainAxisSize.min) 防止 Wrap 把「正片」拉满整行。
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                if (item.score != null)
-                                  ScoreBadge(score: item.score!),
-                                if (item.tag != null)
-                                  _MetaTag(label: item.tag!),
+                                if (item.ratings.isNotEmpty)
+                                  RatingRow(ratings: item.ratings)
+                                else if (item.score != null)
+                                  ScoreBadge(
+                                    score: item.score!,
+                                    label: _isTmdbScore(item) ? 'TMDB' : '豆',
+                                  ),
+                                if (item.tag != null && item.tag != 'TMDB')
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [_MetaTag(label: item.tag!)],
+                                  ),
                               ],
+                            ),
+                          ],
+                          if ((item.overview ?? '').trim().isNotEmpty) ...[
+                            const SizedBox(height: 7),
+                            Text(
+                              item.overview!.trim(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                height: 1.5,
+                                color: Color(0xFFD6D6DA),
+                              ),
                             ),
                           ],
                           const SizedBox(height: 10),
@@ -418,6 +441,14 @@ class _HeroPoster extends StatelessWidget {
   }
 }
 
+/// TMDB 匹配成功的条目用品牌渐变「TMDB」评分徽章，而不是猫源绿「豆」。
+/// 优先看独立评分来源；旧缓存与 TMDB 首页模式仍保留 tag/siteKey 兼容。
+bool _isTmdbScore(MediaItem item) =>
+    (item.siteKey == 'tmdb' ||
+        item.tag == 'TMDB' ||
+        item.ratings.any((r) => r.source == MediaRating.sourceTmdb)) &&
+    item.score != null;
+
 class _HeroCopy extends StatelessWidget {
   const _HeroCopy({required this.item});
 
@@ -425,6 +456,7 @@ class _HeroCopy extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final overview = (item.overview ?? '').trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -445,13 +477,41 @@ class _HeroCopy extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (item.score != null) ScoreBadge(score: item.score!),
-            if (item.tag != null) _MetaTag(label: item.tag!),
+            if (item.ratings.isNotEmpty)
+              RatingRow(ratings: item.ratings)
+            else if (item.score != null)
+              ScoreBadge(
+                score: item.score!,
+                label: _isTmdbScore(item) ? 'TMDB' : '豆',
+              ),
+            if (item.tag != null && item.tag != 'TMDB')
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [_MetaTag(label: item.tag!)],
+              ),
           ],
         ),
-        const SizedBox(height: 22),
+        if (overview.isEmpty)
+          const SizedBox(height: 22)
+        else ...[
+          const SizedBox(height: 12),
+          Text(
+            overview,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: LcbType.body,
+              height: 1.6,
+              color: Color(0xFFD6D6DA),
+            ),
+          ),
+          const SizedBox(height: 18),
+        ],
         Row(
           children: [
             _PillButton(

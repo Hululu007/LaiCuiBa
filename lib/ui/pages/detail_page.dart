@@ -9,6 +9,8 @@ import '../widgets/detail_action_dialogs.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/ai/title_clean_display.dart';
+import '../../services/ratings.dart';
+import '../../services/tmdb.dart' show TmdbDetail, TmdbService;
 import '../widgets/media_badges.dart';
 import '../widgets/poster_art.dart';
 import '../widgets/shell_bottom_nav.dart';
@@ -103,12 +105,61 @@ class _DetailPageState extends State<DetailPage> {
   List<String>? _aiEpisodes;
   bool _aiPrimed = false;
 
+  /// 按片名补查到的豆瓣 / Trakt 评分，合并进 [item] 的评分排。
+  List<MediaRating>? _extraRatings;
+  bool _ratingsPrimed = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_aiPrimed) return;
-    _aiPrimed = true;
-    _primeAiTitles();
+    if (!_aiPrimed) {
+      _aiPrimed = true;
+      _primeAiTitles();
+    }
+    if (!_ratingsPrimed) {
+      _ratingsPrimed = true;
+      _primeRatings();
+    }
+  }
+
+  Future<void> _primeRatings() async {
+    if (!mounted) return;
+    final s = StoreScope.of(context).settings;
+    final clientId = (s.extra['traktClientId'] as String?)?.trim() ?? '';
+    final mdblistKey = (s.extra['mdblistApiKey'] as String?)?.trim() ?? '';
+    // Trakt/MDBList 都按 TMDB ID 精确定位；两者都没配时 lookup 用不到 ID，
+    // 不必每次进详情都做一次 TMDB 匹配。preferTv 与 shell 刮削保持一致。
+    TmdbDetail? detail;
+    if ((clientId.isNotEmpty || mdblistKey.isNotEmpty) &&
+        s.tmdbApiKey.trim().isNotEmpty) {
+      final latest = widget.item.latest ?? '';
+      final preferTv = widget.item.episodes.length > 1 ||
+              latest.contains('集') ||
+              latest.contains('更新')
+          ? true
+          : null;
+      try {
+        detail = await TmdbService.scrape(
+          s.tmdbApiKey,
+          title: widget.item.title,
+          year: widget.item.year,
+          preferTv: preferTv,
+        );
+      } on Object {
+        // TMDB 匹配失败时仍补豆瓣，只是拿不到 MDBList 所需的 ID。
+      }
+    }
+    final rated = await RatingsService.instance.lookup(
+      widget.item.title,
+      year: widget.item.year,
+      originalTitle: detail?.originalTitle,
+      traktClientId: clientId,
+      mdblistApiKey: mdblistKey,
+      tmdbId: detail?.id,
+      tmdbKind: detail?.kind,
+    );
+    if (!mounted || rated.isEmpty) return;
+    setState(() => _extraRatings = rated);
   }
 
   Future<void> _primeAiTitles() async {
@@ -132,7 +183,9 @@ class _DetailPageState extends State<DetailPage> {
   int _rangeOf(int? index) =>
       index == null ? 0 : (index ~/ _rangeSize).clamp(0, 1 << 20);
 
-  MediaItem get item => widget.item;
+  MediaItem get item => _extraRatings == null
+      ? widget.item
+      : widget.item.withRatings(_extraRatings!);
 
   /// Lines to choose from; empty when the record carries no play URLs, which is
   /// the state before the source's detail call lands.
@@ -774,8 +827,19 @@ class _MetaChips extends StatelessWidget {
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        // 原版把豆瓣评分放在标签行最前：绿底「豆」+ 分数，无评分时不占位。
-        if (item.score != null) ScoreBadge(score: item.score!),
+        // 原版把评分放在标签行最前：豆瓣与 TMDB 各自一枚徽章带自己的分数；
+        // 只兼容旧缓存的单评分记录，无评分时不占位。
+        if (item.ratings.isNotEmpty)
+          RatingRow(ratings: item.ratings)
+        else if (item.score != null)
+          ScoreBadge(
+            score: item.score!,
+            label: (item.siteKey == 'tmdb' ||
+                    item.tag == 'TMDB' ||
+                    item.ratings.any((r) => r.source == MediaRating.sourceTmdb))
+                ? 'TMDB'
+                : '豆',
+          ),
         for (final label in chips)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

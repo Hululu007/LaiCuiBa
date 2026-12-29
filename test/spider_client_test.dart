@@ -595,4 +595,64 @@ void main() {
       isFalse,
     );
   });
+
+  test('Douban score is parsed from vod_score or 评分: remarks', () {
+    // 猫源 豆瓣.js 把评分写进 vod_remarks，不返回 vod_score；绿「豆」标此前
+    // 因此永远不显示，且「评分:8.4」被当成普通备注标签。
+    final fromRemark = SpiderClient.vodToItem({
+      'vod_id': '1291546',
+      'vod_name': '以他人之名',
+      'vod_remarks': '评分:8.4',
+    }, 'nodejs_douban');
+    expect(fromRemark.score, 8.4);
+    expect(fromRemark.tag, isNull);
+    expect(fromRemark.latest, isNull);
+    // 缓存往返保留分数。
+    expect(MediaItem.fromJson(fromRemark.toJson()).score, 8.4);
+
+    // 其它源直接给 vod_score（数字或字符串均可）。
+    final fromNumeric = SpiderClient.vodToItem({
+      'vod_id': 's1',
+      'vod_name': '测试片',
+      'vod_score': 7.7,
+      'vod_remarks': '正片',
+    }, null);
+    expect(fromNumeric.score, 7.7);
+    expect(fromNumeric.tag, '正片');
+
+    final fromString = SpiderClient.vodToItem({
+      'vod_id': 's2',
+      'vod_name': '测试片',
+      'vod_score': '9.3 分',
+      'vod_remarks': '评分:9.3',
+    }, null);
+    expect(fromString.score, 9.3);
+    expect(fromString.tag, isNull);
+
+    // 原版正则也接受无前缀数字与「豆瓣评分：x.x」，但越界值不是评分。
+    expect(
+      SpiderClient.vodToItem({
+        'vod_id': 's3',
+        'vod_name': '测试片',
+        'vod_remarks': '豆瓣评分：8.7',
+      }, null).score,
+      8.7,
+    );
+    expect(
+      SpiderClient.vodToItem({
+        'vod_id': 's4',
+        'vod_name': '测试片',
+        'vod_remarks': '第40集',
+      }, null).score,
+      isNull,
+    );
+    expect(
+      SpiderClient.vodToItem({
+        'vod_id': 's5',
+        'vod_name': '测试片',
+        'vod_score': 12,
+      }, null).score,
+      isNull,
+    );
+  });
 }

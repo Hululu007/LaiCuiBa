@@ -11,6 +11,47 @@ List<String> _lcbStrings(Object? raw) => (raw as List?)
         .toList(growable: false) ??
     const <String>[];
 
+/// One rating from a single source, shown side by side in the original's
+/// rating row (e.g. 豆瓣「豆」+ TMDB 渐变标, each with its own score).
+class MediaRating {
+  const MediaRating(this.source, this.score);
+
+  static const String sourceDouban = 'douban';
+  static const String sourceTmdb = 'tmdb';
+  static const String sourceTrakt = 'trakt';
+  static const String sourceImdb = 'imdb';
+  static const String sourceTomatoes = 'tomatoes';
+  static const String sourcePopcorn = 'popcorn';
+  static const String sourceMetacritic = 'metacritic';
+
+  /// 10 分制与 100 分制混排：MDBList 的烂番茄 / 爆米花 / Metacritic 是百分比。
+  static double maxScoreFor(String source) => switch (source) {
+        sourceTomatoes || sourcePopcorn || sourceMetacritic => 100,
+        _ => 10,
+      };
+
+  /// Source key, e.g. [sourceDouban], [sourceTmdb], [sourceImdb].
+  final String source;
+  final double score;
+
+  Map<String, dynamic> toJson() => {'source': source, 'score': score};
+
+  factory MediaRating.fromJson(Map<String, dynamic> json) => MediaRating(
+        '${json['source'] ?? ''}',
+        (json['score'] as num?)?.toDouble() ?? 0,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MediaRating &&
+          other.source == source &&
+          other.score == score;
+
+  @override
+  int get hashCode => Object.hash(source, score);
+}
+
 /// A playable title: movie, series, variety show or anime.
 class MediaItem {
   const MediaItem({
@@ -18,6 +59,7 @@ class MediaItem {
     required this.title,
     this.subtitle,
     this.score,
+    this.ratings = const [],
     this.tag,
     this.year,
     this.overview,
@@ -40,8 +82,13 @@ class MediaItem {
   final String title;
   final String? subtitle;
 
-  /// Rating shown in the green badge, e.g. 9.3
+  /// Primary rating kept for backwards compatibility with cached records that
+  /// predate multi-source ratings; the UI prefers [ratings] when present.
   final double? score;
+
+  /// Per-source ratings rendered side by side, e.g. 豆瓣 6.3 + TMDB 9.5.
+  /// Empty for records whose source has not reported any rating yet.
+  final List<MediaRating> ratings;
 
   /// Quality / language chip, e.g. TC国语, TC中字, 枪版
   final String? tag;
@@ -120,6 +167,7 @@ class MediaItem {
     title: title,
     subtitle: subtitle,
     score: score,
+    ratings: ratings,
     tag: tag,
     year: year,
     overview: overview,
@@ -144,6 +192,7 @@ class MediaItem {
     title: title,
     subtitle: subtitle,
     score: score,
+    ratings: ratings,
     tag: tag,
     year: year,
     overview: overview,
@@ -179,6 +228,7 @@ class MediaItem {
     title: title ?? this.title,
     subtitle: subtitle,
     score: score,
+    ratings: ratings,
     tag: tag,
     year: year,
     overview: overview ?? this.overview,
@@ -196,6 +246,55 @@ class MediaItem {
     action: action,
     isFolder: isFolder,
   );
+
+  /// Merges per-source ratings from [RatingsService] without dropping scores
+  /// already carried by the record (e.g. catvod豆瓣 + TMDB), keeping playback
+  /// fields untouched.
+  MediaItem withRatings(Iterable<MediaRating> extras) {
+    final merged = <String, MediaRating>{
+      // 旧缓存只有 score 没有 ratings 时回填成豆瓣评分，合并新来源不丢旧分。
+      if (ratings.isEmpty && score != null && score! > 0 && score! <= 10)
+        MediaRating.sourceDouban: MediaRating(MediaRating.sourceDouban, score!),
+      for (final r in ratings) r.source: r,
+    };
+    for (final r in extras) {
+      if (r.score > 0 && r.score <= MediaRating.maxScoreFor(r.source)) {
+        merged[r.source] = r;
+      }
+    }
+    // 旧 score 字段是 10 分制：优先豆瓣，其次任意 10 分制来源，
+    // 绝不能把 MDBList 的 100 分制值（如 85.0）写进去。
+    MediaRating? primary;
+    for (final r in merged.values) {
+      if (r.score <= 10) {
+        primary = r;
+        if (r.source == MediaRating.sourceDouban) break;
+      }
+    }
+    return MediaItem(
+      id: id,
+      title: title,
+      subtitle: subtitle,
+      score: score ?? primary?.score,
+      ratings: merged.values.toList(growable: false),
+      tag: tag,
+      year: year,
+      overview: overview,
+      posterSeed: posterSeed,
+      image: image,
+      latest: latest,
+      area: area,
+      categories: categories,
+      actors: actors,
+      episodes: episodes,
+      playLines: playLines,
+      siteKey: siteKey,
+      sourceName: sourceName,
+      live: live,
+      action: action,
+      isFolder: isFolder,
+    );
+  }
 
   /// Same record with manually scraped TMDB artwork/meta applied. Only the
   /// display fields change; episodes, play lines and site identity stay put so
@@ -218,11 +317,21 @@ class MediaItem {
       return parts.isEmpty ? fallback : parts.toList();
     }
 
+    final tmdbScore =
+        match['score'] == null ? null : double.tryParse(match['score']!);
+    // TMDB 评分作为独立来源并入评分排，不覆盖猫源/豆瓣那一枚。
+    final mergedRatings = <MediaRating>[
+      ...ratings.where((r) => r.source != MediaRating.sourceTmdb),
+      if (tmdbScore != null) MediaRating(MediaRating.sourceTmdb, tmdbScore),
+    ];
     return MediaItem(
       id: id,
       title: title,
       subtitle: subtitle,
-      score: score,
+      // TMDB 无评分则保留源分；主评分字段仍以 TMDB 为准供旧缓存读取。
+      score: tmdbScore ?? score,
+      ratings: mergedRatings,
+      // 保留猫源备注（画质/集数），TMDB 来源通过 ratings 里的 TMDB 条目表达。
       tag: tag,
       year: match['year'] == null ? year : int.tryParse(match['year']!) ?? year,
       overview: (match['overview'] == null || match['overview']!.isEmpty)
@@ -255,6 +364,7 @@ class MediaItem {
     'title': title,
     if (subtitle != null) 'subtitle': subtitle,
     if (score != null) 'score': score,
+    if (ratings.isNotEmpty) 'ratings': ratings.map((e) => e.toJson()).toList(),
     if (tag != null) 'tag': tag,
     if (year != null) 'year': year,
     if (overview != null) 'overview': overview,
@@ -278,6 +388,14 @@ class MediaItem {
     title: '${json['title'] ?? ''}',
     subtitle: json['subtitle'] as String?,
     score: (json['score'] as num?)?.toDouble(),
+    ratings: (json['ratings'] as List?)
+            ?.map(
+              (e) => MediaRating.fromJson(
+                (e as Map).cast<String, dynamic>(),
+              ),
+            )
+            .toList(growable: false) ??
+        const [],
     tag: json['tag'] as String?,
     year: json['year'] as int?,
     overview: json['overview'] as String?,

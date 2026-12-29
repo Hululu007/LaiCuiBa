@@ -1,6 +1,11 @@
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, PointerScrollEvent;
 import 'package:flutter/material.dart';
 
 import '../../core/detail_nav.dart';
@@ -13,6 +18,7 @@ import '../../services/node_channel.dart'
     show canInstallNode, isNodeSetupError;
 import '../../services/source_catalogue.dart';
 import '../../services/store.dart';
+import '../../services/ratings.dart';
 import '../../services/tmdb.dart';
 import '../../core/search_state.dart';
 import '../widgets/hero_banner.dart';
@@ -20,6 +26,7 @@ import '../widgets/l10n_text.dart';
 import '../widgets/live_card.dart';
 import '../widgets/media_card.dart';
 import '../widgets/rail.dart';
+import '../widgets/remote_focusable.dart';
 import '../widgets/shell_bottom_nav.dart';
 import '../widgets/source_switch_dialog.dart'
     show SourceSwitchTab, showSourceSwitchDialog;
@@ -82,6 +89,10 @@ class _HomePageState extends State<HomePage> {
   /// Why the rails are empty, when the source said something specific.
   String? _feedError;
 
+  /// 刷新失败但上次片单仍在屏幕上时的原因。保留可读片单，同时如实提示
+  /// 这次刷新出了什么问题，避免失败被静默吞掉。
+  String? _refreshError;
+
   /// Whose site answered (or failed to). The notices name it instead of
   /// blaming the whole source.
   String _feedSite = '';
@@ -105,9 +116,26 @@ class _HomePageState extends State<HomePage> {
   /// first one is still painting its rails progressively.
   bool _feedLoading = false;
 
+  /// 首页轮播的 TMDB 元数据（评分、简介与海报），按源条目 id 缓存。
+  /// 与详情页刮削开关解耦：只要配了 TMDB API Key 就对轮播的几条做可靠匹配，
+  /// 匹配不确定时保留源信息；整条链路有持久化缓存，不会每次启动重复请求。
+  final Map<String, MediaItem> _heroTmdb = {};
+  String _heroTmdbSig = '';
+  String _heroTmdbKeySig = '';
+
   /// Owns the page's scroll position so the page can ask, without waiting for
   /// a gesture, whether the rails it painted actually made it scrollable.
   final ScrollController _railScroll = ScrollController();
+
+  /// 桌面端滚轮到顶后继续向上滚的累计距离：滚轮事件不会发出
+  /// OverscrollNotification，单靠 RefreshIndicator 无法响应鼠标滚轮。
+  double _wheelRefreshAccum = 0;
+
+  /// 根滚动当前是否停在顶部，由首页的 ScrollNotification 维护。
+  bool _atTop = true;
+
+  /// 下拉刷新 / 重试按钮的重入保护，避免拖拽、滚轮与按钮同时触发重复请求。
+  bool _retrying = false;
 
   @override
   void dispose() {
@@ -169,6 +197,7 @@ class _HomePageState extends State<HomePage> {
       _askedSite = site;
       _sections = cached;
       _feedError = null;
+      _refreshError = null;
       _feedSite = cached == null
           ? ''
           : store.homeFeed.siteNameOf(key!);
@@ -177,6 +206,9 @@ class _HomePageState extends State<HomePage> {
       _feedLoading = id != null;
       _feedComplete = true;
       _mount = id != null && store.hasMount;
+      // 切换源后新的滚动视图从顶部开始；旧的 _atTop 残留会拦住桌面端滚轮刷新。
+      _atTop = true;
+      _wheelRefreshAccum = 0;
     });
     if (id != null) _loadFeed(store, id, site);
   }
@@ -184,6 +216,121 @@ class _HomePageState extends State<HomePage> {
   /// True when this answer still belongs to what the page is asking for.
   bool _current(String id, String? site) =>
       mounted && _askedId == id && _askedSite == site;
+
+  /// 轮播补齐缓存的键带站点身份：不同猫源的 `vod_id` 很容易撞号（1/2/3），
+  /// 只按 id 存会让切源后的条目沿用旧源的 TMDB 标题、简介、海报与评分。
+  static String _heroEnrichKey(MediaItem item, String? askedId, String? site) =>
+      '$askedId|$site|${item.siteKey ?? ''}|${item.id}';
+
+  /// 为轮播的源条目异步补齐豆瓣 / Trakt（配了 Client ID 才查）与 TMDB 评分、简介。
+  /// 只在候选集合或 Key 变化时触发，逐条写回缓存并局部 setState，不阻塞片单首帧。
+  void _syncHeroTmdb(AppStore store, List<MediaItem> hero) {
+    final apiKey = store.settings.tmdbApiKey.trim();
+    final traktClientId =
+        (store.settings.extra['traktClientId'] as String?)?.trim() ?? '';
+    final mdblistApiKey =
+        (store.settings.extra['mdblistApiKey'] as String?)?.trim() ?? '';
+    final candidates = [
+      for (final item in hero)
+        if (item.live != true &&
+            item.action == null &&
+            !item.isDirectory &&
+            !item.isSearchLink &&
+            !item.id.startsWith('tmdb-'))
+          item,
+    ];
+    final sig = '$apiKey|$traktClientId|$mdblistApiKey|$_askedId|$_askedSite|'
+        '${candidates.map((e) => '${e.id}:${e.title}:${e.year}').join(';')}';
+    if (sig == _heroTmdbSig) return;
+    // Key 或源/站点变化时清空内存补齐结果，否则 containsKey 会一直跳过，
+    // 必须重启才会看到新评分或正确来源的数据。
+    final keySig = '$apiKey|$traktClientId|$mdblistApiKey|$_askedId|$_askedSite';
+    if (keySig != _heroTmdbKeySig) {
+      _heroTmdb.clear();
+      _heroTmdbKeySig = keySig;
+    }
+    _heroTmdbSig = sig;
+    final validKeys = {
+      for (final item in hero) _heroEnrichKey(item, _askedId, _askedSite),
+    };
+    _heroTmdb.removeWhere((key, _) => !validKeys.contains(key));
+    if (candidates.isEmpty) return;
+    unawaited(
+      _enrichHeroTmdb(
+        apiKey,
+        traktClientId,
+        mdblistApiKey,
+        sig,
+        _askedId,
+        _askedSite,
+        candidates,
+      ),
+    );
+  }
+
+  Future<void> _enrichHeroTmdb(
+    String apiKey,
+    String traktClientId,
+    String mdblistApiKey,
+    String sig,
+    String? askedId,
+    String? askedSite,
+    List<MediaItem> items,
+  ) async {
+    // 回调可能跨过切源才恢复：源身份在发起时捕获，不能用当前的 _askedId /
+    // _askedSite 算 key——_syncFeed 改完状态、下一帧 build 更新 _heroTmdbSig
+    // 之前的窗口里，旧源条目会以新源身份写进缓存。
+    bool stale() =>
+        !mounted ||
+        _heroTmdbSig != sig ||
+        _askedId != askedId ||
+        _askedSite != askedSite;
+    for (final item in items) {
+      if (stale()) return;
+      final key = _heroEnrichKey(item, askedId, askedSite);
+      if (_heroTmdb.containsKey(key)) {
+        continue;
+      }
+      final latest = item.latest ?? '';
+      final preferTv = item.episodes.length > 1 ||
+              latest.contains('集') ||
+              latest.contains('更新')
+          ? true
+          : null;
+      try {
+        var enriched = item;
+        TmdbDetail? detail;
+        if (apiKey.isNotEmpty) {
+          detail = await TmdbService.scrape(
+            apiKey,
+            title: item.title,
+            year: item.year,
+            preferTv: preferTv,
+          );
+          if (detail != null) {
+            enriched = enriched.withTmdbMeta(detail.toMetaMap());
+          }
+        }
+        // TMDB 匹配出的英文原名交给 Trakt 检索，中文片名在 Trakt 上查不到。
+        final rated = await RatingsService.instance.lookup(
+          item.title,
+          year: item.year,
+          originalTitle: detail?.originalTitle,
+          traktClientId: traktClientId,
+          mdblistApiKey: mdblistApiKey,
+          tmdbId: detail?.id,
+          tmdbKind: detail?.kind,
+        );
+        if (rated.isNotEmpty) enriched = enriched.withRatings(rated);
+        if (stale()) return;
+        if (enriched != item) {
+          setState(() => _heroTmdb[key] = enriched);
+        }
+      } on Object {
+        // 单条匹配或网络失败静默跳过，轮播继续展示源信息。
+      }
+    }
+  }
 
   Future<void> _loadFeed(AppStore store, String id, String? site) async {
     if (store.hasMount) {
@@ -217,6 +364,7 @@ class _HomePageState extends State<HomePage> {
         setState(() {
           _sections = sections;
           _feedError = null;
+          _refreshError = null;
           _failed = false;
           _feedComplete = false;
         });
@@ -233,16 +381,24 @@ class _HomePageState extends State<HomePage> {
         ? await store.scriptCatalogue(onProgress: onProgress)
         : await store.spiderCatalogue();
     if (!_current(id, site)) return;
-    final hadContent = _sections != null;
+    // 上次即使答过，也可能是空片单（_sections = []）：那不算「有可读内容
+    // 可以保留」，否则这次刷新失败会被误报成「这里空空如也」，把故障藏起来。
+    final hadContent = _sections?.isNotEmpty == true;
     if (feed == null || !feed.ok) {
+      final reason = feed?.error ?? '源没有返回片单';
       setState(() {
-        _feedError = feed?.error ?? '源没有返回片单';
-        // A config-panel source (声明 dialog, empty first answer, ...) often
-        // gives nothing on a revisit even though its cached rails are real.
-        // The original stays quiet in that case; a 「下面是上次的片单 / 重试」
-        // banner on every revisit was the complaint. With cached rails we keep
-        // them silently. Only a source with no answer at all is a failure.
-        if (!hadContent) _failed = true;
+        _feedError = reason;
+        // 有上次片单时保留可读内容，但把这次刷新的失败原因放进顶部轻提示，
+        // 不再静默吞掉错误；没有可读片单时才整页显示原版「加载失败」。
+        if (!hadContent) {
+          _failed = true;
+          _refreshError = null;
+          // 整页失败态会换掉原来的滚动视图，重置顶部状态让滚轮刷新仍可用。
+          _atTop = true;
+          _wheelRefreshAccum = 0;
+        } else {
+          _refreshError = reason;
+        }
         _feedLoading = false;
       });
       return;
@@ -271,6 +427,7 @@ class _HomePageState extends State<HomePage> {
       _sections = feed.sections;
       _feedSite = siteName.isEmpty ? _feedSite : siteName;
       _feedError = feed.error ?? feed.note;
+      _refreshError = null;
       // Only script sources hold a category cursor; every other source already
       // answered in full, so there is nothing left to append.
       _feedComplete = !store.hasScriptHome || !store.scriptFeedHasMore;
@@ -374,20 +531,86 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// Re-asks the active source for its rails, after a failure.
-  void _retry(AppStore store) {
+  /// Re-asks the active source for its rails, after a failure or a pull-to-refresh.
+  Future<void> _retry(AppStore store) async {
+    // 下拉手势、滚轮与「重试」按钮可能在同一帧触发，串行化避免并发重复请求。
+    if (_retrying || _feedLoading) return;
     final id = _askedId;
     if (id == null) return;
     final site = _askedSite;
-    setState(() {
-      _failed = false;
-      _feedError = null;
-      _feedLoading = true;
-      // Rails already on screen stay up while the retry runs: blanking them
-      // would trade a readable page for a spinner the user just complained about.
-      if (_sections == null) _feedSite = '';
-    });
-    _loadFeed(store, id, site);
+    _retrying = true;
+    if (mounted) {
+      setState(() {
+        _failed = false;
+        _feedError = null;
+        _refreshError = null;
+        _feedLoading = true;
+        // Rails already on screen stay up while the retry runs: blanking them
+        // would trade a readable page for a spinner the user just complained about.
+        if (_sections == null) _feedSite = '';
+        _atTop = true;
+        _wheelRefreshAccum = 0;
+      });
+    }
+    try {
+      await _loadFeed(store, id, site);
+    } finally {
+      _retrying = false;
+    }
+  }
+
+  /// 原版首页带下拉刷新，失败页也提示「或下拉刷新再试一次」。整个首页共用
+  /// 一个 RefreshIndicator，任何状态都能下拉重取片单；只接根滚动，避免嵌套
+  /// 横向 rail 误触发。
+  Widget _withPullRefresh(
+    AppStore store,
+    Widget child, {
+    ScrollController? controller,
+    bool scrollbars = true,
+  }) {
+    final config = ScrollConfiguration.of(context);
+    return Listener(
+      // 桌面端鼠标滚轮在 scroll position 到顶后会被 clamp，不会产生
+      // OverscrollNotification；补一段「到顶继续向上滚」触发刷新。
+      onPointerSignal: (event) {
+        if (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS) {
+          return;
+        }
+        if (event is! PointerScrollEvent || event.scrollDelta.dy >= 0 ||
+            !_atTop) {
+          _wheelRefreshAccum = 0;
+          return;
+        }
+        _wheelRefreshAccum += -event.scrollDelta.dy;
+        if (_wheelRefreshAccum >= 120 && !_feedLoading) {
+          _wheelRefreshAccum = 0;
+          _retry(store);
+        }
+      },
+      child: RefreshIndicator(
+        key: const ValueKey('home-pull-refresh'),
+        onRefresh: () => _retry(store),
+        color: LcbColors.primaryDim,
+        backgroundColor: LcbColors.surface,
+        strokeWidth: 3,
+        displacement: 48,
+        notificationPredicate: (notification) => notification.depth == 0,
+        child: ScrollConfiguration(
+          behavior: config.copyWith(
+            scrollbars: scrollbars,
+            // Flutter 桌面端 dragDevices 默认只有触控/触控板，鼠标按住往下拖
+            // 不会滚动也不会触发 RefreshIndicator；显式放开鼠标拖动。
+            dragDevices: {...config.dragDevices, PointerDeviceKind.mouse},
+          ),
+          child: SingleChildScrollView(
+            controller: controller,
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: child,
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -420,71 +643,121 @@ class _HomePageState extends State<HomePage> {
     final sections = answered ?? const <HomeSection>[];
     final hero = answered == null
         ? const <MediaItem>[]
-        : CatalogueFeed.heroOf(answered);
+        : CatalogueFeed.heroOf(answered)
+            .map(
+              (item) =>
+                  _heroTmdb[_heroEnrichKey(item, _askedId, _askedSite)] ?? item,
+            )
+            .toList();
+    // 在当前帧直接触发补齐：addPostFrameCallback 会闭包捕获旧帧的 hero，
+    // 切源后回调才执行时会拿旧源条目写进新源缓存，导致同 id 串数据。
+    if (hero.isNotEmpty) _syncHeroTmdb(store, hero);
     final loading = asked && answered == null && !_failed;
     // The original spins one big indicator in the middle of the page while
     // the first page is in flight. Keep that the only thing on screen instead
     // of a small spinner parked inside the hero's old footprint up top.
     if (loading) {
-      return Center(
-        child: _HeroPlaceholder(wheelchair: store.settings.wheelchairLoading),
+      return LayoutBuilder(
+        builder: (context, constraints) => _withPullRefresh(
+          store,
+          SizedBox(
+            height: constraints.maxHeight,
+            child: Center(
+              child:
+                  _HeroPlaceholder(wheelchair: store.settings.wheelchairLoading),
+            ),
+          ),
+          scrollbars: false,
+        ),
       );
     }
     // No source at all: give the empty state the whole page to centre in,
     // like the resources page does, while keeping the category bar on top.
     if (!asked && widget.inlineContent == null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (widget.browseBar != null) widget.browseBar!,
-          Expanded(
+      return LayoutBuilder(
+        builder: (context, constraints) => _withPullRefresh(
+          store,
+          SizedBox(
+            height: constraints.maxHeight,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.browseBar != null) widget.browseBar!,
+                Expanded(
+                  child: Center(
+                    child: HomeNotice(
+                      icon: CupertinoIcons.tray_2,
+                      title: '还没有资源',
+                      subtitle: '先到“资源”里添加一个 Emby 服务器或 TVBox 影视源。',
+                      onPrimaryAction: () =>
+                          LcbNavScope.openOf(context, LcbPage.resources),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          scrollbars: false,
+        ),
+      );
+    }
+    // 原版电脑端与安卓端在源加载失败时都会居中显示「加载失败 + 具体原因
+    // + 重试」，不再把普通站点故障静默屏蔽；运行环境缺失额外给安装入口。
+    final showFailure = _failed && widget.inlineContent == null;
+    if (showFailure) {
+      return LayoutBuilder(
+        builder: (context, constraints) => _withPullRefresh(
+          store,
+          SizedBox(
+            height: constraints.maxHeight,
             child: Center(
-              child: HomeNotice(
-                icon: CupertinoIcons.tray_2,
-                title: '还没有资源',
-                subtitle: '先到“资源”里添加一个 Emby 服务器或 TVBox 影视源。',
-                onPrimaryAction: () =>
-                    LcbNavScope.openOf(context, LcbPage.resources),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(vertical: 24),
+                child: homeFailureNotice(
+                  error: _feedError,
+                  mounted: _mount,
+                  onInstall: () => _openNodeInstall(context),
+                  onRetry: () => _retry(store),
+                  onPickSite: () => showSourceSwitchDialog(
+                    context,
+                    initialTab: SourceSwitchTab.platform,
+                  ),
+                ),
               ),
             ),
           ),
-        ],
+          scrollbars: false,
+        ),
       );
     }
-    // 只有运行环境缺失这类软件自身的问题才显示错误卡片；源加载失败按原版
-    // 保持空白（有「继续观看」时就只展示继续观看），不把站点故障当成整页
-    // 错误打断浏览。错误卡片略微靠上而不是死居中。
-    final nodeIssue = isNodeSetupError(_feedError);
-    final showFailure =
-        _failed && widget.inlineContent == null && nodeIssue;
-    if (showFailure) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (widget.browseBar != null) widget.browseBar!,
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // 不完全居中：略微靠上，标题和操作离底边更远，也更方便够到
-                // 「重试」；窗口很矮时允许滚动，避免把按钮挤出屏幕。
-                final top = (constraints.maxHeight * 0.08).clamp(32.0, 140.0);
-                return SingleChildScrollView(
-                  padding: EdgeInsets.only(top: top, bottom: 24),
-                  child: homeFailureNotice(
-                    error: _feedError,
-                    mounted: _mount,
-                    onInstall: () => _openNodeInstall(context),
-                    onRetry: () => _retry(store),
-                    onPickSite: () => showSourceSwitchDialog(
-                      context,
-                      initialTab: SourceSwitchTab.platform,
-                    ),
-                  ),
-                );
-              },
+    // 站点答了但一条推荐都没有：原版显示「这里空空如也」并引导换站点，
+    // 即使有「继续观看」历史也以空态为主，不留下只有一栏历史的半页空白。
+    // 挂载影片库沿用自己那句更具体的说明。
+    final showEmpty = answered != null &&
+        answered.isEmpty &&
+        widget.inlineContent == null &&
+        !_mount;
+    if (showEmpty) {
+      return LayoutBuilder(
+        builder: (context, constraints) => _withPullRefresh(
+          store,
+          SizedBox(
+            height: constraints.maxHeight,
+            child: Center(
+              child: homeFailureNotice(
+                error: null,
+                mounted: false,
+                onInstall: () => _openNodeInstall(context),
+                onRetry: () => _retry(store),
+                onPickSite: () => showSourceSwitchDialog(
+                  context,
+                  initialTab: SourceSwitchTab.platform,
+                ),
+              ),
             ),
           ),
-        ],
+          scrollbars: false,
+        ),
       );
     }
     // The end-of-feed note replaces the page's old bottom breathing room
@@ -497,21 +770,31 @@ class _HomePageState extends State<HomePage> {
     // gap instead of a hand-picked number that drifts when sections change.
     const sectionGap = 35.0;
 
-    return ScrollConfiguration(
-      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: true),
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (notification) {
-          if (notification is ScrollEndNotification &&
-              notification.metrics.extentAfter < 200) {
-            _loadMore(store);
-          }
-          return false;
-        },
-        child: SingleChildScrollView(
-          controller: _railScroll,
-          child: Column(
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (notification.depth == 0) {
+          _atTop = notification.metrics.pixels <= 1;
+        }
+        if (notification is ScrollEndNotification &&
+            notification.metrics.extentAfter < 200) {
+          _loadMore(store);
+        }
+        return false;
+      },
+      child: _withPullRefresh(
+        store,
+        Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (_refreshError != null &&
+                answered != null &&
+                answered.isNotEmpty &&
+                widget.inlineContent == null)
+              _RefreshFailureBanner(
+                message: _failureReason(_refreshError!),
+                onRetry: () => _retry(store),
+                onDismiss: () => setState(() => _refreshError = null),
+              ),
             if (hero.isNotEmpty && store.settings.homeBannerEnabled)
               HeroBanner(
                 items: hero,
@@ -531,9 +814,8 @@ class _HomePageState extends State<HomePage> {
                 onPrimaryAction: () =>
                     LcbNavScope.openOf(context, LcbPage.resources),
               )
-            // 1.1.9 对「源答了但分类下没片单」不做任何说明，直接接着画下面的
-            // 继续观看/历史。只在挂载源（用户自己加的影片库）里保留一句诚实
-            // 说明；猫源/脚本源沿用原版的静默行为，换平台仍走顶栏 chip。
+            // 普通站点「源答了但没片单」已在上方居中显示「这里空空如也」；
+            // 这里只处理挂载源（用户自己加的影片库），给它一句更具体的说明。
             else if (answered != null && answered.isEmpty && _mount)
               _EmptyCatalogue(siteName: _sourceNameOf(store)),
             LayoutBuilder(
@@ -725,7 +1007,7 @@ class _HomePageState extends State<HomePage> {
               ),
           ],
         ),
-      ),
+        controller: _railScroll,
       ),
     );
   }
@@ -752,7 +1034,9 @@ HomeNotice homeFailureNotice({
   final reason = (error ?? '').trim();
   final failed = reason.isNotEmpty;
   return HomeNotice(
-    icon: CupertinoIcons.exclamationmark_triangle,
+    icon: failed
+        ? CupertinoIcons.wifi_exclamationmark
+        : CupertinoIcons.film,
     title: nodeIssue ? '猫源还不能工作' : (failed ? '加载失败' : '这里空空如也'),
     subtitle: nodeIssue
         ? (failed ? reason : '宿主请求超时，可能平台暂时不可用。')
@@ -765,10 +1049,12 @@ HomeNotice homeFailureNotice({
         ? '到「设置 → 第三方环境插件配置 → Node.js 运行环境」安装一次，猫源就能用了。'
         : null,
     onInstallNode: installable ? onInstall : null,
-    // A missing runtime will not fix itself on retry. Only offer the two
-    // source-level remedies when the source itself failed.
-    onRetry: nodeIssue ? null : onRetry,
-    onPickSite: nodeIssue || mounted ? null : onPickSite,
+    // 原版失败态只给「重试」；空态才给「选择站点」。运行环境可安装时
+    // 「重试」退成次级按钮，不支持的架构则连重试一起去掉。
+    onRetry: nodeIssue
+        ? (installable ? onRetry : null)
+        : (failed ? onRetry : null),
+    onPickSite: !nodeIssue && !failed && !mounted ? onPickSite : null,
   );
 }
 
@@ -779,10 +1065,8 @@ String _failureReason(String error) {
   return error.startsWith(prefix) ? error.substring(prefix.length) : error;
 }
 
-/// What the home screen says when a source cannot answer or cannot be reached.
-/// Stated plainly -- an empty page with no explanation reads as a broken app,
-/// and fixtures read as working content. Spider/script sources that simply
-/// answered with no rails stay silent, as 1.1.9 does.
+/// 原版首页的空态/错误态：居中无卡片，灰图标 + 粗体标题 + 灰色原因 +
+/// 主题色胶囊按钮。之前做成带边框的卡片会把原因压得不起眼、也与原版不符。
 class HomeNotice extends StatelessWidget {
   const HomeNotice({
     super.key,
@@ -795,6 +1079,7 @@ class HomeNotice extends StatelessWidget {
     this.onInstallNode,
     this.onPrimaryAction,
     this.primaryActionLabel = '去添加',
+    this.pickSiteLabel = '选择站点',
   });
 
   final IconData icon;
@@ -813,13 +1098,12 @@ class HomeNotice extends StatelessWidget {
   /// Opens the site chip's picker. This is the remedy the empty state names,
   /// so it sits right under the sentence instead of only in the header.
   final VoidCallback? onPickSite;
+  final String pickSiteLabel;
 
   @override
   Widget build(BuildContext context) {
-    final gutter = LcbMetrics.pagePaddingFor(MediaQuery.sizeOf(context).width);
-    // 手机端页边距本身就是 16，不再额外加到 32；卡片内边距同步收窄，
-    // 避免窄屏双重留白把原因文案挤成孤字换行。
-    final phone = gutter < 32;
+    final width = MediaQuery.sizeOf(context).width;
+    final phone = width < 600;
     final actions = <Widget>[];
     if (onPrimaryAction != null) {
       actions.add(
@@ -851,99 +1135,71 @@ class HomeNotice extends StatelessWidget {
     }
     if (onPickSite != null) {
       actions.add(
-        _NoticeAction(label: '换个平台', onTap: onPickSite!, primary: false),
+        _NoticeAction(
+          label: pickSiteLabel,
+          onTap: onPickSite!,
+          primary: actions.isEmpty,
+        ),
       );
     }
 
     return Center(
+      key: const ValueKey('home-notice-card'),
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: gutter),
+        padding: EdgeInsets.symmetric(horizontal: phone ? 20 : 32),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Container(
-            key: const ValueKey('home-notice-card'),
-            width: double.infinity,
-            padding: EdgeInsets.fromLTRB(
-              phone ? 20 : 28,
-              32,
-              phone ? 20 : 28,
-              28,
-            ),
-            decoration: BoxDecoration(
-              color: LcbColors.card,
-              borderRadius: BorderRadius.circular(LcbRadius.sheet),
-              border: Border.all(color: LcbColors.divider),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    color: LcbColors.accentTint,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(icon, size: 28, color: LcbColors.primary),
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: phone ? 52 : 48,
+                color: LcbColors.textTertiary,
+              ),
+              SizedBox(height: phone ? 16 : 20),
+              LText(
+                title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: LcbText.body,
+                  fontSize: phone ? 20 : 22,
+                  fontWeight: FontWeight.w700,
+                  color: LcbColors.text,
                 ),
-                const SizedBox(height: 20),
-                LText(
-                  title,
-                  style: TextStyle(
-                    fontFamily: LcbText.body,
-                    fontSize: LcbType.heading,
-                    fontWeight: FontWeight.w600,
-                    color: LcbColors.text,
-                  ),
+              ),
+              const SizedBox(height: 10),
+              LText(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: LcbType.title,
+                  height: 1.55,
+                  color: LcbColors.textSecondary,
                 ),
-                const SizedBox(height: 8),
+              ),
+              if (hint != null) ...[
+                const SizedBox(height: 14),
                 LText(
-                  subtitle,
+                  hint!,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: LcbType.title,
-                    height: 1.6,
-                    color: LcbColors.settingsQuiet,
+                    fontSize: LcbType.bodyLarge,
+                    height: 1.5,
+                    color: LcbColors.textTertiary,
                   ),
                 ),
-                if (hint != null) ...[
-                  const SizedBox(height: 16),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Icon(
-                          CupertinoIcons.info_circle,
-                          size: 15,
-                          color: LcbColors.primaryDim,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: LText(
-                          hint!,
-                          style: TextStyle(
-                            fontSize: LcbType.bodyLarge,
-                            height: 1.5,
-                            color: LcbColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                if (actions.isNotEmpty) ...[
-                  const SizedBox(height: 24),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: actions,
-                  ),
-                ],
               ],
-            ),
+              if (actions.isNotEmpty) ...[
+                const SizedBox(height: 26),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: actions,
+                ),
+              ],
+            ],
           ),
         ),
       ),
@@ -951,8 +1207,8 @@ class HomeNotice extends StatelessWidget {
   }
 }
 
-/// 空态/错误卡片里的胶囊按钮：主动作实心紫底，其余用淡紫底承接，
-/// 和首页其它主按钮保持同一套圆角与字重。
+/// 空态/错误态胶囊按钮：原版实测高 50、宽约 180，主题紫实心 + 白字；
+/// 次级按钮用淡紫底承接，与弹框按钮体系一致。
 class _NoticeAction extends StatelessWidget {
   const _NoticeAction({
     required this.label,
@@ -966,24 +1222,25 @@ class _NoticeAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final background = primary ? LcbColors.primary : LcbColors.primaryContainer;
-    final foreground = primary ? Colors.white : LcbColors.primary;
+    final background =
+        primary ? LcbColors.primaryDim : LcbColors.primaryContainer;
+    final foreground = primary ? Colors.white : LcbColors.primaryDim;
     return SizedBox(
-      height: 44,
+      height: 50,
       child: FilledButton(
         onPressed: onTap,
         style: FilledButton.styleFrom(
           backgroundColor: background,
           foregroundColor: foreground,
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          minimumSize: const Size(88, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          minimumSize: const Size(180, 50),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ).copyWith(
           // 首页空态「去添加」是电视遥控进入添加源流程的第一步，焦点框不能省。
           shape: WidgetStateProperty.resolveWith((states) {
             final focused = states.contains(WidgetState.focused);
             return RoundedRectangleBorder(
-              borderRadius: LcbRadius.pill(44),
+              borderRadius: LcbRadius.pill(50),
               side: focused
                   ? const BorderSide(color: Color(0xFF5B4BDB), width: 3)
                   : BorderSide.none,
@@ -1003,7 +1260,7 @@ class _NoticeAction extends StatelessWidget {
           label,
           style: TextStyle(
             fontSize: LcbType.title,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
             color: foreground,
           ),
         ),
@@ -1125,6 +1382,82 @@ class _EmptyCatalogue extends StatelessWidget {
               style: TextStyle(
                 fontSize: LcbType.bodyLarge,
                 color: LcbColors.textSecondary.withValues(alpha: 0.75),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 刷新失败但上次片单仍在屏幕上时的轻量横幅：既保留可读内容，也让故障可见。
+class _RefreshFailureBanner extends StatelessWidget {
+  const _RefreshFailureBanner({
+    required this.message,
+    required this.onRetry,
+    required this.onDismiss,
+  });
+
+  final String message;
+  final VoidCallback onRetry;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final pad = LcbMetrics.pagePaddingFor(MediaQuery.sizeOf(context).width);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(pad, 12, pad, 0),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: LcbColors.card,
+          borderRadius: BorderRadius.circular(LcbRadius.control),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              CupertinoIcons.wifi_exclamationmark,
+              size: 18,
+              color: LcbColors.sysRed,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: LText(
+                '加载失败：$message',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: LcbType.body,
+                  color: LcbColors.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            ClickGestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onRetry,
+              child: LText(
+                '重试',
+                style: TextStyle(
+                  fontSize: LcbType.body,
+                  fontWeight: FontWeight.w600,
+                  color: LcbColors.primaryDim,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Semantics(
+              label: '关闭提示',
+              button: true,
+              child: ClickGestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onDismiss,
+                child: Icon(
+                  CupertinoIcons.xmark,
+                  size: 16,
+                  color: LcbColors.dialogQuiet,
+                ),
               ),
             ),
           ],

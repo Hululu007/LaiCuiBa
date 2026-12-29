@@ -23,8 +23,16 @@ class TmdbCache {
 
   final Directory? directoryOverride;
 
-  static Directory defaultDirectory() =>
-      Directory(p.join(appDataDirectory().path, 'tmdb_cache'));
+  /// 测试进程默认隔离到临时目录，避免未重定向缓存的测试污染用户真实 TMDB 缓存。
+  static Directory? _testDefaultDirectory;
+
+  static Directory defaultDirectory() {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      return _testDefaultDirectory ??=
+          Directory.systemTemp.createTempSync('lcb-tmdb-test-');
+    }
+    return Directory(p.join(appDataDirectory().path, 'tmdb_cache'));
+  }
 
   Directory get directory =>
       directoryOverride ?? testDirectory ?? defaultDirectory();
