@@ -25,6 +25,7 @@ import '../widgets/hero_banner.dart';
 import '../widgets/l10n_text.dart';
 import '../widgets/live_card.dart';
 import '../widgets/media_card.dart';
+import '../widgets/pull_refresh.dart';
 import '../widgets/rail.dart';
 import '../widgets/remote_focusable.dart';
 import '../widgets/shell_bottom_nav.dart';
@@ -127,9 +128,19 @@ class _HomePageState extends State<HomePage> {
   /// a gesture, whether the rails it painted actually made it scrollable.
   final ScrollController _railScroll = ScrollController();
 
-  /// 桌面端滚轮到顶后继续向上滚的累计距离：滚轮事件不会发出
-  /// OverscrollNotification，单靠 RefreshIndicator 无法响应鼠标滚轮。
+  /// 桌面端滚轮到顶后继续向上滚的累计距离：滚轮事件不会发出下拉刷新所需的
+  /// OverscrollNotification，单独累计；一格滚轮约 120 像素，必须连续滚满约
+  /// 3 格才算明确下拉，避免刚到顶时多滚一点就触发刷新。
+  static const double _kWheelRefreshDistance = 360;
+
+  /// 两次滚轮事件相隔超过这个时长就当作新的手势，累计清零。
+  static const Duration _kWheelRefreshWindow = Duration(milliseconds: 350);
+
   double _wheelRefreshAccum = 0;
+  Duration _wheelRefreshLastAt = Duration.zero;
+
+  /// 一次连续向上滚只刷新一次：触发后锁住，向下滚或离开顶部才解除。
+  bool _wheelRefreshLocked = false;
 
   /// 根滚动当前是否停在顶部，由首页的 ScrollNotification 维护。
   bool _atTop = true;
@@ -209,6 +220,7 @@ class _HomePageState extends State<HomePage> {
       // 切换源后新的滚动视图从顶部开始；旧的 _atTop 残留会拦住桌面端滚轮刷新。
       _atTop = true;
       _wheelRefreshAccum = 0;
+      _wheelRefreshLocked = false;
     });
     if (id != null) _loadFeed(store, id, site);
   }
@@ -396,6 +408,7 @@ class _HomePageState extends State<HomePage> {
           // 整页失败态会换掉原来的滚动视图，重置顶部状态让滚轮刷新仍可用。
           _atTop = true;
           _wheelRefreshAccum = 0;
+          _wheelRefreshLocked = false;
         } else {
           _refreshError = reason;
         }
@@ -560,7 +573,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   /// 原版首页带下拉刷新，失败页也提示「或下拉刷新再试一次」。整个首页共用
-  /// 一个 RefreshIndicator，任何状态都能下拉重取片单；只接根滚动，避免嵌套
+  /// 一个明确下拉容器，任何状态都能下拉重取片单；只接根滚动，避免嵌套
   /// 横向 rail 误触发。
   Widget _withPullRefresh(
     AppStore store,
@@ -570,25 +583,36 @@ class _HomePageState extends State<HomePage> {
   }) {
     final config = ScrollConfiguration.of(context);
     return Listener(
-      // 桌面端鼠标滚轮在 scroll position 到顶后会被 clamp，不会产生
-      // OverscrollNotification；补一段「到顶继续向上滚」触发刷新。
+      // 桌面端鼠标滚轮没有 overscroll 通知：补一段「到顶后连续向上滚满三格」
+      // 才算明确下拉；中途停顿、向下滚过或刷新过都要重新累计。
       onPointerSignal: (event) {
+        if (event is! PointerScrollEvent) return;
         if (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS) {
           return;
         }
-        if (event is! PointerScrollEvent || event.scrollDelta.dy >= 0 ||
-            !_atTop) {
+        final dy = event.scrollDelta.dy;
+        if (dy >= 0 || !_atTop) {
           _wheelRefreshAccum = 0;
+          if (dy > 0) _wheelRefreshLocked = false;
           return;
         }
-        _wheelRefreshAccum += -event.scrollDelta.dy;
-        if (_wheelRefreshAccum >= 120 && !_feedLoading) {
+        if (_wheelRefreshLocked) return;
+        if (_wheelRefreshAccum > 0 &&
+            event.timeStamp - _wheelRefreshLastAt > _kWheelRefreshWindow) {
           _wheelRefreshAccum = 0;
+        }
+        _wheelRefreshLastAt = event.timeStamp;
+        _wheelRefreshAccum += -dy;
+        if (_wheelRefreshAccum >= _kWheelRefreshDistance &&
+            !_feedLoading &&
+            !_retrying) {
+          _wheelRefreshAccum = 0;
+          _wheelRefreshLocked = true;
           _retry(store);
         }
       },
-      child: RefreshIndicator(
+      child: ExplicitPullRefresh(
         key: const ValueKey('home-pull-refresh'),
         onRefresh: () => _retry(store),
         color: LcbColors.primaryDim,
@@ -600,7 +624,7 @@ class _HomePageState extends State<HomePage> {
           behavior: config.copyWith(
             scrollbars: scrollbars,
             // Flutter 桌面端 dragDevices 默认只有触控/触控板，鼠标按住往下拖
-            // 不会滚动也不会触发 RefreshIndicator；显式放开鼠标拖动。
+            // 不会滚动也不会触发下拉刷新；显式放开鼠标拖动。
             dragDevices: {...config.dragDevices, PointerDeviceKind.mouse},
           ),
           child: SingleChildScrollView(
@@ -773,6 +797,8 @@ class _HomePageState extends State<HomePage> {
       onNotification: (notification) {
         if (notification.depth == 0) {
           _atTop = notification.metrics.pixels <= 1;
+          // 离开顶部就算新一轮：向下滚过之后滚轮可以再次累计刷新手势。
+          if (!_atTop) _wheelRefreshLocked = false;
         }
         if (notification is ScrollEndNotification &&
             notification.metrics.extentAfter < 200) {
