@@ -95,12 +95,6 @@ void main() {
     expect(suggestionsFor('', demo: true), isEmpty);
   });
 
-  test('overflow reports the sites hidden behind 还有 N 个站点', () {
-    final outcome = searchCatalogue('尚公主', sites: testSites, demo: true);
-    final shown = outcome.sites.length.clamp(0, searchSitesShown);
-    expect(outcome.overflow(searchSitesShown), outcome.sites.length - shown);
-  });
-
   test('the fan-out covers exactly the sites it is given', () {
     // One site: nothing from the other eleven can leak through.
     final one = searchCatalogue(

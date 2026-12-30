@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kPrimaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,59 +13,13 @@ import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/spider_session.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/search_page.dart';
+import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart'
+    show LcbDialogShell;
+import 'package:lai_cui_ba/ui/widgets/select_platform_dialog.dart';
 
-/// 平台列表布局：顶部横排（默认）严格一行，按可用宽度决定显示几个站点，
-/// 其余收进「还有 N 个站点」；单列则全部列出。
+/// 平台列表布局对齐 1.1.9：顶部横排把所有站点胶囊放在严格一行，超出宽度
+/// 可左右滑动（含桌面鼠标拖动）；右侧圆钮弹出「选择平台」双列弹框。
 void main() {
-  group('fitSiteChipsInRow', () {
-    // 每个 chip 宽 100，「全部」也 100；尾标固定 80。间距 9。
-    List<double> widths(int sites) => [for (var i = 0; i <= sites; i++) 100.0];
-    double tail(int hidden) => 80.0 + hidden; // 隐藏越多字越宽，验证自洽
-
-    test('宽屏放得下全部时不折叠', () {
-      final shown = fitSiteChipsInRow(
-        maxWidth: 100 + 9 * 10 + 100 * 10,
-        chipWidths: widths(10),
-        siteCount: 10,
-        tailWidth: tail,
-      );
-      expect(shown, 10);
-    });
-
-    test('窄屏显示更少站点，且连尾标一起算进宽度', () {
-      // 全部100 + 2个站点(100*2) + 间距9*3 + 尾标(80+8)=415 刚好
-      final shown = fitSiteChipsInRow(
-        maxWidth: 415,
-        chipWidths: widths(10),
-        siteCount: 10,
-        tailWidth: tail,
-      );
-      expect(shown, 2);
-      // 再窄一点只剩 1 个：100 + 109 + 9 + tail(9)=89 = 307
-      expect(
-        fitSiteChipsInRow(
-          maxWidth: 307,
-          chipWidths: widths(10),
-          siteCount: 10,
-          tailWidth: tail,
-        ),
-        1,
-      );
-    });
-
-    test('可用宽度随隐藏数变化时仍自洽', () {
-      // shown=7, hidden=3 需要 100 + 7*109 + 9 + tail(83)=955 > 855，
-      // 所以退到 shown=6（100 + 6*109 + 9 + tail(84)=847）。
-      final shown = fitSiteChipsInRow(
-        maxWidth: 855,
-        chipWidths: widths(10),
-        siteCount: 10,
-        tailWidth: tail,
-      );
-      expect(shown, 6);
-    });
-  });
-
   Future<AppStore> storeWithLayout(String layout) async {
     SharedPreferences.setMockInitialValues({});
     final store = await AppStore.load();
@@ -71,28 +29,10 @@ void main() {
     return store;
   }
 
-  LcbSearch tenSites() {
+  LcbSearch sitesSearch(int count) {
     final search = LcbSearch(
       sitesProvider: (_) => const [],
-      realSearchStream: (keyword, {strict = false}) async* {
-        for (var i = 0; i < 10; i++) {
-          yield SpiderSearchSite(
-            site: '站点$i',
-            items: [MediaItem(id: '$i', title: '片$i')],
-          );
-        }
-      },
-      canReachSource: () => true,
-    );
-    search.setQuery('测试');
-    search.submit();
-    return search;
-  }
-
-  LcbSearch manySites(int count) {
-    final search = LcbSearch(
-      sitesProvider: (_) => const [],
-      realSearchStream: (keyword, {strict = false}) async* {
+      realSearchStream: (keyword, {strict = false, onProgress}) async* {
         for (var i = 0; i < count; i++) {
           yield SpiderSearchSite(
             site: '站点$i',
@@ -115,134 +55,228 @@ void main() {
     ),
   );
 
-  testWidgets('折叠态严格一行，超出宽度的站点收进尾标', (tester) async {
-    final store = await storeWithLayout('preset2');
-    await tester.pumpWidget(host(store, tenSites()));
-    await tester.pumpAndSettle();
+  Finder siteChip(int i) => find.byKey(ValueKey('site-chip-站点$i'));
 
-    // 默认视口放不下 10 个站点：一定有尾标，最后一个站点不可见。
-    expect(find.textContaining('还有 '), findsOneWidget);
-    expect(find.text('站点9'), findsNothing);
-    expect(find.byType(Wrap), findsNothing, reason: '折叠态不折行');
-  });
-
-  Future<int> pumpChipsAt(WidgetTester tester, Size size, AppStore store, LcbSearch search) async {
-    tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = size;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(host(store, search));
-    await tester.pumpAndSettle();
-    final chips = List.generate(
-      10,
-      (i) => find.byKey(ValueKey('site-chip-站点$i')),
-    ).where((f) => f.evaluate().isNotEmpty).toList();
-    if (chips.isEmpty) return 0;
-    final firstDy = tester.getTopLeft(chips.first).dy;
-    for (final chip in chips.skip(1)) {
-      expect(
-        tester.getTopLeft(chip).dy,
-        closeTo(firstDy, 1),
-        reason: '所有可见站点必须在同一行',
-      );
-    }
-    expect(find.byType(Wrap), findsNothing, reason: '折叠态不折行');
-    return chips.length;
-  }
-
-  testWidgets('宽屏折叠态一行显示更多站点', (tester) async {
-    final store = await storeWithLayout('preset2');
-    final wide = await pumpChipsAt(
-      tester,
-      const Size(1500, 1040),
-      store,
-      tenSites(),
-    );
-    expect(wide, greaterThan(0));
-  });
-
-  testWidgets('窄屏折叠态仍是一行，但显示更少站点', (tester) async {
-    final store = await storeWithLayout('preset2');
-    final narrow = await pumpChipsAt(
-      tester,
-      const Size(360, 800),
-      store,
-      tenSites(),
-    );
-    final wide = await pumpChipsAt(
-      tester,
-      const Size(1500, 1040),
-      store,
-      tenSites(),
-    );
-    expect(wide, greaterThan(narrow), reason: '宽 $wide / 窄 $narrow');
-  });
-
-  testWidgets('single lists every site without folding', (tester) async {
-    final store = await storeWithLayout('single');
-    await tester.pumpWidget(host(store, tenSites()));
-    await tester.pumpAndSettle();
-
-    expect(find.text('还有 2 个站点'), findsNothing);
-    expect(find.text('站点9'), findsOneWidget);
-  });
-
-  testWidgets('手机端忽略左侧竖排，始终顶部横排严格一行', (tester) async {
-    debugMobilePlatformOverride = true;
-    addTearDown(() => debugMobilePlatformOverride = null);
-
-    // 即便历史设置里存的是左侧竖排，手机上也没有侧栏可放，必须回到
-    // 顶部横排 + 按宽度折叠，否则 chip 会拉成一整列。
-    final store = await storeWithLayout('single');
-    await tester.pumpWidget(host(store, tenSites()));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(Wrap), findsNothing, reason: '折叠态不折行');
-    expect(find.textContaining('还有 '), findsOneWidget);
-    expect(find.text('站点9'), findsNothing);
-  });
-
-  testWidgets('截图场景：18 个站点在桌面宽度下折叠态仍严格一行，展开后换行', (tester) async {
+  testWidgets('顶部横排严格一行列出全部站点，超出宽度可鼠标左右滑动', (
+    tester,
+  ) async {
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = const Size(1240, 720);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final store = await storeWithLayout('preset2');
-    final search = manySites(18);
+    await tester.pumpWidget(host(store, sitesSearch(18)));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('还有 '), findsNothing);
+    expect(find.byType(Wrap), findsNothing, reason: '折叠尾标已移除，不再折行');
+    final chips = List.generate(18, siteChip);
+    for (final chip in chips) {
+      expect(chip, findsOneWidget);
+    }
+    final dy = tester.getTopLeft(chips.first).dy;
+    for (final chip in chips) {
+      expect(tester.getTopLeft(chip).dy, closeTo(dy, 1));
+    }
+
+    final scrollFinder = find.byType(SingleChildScrollView).first;
+    final scroll = tester.widget<SingleChildScrollView>(scrollFinder);
+    expect(scroll.scrollDirection, Axis.horizontal);
+    final config = ScrollConfiguration.of(tester.element(scrollFinder));
+    expect(config.dragDevices, contains(PointerDeviceKind.mouse));
+
+    await tester.drag(
+      siteChip(0),
+      const Offset(-400, 0),
+      kind: PointerDeviceKind.mouse,
+      buttons: kPrimaryMouseButton,
+    );
+    await tester.pumpAndSettle();
+    final pixels = tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: scrollFinder,
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position
+        .pixels;
+    expect(pixels, greaterThan(0));
+  });
+
+  testWidgets('窄屏同样列出全部站点并横向滑动，不减少站点', (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final store = await storeWithLayout('preset2');
+    await tester.pumpWidget(host(store, sitesSearch(10)));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Wrap), findsNothing);
+    expect(find.textContaining('还有 '), findsNothing);
+    final firstDy = tester.getTopLeft(siteChip(0)).dy;
+    for (var i = 0; i < 10; i++) {
+      expect(siteChip(i), findsOneWidget);
+      expect(tester.getTopLeft(siteChip(i)).dy, closeTo(firstDy, 1));
+    }
+  });
+
+  testWidgets('single 竖排列出全部站点，不出现折叠尾标', (tester) async {
+    final store = await storeWithLayout('single');
+    await tester.pumpWidget(host(store, sitesSearch(10)));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('还有 '), findsNothing);
+    expect(siteChip(9), findsOneWidget);
+    expect(find.byKey(const ValueKey('site-expand-toggle')), findsNothing);
+  });
+
+  testWidgets('手机端忽略左侧竖排，始终顶部横排严格一行', (tester) async {
+    debugMobilePlatformOverride = true;
+    addTearDown(() => debugMobilePlatformOverride = null);
+
+    final store = await storeWithLayout('single');
+    await tester.pumpWidget(host(store, sitesSearch(10)));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Wrap), findsNothing, reason: '顶部横排不折行');
+    expect(find.textContaining('还有 '), findsNothing);
+    final firstDy = tester.getTopLeft(siteChip(0)).dy;
+    for (var i = 0; i < 10; i++) {
+      expect(siteChip(i), findsOneWidget);
+      expect(tester.getTopLeft(siteChip(i)).dy, closeTo(firstDy, 1));
+    }
+  });
+
+  testWidgets('右侧圆钮弹出「选择平台」双列弹框，选中平台后立即筛选', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1240, 720);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final store = await storeWithLayout('preset2');
+    final search = sitesSearch(18);
     await tester.pumpWidget(host(store, search));
     await tester.pumpAndSettle();
 
-    // 折叠态：有尾标、不折行、所有可见 chip 同一 y。
-    expect(find.textContaining('还有 '), findsOneWidget);
-    expect(find.byType(Wrap), findsNothing);
-    final folded = List.generate(
-      18,
-      (i) => find.byKey(ValueKey('site-chip-站点$i')),
-    ).where((f) => f.evaluate().isNotEmpty).toList();
-    expect(folded, isNotEmpty);
-    final dy = tester.getTopLeft(folded.first).dy;
-    for (final chip in folded) {
-      expect(tester.getTopLeft(chip).dy, closeTo(dy, 1));
-    }
-    expect(folded.length, lessThan(18), reason: '放不下全部，才有尾标');
-
-    // 点展开：全部 18 个站点都出现，并用 Wrap 换行。
     await tester.tap(find.byKey(const ValueKey('site-expand-toggle')));
     await tester.pumpAndSettle();
-    expect(find.byType(Wrap), findsOneWidget);
+
+    expect(find.byKey(selectPlatformDialogShellKey), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('site-chip-站点17')),
-      findsOneWidget,
-      reason: '展开后最后一个站点也可见',
+      tester.getRect(find.byKey(selectPlatformDialogShellKey)).width,
+      558,
+      reason: '弹框统一走 558 外壳',
     );
+    expect(find.byType(LcbDialogShell), findsOneWidget);
+    expect(find.text('选择平台'), findsOneWidget);
+    expect(find.byKey(selectPlatformAllKey), findsOneWidget);
+    for (var i = 0; i < 18; i++) {
+      expect(find.byKey(selectPlatformSiteKey('站点$i')), findsOneWidget);
+    }
+    // 两列等宽卡片，同行两张卡片的 top 相同、left 不同。
+    final allRect = tester.getRect(find.byKey(selectPlatformAllKey));
+    final firstRect = tester.getRect(
+      find.byKey(selectPlatformSiteKey('站点0')),
+    );
+    expect(allRect.top, firstRect.top);
+    expect(firstRect.left, greaterThan(allRect.right));
+
+    await tester.tap(find.byKey(selectPlatformSiteKey('站点9')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(selectPlatformDialogShellKey), findsNothing);
+    expect(search.site, '站点9');
+    expect(find.byKey(const ValueKey('site-chip-站点9')), findsOneWidget);
+    expect(find.byKey(const ValueKey('site-expand-toggle')), findsOneWidget);
+
+    // 再打开弹框点「全部」，恢复全站筛选。
+    await tester.tap(find.byKey(const ValueKey('site-expand-toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(selectPlatformAllKey));
+    await tester.pumpAndSettle();
+    expect(search.site, isNull);
+  });
+
+  testWidgets('手机端「选择平台」弹框同样保持两列卡片', (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final store = await storeWithLayout('preset2');
+    await tester.pumpWidget(host(store, sitesSearch(8)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('site-expand-toggle')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(selectPlatformDialogShellKey), findsOneWidget);
+    final allRect = tester.getRect(find.byKey(selectPlatformAllKey));
+    final firstRect = tester.getRect(
+      find.byKey(selectPlatformSiteKey('站点0')),
+    );
+    expect(allRect.top, firstRect.top, reason: '手机端也是两列并排');
+    expect(firstRect.left, greaterThan(allRect.right));
+  });
+
+  testWidgets('加载过程中按真实 fan-out 进度显示「还有 N 个站点」', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1240, 720);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = StreamController<SpiderSearchSite>();
+    final search = LcbSearch(
+      sitesProvider: (_) => const [],
+      realSearchStream: (keyword, {strict = false, onProgress}) {
+        onProgress?.call(1, 145);
+        controller.add(
+          const SpiderSearchSite(
+            site: '盘慢|集合',
+            items: [MediaItem(id: 'p1', title: '片1')],
+          ),
+        );
+        onProgress?.call(2, 145);
+        return controller.stream;
+      },
+      canReachSource: () => true,
+    );
+    search.setQuery('测试');
+    search.submit();
+
+    final store = await storeWithLayout('preset2');
+    await tester.pumpWidget(host(store, search));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    // 两个站点已响应（其中有结果的 1 个生成胶囊），还有 143 个站点在等。
+    expect(search.searchTotal, 145);
+    expect(search.searchDone, 2);
+    expect(search.searchPending, 143);
+    expect(find.text('全部 1'), findsOneWidget);
+    expect(find.byKey(const ValueKey('site-chip-盘慢|集合')), findsOneWidget);
+    expect(find.text('还有 143 个站点'), findsOneWidget);
+
+    // 流结束后剩余提示消失。
+    await controller.close();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('还有 '), findsNothing);
+    expect(search.searchPending, 0);
+    search.dispose();
   });
 
   group('站点 chip 过滤空结果', () {
     Widget hostWithGroups(AppStore store, List<SpiderSearchSite> groups) {
       final search = LcbSearch(
         sitesProvider: (_) => const [],
-        realSearchStream: (keyword, {strict = false}) async* {
+        realSearchStream: (keyword, {strict = false, onProgress}) async* {
           for (final group in groups) {
             yield group;
           }

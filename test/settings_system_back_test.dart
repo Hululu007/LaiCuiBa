@@ -128,7 +128,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('选集'), findsNothing, reason: '返回键应关掉详情页');
-    expect(find.text('全部'), findsOneWidget, reason: '应回到搜索结果，而不是退出 app');
+    expect(find.textContaining('全部 '), findsOneWidget, reason: '应回到搜索结果，而不是退出 app');
   });
 
   testWidgets('系统返回键在三级子页逐级回退，不跳级', (tester) async {

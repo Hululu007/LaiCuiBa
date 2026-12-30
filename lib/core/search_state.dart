@@ -59,6 +59,14 @@ extension SearchUnavailableText on SearchUnavailableReason {
 /// wired) and each site's hits are appended as they arrive. Nothing is filled in
 /// from the bundled fixtures unless [lcbDemoCatalogue] is on, so an empty result
 /// means the sites said nothing -- not that the page had a placeholder to spare.
+/// 搜索 fan-out 的流工厂；[onProgress] 回报「已响应 / 总站点数」，
+/// 供搜索加载期展示还有多少个站点未响应。
+typedef LcbSearchStream = Stream<SpiderSearchSite>? Function(
+  String keyword, {
+  bool strict,
+  void Function(int done, int total)? onProgress,
+});
+
 class LcbSearch extends ChangeNotifier {
   LcbSearch({
     this.sitesProvider,
@@ -96,8 +104,7 @@ class LcbSearch extends ChangeNotifier {
   /// arrive instead of waiting for the slowest site. Null when no runtime is
   /// wired, in which case nothing can answer and the page says so. Injected so
   /// the store owns the session.
-  final Stream<SpiderSearchSite>? Function(String keyword, {bool strict})?
-      realSearchStream;
+  final LcbSearchStream? realSearchStream;
 
   final TextEditingController text = TextEditingController();
   final FocusNode focus = FocusNode();
@@ -108,7 +115,18 @@ class LcbSearch extends ChangeNotifier {
   bool _submitted = false;
   bool _loading = false;
   String? _site;
-  bool _expanded = false;
+  int _searchTotal = 0;
+  int _searchDone = 0;
+
+  /// 本次搜索 fan-out 的站点总数；0 表示底层还没给出总数。
+  int get searchTotal => _searchTotal;
+
+  /// 已响应的站点数（含无结果或失败的站点）。
+  int get searchDone => _searchDone;
+
+  /// 仍在等待响应的站点数；加载期在平台胶囊行右侧显示「还有 N 个站点」。
+  int get searchPending =>
+      _searchTotal > _searchDone ? _searchTotal - _searchDone : 0;
 
   /// 结果默认用海报宫格（原版截图），顶栏田字按钮可在宫格与列表之间切换。
   bool _grid = true;
@@ -127,10 +145,6 @@ class LcbSearch extends ChangeNotifier {
   bool get strict => _strict;
   bool get submitted => _submitted;
   bool get loading => _loading;
-
-  /// Whether the site chip row is expanded to show every site instead of the
-  /// first [searchSitesShown] with the rest collapsed into 还有 N 个站点.
-  bool get expanded => _expanded;
 
   /// Whether results render as a poster grid (true) or the compact list (false).
   bool get grid => _grid;
@@ -194,7 +208,8 @@ class LcbSearch extends ChangeNotifier {
     _submitted = false;
     _loading = false;
     _site = null;
-    _expanded = false;
+    _searchTotal = 0;
+    _searchDone = 0;
     _outcome = const SearchOutcome(hits: [], sites: []);
     text.clear();
     notifyListeners();
@@ -208,7 +223,8 @@ class LcbSearch extends ChangeNotifier {
     _submitted = false;
     _loading = false;
     _site = null;
-    _expanded = false;
+    _searchTotal = 0;
+    _searchDone = 0;
     _outcome = const SearchOutcome(hits: [], sites: []);
     _cancelSearch();
     text.clear();
@@ -222,6 +238,8 @@ class LcbSearch extends ChangeNotifier {
     _submitted = false;
     _loading = false;
     _site = null;
+    _searchTotal = 0;
+    _searchDone = 0;
     _outcome = const SearchOutcome(hits: [], sites: []);
     _cancelSearch();
     notifyListeners();
@@ -265,11 +283,22 @@ class LcbSearch extends ChangeNotifier {
     // an older query on screen while the new one is in flight.
     _outcome = const SearchOutcome(hits: [], sites: []);
     _loading = true;
+    _searchTotal = 0;
+    _searchDone = 0;
     notifyListeners();
 
     final groups = <SpiderSearchSite>[];
     var gotAny = false;
-    final stream = streamFn(_query, strict: _strict);
+    final stream = streamFn(
+      _query,
+      strict: _strict,
+      onProgress: (done, total) {
+        if (gen != _generation || !_submitted) return;
+        _searchDone = done;
+        _searchTotal = total;
+        notifyListeners();
+      },
+    );
     if (stream == null) {
       _outcome = _offlineOutcome(_query);
       _loading = false;
@@ -282,7 +311,8 @@ class LcbSearch extends ChangeNotifier {
         gotAny = true;
         groups.add(group);
         _outcome = _fromSpiderGroups(groups);
-        _loading = false;
+        // 首站响应后立刻显示结果，但 fan-out 未结束前仍保持 loading，
+        // 让胶囊行能继续展示「还有 N 个站点」的真实进度。
         notifyListeners();
       },
       onError: (Object _) {
@@ -300,6 +330,7 @@ class LcbSearch extends ChangeNotifier {
   void _finish(int gen, List<SpiderSearchSite> groups, bool gotAny) {
     if (gen != _generation || !_submitted) return;
     _loading = false;
+    _searchDone = _searchTotal;
     if (!gotAny) {
       _outcome = _offlineOutcome(_query);
     }
@@ -330,13 +361,6 @@ class LcbSearch extends ChangeNotifier {
   void selectSite(String? site) {
     if (site == _site) return;
     _site = site;
-    notifyListeners();
-  }
-
-  /// Flips the site chip row between collapsed (first [searchSitesShown] chips
-  /// + 还有 N 个站点) and expanded (every site shown).
-  void toggleExpanded() {
-    _expanded = !_expanded;
     notifyListeners();
   }
 
@@ -373,6 +397,28 @@ class LcbSearch extends ChangeNotifier {
 
   void selectAllSources() {
     _sources = null;
+    notifyListeners();
+  }
+
+  /// Ticks every source in [ids] (e.g. the sources currently shown by a tab or
+  /// a search filter), collapsing back to the "all" state when every source is
+  /// on. [all] is the full searchable list, owned by the store.
+  void selectSources(Iterable<String> ids, Iterable<String> all) {
+    if (all.isEmpty) return;
+    final next = _sources == null ? all.toSet() : Set<String>.from(_sources!);
+    next.addAll(ids);
+    _sources = next.length >= all.length ? null : next;
+    notifyListeners();
+  }
+
+  /// Removes every source in [ids] from the fan-out, but never leaves zero:
+  /// search needs at least one source to hit.
+  void deselectSources(Iterable<String> ids, Iterable<String> all) {
+    if (all.isEmpty) return;
+    final next = _sources == null ? all.toSet() : Set<String>.from(_sources!);
+    next.removeAll(ids);
+    if (next.isEmpty) next.add(all.first);
+    _sources = next.length >= all.length ? null : next;
     notifyListeners();
   }
 

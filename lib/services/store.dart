@@ -4229,14 +4229,22 @@ class AppStore extends ChangeNotifier
       _resolveGroupOrder(_sources, _settings.sourceGroupOrder);
 
   /// Every group currently present, in tab order.
-  List<SourceGroupInfo> get sourceGroups {
-    final order = _resolvedGroupOrder;
+  List<SourceGroupInfo> get sourceGroups => _groupsOf(_sources);
+
+  /// Groups among the sources that can take part in keyword search, using the
+  /// same order and counts as the resource page. Drives the horizontal tabs in
+  /// the 「搜索哪些资源」dialog.
+  List<SourceGroupInfo> get searchableSourceGroups =>
+      _groupsOf(searchableSources);
+
+  List<SourceGroupInfo> _groupsOf(Iterable<SourceInfo> sources) {
+    final order = _resolveGroupOrder(sources, _settings.sourceGroupOrder);
     final counts = <String, int>{};
     final custom = <String>{};
-    for (final source in _sources) {
+    for (final source in sources) {
       final group = sourceGroupOf(source);
       counts[group] = (counts[group] ?? 0) + 1;
-      if (source.groupName.isNotEmpty) custom.add(source.groupName);
+      if (source.groupName.isNotEmpty) custom.add(group);
     }
     return [
       for (final name in order)

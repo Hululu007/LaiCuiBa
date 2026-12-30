@@ -42,6 +42,7 @@ import 'package:lai_cui_ba/ui/shell.dart';
 import 'package:lai_cui_ba/ui/widgets/add_source_menu.dart';
 import 'package:lai_cui_ba/ui/widgets/hero_banner.dart';
 import 'package:lai_cui_ba/ui/widgets/media_card.dart';
+import 'package:lai_cui_ba/ui/widgets/select_platform_dialog.dart';
 
 import 'support/fake_py_host.dart';
 
@@ -387,7 +388,7 @@ void main() {
     await tester.tap(find.text('严格'));
     await tester.pumpAndSettle();
 
-    expect(find.text('全部'), findsOneWidget);
+    expect(find.textContaining('全部 '), findsOneWidget);
     // Site chips and result tags both render the names the source reports,
     // prefix included -- the UI no longer invents a 「盘」 of its own.
     expect(find.textContaining('「盘」'), findsWidgets);
@@ -401,7 +402,7 @@ void main() {
     expect(find.byType(PosterCard), findsNothing);
   });
 
-  testWidgets('the site expand button reveals the sites folded into 还有 N 个站点', (
+  testWidgets('the site expand button opens the 选择平台 dialog', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1920, 1040);
@@ -411,7 +412,7 @@ void main() {
 
     SharedPreferences.setMockInitialValues({});
     final store = await AppStore.load();
-    // Twenty sites answer, so even a 1920px-wide row has to fold some.
+    // Twenty sites answer, so even a 1920px-wide row overflows horizontally.
     store.searchStub = fakeSearch([
       for (var i = 0; i < 20; i++) '「盘」站点$i',
     ]);
@@ -427,21 +428,30 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
-    // Collapsed: one strict row, with a tail for the sites that did not fit.
-    expect(find.textContaining('还有 '), findsOneWidget);
-    expect(find.byType(Wrap), findsNothing, reason: '折叠态严格一行不折行');
+    // One strict horizontal row, no collapsed tail.
+    expect(find.textContaining('还有 '), findsNothing);
+    expect(find.byType(Wrap), findsNothing, reason: '平台胶囊不折行');
+    expect(find.byKey(const ValueKey('site-chip-「盘」站点19')), findsOneWidget);
 
-    // Tap the expand chevron to reveal every site on wrapped rows.
+    // Tap the chevron to open the two-column 选择平台 dialog.
     await tester.tap(find.byIcon(CupertinoIcons.chevron_down));
     await tester.pumpAndSettle();
-    expect(find.textContaining('还有'), findsNothing);
-    expect(find.byType(Wrap), findsOneWidget);
+    expect(find.text('选择平台'), findsOneWidget);
+    expect(find.byKey(selectPlatformAllKey), findsOneWidget);
+    expect(find.byKey(selectPlatformSiteKey('「盘」站点19')), findsOneWidget);
 
-    // And it collapses back to one row.
-    await tester.tap(find.byIcon(CupertinoIcons.chevron_up));
+    // Choosing a platform filters results and closes the dialog.
+    await tester.tap(find.byKey(selectPlatformSiteKey('「盘」站点3')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('还有 '), findsOneWidget);
-    expect(find.byType(Wrap), findsNothing);
+    expect(find.text('选择平台'), findsNothing);
+    expect(find.byType(PosterCard), findsOneWidget);
+
+    // 再打开弹框点「全部」，恢复全站结果。
+    await tester.tap(find.byIcon(CupertinoIcons.chevron_down));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(selectPlatformAllKey));
+    await tester.pumpAndSettle();
+    expect(find.byType(PosterCard), findsNWidgets(20));
   });
 
   testWidgets('tapping a search result opens the detail page and back returns', (
@@ -482,7 +492,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
     expect(find.text('选集'), findsNothing);
-    expect(find.text('全部'), findsOneWidget);
+    expect(find.textContaining('全部 '), findsOneWidget);
   });
 
   testWidgets('a pasted config becomes a source whose sites feed the fan-out', (
