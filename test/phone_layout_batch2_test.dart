@@ -166,4 +166,39 @@ void main() {
 
     await tester.pumpWidget(const SizedBox()); // flush the 7s autoplay timer
   });
+
+  testWidgets('手机轮播：长标题加简介评分时按钮不被底部裁切', (tester) async {
+    // 393x852 reproduces the reported RenderFlex bottom overflow by ~20px:
+    // a two-line 19px title + metadata + one-line overview + 42px actions
+    // need more than the old fixed (width * 0.42) = 165px band.
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: HeroBanner(items: [
+          MediaItem(
+            id: 'long',
+            title: '一觉醒来坐拥神装和飞船，我决定以买一套独门独户的房产安顿下来',
+            tag: '全13集',
+            overview: '清醒过来时，发现居然身处太空。看来这个世界……',
+            ratings: [MediaRating('douban', 8.5)],
+          ),
+        ]),
+      ),
+    ));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    final hero = tester.getRect(find.byType(HeroBanner));
+    // Growth is content-driven: short titles keep the ~165px band, long ones
+    // expand just enough to fit the buttons without clipping.
+    expect(hero.height, greaterThan(165));
+    expect(tester.getRect(find.text('播放')).bottom, lessThanOrEqualTo(hero.bottom));
+    expect(tester.getRect(find.text('详情')).bottom, lessThanOrEqualTo(hero.bottom));
+
+    await tester.pumpWidget(const SizedBox()); // flush the 7s autoplay timer
+  });
 }

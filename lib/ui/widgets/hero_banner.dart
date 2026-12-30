@@ -228,9 +228,14 @@ class _HeroBannerState extends State<HeroBanner> {
     final height = (width * 0.42).clamp(154.0, 190.0);
     final posterHeight = height - 30;
     final overview = cleanOverview(item.overview);
-    return SizedBox(
-      height: height,
+    // Long titles (two lines) plus rating/overview/actions need more height
+    // than the original 154..190 band on a phone. Keep that band as a minimum
+    // and let the Stack grow with its non-positioned content instead of a hard
+    // height, which used to clip the play/detail buttons with a RenderFlex
+    // bottom overflow.
+    return Container(
       width: double.infinity,
+      constraints: BoxConstraints(minHeight: height),
       // A horizontal flick switches slides just like tapping a dot. translucent
       // keeps the play/detail buttons tappable — GestureDetector only claims
       // the drag, not the tap.
@@ -239,7 +244,6 @@ class _HeroBannerState extends State<HeroBanner> {
         onHorizontalDragEnd: _onHorizontalDragEnd,
         child: ClipRect(
           child: Stack(
-            fit: StackFit.expand,
             children: [
               Positioned.fill(
                 child: ImageFiltered(
@@ -294,10 +298,7 @@ class _HeroBannerState extends State<HeroBanner> {
                             style: serifStyle(19, height: 1.2).copyWith(
                               color: Colors.white,
                               shadows: const [
-                                Shadow(
-                                  color: Color(0x99000000),
-                                  blurRadius: 6,
-                                ),
+                                Shadow(color: Color(0x99000000), blurRadius: 6),
                               ],
                             ),
                           ),
@@ -348,8 +349,7 @@ class _HeroBannerState extends State<HeroBanner> {
                                 icon: Icons.play_arrow_rounded,
                                 label: '播放',
                                 filled: true,
-                                onTap: () =>
-                                    LcbPlayScope.playOf(context, item),
+                                onTap: () => LcbPlayScope.playOf(context, item),
                               ),
                               const SizedBox(width: 8),
                               _PillButton(
@@ -648,11 +648,7 @@ class _PillButtonState extends State<_PillButton> {
 }
 
 class _Dot extends StatelessWidget {
-  const _Dot({
-    required this.active,
-    required this.onTap,
-    this.activeColor,
-  });
+  const _Dot({required this.active, required this.onTap, this.activeColor});
 
   final bool active;
   final VoidCallback onTap;
