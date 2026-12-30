@@ -1563,6 +1563,8 @@ class _FavoritesEmpty extends StatelessWidget {
 }
 
 /// Horizontal row of folder chips: 「全部 N」 then one chip per folder.
+/// 与资源页分组标签共用 [GroupChipsBar]：一行放不下时可左右滑动，桌面端
+/// 也支持鼠标按住拖动，外观与交互口径完全一致。
 class _FolderFilterRow extends StatelessWidget {
   const _FolderFilterRow({
     required this.folders,
@@ -1579,74 +1581,20 @@ class _FolderFilterRow extends StatelessWidget {
   final ValueChanged<String?> onSelected;
 
   @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          _FolderChip(
-            label: '全部',
-            count: total,
-            selected: selectedFolderId == null,
-            onTap: () => onSelected(null),
-          ),
-          for (final folder in folders)
-            Padding(
-              padding: const EdgeInsets.only(left: 10),
-              child: _FolderChip(
-                label: folder.name,
-                count: allFavorites
-                    .where((e) => e.folderId == folder.id)
-                    .length,
-                selected: selectedFolderId == folder.id,
-                onTap: () => onSelected(folder.id),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A single filter chip. 1.1.9 gives both states a capsule: selected is the
-/// purple fill with white text, unselected is the same capsule in #F6F6F8
-/// with dark text. Both carry a trailing count.
-class _FolderChip extends StatelessWidget {
-  const _FolderChip({
-    required this.label,
-    required this.count,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final int count;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final textColor = selected ? Colors.white : LcbColors.text;
-    return RemoteGestureDetector(
-      onTap: onTap,
-      child: Container(
-        // 1.1.9 chip: 36px tall, 14px leading / 16px trailing inset.
-        padding: const EdgeInsets.fromLTRB(14, 7, 16, 7),
-        decoration: BoxDecoration(
-          color: selected ? LcbColors.primaryDim : LcbColors.card,
-          borderRadius: BorderRadius.circular(LcbRadius.sheet),
+  Widget build(BuildContext context) => GroupChipsBar(
+    keyPrefix: 'folder-chip',
+    tabs: [
+      GroupChipTab(id: kGroupTabAll, label: '全部', count: total),
+      for (final folder in folders)
+        GroupChipTab(
+          id: folder.id,
+          label: folder.name,
+          count: allFavorites.where((e) => e.folderId == folder.id).length,
         ),
-        child: Text(
-          '$label $count',
-          style: TextStyle(
-            fontSize: LcbType.subtitle,
-            fontWeight: FontWeight.w500,
-            color: textColor,
-          ),
-        ),
-      ),
-    );
-  }
+    ],
+    selectedId: selectedFolderId ?? kGroupTabAll,
+    onSelected: (id) => onSelected(id == kGroupTabAll ? null : id),
+  );
 }
 
 /// 收藏卡片 ⋯ 的 1.1.9 弹框：标题是影片名，浅灰选项区列出「移动到"XX"」

@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/ui/widgets/lcb_dialog_shell.dart'
+    show LcbDialogItemCard;
 import 'package:lai_cui_ba/ui/widgets/manage_groups_dialog.dart';
 
 /// 一个自定义组（我的常用）+ 两个类型组（TVBox / 直播）。
@@ -103,6 +105,26 @@ void main() {
 
     // 弹框没有新建分组入口，底部也没有额外按钮。
     expect(find.textContaining('新建'), findsNothing);
+  });
+
+  testWidgets('分组列表每一项都是独立的列表项卡片，设置区仍是整块卡片', (
+    tester,
+  ) async {
+    final store = await _store();
+    await _open(tester, store);
+
+    final cards = find.byType(LcbDialogItemCard);
+    expect(cards, findsNWidgets(store.sourceGroups.length));
+    // 量卡片本体（DecoratedBox）而不是外层带间隙的 Padding。
+    final surfaces = find.descendant(
+      of: cards,
+      matching: find.byType(DecoratedBox),
+    );
+    expect(surfaces, findsNWidgets(store.sourceGroups.length));
+    final first = tester.getRect(surfaces.at(0));
+    final second = tester.getRect(surfaces.at(1));
+    expect(first.height, 58);
+    expect(second.top - first.bottom, 8);
   });
 
   testWidgets('资源排列三种形式与“显示全部”开关直接写进设置', (tester) async {

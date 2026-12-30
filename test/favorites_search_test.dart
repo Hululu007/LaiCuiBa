@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kPrimaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -94,6 +96,74 @@ void main() {
       12,
     );
     expect(find.byKey(const ValueKey('favorites-search-pad')), findsNothing);
+  });
+
+  testWidgets('收藏夹筛选条一行放不下时支持鼠标左右拖动', (tester) async {
+    tester.view.physicalSize = const Size(900, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({
+      'favoriteFolders': '[{"id":"f1","name":"第一个很长的收藏夹名称"},'
+          '{"id":"f2","name":"第二个很长的收藏夹名称"},'
+          '{"id":"f3","name":"第三个很长的收藏夹名称"},'
+          '{"id":"f4","name":"第四个很长的收藏夹名称"},'
+          '{"id":"f5","name":"第五个很长的收藏夹名称"}]',
+    });
+    final store = await AppStore.load();
+    await store.toggleFavorite(const FavoriteEntry(
+      key: 'src|nodejs_jianpian|9',
+      sourceId: 'src',
+      title: '测试收藏影片',
+      poster: '',
+      siteKey: 'nodejs_jianpian',
+      vodId: '9',
+      latest: '',
+    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StoreScope(
+          store: store,
+          child: const Scaffold(body: FavoritesPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scroll = tester.widget<SingleChildScrollView>(
+      find.descendant(
+        of: find.byKey(const ValueKey('favorites-chips-pad')),
+        matching: find.byType(SingleChildScrollView),
+      ),
+    );
+    expect(scroll.scrollDirection, Axis.horizontal);
+    final config = ScrollConfiguration.of(
+      tester.element(
+        find.descendant(
+          of: find.byKey(const ValueKey('favorites-chips-pad')),
+          matching: find.byType(SingleChildScrollView),
+        ),
+      ),
+    );
+    expect(config.dragDevices, contains(PointerDeviceKind.mouse));
+
+    // 胶囊超出视口宽度，拖动后第一个「全部」胶囊可由右向左滚出视野。
+    final chips = find.byKey(const ValueKey('favorites-chips-pad'));
+    final viewportWidth = tester.getRect(chips).width;
+    final contentWidth = tester.getRect(
+      find.descendant(of: chips, matching: find.byType(Row)).first,
+    ).width;
+    expect(contentWidth, greaterThan(viewportWidth));
+
+    await tester.drag(
+      find.text('全部 1'),
+      const Offset(-300, 0),
+      kind: PointerDeviceKind.mouse,
+      buttons: kPrimaryMouseButton,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('全部 1')).left, lessThan(0));
   });
 
   testWidgets('追剧页未登录时如实空态并指向账号管理', (tester) async {

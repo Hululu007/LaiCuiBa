@@ -6,7 +6,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/store.dart';
 import 'confirm_dialog.dart' show showLcbConfirmDialog;
-import 'lcb_dialog_shell.dart' show LcbDialogShell;
+import 'lcb_dialog_shell.dart' show LcbDialogItemCard, LcbDialogShell;
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 import 'remote_focusable.dart';
 
@@ -209,11 +209,10 @@ padding: const EdgeInsets.symmetric(vertical: 24),
               ),
             )
           else
-            Container(
-              decoration: BoxDecoration(
-                color: LcbColors.dialogGroup,
-                borderRadius: BorderRadius.circular(LcbRadius.panel),
-              ),
+            // 与管理分组弹框一致：列表限高，收藏夹多了在列表内部滚动，
+            // 不至于把弹框撑出视口。
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 340),
               child: ReorderableListView.builder(
                 shrinkWrap: true,
                 buildDefaultDragHandles: false,
@@ -267,8 +266,9 @@ padding: const EdgeInsets.symmetric(vertical: 24),
   }
 }
 
-/// 1.1.9 管理收藏夹的一行：灰色拖拽手柄 + 名称 + 真实作品数 + 铅笔 + 红垃圾桶。
-/// 拖拽手柄走 ReorderableListView.dragHandle，真能改顺序并持久化。
+/// 1.1.9 管理收藏夹的一行：独立灰底圆角卡 + 灰色拖拽手柄 + 名称 +
+/// 真实作品数 + 铅笔 + 红垃圾桶。拖拽手柄走 ReorderableListView.dragHandle，
+/// 真能改顺序并持久化。
 class _FolderRow extends StatelessWidget {
   const _FolderRow({
     super.key,
@@ -286,8 +286,9 @@ class _FolderRow extends StatelessWidget {
   final VoidCallback onDelete;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
+  Widget build(BuildContext context) => LcbDialogItemCard(
     height: 50,
+    isFirst: index == 0,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Row(
@@ -329,7 +330,7 @@ class _FolderRow extends StatelessWidget {
             behavior: HitTestBehavior.opaque,
             onTap: onRename,
             child: Padding(
-padding: const EdgeInsets.all(4),
+              padding: const EdgeInsets.all(4),
               child: Icon(
                 CupertinoIcons.pencil,
                 size: 16,
@@ -343,7 +344,7 @@ padding: const EdgeInsets.all(4),
             behavior: HitTestBehavior.opaque,
             onTap: onDelete,
             child: Padding(
-padding: const EdgeInsets.all(4),
+              padding: const EdgeInsets.all(4),
               child: Icon(
                 CupertinoIcons.trash,
                 size: 16,

@@ -11,7 +11,8 @@ import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../services/store.dart';
 import 'confirm_dialog.dart' show showLcbConfirmDialog;
-import 'lcb_dialog_shell.dart';
+import 'lcb_dialog_shell.dart'
+    show LcbDialogButton, LcbDialogItemCard, LcbDialogShell;
 import 'remote_dialog_scope.dart';
 import 'remote_focusable.dart';
 
@@ -83,11 +84,7 @@ class _ManageGroupsDialog extends StatelessWidget {
               ),
             )
           else
-            Container(
-              decoration: BoxDecoration(
-                color: LcbColors.dialogGroup,
-                borderRadius: BorderRadius.circular(LcbRadius.panel),
-              ),
+            ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 340),
               child: ReorderableListView.builder(
                 shrinkWrap: true,
@@ -359,8 +356,9 @@ class _GroupRow extends StatelessWidget {
       size: 18,
       color: LcbColors.fieldHint,
     );
-    return SizedBox(
+    return LcbDialogItemCard(
       height: 58,
+      isFirst: index == 0,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(
@@ -435,9 +433,9 @@ class _GroupRow extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(6),
                   child: Icon(
-                    CupertinoIcons.xmark_circle,
+                    CupertinoIcons.trash,
                     size: 19,
-                    color: LcbColors.textSecondary,
+                    color: LcbColors.sysRed,
                   ),
                 ),
               ),
