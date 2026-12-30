@@ -21,6 +21,21 @@ import 'tvbox_source.dart';
 /// config written on Windows may carry a backslash path).
 bool isPyApi(String api) => _extensionOf(api) == '.py';
 
+/// The platform id an expanded child site selects through its ext, or null
+/// when the ext carries no `__aggregatePlatform`.
+String? aggregatePlatformOf(String ext) {
+  final raw = ext.trim();
+  if (!raw.startsWith('{')) return null;
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return null;
+    final value = '${decoded['__aggregatePlatform'] ?? ''}'.trim();
+    return value.isEmpty ? null : value;
+  } on FormatException {
+    return null;
+  }
+}
+
 /// True when [api] names a TVBox-style `.js` source.
 ///
 /// This is *not* a 猫源: a catvod bundle is a directory exported through
@@ -364,6 +379,35 @@ class ScriptRuntime implements ScriptSources {
 
   @override
   Future<List<SiteInfo>?> expandSites(SourceInfo source) async {
+    // New expansions carry an explicit marker holding the source-level ext
+    // captured before expansion, so folding back is deterministic rather than
+    // inferred from the children's ext shape. Only pre-marker configs fall
+    // back to the heuristic below.
+    final markedExt = source.expandedExt;
+    if (markedExt != null && _allAggregateChildren(source)) {
+      final pristine = SiteInfo(
+        key: source.id,
+        name: source.name,
+        api: source.url,
+        ext: markedExt,
+      );
+      final probe = await _probePlatforms(pristine);
+      if (!probe.ok) return null;
+      if (probe.platforms.isNotEmpty) return null;
+      return [pristine];
+    }
+    final legacy = _legacyExpandedSource(source);
+    if (legacy != null) {
+      // 旧版把「只导出 SITES 元数据、没有 call/wrap」的源也展开了，之后每次
+      // 请求都报「不支持平台展开」。带上去掉平台选择器的原 ext 重探一次文件：
+      // 仍是真正的聚合源就保持现状，否则折叠回单站点，恢复普通 py 源行为。
+      // 探测失败（文件读不到、宿主起不来、模块 import 出错）时无法判断，
+      // 必须保持原配置：把真聚合源误折叠成单站点比暂时不修复更糟。
+      final probe = await _probePlatforms(legacy);
+      if (!probe.ok) return null;
+      if (probe.platforms.isNotEmpty) return null;
+      return [legacy];
+    }
     final declared = source.sites.isNotEmpty
         ? source.sites
         : source.type == 'py'
@@ -374,13 +418,13 @@ class ScriptRuntime implements ScriptSources {
     var changed = false;
     final out = <SiteInfo>[];
     for (final site in declared) {
-      final platforms = await _platformsOf(site);
-      if (platforms == null) {
+      final probe = await _probePlatforms(site);
+      if (!probe.ok || probe.platforms.isEmpty) {
         out.add(site);
         continue;
       }
       changed = true;
-      for (final platform in platforms) {
+      for (final platform in probe.platforms) {
         out.add(
           SiteInfo(
             key: _uniqueKey(out, platform.key, site.key),
@@ -395,8 +439,68 @@ class ScriptRuntime implements ScriptSources {
     return changed ? out : null;
   }
 
-  /// The platforms [site]'s file declares, or null when it is not an aggregate
-  /// source (or cannot be read, in which case 检测 reports the real failure).
+  /// Result for a site whose file could not be read or whose host failed.
+  static const _probeFailed = (ok: false, platforms: <SourceSubSite>[]);
+
+  /// The single pristine site an earlier auto-expansion started from, when
+  /// [source]'s sites are all children of that expansion (every site carries
+  /// `__aggregatePlatform` and points at the source's own script). Returns null
+  /// for anything else, including real expanded aggregate sources -- those stay
+  /// untouched when re-probed.
+  static bool _allAggregateChildren(SourceInfo source) =>
+      source.sites.isNotEmpty &&
+      source.sites.every(
+        (site) => aggregatePlatformOf(site.ext) != null && site.api == source.url,
+      );
+
+  static SiteInfo? _legacyExpandedSource(SourceInfo source) {
+    if (source.type != 'py' || source.sites.isEmpty) return null;
+    if (!_allAggregateChildren(source)) return null;
+    return SiteInfo(
+      key: source.id,
+      name: source.name,
+      api: source.url,
+      ext: _stripAggregatePlatform(source.sites),
+    );
+  }
+
+  /// Drops the platform selector and any per-platform parameters from the
+  /// expanded children, keeping only the source-level ext fields every child
+  /// was built from (same key and value across all of them). Per-platform
+  /// extras added by `SITES` differ between children, so they are dropped
+  /// rather than leaking the first platform's settings into the single site.
+  static String _stripAggregatePlatform(List<SiteInfo> children) {
+    final merged = <Map<String, dynamic>>[];
+    for (final child in children) {
+      final raw = child.ext.trim();
+      if (!raw.startsWith('{')) return '';
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is! Map) return '';
+        merged.add(
+          Map<String, dynamic>.from(decoded)..remove('__aggregatePlatform'),
+        );
+      } on FormatException {
+        return '';
+      }
+    }
+    if (merged.isEmpty) return '';
+    final base = <String, dynamic>{};
+    for (final entry in merged.first.entries) {
+      final signature = jsonEncode(entry.value);
+      final shared = merged.every(
+        (ext) =>
+            ext.containsKey(entry.key) &&
+            jsonEncode(ext[entry.key]) == signature,
+      );
+      if (shared) base[entry.key] = entry.value;
+    }
+    return base.isEmpty ? '' : jsonEncode(base);
+  }
+
+  /// The platforms [site]'s file declares. [ok] is false when the file could
+  /// not be read or the host failed (in which case 检测 reports the real
+  /// failure elsewhere); an ordinary source is `ok` with no platforms.
   ///
   /// Python only. A `.js` site's `SITES` would need the js host to forward calls
   /// per platform the way `py_host.py` does for `spider.call()`, and TVBox's js
@@ -405,19 +509,26 @@ class ScriptRuntime implements ScriptSources {
   ///
   /// A site already carrying `__aggregatePlatform` is one of its own children:
   /// asking again would expand it forever.
-  Future<List<SourceSubSite>?> _platformsOf(SiteInfo site) async {
-    if (!isPyApi(site.api)) return null;
-    if (_aggregatePlatform(site.ext) != null) return null;
-    if (!_injectableExt(site.ext)) return null;
+  Future<({bool ok, List<SourceSubSite> platforms})> _probePlatforms(
+    SiteInfo site,
+  ) async {
+    if (!isPyApi(site.api)) {
+      return (ok: true, platforms: const <SourceSubSite>[]);
+    }
+    if (aggregatePlatformOf(site.ext) != null) {
+      return (ok: true, platforms: const <SourceSubSite>[]);
+    }
+    if (!_injectableExt(site.ext)) {
+      return (ok: true, platforms: const <SourceSubSite>[]);
+    }
     final path = await _localFileFor(site.api);
-    if (path == null) return null;
+    if (path == null) return _probeFailed;
     final host = await _ensureHost('py');
-    if (host == null) return null;
+    if (host == null) return _probeFailed;
     try {
-      final platforms = await host.sites(path: path);
-      return platforms.isEmpty ? null : platforms;
+      return (ok: true, platforms: await host.sites(path: path));
     } on Object {
-      return null;
+      return _probeFailed;
     }
   }
 
@@ -464,19 +575,6 @@ class ScriptRuntime implements ScriptSources {
       return jsonDecode(raw) is Map;
     } on FormatException {
       return false;
-    }
-  }
-
-  static String? _aggregatePlatform(String ext) {
-    final raw = ext.trim();
-    if (!raw.startsWith('{')) return null;
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return null;
-      final value = '${decoded['__aggregatePlatform'] ?? ''}'.trim();
-      return value.isEmpty ? null : value;
-    } on FormatException {
-      return null;
     }
   }
 

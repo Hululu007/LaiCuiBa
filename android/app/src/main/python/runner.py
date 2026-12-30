@@ -128,6 +128,11 @@ def _spider(key, path, ext):
                     spider._site_key = cache_key
                 except Exception:
                     pass
+                if spider is not module:
+                    try:
+                        spider._lcb_module = module
+                    except Exception:
+                        pass
                 init = getattr(spider, 'init', None)
                 if init is not None:
                     _invoke(init, ext)
@@ -175,27 +180,35 @@ def call(key, path, ext, method, args_json):
 
     # 聚合源把子平台放在 SITES 中。宿主将它们展开后，这里把
     # 标准 TVBox 调用转给选中平台，并补上聚合源自己的 id/封面包装。
+    call_fn, wrap_fn = _runtime_dispatch_pair(spider)
+    if platform and (call_fn is None or wrap_fn is None):
+        # 有些源导出 SITES 只是自己的元数据；或同名 call/wrap 的签名接不住
+        # 平台协议参数。忽略平台选择器、按单站点入口跑。
+        platform = ''
     if platform:
-        if not hasattr(spider, 'call') or not hasattr(spider, 'wrap'):
-            raise AttributeError('该 Python 源不支持平台展开')
         if method == 'home':
-            home = spider.site_home(platform) if hasattr(spider, 'site_home') else {}
+            site_home = getattr(spider, 'site_home', None)
+            if not callable(site_home):
+                module = getattr(spider, '_lcb_module', None)
+                if module is not None and module is not spider:
+                    site_home = getattr(module, 'site_home', None)
+            home = site_home(platform) if callable(site_home) else {}
             return _text({'class': home.get('class', []),
                           'filters': home.get('filters', {})})
         if method == 'homeVideo':
-            data = spider.call(platform, 'homeVideoContent') or {}
-            return _text({'list': spider.wrap(platform, data.get('list', []))})
+            data = call_fn(platform, 'homeVideoContent') or {}
+            return _text({'list': wrap_fn(platform, data.get('list', []))})
         if method == 'category':
-            data = spider.call(platform, 'categoryContent', str(arg(0, '')),
-                               str(arg(1, '1')), bool(arg(2, True)), arg(3, {}) or {}) or {}
+            data = call_fn(platform, 'categoryContent', str(arg(0, '')),
+                           str(arg(1, '1')), bool(arg(2, True)), arg(3, {}) or {}) or {}
             data = dict(data)
-            data['list'] = spider.wrap(platform, data.get('list', []))
+            data['list'] = wrap_fn(platform, data.get('list', []))
             return _text(data)
         if method == 'search':
-            data = spider.call(platform, 'searchContent', arg(0, ''),
-                               bool(arg(1, False)), str(arg(2, '1'))) or {}
+            data = call_fn(platform, 'searchContent', arg(0, ''),
+                           bool(arg(1, False)), str(arg(2, '1'))) or {}
             data = dict(data)
-            data['list'] = spider.wrap(platform, data.get('list', []))
+            data['list'] = wrap_fn(platform, data.get('list', []))
             return _text(data)
         # detail/player/localProxy 使用 wrap 后的 `平台@@id`，聚合器本身已能路由。
 
@@ -358,10 +371,109 @@ def _normalise_sites(raw):
     return out
 
 
+# Arguments the host actually passes to the aggregate protocol. Checking that a
+# candidate can bind these rejects same-named helpers on single-site sources
+# (call(self, url) / wrap(self, items)) that only happen to share the name.
+_CALL_PROBE_ARGS = ('_platform', 'categoryContent', 'tid', '1', True, {})
+_WRAP_PROBE_ARGS = ('_platform', [])
+
+
+def _signature_accepts(fn, args, needs_self=False):
+    if not callable(fn):
+        return False
+    try:
+        signature = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return True
+    params = ((None,) + tuple(args)) if needs_self else tuple(args)
+    try:
+        signature.bind(*params)
+        return True
+    except TypeError:
+        return False
+
+
+def _class_dispatch_pair(cls):
+    if not inspect.isclass(cls):
+        return None
+    pair = []
+    for name, args in (('call', _CALL_PROBE_ARGS), ('wrap', _WRAP_PROBE_ARGS)):
+        try:
+            raw = inspect.getattr_static(cls, name)
+        except AttributeError:
+            return None
+        if isinstance(raw, staticmethod):
+            fn = getattr(cls, name, None)
+            needs_self = False
+        elif isinstance(raw, classmethod):
+            fn = getattr(cls, name, None)
+            needs_self = False
+        else:
+            fn = getattr(cls, name, None)
+            needs_self = inspect.isfunction(fn)
+        if not _signature_accepts(fn, args, needs_self):
+            return None
+        pair.append(fn)
+    return tuple(pair)
+
+
+def _module_dispatch_pair(module):
+    if module is None:
+        return None
+    call_fn = getattr(module, 'call', None)
+    wrap_fn = getattr(module, 'wrap', None)
+    if not _signature_accepts(call_fn, _CALL_PROBE_ARGS):
+        return None
+    if not _signature_accepts(wrap_fn, _WRAP_PROBE_ARGS):
+        return None
+    return (call_fn, wrap_fn)
+
+
+def _instance_dispatch_pair(spider):
+    call_fn = getattr(spider, 'call', None)
+    wrap_fn = getattr(spider, 'wrap', None)
+    if not _signature_accepts(call_fn, _CALL_PROBE_ARGS):
+        return None
+    if not _signature_accepts(wrap_fn, _WRAP_PROBE_ARGS):
+        return None
+    return (call_fn, wrap_fn)
+
+
+def _runtime_dispatch_pair(spider):
+    """Return bound (call, wrap) for an aggregate instance, or (None, None).
+
+    Falls back to module-level functions when a source exports the protocol
+    that way (T4 style) even if it also declares an empty Spider class.
+    """
+    pair = _instance_dispatch_pair(spider)
+    if pair is not None:
+        return pair
+    module = getattr(spider, '_lcb_module', None)
+    if module is not None and module is not spider:
+        pair = _module_dispatch_pair(module)
+        if pair is not None:
+            return pair
+    return (None, None)
+
+
+def _supports_platform_dispatch(module):
+    """模块是否实现了聚合源的平台分发协议（Spider 类或模块级 call + wrap）。"""
+    target = getattr(module, 'Spider', None)
+    if target is not None and _class_dispatch_pair(target) is not None:
+        return True
+    return _module_dispatch_pair(module) is not None
+
+
 def sites(path):
-    """列出聚合源文件声明的 SITES；只加载模块，不创建实例、不 init。"""
+    """列出聚合源文件声明的 SITES；只加载模块，不创建实例、不 init。
+
+    SITES 只是平台清单：只导出它做元数据、没有 call/wrap 的源按单站点跑，
+    不展开，否则展开出来的每个平台都会报「不支持平台展开」。
+    """
     name = 'probe_' + hashlib.md5(path.encode('utf-8')).hexdigest()
     module = _module(path, name)
+    if not _supports_platform_dispatch(module):
+        return []
     return _normalise_sites(getattr(module, 'SITES', None))
 
 

@@ -173,6 +173,37 @@ void main() {
       expect(back.movieCount, 58);
       expect(back.showCount, 1);
     });
+
+    test('expandedExt round-trips, keeping empty distinct from absent', () {
+      const expanded = SourceInfo(
+        id: 'p',
+        type: 'py',
+        name: '源',
+        url: 'main.py',
+        expandedExt: '',
+      );
+      final back = SourceInfo.fromJson(expanded.toJson());
+      expect(back.expandedExt, '');
+
+      const marked = SourceInfo(
+        id: 'p',
+        type: 'py',
+        name: '源',
+        url: 'main.py',
+        expandedExt: '{"mode":"uc"}',
+      );
+      expect(SourceInfo.fromJson(marked.toJson()).expandedExt,
+          '{"mode":"uc"}');
+
+      const plain = SourceInfo(id: 'p', type: 'py', name: '源', url: 'main.py');
+      expect(SourceInfo.fromJson(plain.toJson()).expandedExt, isNull);
+      expect(plain.copyWith(expandedExt: '{}').expandedExt, '{}');
+      expect(
+        plain.copyWith(expandedExt: '{}').copyWith(clearExpandedExt: true).expandedExt,
+        isNull,
+        reason: '清除标记后应回到 null',
+      );
+    });
   });
 
   group('AppSettings', () {

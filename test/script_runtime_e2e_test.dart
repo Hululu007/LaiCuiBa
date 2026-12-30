@@ -202,6 +202,179 @@ void main() {
         );
       });
 
+      test('旧版误展开的 SITES 元数据源在检测时折叠回单站点', () async {
+        final meta = File(
+          p.join(Directory.current.path, 'test', 'fixtures', 'py_source',
+              'sites_only.py'),
+        ).absolute;
+        final sites = await runtime.expandSites(
+          SourceInfo(
+            id: 'meta-1',
+            type: 'py',
+            name: '元数据源',
+            url: meta.path,
+            sites: [
+              SiteInfo(
+                key: 'alpha',
+                name: '甲站',
+                api: meta.path,
+                ext: '{"__aggregatePlatform":"alpha","mode":"uc","onlyA":"1"}',
+              ),
+              SiteInfo(
+                key: 'beta',
+                name: '乙站',
+                api: meta.path,
+                ext: '{"__aggregatePlatform":"beta","mode":"uc","onlyB":"2"}',
+              ),
+            ],
+          ),
+        );
+        expect(sites, isNotNull);
+        expect(sites, hasLength(1));
+        expect(sites!.single.key, 'meta-1');
+        expect(sites.single.name, '元数据源');
+        expect(sites.single.api, meta.path);
+        expect(jsonDecode(sites.single.ext), {'mode': 'uc'});
+      });
+
+      test('带展开标记的源按标记 ext 确定性还原', () async {
+        final meta = File(
+          p.join(Directory.current.path, 'test', 'fixtures', 'py_source',
+              'sites_only.py'),
+        ).absolute;
+        final sites = await runtime.expandSites(
+          SourceInfo(
+            id: 'meta-marked',
+            type: 'py',
+            name: '带标记源',
+            url: meta.path,
+            expandedExt: '{"mode":"uc"}',
+            sites: [
+              SiteInfo(
+                key: 'alpha',
+                name: '甲站',
+                api: meta.path,
+                ext: '{"__aggregatePlatform":"alpha","noise":"1"}',
+              ),
+              SiteInfo(
+                key: 'beta',
+                name: '乙站',
+                api: meta.path,
+                ext: '{"__aggregatePlatform":"beta","noise":"2"}',
+              ),
+            ],
+          ),
+        );
+        expect(sites, isNotNull);
+        expect(sites, hasLength(1));
+        expect(sites!.single.key, 'meta-marked');
+        expect(jsonDecode(sites.single.ext), {'mode': 'uc'});
+      });
+
+      test('带标记源探测失败时同样不折叠', () async {
+        final broken = File(
+          p.join(Directory.current.path, 'test', 'fixtures', 'py_source',
+              'broken_import.py'),
+        ).absolute;
+        final sites = await runtime.expandSites(
+          SourceInfo(
+            id: 'marked-broken',
+            type: 'py',
+            name: '带标记失败源',
+            url: broken.path,
+            expandedExt: '',
+            sites: [
+              SiteInfo(
+                key: 'alpha',
+                name: '甲平台',
+                api: broken.path,
+                ext: '{"__aggregatePlatform":"alpha"}',
+              ),
+            ],
+          ),
+        );
+        expect(sites, isNull);
+      });
+
+      test('探测失败时不折叠旧展开配置，保持原样', () async {
+        final broken = File(
+          p.join(Directory.current.path, 'test', 'fixtures', 'py_source',
+              'broken_import.py'),
+        ).absolute;
+        final importBroken = await runtime.expandSites(
+          SourceInfo(
+            id: 'agg-broken',
+            type: 'py',
+            name: '加载失败源',
+            url: broken.path,
+            sites: [
+              SiteInfo(
+                key: 'alpha',
+                name: '甲平台',
+                api: broken.path,
+                ext: '{"__aggregatePlatform":"alpha"}',
+              ),
+              SiteInfo(
+                key: 'beta',
+                name: '乙平台',
+                api: broken.path,
+                ext: '{"__aggregatePlatform":"beta"}',
+              ),
+            ],
+          ),
+        );
+        expect(importBroken, isNull, reason: '加载失败无法判定，不能折叠');
+
+        final missing = p.join(Directory.current.path, '.no_such_file.py');
+        final fileMissing = await runtime.expandSites(
+          SourceInfo(
+            id: 'agg-missing',
+            type: 'py',
+            name: '文件缺失源',
+            url: missing,
+            sites: [
+              SiteInfo(
+                key: 'alpha',
+                name: '甲平台',
+                api: missing,
+                ext: '{"__aggregatePlatform":"alpha"}',
+              ),
+            ],
+          ),
+        );
+        expect(fileMissing, isNull, reason: '文件缺失无法判定，不能折叠');
+      });
+
+      test('真正的聚合源已展开后再次检测保持原样', () async {
+        final aggregate = File(
+          p.join(Directory.current.path, 'test', 'fixtures', 'py_source',
+              'aggregate.py'),
+        ).absolute;
+        final sites = await runtime.expandSites(
+          SourceInfo(
+            id: 'agg-1',
+            type: 'py',
+            name: '聚合源',
+            url: aggregate.path,
+            sites: [
+              SiteInfo(
+                key: 'alpha',
+                name: '甲平台',
+                api: aggregate.path,
+                ext: '{"__aggregatePlatform":"alpha"}',
+              ),
+              SiteInfo(
+                key: 'beta',
+                name: '乙平台',
+                api: aggregate.path,
+                ext: '{"__aggregatePlatform":"beta","note":"beta"}',
+              ),
+            ],
+          ),
+        );
+        expect(sites, isNull);
+      });
+
       test('dispose 关掉解释器和监听端口', () async {
         await runtime.sourceFor(
           source: source,
@@ -306,6 +479,7 @@ void main() {
 
       final expanded = store.currentSource!;
       expect(expanded.sites.map((s) => s.name).toList(), ['甲平台', '乙平台']);
+      expect(expanded.expandedExt, '', reason: '应记录展开前的源级 ext');
       expect(store.scriptHomeSiteOf(expanded)!.key, 'alpha');
 
       final feed = await store.scriptCatalogue();
@@ -329,6 +503,46 @@ void main() {
       // 再检测一次不会把平台当成文件再展开一遍。
       await store.probeSource(store.currentSource!, '');
       expect(store.currentSource!.sites, hasLength(2));
+      expect(store.currentSource!.expandedExt, '');
+    });
+
+    test('带展开标记的元数据源检测后折叠回单站点并清除标记', () async {
+      final meta = File(
+        p.join(Directory.current.path, 'test', 'fixtures', 'py_source',
+            'sites_only.py'),
+      ).absolute;
+      await store.addSource(
+        SourceInfo(
+          id: 'meta-marked',
+          type: 'py',
+          name: '元数据源',
+          url: meta.path,
+          expandedExt: '{"mode":"uc"}',
+          sites: [
+            SiteInfo(
+              key: 'alpha',
+              name: '甲站',
+              api: meta.path,
+              ext: '{"__aggregatePlatform":"alpha","noise":"1"}',
+            ),
+            SiteInfo(
+              key: 'beta',
+              name: '乙站',
+              api: meta.path,
+              ext: '{"__aggregatePlatform":"beta","noise":"2"}',
+            ),
+          ],
+        ),
+      );
+      await store.selectSource('meta-marked');
+      final checked = await store.probeSource(store.currentSource!, '');
+      expect(checked.ok, isTrue, reason: checked.error);
+
+      final collapsed = store.currentSource!;
+      expect(collapsed.sites, hasLength(1));
+      expect(collapsed.sites.single.key, 'meta-marked');
+      expect(jsonDecode(collapsed.sites.single.ext), {'mode': 'uc'});
+      expect(collapsed.expandedExt, isNull, reason: '折叠后应清除标记');
     });
   }, skip: ready ? false : '没有 python 运行时（先跑 tool/sync_runtime.sh）');
 

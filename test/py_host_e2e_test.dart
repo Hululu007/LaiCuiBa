@@ -390,6 +390,74 @@ void main() {
       expect(target?.headers['Referer'], 'http://example.invalid/');
     });
 
+    test('同名但签名不符的 call/wrap 不会被当成聚合协议', () async {
+      final lookalike = File(
+        p.join(Directory.current.path, 'test', 'fixtures', 'py_source',
+            'lookalike.py'),
+      ).absolute.path;
+      expect(await host.sites(path: lookalike), isEmpty);
+
+      // 即使旧配置带着平台选择器，也因为不满足协议而按单站点跑。
+      final body = await host.call(
+        key: 'lookalike|alpha',
+        path: lookalike,
+        ext: ext('alpha'),
+        method: 'home',
+        args: [true],
+      );
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      expect((json['class'] as List).first['type_name'], '全部');
+    });
+
+    test('模块级 call/wrap 也能走平台分发，空 Spider 类不影响', () async {
+      final modular = File(
+        p.join(Directory.current.path, 'test', 'fixtures', 'py_source',
+            'module_aggregate.py'),
+      ).absolute.path;
+      final platforms = await host.sites(path: modular);
+      expect(platforms.map((platform) => platform.key).toList(),
+          ['alpha', 'beta']);
+
+      final home = jsonDecode(await host.call(
+        key: 'mod|alpha',
+        path: modular,
+        ext: ext('alpha'),
+        method: 'home',
+        args: [true],
+      )) as Map<String, dynamic>;
+      expect((home['class'] as List).first['type_name'], 'alpha分区');
+
+      final list = jsonDecode(await host.call(
+        key: 'mod|alpha',
+        path: modular,
+        ext: ext('alpha'),
+        method: 'category',
+        args: ['1', '2', true, <String, dynamic>{}],
+      )) as Map<String, dynamic>;
+      final first = (list['list'] as List).first as Map;
+      expect(first['vod_id'], 'alpha@@2');
+      expect(first['vod_name'], 'alpha:alpha分类');
+    });
+
+    test('只导出 SITES 元数据、没有 call/wrap 的源不会被当成聚合源', () async {
+      final meta = File(
+        p.join(Directory.current.path, 'test', 'fixtures', 'py_source',
+            'sites_only.py'),
+      ).absolute.path;
+      expect(await host.sites(path: meta), isEmpty);
+
+      // 旧配置残留的平台选择器也不能让它报「不支持平台展开」：按单站点跑。
+      final body = await host.call(
+        key: 'meta|alpha',
+        path: meta,
+        ext: ext('alpha'),
+        method: 'home',
+        args: [true],
+      );
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      expect((json['class'] as List).first['type_name'], '全部');
+    });
+
     test('聚合源没带平台时报的是看得懂的话', () async {
       await expectLater(
         host.call(
