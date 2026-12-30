@@ -17,6 +17,7 @@ import '../widgets/icon_picker_dialogs.dart'
 import '../widgets/lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
+import '../widgets/settings_row_layout.dart';
 
 /// 1.1.9 的页面编辑器是设置里的子页面，右上 ✓ 保存。
 /// 老调用方仍可用 [showPageEditor] 弹框；设置页直接嵌 [PageEditorContent]。
@@ -403,21 +404,34 @@ padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
       height: 56,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
+        child: SettingsRowLayout(
+          builder: (context, valueMaxWidth) => Row(
           children: [
-            Text(
-              title,
-              style: TextStyle(fontSize: LcbType.subtitle, color: LcbColors.text),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: LcbType.subtitle, color: LcbColors.text),
+              ),
             ),
-            const Spacer(),
-            if (value != null)
-              Text(
-                value,
-                style: TextStyle(
-                  fontSize: LcbType.bodyLarge,
-                  color: LcbColors.settingsQuiet,
+            if (value != null) ...[
+              const SizedBox(width: 12),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: valueMaxWidth),
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: LcbType.bodyLarge,
+                    color: LcbColors.settingsQuiet,
+                  ),
                 ),
               ),
+            ],
             if (trailing != null) trailing,
             const SizedBox(width: 4),
             Icon(
@@ -426,6 +440,7 @@ padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
               color: LcbColors.chevron,
             ),
           ],
+        ),
         ),
       ),
     ),

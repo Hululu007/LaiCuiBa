@@ -22,6 +22,7 @@ import '../../services/system_browser.dart' show openInSystemBrowser;
 import '../widgets/choice_dialog.dart' show showLcbChoiceDialog;
 import '../widgets/l10n_text.dart' show LText;
 import 'remote_focusable.dart';
+import 'settings_row_layout.dart';
 
 const _hint = '粘贴视频地址、网盘分享、磁力链接...';
 const _inputNote = '把别处复制的链接贴进来，应用会认出里面的地址并打开。';
@@ -343,7 +344,8 @@ class _Row extends StatelessWidget {
             : LcbMetrics.settingsRowCompactHeight,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
+          child: SettingsRowLayout(
+            builder: (context, valueMaxWidth) => Row(
             children: [
               Container(
                 width: 36,
@@ -362,6 +364,9 @@ class _Row extends StatelessWidget {
                   children: [
                     LText(
                       title,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: LcbType.section,
                         fontWeight: FontWeight.w600,
@@ -385,11 +390,17 @@ class _Row extends StatelessWidget {
               ),
               if (value != null) ...[
                 const SizedBox(width: 12),
-                LText(
-                  value!,
-                  style: TextStyle(
-                    fontSize: LcbType.title,
-                    color: LcbColors.settingsQuiet,
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: valueMaxWidth),
+                  child: LText(
+                    value!,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: LcbType.title,
+                      color: LcbColors.settingsQuiet,
+                    ),
                   ),
                 ),
               ],
@@ -400,7 +411,7 @@ class _Row extends StatelessWidget {
                 )
               else if (onTap != null)
                 Padding(
-padding: const EdgeInsets.only(left: 4),
+                  padding: const EdgeInsets.only(left: 4),
                   child: Icon(
                     CupertinoIcons.chevron_forward,
                     size: 17,
@@ -408,6 +419,7 @@ padding: const EdgeInsets.only(left: 4),
                   ),
                 ),
             ],
+          ),
           ),
         ),
       );

@@ -22,6 +22,7 @@ import '../widgets/follow_account_dialogs.dart'
     show showTraktLoginDialog;
 import 'confirm_dialog.dart' show showLcbConfirmDialog;
 import 'l10n_text.dart' show LText;
+import 'settings_row_layout.dart';
 import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'remote_dialog_scope.dart' show showRemoteDialog;
 import 'remote_focusable.dart';
@@ -1266,7 +1267,8 @@ class _Row extends StatelessWidget {
           height: height,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
+            child: SettingsRowLayout(
+              builder: (context, valueMaxWidth) => Row(
               children: [
                 Container(
                   width: 36,
@@ -1282,6 +1284,9 @@ class _Row extends StatelessWidget {
                     children: [
                       LText(
                         title,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: LcbType.subtitle,
                           fontWeight: FontWeight.w600,
@@ -1305,11 +1310,17 @@ class _Row extends StatelessWidget {
                 ),
                 if (value != null) ...[
                   const SizedBox(width: 8),
-                  LText(
-                    value!,
-                    style: TextStyle(
-                      fontSize: LcbType.bodyLarge,
-                      color: valueColor ?? LcbColors.settingsQuiet,
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: valueMaxWidth),
+                    child: LText(
+                      value!,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: LcbType.bodyLarge,
+                        color: valueColor ?? LcbColors.settingsQuiet,
+                      ),
                     ),
                   ),
                 ],
@@ -1322,6 +1333,7 @@ class _Row extends StatelessWidget {
                   ),
                 ],
               ],
+            ),
             ),
           ),
         ),
@@ -1338,7 +1350,8 @@ class _PlainRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Row(
+        child: SettingsRowLayout(
+          builder: (context, valueMaxWidth) => Row(
           children: [
             Expanded(
               child: Column(
@@ -1346,6 +1359,9 @@ class _PlainRow extends StatelessWidget {
                 children: [
                   LText(
                     title,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: LcbType.subtitle,
                       fontWeight: FontWeight.w600,
@@ -1365,15 +1381,24 @@ class _PlainRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (value != null)
-              LText(
-                value!,
-                style: TextStyle(
-                  fontSize: LcbType.bodyLarge,
-                  color: LcbColors.settingsQuiet,
+            if (value != null) ...[
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: valueMaxWidth),
+                child: LText(
+                  value!,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: LcbType.bodyLarge,
+                    color: LcbColors.settingsQuiet,
+                  ),
                 ),
               ),
+            ],
           ],
+        ),
         ),
       );
 }
@@ -1430,6 +1455,9 @@ class _SwitchRow extends StatelessWidget {
                   children: [
                     LText(
                       title,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: LcbType.subtitle,
                         fontWeight: FontWeight.w600,
@@ -1440,6 +1468,8 @@ class _SwitchRow extends StatelessWidget {
                       const SizedBox(height: 3),
                       LText(
                         _secondLine,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: LcbType.caption,
                           color: LcbColors.settingsQuiet,

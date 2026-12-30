@@ -55,7 +55,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('GitHub 下载镜像'), findsOneWidget);
-    expect(find.text('自动（v4.gh-proxy.org）'), findsOneWidget);
+    // 入口行只显示状态，具体镜像留在弹窗里；标题单行不换行。
+    expect(find.text('自动'), findsOneWidget);
+    expect(tester.widget<Text>(find.text('GitHub 下载镜像')).maxLines, 1);
 
     await tester.ensureVisible(find.text('GitHub 下载镜像'));
     await tester.pumpAndSettle();
@@ -72,7 +74,8 @@ void main() {
 
     expect(store.settings.githubMirror, 'https://v6.gh-proxy.org/');
     expect(GitHubMirrors.effectivePrefix, 'https://v6.gh-proxy.org/');
-    expect(find.text('v6.gh-proxy.org'), findsOneWidget);
+    expect(find.text('自定义'), findsOneWidget);
+    expect(find.text('v6.gh-proxy.org'), findsNothing);
 
     final reloaded = await AppStore.load();
     expect(reloaded.settings.githubMirror, 'https://v6.gh-proxy.org/');

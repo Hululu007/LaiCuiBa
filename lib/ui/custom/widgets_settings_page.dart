@@ -8,6 +8,7 @@ import 'page_editor.dart';
 import 'widget_repo_settings.dart';
 import '../widgets/confirm_dialog.dart' show showLcbConfirmDialog;
 import '../widgets/remote_focusable.dart';
+import '../widgets/settings_row_layout.dart';
 
 /// 设置里的「自定义页面」子页，对应原版 `widgets_settings_page.dart`。
 class CustomPagesSettings extends StatefulWidget {
@@ -142,7 +143,8 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
         height: LcbMetrics.settingsRowHeight,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
+          child: SettingsRowLayout(
+            builder: (context, valueMaxWidth) => Row(
             children: [
               Icon(icon, size: 18, color: LcbColors.sysBlue),
               const SizedBox(width: 14),
@@ -153,6 +155,9 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
                   children: [
                     Text(
                       title,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: LcbType.section,
                         fontWeight: FontWeight.w600,
@@ -162,6 +167,8 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
                     if (subtitle != null)
                       Text(
                         subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: LcbType.body,
                           color: LcbColors.textSecondary,
@@ -171,9 +178,15 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
                 ),
               ),
               if (value != null)
-                Text(
-                  value,
-                  style: TextStyle(fontSize: LcbType.caption, color: LcbColors.sysBlue),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: valueMaxWidth),
+                  child: Text(
+                    value,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: LcbType.caption, color: LcbColors.sysBlue),
+                  ),
                 ),
               Icon(
                 CupertinoIcons.chevron_right,
@@ -181,6 +194,7 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
                 color: LcbColors.textTertiary,
               ),
             ],
+          ),
           ),
         ),
       ),

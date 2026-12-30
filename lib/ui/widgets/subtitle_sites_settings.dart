@@ -7,6 +7,7 @@ import '../../services/subtitle/sites.dart';
 import 'lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 import 'remote_focusable.dart';
+import 'settings_row_layout.dart';
 
 /// 设置里的「字幕网站」子页。原版没有内置可用站点，只有配置入口和一句说明；
 /// 没配时在播放页也说「没有可用的字幕网站，点这里设置」，而不是塞假结果。
@@ -115,7 +116,8 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
       height: LcbMetrics.settingsRowHeight,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
+        child: SettingsRowLayout(
+          builder: (context, valueMaxWidth) => Row(
           children: [
             Icon(icon, size: 18, color: LcbColors.sysTeal),
             const SizedBox(width: 14),
@@ -126,6 +128,9 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
                 children: [
                   Text(
                     title,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: LcbType.subtitle,
                       fontWeight: FontWeight.w600,
@@ -145,11 +150,18 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
               ),
             ),
             if (value != null)
-              Text(
-                value,
-                style: TextStyle(fontSize: LcbType.caption, color: LcbColors.sysRed),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: valueMaxWidth),
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: LcbType.caption, color: LcbColors.sysRed),
+                ),
               ),
           ],
+        ),
         ),
       ),
     ),

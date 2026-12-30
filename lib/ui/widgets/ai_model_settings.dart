@@ -25,6 +25,7 @@ import '../../services/store.dart' show AppStore;
 import 'choice_dialog.dart' show showLcbChoiceDialog;
 import 'l10n_text.dart' show LText;
 import 'remote_focusable.dart';
+import 'settings_row_layout.dart';
 
 // ---------------------------------------------------------------------------
 // 逐字文案（app.so UTF-16LE 明文 + 原版截图）
@@ -702,7 +703,8 @@ class _IconRow extends StatelessWidget {
           : LcbMetrics.settingsRowCompactHeight,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
+        child: SettingsRowLayout(
+          builder: (context, valueMaxWidth) => Row(
           children: [
             _IconDisc(icon: icon, color: color),
             const SizedBox(width: 14),
@@ -713,6 +715,9 @@ class _IconRow extends StatelessWidget {
                 children: [
                   LText(
                     title,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: LcbType.section,
                       fontWeight: FontWeight.w600,
@@ -736,11 +741,17 @@ class _IconRow extends StatelessWidget {
             ),
             if (value != null) ...[
               const SizedBox(width: 12),
-              LText(
-                value!,
-                style: TextStyle(
-                  fontSize: LcbType.title,
-                  color: LcbColors.settingsQuiet,
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: valueMaxWidth),
+                child: LText(
+                  value!,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: LcbType.title,
+                    color: LcbColors.settingsQuiet,
+                  ),
                 ),
               ),
             ],
@@ -751,7 +762,7 @@ class _IconRow extends StatelessWidget {
               )
             else if (onTap != null)
               Padding(
-padding: const EdgeInsets.only(left: 4),
+                padding: const EdgeInsets.only(left: 4),
                 child: Icon(
                   CupertinoIcons.chevron_forward,
                   size: 17,
@@ -759,6 +770,7 @@ padding: const EdgeInsets.only(left: 4),
                 ),
               ),
           ],
+        ),
         ),
       ),
     );
@@ -807,7 +819,8 @@ class _BareRow extends StatelessWidget {
           : LcbMetrics.settingsRowCompactHeight,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
+        child: SettingsRowLayout(
+          builder: (context, valueMaxWidth) => Row(
           children: [
             Expanded(
               child: Column(
@@ -816,6 +829,9 @@ class _BareRow extends StatelessWidget {
                 children: [
                   LText(
                     title,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: LcbType.section,
                       fontWeight: FontWeight.w600,
@@ -842,11 +858,17 @@ class _BareRow extends StatelessWidget {
             ),
             if (value != null) ...[
               const SizedBox(width: 12),
-              LText(
-                value!,
-                style: TextStyle(
-                  fontSize: LcbType.title,
-                  color: LcbColors.settingsQuiet,
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: valueMaxWidth),
+                child: LText(
+                  value!,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: LcbType.title,
+                    color: LcbColors.settingsQuiet,
+                  ),
                 ),
               ),
             ],
@@ -865,6 +887,7 @@ padding: const EdgeInsets.only(left: 4),
                 ),
               ),
           ],
+        ),
         ),
       ),
     );

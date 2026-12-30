@@ -98,6 +98,7 @@ import '../widgets/qr_scanner_page.dart'
 import '../widgets/input_number_dialog.dart' show showLcbNumberInputDialog;
 import '../widgets/key_capture_dialog.dart' show showLcbKeyCaptureDialog;
 import '../widgets/mirror_settings_dialog.dart' show showGitHubMirrorDialog;
+import '../widgets/settings_row_layout.dart';
 import '../widgets/media_badges.dart'
     show BadgePng, MediaBadgeLocation, MediaBadgeRow;
 import '../widgets/notice_dialog.dart' show showLcbNoticeDialog;
@@ -1754,7 +1755,9 @@ class _SettingsPageState extends State<SettingsPage> {
           color: LcbColors.sysTeal,
           title: 'GitHub 下载镜像',
           subtitle: '更新、配置抓取与运行时下载共用',
-          value: GitHubMirrors.describeSelection(store.settings.githubMirror),
+          value: GitHubMirrors.isAuto(store.settings.githubMirror)
+              ? '自动'
+              : '自定义',
           onTap: () => _openMirrorSettings(store),
         ),
       ],
@@ -5031,7 +5034,8 @@ class _RowState extends State<_Row> with SingleTickerProviderStateMixin {
             ),
             child: child,
           ),
-          child: Row(
+          child: SettingsRowLayout(
+            builder: (context, valueMaxWidth) => Row(
             children: [
               if (widget.plainIcon)
                 Icon(widget.icon, size: 21, color: LcbColors.text)
@@ -5054,6 +5058,9 @@ class _RowState extends State<_Row> with SingleTickerProviderStateMixin {
                       offset: const Offset(0, 1),
                       child: LText(
                         widget.title,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: LcbType.section,
                           fontWeight: FontWeight.w600,
@@ -5086,21 +5093,33 @@ class _RowState extends State<_Row> with SingleTickerProviderStateMixin {
                 const SizedBox(width: 12),
                 ValueListenableBuilder(
                   valueListenable: widget.valueListenable!,
-                  builder: (context, _, __) => LText(
-                    widget.valueResolver!(),
-                    style: TextStyle(
-                      fontSize: compact ? 12.5 : 14.5,
-                      color: LcbColors.settingsQuiet,
+                  builder: (context, _, __) => ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: valueMaxWidth),
+                    child: LText(
+                      widget.valueResolver!(),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: compact ? 12.5 : 14.5,
+                        color: LcbColors.settingsQuiet,
+                      ),
                     ),
                   ),
                 ),
               ] else if (widget.value != null) ...[
                 const SizedBox(width: 12),
-                LText(
-                  widget.value!,
-                  style: TextStyle(
-                    fontSize: compact ? 12.5 : 14.5,
-                    color: LcbColors.settingsQuiet,
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: valueMaxWidth),
+                  child: LText(
+                    widget.value!,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: compact ? 12.5 : 14.5,
+                      color: LcbColors.settingsQuiet,
+                    ),
                   ),
                 ),
               ],
@@ -5134,6 +5153,7 @@ class _RowState extends State<_Row> with SingleTickerProviderStateMixin {
                   ),
                 ),
             ],
+          ),
           ),
         ),
       ),
@@ -5850,7 +5870,7 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
               icon: Icons.cloud_outlined,
               color: LcbColors.sysPurple,
               title: '服务器配置',
-              value: _webdav.summary,
+              value: _webdav.isConfigured ? '已配置' : '未配置',
               onTap: _openWebdavConfig,
             ),
             _Row(
