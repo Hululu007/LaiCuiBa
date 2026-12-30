@@ -175,6 +175,39 @@ class LcbDialogShell extends StatelessWidget {
   }
 }
 
+/// 1.1.9 弹框里的「独立列表项卡片」：每一项各自一块灰底圆角卡，卡片之间
+/// 留 8px 间隙（管理收藏夹 / 管理分组共用），而不是把所有行包进一整块大卡。
+/// 间距放在每张卡上方（首项除外），末项下方就不会多出空白。
+class LcbDialogItemCard extends StatelessWidget {
+  const LcbDialogItemCard({
+    super.key,
+    required this.child,
+    this.height,
+    this.isFirst = false,
+  });
+
+  final Widget child;
+  final double? height;
+
+  /// 是否为列表第一项；第一项不需要上方间隙。
+  final bool isFirst;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(top: isFirst ? 0 : 8),
+    child: SizedBox(
+      height: height,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: LcbColors.dialogGroup,
+          borderRadius: BorderRadius.circular(LcbRadius.panel),
+        ),
+        child: child,
+      ),
+    ),
+  );
+}
+
 /// 1.1.9 弹框底部整条按钮的统一实现。
 ///
 /// 原版量取：高 50、圆角 12、填充 `#9186C2`、白色 16 粗体。之前各弹框
