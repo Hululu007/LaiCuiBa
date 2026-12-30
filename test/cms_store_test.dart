@@ -133,6 +133,51 @@ void main() {
     expect(groups.single.items.single.id, '172436');
   });
 
+  test('a CMS site whose client cannot be built still ticks and closes the stream', () async {
+    final app = await AppStore.load();
+    app.cmsClientBuilder = (site) {
+      if (site.key == 'api_bad') throw StateError('bad cms config');
+      return FakeCmsSource(site);
+    };
+    final id = await app.addSource(
+      const SourceInfo(
+        id: 'cms-2',
+        type: 'tvbox',
+        name: '双接口 CMS',
+        url: 'https://example.com/config.json',
+        sites: [
+          SiteInfo(
+            key: 'api_1',
+            name: '甲资源',
+            type: 'cms',
+            api: 'https://a.example/api.php/provide/vod',
+          ),
+          SiteInfo(
+            key: 'api_bad',
+            name: '乙接口',
+            type: 'cms',
+            api: 'https://b.example/api.php/provide/vod',
+          ),
+        ],
+        homeSite: 'api_1',
+      ),
+    );
+    await app.selectSource(id);
+
+    final progress = <String>[];
+    // 不关闭的流会让搜索页一直停在加载中、换平台弹框一直转圈；超时即失败。
+    final groups = await app
+        .searchRealStream(
+          '测试',
+          onProgress: (done, total) => progress.add('$done/$total'),
+        )!
+        .toList()
+        .timeout(const Duration(seconds: 2));
+
+    expect(groups.single.site, '甲资源');
+    expect(progress.last, '2/2');
+  });
+
   test('probe writes real CMS counts onto the source card', () async {
     final app = await store();
     final report = await app.probeSource(app.currentSource!, '');

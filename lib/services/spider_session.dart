@@ -202,15 +202,20 @@ class SpiderSession {
     required List<SiteInfo> sites,
     required String keyword,
     bool strict = false,
+    void Function(int done, int total)? onProgress,
   }) async* {
     if (!await ensureLoaded(id: sourceId, md5Url: md5Url)) {
       // Report the failure through the aggregated path; a stream with no
       // events is indistinguishable from "no results" to the caller.
       lastError ??= '源未就绪';
+      onProgress?.call(0, sites.length);
       return;
     }
     final client = _client!;
-    if (sites.isEmpty) return;
+    if (sites.isEmpty) {
+      onProgress?.call(0, 0);
+      return;
+    }
     // Fan out in parallel and push each site's hits into a controller as they
     // finish, so the stream emits in completion order and a slow site never
     // blocks the fast ones from appearing.
@@ -238,6 +243,7 @@ class SpiderSession {
           );
         }
         done++;
+        onProgress?.call(done, total);
         if (done == total) {
           controller.close();
         }

@@ -65,7 +65,9 @@ void main() {
   testWidgets('换平台弹框跟随浅色主题', (tester) async {
     await openDialog(tester, (context) => showPlatformDialog(context, '尚公主'));
     expectThemedSurface(tester);
-    expect(find.textContaining('没有可用的跨源搜索结果'), findsOneWidget);
+    expect(find.text('换平台'), findsOneWidget);
+    expect(find.text('当前没有可用的搜索环境，无法到其它平台查找同名作品。'), findsOneWidget);
+    expect(find.textContaining('没有找到其它平台'), findsNothing);
   });
 
   testWidgets('下载弹框跟随浅色主题', (tester) async {

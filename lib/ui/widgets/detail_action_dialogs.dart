@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/detail_nav.dart' show LcbDetailScope;
+import '../../core/search_state.dart'
+    show SearchUnavailableReason, SearchUnavailableText;
+import '../../core/store_scope.dart' show StoreScope;
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/follow_client.dart';
@@ -9,6 +13,7 @@ import '../../services/tmdb.dart';
 import 'follow_calendar_dialog.dart' show showShortDramaFollowDialog;
 import 'lcb_dialog_shell.dart' show LcbDialogShell;
 import 'notice_dialog.dart' show showLcbNoticeDialog;
+import 'platform_switch_dialog.dart' show showPlatformSwitchDialog;
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 import 'remote_focusable.dart';
 
@@ -19,14 +24,33 @@ class FavoritePick {
   final String? newFolderName;
 }
 
-/// 换平台：原版会跨源搜同名作品。当前没有跨源搜索服务，给真空态，
-/// 不列看起来像结果其实没数据的卡片。
-Future<void> showPlatformDialog(BuildContext context, String title) =>
-    showLcbNoticeDialog(
-      context: context,
-      title: '换平台 · $title',
-      message: '正在搜索其他平台…\n\n当前没有可用的跨源搜索结果。可以在「资源」页切换有这个作品的站点。',
-    );
+/// 换平台：对齐原版，把当前作品名并发搜当前源的所有站点，按站点展示命中卡片。
+///
+/// [StoreScope] 与 [LcbDetailScope] 都在弹框路由之外，必须在打开弹框前取好；
+/// 点卡片时先关闭弹框，再把命中的条目交给壳子打开对应站点的详情页。
+/// 没有 store、或当前资源根本不支持搜索时，不能在弹框里写「没有找到」——
+/// 那等于谎称搜过了；此时把真实原因交给弹框如实说明。
+Future<void> showPlatformDialog(BuildContext context, String title) {
+  final store = StoreScope.maybeOf(context);
+  final opener = LcbDetailScope.maybeOf(context);
+  final reason = store?.searchUnavailableReason;
+  final unavailable = reason == null
+      ? '当前没有可用的搜索环境，无法到其它平台查找同名作品。'
+      : switch (reason) {
+          SearchUnavailableReason.none => null,
+          _ => reason.subtitle,
+        };
+  return showPlatformSwitchDialog(
+    context,
+    title: title,
+    searchStream: unavailable == null ? store?.searchRealStream : null,
+    totalSites: unavailable == null ? (store?.searchSiteCount ?? 0) : 0,
+    unavailableMessage: unavailable,
+    openDetail: opener == null
+        ? null
+        : (item) => opener.open(item),
+  );
+}
 
 /// 下载弹框的样式断言锚点。
 const downloadDialogShellKey = Key('detail_download_dialog_shell');
