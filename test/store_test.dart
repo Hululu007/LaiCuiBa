@@ -344,6 +344,37 @@ void main() {
       expect(s.playerInfoFields, isEmpty);
       expect(s.miniProgress, isFalse);
     });
+
+    test('资源排布、“全部”分组与分组顺序 round-trip', () {
+      final defaults = AppSettings.fromJson({});
+      expect(defaults.sourceLayout, 'card');
+      expect(defaults.showAllSourceGroup, isTrue);
+      expect(defaults.sourceGroupOrder, isEmpty);
+
+      final s = AppSettings.fromJson({
+        'sourceLayout': 'folder',
+        'showAllSourceGroup': false,
+        'sourceGroupOrder': ['我的常用', 'TVBox', '我的常用', '  ', 3],
+      });
+      expect(s.sourceLayout, 'folder');
+      expect(s.showAllSourceGroup, isFalse);
+      expect(s.sourceGroupOrder, ['我的常用', 'TVBox']);
+
+      final back = AppSettings.fromJson(s.toJson());
+      expect(back.sourceLayout, 'folder');
+      expect(back.showAllSourceGroup, isFalse);
+      expect(back.sourceGroupOrder, ['我的常用', 'TVBox']);
+
+      // 非法布局值回落到矩形卡片，脏顺序退回空列表。
+      expect(
+        AppSettings.fromJson({'sourceLayout': 'grid'}).sourceLayout,
+        'card',
+      );
+      expect(
+        AppSettings.fromJson({'sourceGroupOrder': 'oops'}).sourceGroupOrder,
+        isEmpty,
+      );
+    });
   });
 
   group('AppStore', () {
@@ -1215,6 +1246,140 @@ void main() {
       // 留空（含空白）＝移出分组。
       await reloaded.setSourceGroup(id, '   ');
       expect(reloaded.sources.first.groupName, '');
+    });
+
+    test('sourceGroups 类型组按固定序、自定义组在前，顺序可持久化', () async {
+      AppStore.seedSampleSource = false;
+      addTearDown(() => AppStore.seedSampleSource = true);
+      SharedPreferences.setMockInitialValues({});
+      final store = await AppStore.load();
+      await store.addSource(
+        const SourceInfo(id: 's-tv', type: 'tvbox', name: '甲', url: ''),
+      );
+      await store.addSource(
+        const SourceInfo(id: 's-cat', type: 'cat', name: '乙', url: ''),
+      );
+      await store.addSource(
+        const SourceInfo(id: 's-py', type: 'py', name: '丙', url: ''),
+      );
+      await store.addSource(
+        const SourceInfo(id: 's-live', type: 'live', name: '丁', url: ''),
+      );
+
+      // 没排过序：类型组按固定顺序 TVBox → CatVod → Py → 直播。
+      expect(store.sourceGroups.map((g) => g.name), [
+        'TVBox',
+        'CatVod',
+        'Py',
+        '直播',
+      ]);
+      expect(store.sourceGroups.every((g) => !g.isCustom), isTrue);
+      expect(store.sourceGroups.every((g) => g.count == 1), isTrue);
+
+      // 新自定义组插到类型组之前，成员计数跟着走。
+      await store.setSourceGroup('s-cat', '我的常用');
+      expect(store.sourceGroups.map((g) => g.name), [
+        '我的常用',
+        'TVBox',
+        'Py',
+        '直播',
+      ]);
+      expect(store.sourceGroups.first.isCustom, isTrue);
+      expect(store.sourceGroups.first.count, 1);
+
+      // 管理分组拖出来的顺序写进设置并落盘。
+      await store.setSourceGroupOrder(['直播', '我的常用', 'TVBox', 'Py']);
+      expect(store.sourceGroups.map((g) => g.name), [
+        '直播',
+        '我的常用',
+        'TVBox',
+        'Py',
+      ]);
+      final reloaded = await AppStore.load();
+      expect(reloaded.sourceGroups.map((g) => g.name), [
+        '直播',
+        '我的常用',
+        'TVBox',
+        'Py',
+      ]);
+    });
+
+    test('重命名类型组变成自定义组，解散自定义组回到按类型', () async {
+      AppStore.seedSampleSource = false;
+      addTearDown(() => AppStore.seedSampleSource = true);
+      SharedPreferences.setMockInitialValues({});
+      final store = await AppStore.load();
+      await store.addSource(
+        const SourceInfo(id: 'a', type: 'cat', name: '甲', url: ''),
+      );
+      await store.addSource(
+        const SourceInfo(id: 'b', type: 'cat', name: '乙', url: ''),
+      );
+      await store.addSource(
+        const SourceInfo(id: 'c', type: 'tvbox', name: '丙', url: ''),
+      );
+      await store.addSource(
+        const SourceInfo(
+          id: 'd',
+          type: 'tvbox',
+          name: '丁',
+          url: '',
+          groupName: '我的常用',
+        ),
+      );
+
+      expect(store.sourceGroups.map((g) => g.name), [
+        '我的常用',
+        'TVBox',
+        'CatVod',
+      ]);
+
+      // 类型组里没有源写着分组名：按类型名解散不会动任何源。
+      await store.dissolveSourceGroup('CatVod');
+      expect(store.sources[0].groupName, '');
+
+      // 重命名类型组：成员都写上分组名，原位置变成自定义组。
+      await store.renameSourceGroup('CatVod', '影视');
+      expect(store.sources[0].groupName, '影视');
+      expect(store.sources[1].groupName, '影视');
+      expect(store.sourceGroups.map((g) => g.name), [
+        '我的常用',
+        'TVBox',
+        '影视',
+      ]);
+      expect(store.sourceGroups.last.isCustom, isTrue);
+
+      // 解散自定义组：成员一个不少，清空分组名回到按类型分组。
+      await store.dissolveSourceGroup('我的常用');
+      expect(store.sources, hasLength(4));
+      expect(store.sources[3].groupName, '');
+      expect(store.sourceGroups.map((g) => g.name), ['TVBox', '影视']);
+      expect(
+        store.sourceGroups.firstWhere((g) => g.name == 'TVBox').count,
+        2,
+      );
+      expect(
+        store.sourceGroups.firstWhere((g) => g.name == '影视').isCustom,
+        isTrue,
+      );
+    });
+
+    test('资源排布与显示“全部”开关落盘并重新读回', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await AppStore.load();
+      expect(store.settings.sourceLayout, 'card');
+      expect(store.settings.showAllSourceGroup, isTrue);
+
+      await store.setSourceLayout('folder');
+      await store.setShowAllSourceGroup(false);
+      final reloaded = await AppStore.load();
+      expect(reloaded.settings.sourceLayout, 'folder');
+      expect(reloaded.settings.showAllSourceGroup, isFalse);
+
+      // 非法布局值回落到矩形卡片。
+      await reloaded.setSourceLayout('grid');
+      expect(reloaded.settings.sourceLayout, 'card');
+      expect((await AppStore.load()).settings.sourceLayout, 'card');
     });
 
     test('单文件脚本源的站点也是有名有姓的首页站点', () async {

@@ -291,8 +291,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       FocusManager.instance.primaryFocus?.debugLabel,
-      startsWith('source-group:'),
-      reason: '侧栏右键应进入内容区第一项（分组头）',
+      startsWith('resource-tab:'),
+      reason: '侧栏右键应进入内容区第一项（分组标签）',
     );
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -300,7 +300,7 @@ void main() {
     expect(
       FocusManager.instance.primaryFocus?.debugLabel,
       'source-card:$firstId',
-      reason: '分组头按下应进入第一张卡片主体',
+      reason: '分组标签按下应进入第一张卡片主体',
     );
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);

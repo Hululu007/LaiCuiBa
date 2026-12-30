@@ -520,8 +520,8 @@ void main() {
 
     // The source landed in the list and its site reached the fan-out -- the
     // whole point of parsing locally instead of stubbing the add flow.
-    // 种子猫源占第一组并展开，粘贴的 tvbox 源在第二组，先点开。
-    await tester.tap(find.byKey(const ValueKey('resource-group-TVBox')));
+    // 切到 TVBox 分组标签：种子猫源在 CatVod 组，这里只剩刚粘贴的源。
+    await tester.tap(find.byKey(const ValueKey('resource-tab-group-TVBox')));
     await tester.pumpAndSettle();
     expect(find.text('粘贴的源'), findsOneWidget);
     expect(store.sources, hasLength(2));
@@ -913,16 +913,15 @@ void main() {
     // No sites are invented: the address is all that was given.
     expect(added.sites, isEmpty);
     expect(added.homeSite, isEmpty);
-    // 中性测试源现在是 cat 组（默认展开），新加的 config.json 源在 tvbox
-    // 组（第二个，默认折叠），先点开再断言卡片。
-    await tester.tap(find.byKey(const ValueKey('resource-group-TVBox')));
+    // 切到 TVBox 分组标签：刚加的 config.json 源在这里，副标题说明地址待拉取。
+    await tester.tap(find.byKey(const ValueKey('resource-tab-group-TVBox')));
     await tester.pumpAndSettle();
-    expect(find.text('未使用 · 地址待拉取'), findsOneWidget);
+    expect(find.text('TVBox · 地址待拉取'), findsOneWidget);
 
     // Selecting it does not make anything up either.
     await tester.tap(find.text('TVBox 影视源'));
     await tester.pumpAndSettle();
-    expect(find.text('当前使用 · 待联网拉取'), findsOneWidget);
+    expect(find.text('当前使用 · 地址待拉取'), findsOneWidget);
     expect(store.activeSites, isEmpty);
   });
 
@@ -942,40 +941,60 @@ void main() {
     await tester.pumpAndSettle();
 
     // Title counts are a first-screen sample that means nothing on a card;
-    // the config's 59 sites are the stable, useful figure.
-    expect(find.text('当前使用 · 59 个站点'), findsOneWidget);
+    // the config's 59 sites are the stable, useful figure. 矩形卡片把它放在
+    // 底部计数行（站点数 + 影片数），副标题只写「当前使用」。
+    final card = find.byKey(ValueKey('resource-card-${store.sources.first.id}'));
+    expect(find.text('当前使用'), findsOneWidget);
+    expect(
+      find.descendant(of: card, matching: find.text('59')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: card, matching: find.text('-')),
+      findsOneWidget,
+    );
     // 状态行用主题色（强调色），切换强调色后跟着变，不再是固定蓝色。
     expect(
-      tester.widget<Text>(find.text('当前使用 · 59 个站点')).style!.color,
+      tester.widget<Text>(find.text('当前使用')).style!.color,
       LcbColors.primary,
     );
     LcbColors.applyAccent(const Color(0xFF007AFF).toARGB32());
     await tester.pumpWidget(LcbApp(store: store));
     await tester.pumpAndSettle();
     expect(
-      tester.widget<Text>(find.text('当前使用 · 59 个站点')).style!.color,
+      tester.widget<Text>(find.text('当前使用')).style!.color,
       LcbColors.primary,
     );
     LcbColors.applyAccent(0);
 
     // Even a 检测 that measured a title count does not replace the site count,
-    // though its latency still shows on the card.
+    // though its latency and the measured title count still show on the card.
     await store.applyProbe(
       store.sources.first.id,
       const ProbeReport(latencyMs: 700, movieCount: 12, showCount: 3, siteCount: 59),
     );
     await tester.pumpAndSettle();
-    expect(find.text('当前使用 · 59 个站点'), findsOneWidget);
-    expect(find.text('0.7s'), findsOneWidget);
+    expect(
+      find.descendant(of: card, matching: find.text('59')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: card, matching: find.text('12')),
+      findsOneWidget,
+    );
+    expect(find.text('700ms'), findsOneWidget);
 
     // Only enabled sites count, so switching two off drops the card to 57.
     await store.toggleSite(store.sources.first.id, 'nodejs_jianpian');
     await store.toggleSite(store.sources.first.id, 'nodejs_duoduo');
     await tester.pumpAndSettle();
-    expect(find.text('当前使用 · 57 个站点'), findsOneWidget);
+    expect(
+      find.descendant(of: card, matching: find.text('57')),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('资源页默认按类型分组，第一组展开、点组标题能折叠', (tester) async {
+  testWidgets('资源页默认「全部」标签，切到类型标签只显示该组资源', (tester) async {
     tester.view.physicalSize = const Size(1920, 1040);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -983,21 +1002,36 @@ void main() {
 
     SharedPreferences.setMockInitialValues({});
     final store = await AppStore.load();
+    await store.addSource(
+      const SourceInfo(
+        id: 'second',
+        type: 'webdav',
+        name: '第二个源',
+        url: 'https://dav.example.com',
+      ),
+    );
 
     await tester.pumpWidget(LcbApp(store: store));
     await tester.pump(const Duration(milliseconds: 900));
     await tester.tap(find.text('资源').last);
     await tester.pumpAndSettle();
 
-    // 中性测试源是 cat 身份：组标题叫「猫源」，第一组默认展开，卡片可见。
-    expect(find.text('CatVod'), findsWidgets);
-    expect(find.text('当前使用 · 59 个站点'), findsOneWidget);
+    // 默认落在「全部」标签：两种类型的源都在。
+    expect(find.byKey(const ValueKey('resource-tab-all')), findsOneWidget);
+    expect(find.text('示例源'), findsOneWidget);
+    expect(find.text('第二个源'), findsOneWidget);
 
-    // 点组标题折叠：卡片收起，组标题还在。
-    await tester.tap(find.byKey(const ValueKey('resource-group-CatVod')));
+    // 切到 CatVod 类型标签：只剩猫源，WebDAV 源被筛掉。
+    await tester.tap(find.byKey(const ValueKey('resource-tab-group-CatVod')));
     await tester.pumpAndSettle();
-    expect(find.text('当前使用 · 59 个站点'), findsNothing);
-    expect(find.text('CatVod'), findsWidgets);
+    expect(find.text('示例源'), findsOneWidget);
+    expect(find.text('第二个源'), findsNothing);
+
+    // 关掉“显示全部”后不再有「全部」标签，第一个分组顶上成为默认项。
+    await store.setShowAllSourceGroup(false);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('resource-tab-all')), findsNothing);
+    expect(find.byKey(const ValueKey('resource-tab-group-CatVod')), findsOneWidget);
   });
 
   testWidgets('资源页：自定义组名覆盖按类型分组', (tester) async {
@@ -1016,10 +1050,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.byKey(const ValueKey('resource-group-我的常用')),
+      find.byKey(const ValueKey('resource-tab-group-我的常用')),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('resource-group-CatVod')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('resource-tab-group-CatVod')),
+      findsNothing,
+    );
   });
 
   testWidgets('资源页搜索按名字过滤，没命中时说明没找到', (tester) async {
@@ -1041,15 +1078,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('在 1 个资源里查找'), findsOneWidget);
 
-    // 没命中的词：明说没有，而不是留白。
+    // 没命中的词：明说没有，而不是留白；搜索时分组标签收起（搜索不分分组）。
     await tester.enterText(find.byType(TextField).last, '不存在的名字');
     await tester.pumpAndSettle();
     expect(find.textContaining('没有名字、地址或站点含'), findsOneWidget);
+    expect(find.byKey(const ValueKey('resource-tab-all')), findsNothing);
 
     // 命中种子源名字里的字，卡片回来了。
     await tester.enterText(find.byType(TextField).last, store.sources.first.name);
     await tester.pumpAndSettle();
-    expect(find.text('当前使用 · 59 个站点'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('resource-card-${store.sources.first.id}')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('资源页多选：勾选后批量删除，删完回到空态', (tester) async {
@@ -1072,7 +1113,9 @@ void main() {
     expect(find.text('已选 0 个'), findsOneWidget);
 
     // 点卡片勾选一个。
-    await tester.tap(find.text('当前使用 · 59 个站点'));
+    await tester.tap(
+      find.byKey(ValueKey('resource-card-${store.sources.first.id}')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('已选 1 个'), findsOneWidget);
 
@@ -1089,7 +1132,7 @@ void main() {
     expect(find.text('还没有资源'), findsOneWidget);
   });
 
-  testWidgets('资源页平铺视图能拖动改顺序，分组视图里不提供拖动', (tester) async {
+  testWidgets('资源页矩形卡片不提供拖动，切到列表项卡片后能拖动改顺序', (tester) async {
     tester.view.physicalSize = const Size(1920, 1040);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -1112,11 +1155,18 @@ void main() {
     await tester.tap(find.text('资源').last);
     await tester.pumpAndSettle();
 
-    // 分组视图：卡片不套拖动层，拖不动（组内邻居是别的组，没有唯一含义）。
+    // 矩形卡片布局：卡片不套拖动层，拖不动。
     expect(find.byType(ReorderableListView), findsNothing);
 
+    // 顶栏第一个圆钮打开「管理分组」，切到列表项卡片后关掉弹框。
     await tester.tap(find.byIcon(CupertinoIcons.slider_horizontal_3).first);
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('manage-groups-shell')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('manage-groups-layout-list')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.close).last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('manage-groups-shell')), findsNothing);
     expect(find.byType(ReorderableListView), findsOneWidget);
 
     // 桌面端 Flutter 默认会在每张卡 trailing 叠一个 Icons.drag_handle —
@@ -1147,7 +1197,7 @@ void main() {
     expect(store.sources.last.id, firstId);
   });
 
-  testWidgets('资源页组标题不再重复分组入口，分组仍能从编辑弹框改', (tester) async {
+  testWidgets('资源页分组仍能从编辑弹框改，顶部标签跟着变', (tester) async {
     tester.view.physicalSize = const Size(1920, 1040);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -1163,20 +1213,13 @@ void main() {
     await tester.tap(find.text('资源').last);
     await tester.pumpAndSettle();
 
-    // 分组的唯一入口是编辑资源弹框：类型组和自定义组都不再有 ⋯ 管理入口。
     expect(
-      find.byWidgetPredicate(
-        (w) =>
-            w.key is ValueKey<String> &&
-            (w.key as ValueKey<String>).value.startsWith('resource-group-menu-'),
-      ),
-      findsNothing,
+      find.byKey(const ValueKey('resource-tab-group-我的常用')),
+      findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('resource-group-我的常用')), findsOneWidget);
-    expect(find.text('重命名分组'), findsNothing);
-    expect(find.text('删除分组'), findsNothing);
+    expect(find.text('管理分组'), findsNothing);
 
-    // 编辑弹框里的分组输入仍然工作：写入后组标题跟着变。
+    // 编辑弹框里的分组输入仍然工作：写入后分组标签跟着变。
     await tester.tap(
       find.descendant(
         of: find.byKey(ValueKey('resource-card-$id')),
@@ -1193,7 +1236,14 @@ void main() {
     await tester.tap(find.text('保存').last);
     await tester.pumpAndSettle();
     expect(store.sources.first.groupName, '影音');
-    expect(find.byKey(const ValueKey('resource-group-影音')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('resource-tab-group-影音')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('resource-tab-group-我的常用')),
+      findsNothing,
+    );
   });
 
   testWidgets('批量导入前问一次分组，留空就按类型收', (tester) async {

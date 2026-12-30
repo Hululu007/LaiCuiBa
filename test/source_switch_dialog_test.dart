@@ -465,4 +465,66 @@ void main() {
     expect(find.byIcon(CupertinoIcons.checkmark_alt), findsOneWidget);
     expect(store.homeSite?.key, 'nodejs_jianpian');
   });
+
+  testWidgets('切换资源：分组标签筛选，搜索不分分组，标签条跟着收起', (tester) async {
+    final store = await _store();
+    await _open(tester, store);
+
+    expect(find.byKey(const ValueKey('source-switch-group-all')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('source-switch-group-group-TVBox')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('source-switch-group-group-CatVod')),
+      findsOneWidget,
+    );
+    expect(find.text('测试影视源'), findsOneWidget);
+    expect(find.text('第二个源'), findsOneWidget);
+
+    // 选 CatVod 标签只看 cat 源。
+    await tester.tap(
+      find.byKey(const ValueKey('source-switch-group-group-CatVod')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('测试影视源'), findsNothing);
+    expect(find.text('第二个源'), findsOneWidget);
+
+    // 搜索不分分组：当前在 CatVod 标签，搜 TVBox 源名仍能出现；标签条收起。
+    await tester.tap(find.byKey(const ValueKey('source-switch-search-src')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '测试');
+    await tester.pumpAndSettle();
+    expect(find.text('测试影视源'), findsOneWidget);
+    expect(find.text('第二个源'), findsNothing);
+    expect(find.byKey(const ValueKey('source-switch-group-all')), findsNothing);
+
+    // 退出搜索，标签条回来且仍停在 CatVod。
+    await tester.tap(find.byKey(const ValueKey('source-switch-search-src')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('source-switch-group-group-CatVod')),
+      findsOneWidget,
+    );
+    expect(find.text('第二个源'), findsOneWidget);
+    expect(find.text('测试影视源'), findsNothing);
+  });
+
+  testWidgets('切换资源：关掉“显示全部”分组后没有全部标签，默认落在首组', (tester) async {
+    final store = await _store();
+    await store.setShowAllSourceGroup(false);
+    await _open(tester, store);
+
+    expect(find.byKey(const ValueKey('source-switch-group-all')), findsNothing);
+    // 首组是 TVBox，只列出 tvbox 源。
+    expect(find.text('测试影视源'), findsOneWidget);
+    expect(find.text('第二个源'), findsNothing);
+
+    await tester.tap(
+      find.byKey(const ValueKey('source-switch-group-group-CatVod')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('第二个源'), findsOneWidget);
+    expect(find.text('测试影视源'), findsNothing);
+  });
 }

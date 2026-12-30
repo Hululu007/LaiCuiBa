@@ -18,6 +18,7 @@ import 'follow_calendar_page.dart';
 import '../widgets/add_source_menu.dart' show showAddSourceMenu;
 import '../widgets/choice_dialog.dart'
     show LcbChoiceOption, showLcbChoiceDialog;
+import '../widgets/group_chips.dart';
 import '../widgets/l10n_text.dart';
 import '../widgets/media_card.dart';
 import '../widgets/node_project_dialogs.dart';
@@ -42,6 +43,9 @@ class ResourcesPage extends StatelessWidget {
   const ResourcesPage({super.key, required this.state});
 
   final LcbResources state;
+
+  /// 资源页上 Node 项目的分组名，同时也是文件夹名与搜索别名。
+  static const String nodeGroupLabel = 'Node.js';
 
   @override
   Widget build(BuildContext context) {
@@ -74,149 +78,534 @@ class ResourcesPage extends StatelessWidget {
         // the same for all of them.
         final jarIndex = JarCacheIndex.read();
         final query = state.query.trim().toLowerCase();
+        final searching = query.isNotEmpty;
         final visible = <SourceInfo>[
           for (final source in all)
-            if (query.isEmpty || _matches(source, query)) source,
+            if (!searching || _matches(source, query)) source,
         ];
         final visibleNodes = <NodeProject>[
           for (final project in nodes)
-            if (query.isEmpty || _projectMatches(project, query)) project,
+            if (!searching || _projectMatches(project, query)) project,
         ];
 
         final width = MediaQuery.sizeOf(context).width;
-        final padding = EdgeInsets.fromLTRB(
-          LcbMetrics.settingsPaddingFor(width),
-          6,
-          LcbMetrics.settingsPaddingRightFor(width),
-          40,
-        );
+        final horizontal = LcbMetrics.settingsPaddingFor(width);
+        final horizontalRight = LcbMetrics.settingsPaddingRightFor(width);
+        final padding = EdgeInsets.fromLTRB(horizontal, 6, horizontalRight, 40);
+
+        final settings = store.settings;
+        final layout = settings.sourceLayout;
+        final groups = store.sourceGroups;
+        final tabs = <GroupChipTab>[
+          if (settings.showAllSourceGroup)
+            GroupChipTab(
+              id: kGroupTabAll,
+              label: '全部',
+              count: all.length + nodes.length,
+            ),
+          for (final group in groups)
+            GroupChipTab(
+              id: group.name,
+              label: group.name,
+              count: group.count,
+            ),
+          if (nodes.isNotEmpty)
+            GroupChipTab(
+              id: kGroupTabNode,
+              label: nodeGroupLabel,
+              count: nodes.length,
+            ),
+        ];
+        var activeTab = state.activeGroup;
+        if (activeTab == null || !tabs.any((tab) => tab.id == activeTab)) {
+          activeTab = tabs.isEmpty ? null : tabs.first.id;
+        }
+
+        final folderView = layout == 'folder' && !searching;
+        final selecting = state.selecting;
+
+        var shownSources = const <SourceInfo>[];
+        var shownNodes = const <NodeProject>[];
+        if (searching) {
+          // 搜索不参与分组筛选：搜的是全部资源。
+          shownSources = visible;
+          shownNodes = visibleNodes;
+        } else if (!folderView) {
+          if (activeTab == kGroupTabAll) {
+            shownSources = all;
+            shownNodes = nodes;
+          } else if (activeTab == kGroupTabNode) {
+            shownNodes = nodes;
+          } else if (activeTab != null) {
+            shownSources = [
+              for (final source in all)
+                if (store.sourceGroupOf(source) == activeTab) source,
+            ];
+          }
+        }
+
+        // 多选底栏的「全选」覆盖当前看得到的条目。
+        List<String> visibleIds;
+        if (folderView) {
+          final open = state.folderOpen;
+          if (open == null) {
+            visibleIds = [
+              for (final source in all) source.id,
+              for (final project in nodes) project.id,
+            ];
+          } else {
+            visibleIds = [
+              for (final source in all)
+                if (store.sourceGroupOf(source) == open) source.id,
+              if (open == nodeGroupLabel)
+                for (final project in nodes) project.id,
+            ];
+          }
+        } else {
+          visibleIds = [
+            for (final source in shownSources) source.id,
+            for (final project in shownNodes) project.id,
+          ];
+        }
+
         final searchBar = state.filtering
             ? _ResourceSearchBar(
                 state: state,
                 total: all.length + nodes.length,
               )
             : null;
-        final footer = state.selecting
-            ? _SelectFooter(
-                state: state,
-                visibleIds: [
-                  for (final source in visible) source.id,
-                  for (final project in visibleNodes) project.id,
-                ],
-              )
+        final footer = selecting
+            ? _SelectFooter(state: state, visibleIds: visibleIds)
             : null;
 
-        // 平铺视图才让拖动改顺序：分组视图里卡片的邻居是别的组，拖过去没有
-        // 唯一含义；多选时整张卡片要点来勾选，拖动手势会和它抢。
-        //
-        // 1.1.9 的多选底栏钉在窗口最底部，不随列表内容多少上下移动。所以列表
-        // 只负责滚动，footer 从列表里拿出来，作为 Column 的最后一段固定显示。
-        late final Widget list;
-        if (!state.grouped && !state.selecting && visible.isNotEmpty) {
-          list = ScrollConfiguration(
-            behavior: ScrollConfiguration.of(
-              context,
-            ).copyWith(scrollbars: true),
-            child: ReorderableListView(
-              padding: padding,
-              header: searchBar,
-              // Node 项目不参与源排序：放进 footer 固定排在源卡片之后，
-              // 拖动只重排源列表，索引和 store.reorderSources 一一对应。
-              footer: visibleNodes.isEmpty || nodeManager == null
-                  ? null
-                  : Column(
-                      children: [
-                        for (final project in visibleNodes)
-                          _nodeCard(context, project, nodeManager),
-                      ],
-                    ),
-              // Flutter's desktop default stacks an Icons.drag_handle (the
-              // two bars in the screenshot) on every item's trailing edge.
-              // The original has no handle: wrap the whole card in a delayed
-              // drag listener instead, so long-press reordering still works
-              // on every platform without the extra glyph.
-              buildDefaultDragHandles: false,
-              // onReorderItem already accounts for the removed row, so the
-              // index pair needs no adjustment here.
-              onReorderItem: (oldIndex, newIndex) =>
-                  _reorder(context, all, visible, oldIndex, newIndex),
-              children: [
-                for (final (index, source) in visible.indexed)
-                  ReorderableDelayedDragStartListener(
-                    key: ValueKey('resource-drag-${source.id}'),
-                    index: index,
-                    child: _card(context, source, current, jarIndex),
-                  ),
-              ],
+        final showTabs = !folderView && !searching && tabs.isNotEmpty;
+        final header = <Widget>[
+          if (searchBar != null)
+            Padding(
+              padding: EdgeInsets.only(bottom: showTabs ? 12 : 6),
+              child: searchBar,
             ),
+          if (showTabs)
+            Padding(
+              // 与收藏页的胶囊条一致：12px 顶距，底部 6px + 列表 6px 顶距
+              // 凑成 12px 的胶囊到内容间距。
+              padding: const EdgeInsets.only(bottom: 6),
+              child: GroupChipsBar(
+                tabs: tabs,
+                selectedId: activeTab,
+                onSelected: state.selectGroup,
+                keyPrefix: 'resource-tab',
+              ),
+            ),
+        ];
+
+        late final Widget body;
+        if (folderView) {
+          body = _folderBody(
+            context,
+            all: all,
+            nodes: nodes,
+            manager: nodeManager,
+            current: current,
+            jarIndex: jarIndex,
+            padding: padding,
+          );
+        } else if (shownSources.isEmpty && shownNodes.isEmpty) {
+          body = ListView(
+            padding: padding,
+            children: [
+              if (searching)
+                _NoMatchHint(query: state.query)
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 40),
+                  child: Text(
+                    '这个分组还没有资源',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: LcbType.bodyLarge,
+                      color: LcbColors.textSecondary,
+                    ),
+                  ),
+                ),
+            ],
+          );
+        } else if (selecting) {
+          body = _rowsBody(
+            context,
+            sources: shownSources,
+            nodes: shownNodes,
+            manager: nodeManager,
+            current: current,
+            jarIndex: jarIndex,
+            padding: padding,
+            selecting: true,
+            reorderable: false,
+          );
+        } else if (layout == 'list' || (searching && layout == 'folder')) {
+          // 列表项卡片：支持长按拖动改顺序（与旧版平铺视图一致）。
+          body = _rowsBody(
+            context,
+            sources: shownSources,
+            nodes: shownNodes,
+            manager: nodeManager,
+            current: current,
+            jarIndex: jarIndex,
+            padding: padding,
+            selecting: false,
+            reorderable: layout == 'list',
           );
         } else {
-          final children = <Widget>[
-            if (searchBar != null) searchBar,
-            if (visible.isEmpty && visibleNodes.isEmpty)
-              _NoMatchHint(query: state.query)
-            else if (state.grouped) ...[
-              ..._grouped(context, visible, current, jarIndex),
-              if (nodeManager != null)
-                ..._nodeGroup(
-                  context,
-                  visibleNodes,
-                  nodeManager,
-                  first: visible.isEmpty,
-                ),
-            ] else ...[
-              for (final source in visible)
-                _card(context, source, current, jarIndex),
-              if (nodeManager != null)
-                for (final project in visibleNodes)
-                  _nodeCard(context, project, nodeManager),
-            ],
-          ];
-          list = ScrollConfiguration(
-            behavior: ScrollConfiguration.of(
-              context,
-            ).copyWith(scrollbars: true),
-            child: ListView(padding: padding, children: children),
+          body = _cardsBody(
+            context,
+            sources: shownSources,
+            nodes: shownNodes,
+            manager: nodeManager,
+            current: current,
+            jarIndex: jarIndex,
+            padding: padding,
+            selecting: false,
           );
         }
 
-        if (footer == null) return list;
-        return Column(
+        final content = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [Expanded(child: list), footer],
+          children: [
+            if (header.isNotEmpty)
+              Padding(
+                // 参考收藏页：顶部统一 12px，分组标签不贴着页面顶缘。
+                padding: EdgeInsets.fromLTRB(horizontal, 12, horizontalRight, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: header,
+                ),
+              ),
+            Expanded(child: body),
+            if (footer != null) footer,
+          ],
+        );
+        return content;
+      },
+    );
+  }
+
+  Widget _cardsBody(
+    BuildContext context, {
+    required List<SourceInfo> sources,
+    required List<NodeProject> nodes,
+    required NodeProjectManager? manager,
+    required String? current,
+    required JarCacheIndex jarIndex,
+    required EdgeInsets padding,
+    required bool selecting,
+  }) {
+    final store = StoreScope.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available = (constraints.maxWidth - padding.left - padding.right)
+            .clamp(0.0, double.infinity);
+        const gap = 12.0;
+        final cols = ((available + gap) / (190 + gap)).floor().clamp(1, 6);
+        final itemWidth = cols == 1
+            ? available
+            : (available - gap * (cols - 1)) / cols;
+        return ListView(
+          padding: padding,
+          children: [
+            if (sources.isNotEmpty)
+              Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final source in sources)
+                    SizedBox(
+                      width: itemWidth,
+                      child: _SourceTileCard(
+                        key: ValueKey('resource-card-${source.id}'),
+                        source: source,
+                        selected: source.id == current,
+                        jarIndex: jarIndex,
+                        selecting: selecting,
+                        checked: state.selected.contains(source.id),
+                        onTap: selecting
+                            ? () => state.toggleSelected(source.id)
+                            : () => store.selectSource(source.id),
+                        onMenu: selecting
+                            ? null
+                            : () => showSourceMenu(context, source),
+                      ),
+                    ),
+                ],
+              ),
+            if (manager != null && nodes.isNotEmpty) ...[
+              if (sources.isNotEmpty) const SizedBox(height: 12),
+              for (final project in nodes) _nodeCard(context, project, manager),
+            ],
+          ],
         );
       },
     );
   }
 
+  Widget _rowsBody(
+    BuildContext context, {
+    required List<SourceInfo> sources,
+    required List<NodeProject> nodes,
+    required NodeProjectManager? manager,
+    required String? current,
+    required JarCacheIndex jarIndex,
+    required EdgeInsets padding,
+    required bool selecting,
+    required bool reorderable,
+  }) {
+    final store = StoreScope.of(context);
+    Widget rowFor(SourceInfo source) => _SourceRow(
+      key: ValueKey('resource-card-${source.id}'),
+      source: source,
+      selected: source.id == current,
+      jarIndex: jarIndex,
+      selecting: selecting,
+      checked: state.selected.contains(source.id),
+      onTap: selecting
+          ? () => state.toggleSelected(source.id)
+          : () => store.selectSource(source.id),
+      onMenu: selecting ? null : () => showSourceMenu(context, source),
+    );
+    if (reorderable && !selecting && sources.isNotEmpty) {
+      return ReorderableListView.builder(
+        padding: padding,
+        // Long-press the whole row to drag, matching the old flat list; the
+        // desktop default drag handle would add a glyph the original lacks.
+        buildDefaultDragHandles: false,
+        itemCount: sources.length,
+        onReorderItem: (oldIndex, newIndex) =>
+            _reorder(context, store.sources, sources, oldIndex, newIndex),
+        footer: manager == null || nodes.isEmpty
+            ? null
+            : Column(
+                children: [
+                  for (final project in nodes)
+                    _nodeCard(context, project, manager),
+                ],
+              ),
+        itemBuilder: (context, index) => ReorderableDelayedDragStartListener(
+          key: ValueKey('resource-drag-${sources[index].id}'),
+          index: index,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: rowFor(sources[index]),
+          ),
+        ),
+      );
+    }
+    return ListView(
+      padding: padding,
+      children: [
+        for (final source in sources)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: rowFor(source),
+          ),
+        if (manager != null)
+          for (final project in nodes) _nodeCard(context, project, manager),
+      ],
+    );
+  }
+
+  Widget _folderBody(
+    BuildContext context, {
+    required List<SourceInfo> all,
+    required List<NodeProject> nodes,
+    required NodeProjectManager? manager,
+    required String? current,
+    required JarCacheIndex jarIndex,
+    required EdgeInsets padding,
+  }) {
+    final store = StoreScope.of(context);
+    final open = state.folderOpen;
+    if (state.selecting && open == null) {
+      // 多选在文件夹网格里没有可点的勾选框：退回列表行，勾选逻辑与列表一致。
+      return _rowsBody(
+        context,
+        sources: all,
+        nodes: nodes,
+        manager: manager,
+        current: current,
+        jarIndex: jarIndex,
+        padding: padding,
+        selecting: true,
+        reorderable: false,
+      );
+    }
+    if (open != null) {
+      if (open == nodeGroupLabel) {
+        if (manager != null && nodes.isNotEmpty) {
+          return ListView(
+            padding: padding,
+            children: [
+              _folderCrumb(nodeGroupLabel, nodes.length),
+              const SizedBox(height: 8),
+              for (final project in nodes) _nodeCard(context, project, manager),
+            ],
+          );
+        }
+      } else {
+        final members = [
+          for (final source in all)
+            if (store.sourceGroupOf(source) == open) source,
+        ];
+        if (members.isNotEmpty) {
+          return ListView(
+            padding: padding,
+            children: [
+              _folderCrumb(open, members.length),
+              const SizedBox(height: 8),
+              for (final source in members)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _SourceRow(
+                    key: ValueKey('resource-card-${source.id}'),
+                    source: source,
+                    selected: source.id == current,
+                    jarIndex: jarIndex,
+                    selecting: state.selecting,
+                    checked: state.selected.contains(source.id),
+                    onTap: state.selecting
+                        ? () => state.toggleSelected(source.id)
+                        : () => store.selectSource(source.id),
+                    onMenu: state.selecting
+                        ? null
+                        : () => showSourceMenu(context, source),
+                  ),
+                ),
+            ],
+          );
+        }
+      }
+    }
+
+    final entries = <_FolderEntry>[
+      for (final group in store.sourceGroups)
+        _FolderEntry(
+          name: group.name,
+          sources: [
+            for (final source in all)
+              if (store.sourceGroupOf(source) == group.name) source,
+          ],
+          nodeCount: 0,
+        ),
+      if (nodes.isNotEmpty)
+        _FolderEntry(
+          name: nodeGroupLabel,
+          sources: const [],
+          nodeCount: nodes.length,
+        ),
+    ];
+    if (entries.isEmpty) return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available = (constraints.maxWidth - padding.left - padding.right)
+            .clamp(0.0, double.infinity);
+        const gap = 12.0;
+        final cols = ((available + gap) / (150 + gap)).floor().clamp(1, 6);
+        final itemWidth = cols == 1
+            ? available
+            : (available - gap * (cols - 1)) / cols;
+        return ListView(
+          padding: padding,
+          children: [
+            Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final entry in entries)
+                  SizedBox(
+                    width: itemWidth,
+                    child: _SourceFolderCard(
+                      key: ValueKey('resource-folder-${entry.name}'),
+                      name: entry.name,
+                      count: entry.sources.length + entry.nodeCount,
+                      availableCount: entry.sources
+                          .where((source) => source.latencyMs > 0)
+                          .length,
+                      sources: entry.sources,
+                      onTap: () => state.openFolder(entry.name),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _folderCrumb(String name, int count) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: RemoteGestureDetector(
+        key: const ValueKey('resource-folder-back'),
+        onTap: state.closeFolder,
+        debugLabel: 'resource-folder-back',
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                CupertinoIcons.chevron_left,
+                size: 18,
+                color: LcbColors.textTertiary,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '$name · $count',
+                style: TextStyle(
+                  fontSize: LcbType.subtitle,
+                  fontWeight: FontWeight.w700,
+                  color: LcbColors.text,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// One card, wired to whichever mode the page is in: switching the active
   /// source normally, ticking a checkbox while 多选 is on.
-  Widget _card(
+  Widget _nodeCard(
     BuildContext context,
-    SourceInfo source,
-    String? current,
-    JarCacheIndex jarIndex,
-  ) =>
-      _SourceCard(
-        key: ValueKey('resource-card-${source.id}'),
-        source: source,
-        selected: source.id == current,
-        jarIndex: jarIndex,
-        selecting: state.selecting,
-        checked: state.selected.contains(source.id),
-        onTap: state.selecting
-            ? () => state.toggleSelected(source.id)
-            : () => StoreScope.of(context).selectSource(source.id),
-        onMenu: state.selecting ? null : () => showSourceMenu(context, source),
-      );
+    NodeProject project,
+    NodeProjectManager manager,
+  ) => _NodeProjectCard(
+    key: ValueKey('node-card-${project.id}'),
+    project: project,
+    manager: manager,
+    selecting: state.selecting,
+    checked: state.selected.contains(project.id),
+    onTap: state.selecting
+        ? () => state.toggleSelected(project.id)
+        : () => showNodeProjectPanel(context, project.id),
+    onMenu: state.selecting
+        ? null
+        : () => showNodeProjectMenu(context, project),
+  );
 
-  /// Moves the dragged card to the dropped card's slot and writes the new order
-  /// back. Works off `all`, not the filter: dragging while a query is active
-  /// still leaves the hidden sources where they were.
-  ///
-  /// Dragging is only offered in the flat view. In the grouped view a card's
-  /// apparent neighbours belong to a different section, and "drop it here"
-  /// would have no single meaning.
+  /// Node 项目没有站点，按名称、目录、入口和地址搜索；类型名也参与匹配。
+  static bool _projectMatches(NodeProject project, String query) {
+    if (project.name.toLowerCase().contains(query)) return true;
+    if (project.address.toLowerCase().contains(query)) return true;
+    if (project.directory.toLowerCase().contains(query)) return true;
+    if (project.entry.toLowerCase().contains(query)) return true;
+    return nodeGroupLabel.toLowerCase().contains(query);
+  }
+
+  /// Moves the dragged row to the dropped row's slot and writes the new order
+  /// back. Works off `all`, not the filter: dragging while a query or a group
+  /// tab is active still leaves the hidden sources where they were.
   void _reorder(
     BuildContext context,
     List<SourceInfo> all,
@@ -236,113 +625,6 @@ class ResourcesPage extends StatelessWidget {
     StoreScope.of(context).reorderSources(ids);
   }
 
-  /// 资源页上 Node 项目的分组标题，同时也是搜索别名。
-  static const String nodeGroupLabel = 'Node.js';
-
-  /// Node 项目卡片的路由：点击打开运行面板（不是切源），多选时勾选；
-  /// ⋯ 打开项目菜单。
-  Widget _nodeCard(
-    BuildContext context,
-    NodeProject project,
-    NodeProjectManager manager,
-  ) => _NodeProjectCard(
-    key: ValueKey('node-card-${project.id}'),
-    project: project,
-    manager: manager,
-    selecting: state.selecting,
-    checked: state.selected.contains(project.id),
-    onTap: state.selecting
-        ? () => state.toggleSelected(project.id)
-        : () => showNodeProjectPanel(context, project.id),
-    onMenu: state.selecting
-        ? null
-        : () => showNodeProjectMenu(context, project),
-  );
-
-  /// Node 项目的分组视图：和源的类型分组共用组头与折叠状态，排在最后。
-  /// 页面上只有 Node 项目时它就是第一组，按「默认打开第一个分组」展开。
-  List<Widget> _nodeGroup(
-    BuildContext context,
-    List<NodeProject> projects,
-    NodeProjectManager manager, {
-    required bool first,
-  }) {
-    if (projects.isEmpty) return const [];
-    final collapsed = state.isCollapsed(
-      nodeGroupLabel,
-      defaultCollapsed: !first,
-    );
-    return [
-      _GroupHeader(
-        key: const ValueKey('resource-group-node'),
-        label: nodeGroupLabel,
-        count: projects.length,
-        collapsed: collapsed,
-        onTap: () => state.toggleCollapsed(
-          nodeGroupLabel,
-          defaultCollapsed: !first,
-        ),
-      ),
-      if (!collapsed)
-        for (final project in projects) _nodeCard(context, project, manager),
-    ];
-  }
-
-  /// Node 项目没有站点，按名称、目录、入口和地址搜索；类型名也参与匹配。
-  static bool _projectMatches(NodeProject project, String query) {
-    if (project.name.toLowerCase().contains(query)) return true;
-    if (project.address.toLowerCase().contains(query)) return true;
-    if (project.directory.toLowerCase().contains(query)) return true;
-    if (project.entry.toLowerCase().contains(query)) return true;
-    return nodeGroupLabel.toLowerCase().contains(query);
-  }
-
-  /// Groups the visible cards. A source the user put in their own group goes
-  /// there; everything else falls back to its type, which is 原版
-  /// 「留空按类型自动分组」. Only the first group starts expanded, matching
-  /// 「默认打开第一个分组」; the rest start folded so a long list reads as a
-  /// handful of rows.
-  List<Widget> _grouped(
-    BuildContext context,
-    List<SourceInfo> visible,
-    String? current,
-    JarCacheIndex jarIndex,
-  ) {
-    final groups = <String, List<SourceInfo>>{};
-    for (final source in visible) {
-      final key = source.groupName.isNotEmpty
-          ? source.groupName
-          : source.type.sourceTypeLabel;
-      groups.putIfAbsent(key, () => []).add(source);
-    }
-    final rows = <Widget>[];
-    var first = true;
-    groups.forEach((label, items) {
-      // Capture per-iteration: `first` keeps mutating, and an onTap closure
-      // reading the shared variable would see its *final* value (false) and
-      // flip the wrong way on the first group.
-      final opensFirst = first;
-      final collapsed = state.isCollapsed(label, defaultCollapsed: !opensFirst);
-      rows.add(
-        _GroupHeader(
-          key: ValueKey('resource-group-$label'),
-          label: label,
-          count: items.length,
-          collapsed: collapsed,
-          onTap: () =>
-              state.toggleCollapsed(label, defaultCollapsed: !opensFirst),
-        ),
-      );
-      if (!collapsed) {
-        for (final source in items) {
-          rows.add(_card(context, source, current, jarIndex));
-        }
-      }
-      first = false;
-    });
-    return rows;
-  }
-
   /// Name, address, type label and the sites it declared — the four things a
   /// person would search by when looking for "that one source".
   static bool _matches(SourceInfo source, String query) {
@@ -358,6 +640,18 @@ class ResourcesPage extends StatelessWidget {
   }
 }
 
+class _FolderEntry {
+  const _FolderEntry({
+    required this.name,
+    required this.sources,
+    required this.nodeCount,
+  });
+
+  final String name;
+  final List<SourceInfo> sources;
+  final int nodeCount;
+}
+
 /// The inline filter row that 放大镜 opens above the list.
 class _ResourceSearchBar extends StatelessWidget {
   const _ResourceSearchBar({required this.state, required this.total});
@@ -367,77 +661,13 @@ class _ResourceSearchBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: LcbSearchField(
-        fieldKey: const ValueKey('resource-search-field'),
-        clearKey: const ValueKey('resource-search-clear'),
-        query: state.query,
-        onChanged: state.setQuery,
-        hintText: '在 $total 个资源里查找',
-        autofocus: true,
-      ),
-    );
-  }
-}
-
-/// A folded group row: label, how many sources it holds, and a chevron.
-class _GroupHeader extends StatelessWidget {
-  const _GroupHeader({
-    super.key,
-    required this.label,
-    required this.count,
-    required this.collapsed,
-    required this.onTap,
-  });
-
-  final String label;
-  final int count;
-  final bool collapsed;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: RemoteGestureDetector(
-        behavior: HitTestBehavior.opaque,
-        debugLabel: 'source-group:$label',
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(4, 6, 4, 10),
-          child: Row(
-            children: [
-              AnimatedRotation(
-                turns: collapsed ? 0 : 0.25,
-                duration: const Duration(milliseconds: 140),
-                child: Icon(
-                  CupertinoIcons.chevron_right,
-                  size: 13,
-                  color: LcbColors.textTertiary,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: LcbType.bodyLarge,
-                  fontWeight: FontWeight.w600,
-                  color: LcbColors.textSecondary,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '$count',
-                style: TextStyle(
-                  fontSize: LcbType.caption,
-                  color: LcbColors.textTertiary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return LcbSearchField(
+      fieldKey: const ValueKey('resource-search-field'),
+      clearKey: const ValueKey('resource-search-clear'),
+      query: state.query,
+      onChanged: state.setQuery,
+      hintText: '在 $total 个资源里查找',
+      autofocus: true,
     );
   }
 }
@@ -623,10 +853,210 @@ extension SourceTypeStyle on String {
   String get sourceTypeLabel => sourceTypeLabelOf(this);
 }
 
-/// One source card: icon + name + status line, latency and overflow on the
-/// right. The selected card uses the light blue outline matching the original.
-class _SourceCard extends StatelessWidget {
-  const _SourceCard({
+String _latencyLabel(SourceInfo source) {
+  final ms = source.latencyMs;
+  if (ms <= 0) return '未检测';
+  if (ms < 1000) return '${ms}ms';
+  return '${(ms / 1000).toStringAsFixed(1)}s';
+}
+
+Color _latencyColor(SourceInfo source) {
+  final ms = source.latencyMs;
+  if (ms <= 0) return LcbColors.textTertiary;
+  return ms < 1000 ? LcbColors.sysGreen : LcbColors.sysOrange;
+}
+
+String? _ageLabel(SourceInfo source) {
+  if (source.checkedAt <= 0) return null;
+  final days = DateTime.now()
+      .difference(DateTime.fromMillisecondsSinceEpoch(source.checkedAt))
+      .inDays;
+  if (days <= 0) return '今天';
+  return '$days 天前';
+}
+
+int? _inventoryCount(SourceInfo source) {
+  switch (source.type) {
+    case 'live':
+      return source.channelCount > 0 ? source.channelCount : null;
+    case 'php':
+      return null;
+    case 'emby':
+    case 'jellyfin':
+    case 'webdav':
+    case 'alist':
+    case 'mount':
+      if (source.movieCount > 0) return source.movieCount;
+      if (source.showCount > 0) return source.showCount;
+      return null;
+    default:
+      final sites = source.searchableSites.length;
+      return sites > 0 ? sites : null;
+  }
+}
+
+String _inventoryText(SourceInfo source) {
+  final count = _inventoryCount(source);
+  if (count == null) return '';
+  switch (source.type) {
+    case 'live':
+      return '$count 个频道';
+    case 'emby':
+    case 'jellyfin':
+    case 'webdav':
+    case 'alist':
+    case 'mount':
+      return source.movieCount > 0 ? '$count 部' : '$count 个目录';
+    default:
+      return '$count 个站点';
+  }
+}
+
+/// 卡片副标题里要额外说明的状态：地址待拉取、待检测、未登录等。普通源返回 null。
+String? _pendingHint(SourceInfo source) {
+  switch (source.type) {
+    case 'live':
+      if (source.channelCount == 0 && source.url.isNotEmpty) return '待检测';
+      return null;
+    case 'php':
+      return '无 PHP 运行时';
+    case 'webdav':
+    case 'alist':
+    case 'mount':
+      if (source.url.isEmpty) return '未设置地址';
+      if (source.movieCount == 0 && source.showCount == 0) return '待检测';
+      return null;
+    case 'emby':
+    case 'jellyfin':
+      if (source.token.isEmpty) {
+        return source.username.isEmpty ? '未连接 · 待登录' : '未连接 · ${source.username}';
+      }
+      if (source.movieCount == 0) return '待检测';
+      return null;
+    case 'js':
+      final remote = source.url.trimLeft().toLowerCase().startsWith('http');
+      if (!remote) return '本地 spider 文件 · 待宿主执行';
+      if (source.searchableSites.isEmpty) return '地址待拉取';
+      return null;
+    default:
+      if (source.url.isEmpty) return null;
+      if (source.searchableSites.isEmpty) return '地址待拉取';
+      return null;
+  }
+}
+
+String _sourceSubtitle(
+  SourceInfo source, {
+  required bool selected,
+  required bool detailed,
+}) {
+  final pending = _pendingHint(source);
+  if (selected) {
+    if (pending != null) return '当前使用 · $pending';
+    final inventory = _inventoryText(source);
+    if (detailed && inventory.isNotEmpty) return '当前使用 · $inventory';
+    return '当前使用';
+  }
+  final parts = <String>[sourceTypeGroupLabel(source.type)];
+  if (source.groupName.isNotEmpty) parts.add(source.groupName);
+  if (pending != null) {
+    parts.add(pending);
+  } else if (detailed) {
+    final inventory = _inventoryText(source);
+    if (inventory.isNotEmpty) parts.add(inventory);
+  }
+  return parts.join(' · ');
+}
+
+(String, Color)? _jarLineOf(SourceInfo source, JarCacheIndex? jarIndex) {
+  if (source.type != 'tvbox') return null;
+  final usesJar = source.sites.any((site) => isCspApi(site.api));
+  if (!usesJar) return null;
+  final info = jarIndex == null
+      ? jarRuntimeInfoOf(source.spider)
+      : jarRuntimeInfoWith(source.spider, jarIndex);
+  switch (info.state) {
+    case JarRuntimeState.local:
+      return ('本地 jar · 随包携带', LcbColors.quietLabel);
+    case JarRuntimeState.cached:
+      return ('jar 已缓存 · 离线可用', LcbColors.sysGreen);
+    case JarRuntimeState.remote:
+      return ('jar 未下载 · 需兼容环境', LcbColors.sysOrange);
+    case JarRuntimeState.none:
+      return null;
+  }
+}
+
+/// 源图标：自定义图标优先，其次图标包，最后按类型取字形。
+class _SourceGlyphBox extends StatelessWidget {
+  const _SourceGlyphBox({required this.source, this.size = 36});
+
+  final SourceInfo source;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Icon(
+      source.type.sourceIcon,
+      size: size * 0.5,
+      color: LcbColors.dialogTitle,
+    );
+    final Widget glyph;
+    if (source.iconPath.isNotEmpty) {
+      glyph = Image.file(
+        File(source.iconPath),
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) => fallback,
+      );
+    } else if (source.iconId.isEmpty) {
+      glyph = fallback;
+    } else {
+      glyph = Image.asset(
+        'assets/app_icons/${source.iconId}.webp',
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) => fallback,
+      );
+    }
+    return Container(
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(size * 0.12),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: LcbColors.dialogField,
+        borderRadius: BorderRadius.circular(size <= 24 ? 7 : LcbRadius.control),
+      ),
+      child: glyph,
+    );
+  }
+}
+
+class _SelectDot extends StatelessWidget {
+  const _SelectDot({required this.checked});
+
+  final bool checked;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 20,
+    height: 20,
+    decoration: BoxDecoration(
+      color: checked ? LcbColors.primary : Colors.transparent,
+      shape: BoxShape.circle,
+      border: Border.all(
+        color: checked ? LcbColors.primary : LcbColors.controlBorder,
+        width: 1.5,
+      ),
+    ),
+    child: checked
+        ? const Icon(CupertinoIcons.checkmark_alt, size: 12, color: Colors.white)
+        : null,
+  );
+}
+
+/// 矩形卡片：资源排列里的「矩形卡片」形式。名称、类型/分组、延迟与两个计数。
+class _SourceTileCard extends StatelessWidget {
+  const _SourceTileCard({
     super.key,
     required this.source,
     required this.selected,
@@ -638,329 +1068,418 @@ class _SourceCard extends StatelessWidget {
   });
 
   final SourceInfo source;
-
-  /// The cache snapshot the page read once, shared by every card.
-  ///
-  /// Null when the page did not read one (tests, or a caller that does not
-  /// care about the jar line); the card then reads the directory itself.
-  final JarCacheIndex? jarIndex;
   final bool selected;
   final VoidCallback onTap;
-
-  /// Null while 多选 is on: the ⋯ menu would fight the checkbox for the tap.
   final VoidCallback? onMenu;
-
-  /// 多选态：卡片左侧换成勾选框，整张卡片的点击用来勾选而不是切源。
+  final JarCacheIndex? jarIndex;
   final bool selecting;
   final bool checked;
 
-  /// What the card says under the name.
-  ///
-  /// 猫源 / py / js cards report the number of sites the config declares. A
-  /// measured title count (first-screen sample) was tried and turned out to
-  /// be meaningless on the card -- it is a partial count that changes with
-  /// the upstream feed, so it says nothing about the source itself. Site
-  /// count is stable and is what the user actually chooses from. Types with
-  /// a real inventory (live channels, WebDAV/Emby libraries) keep theirs.
-  String get _status {
-    switch (source.type) {
-      case 'live':
-        // A live list has channels, not titles. Once 检测 has pulled and counted
-        // it, the real number shows; a local file got its count at import time.
-        if (source.channelCount > 0) {
-          return '${selected ? '当前使用 · ' : ''}${source.channelCount} 个频道';
-        }
-        if (source.url.isEmpty) return '未设置地址';
-        return selected ? '当前使用 · 待检测' : '未使用 · 待检测';
-      case 'py':
-        // A Python source is one file that is its own site; 检测 runs it.
-        return _siteLine;
-      case 'php':
-        // No PHP runtime in this build, so the file is kept but never run.
-        return '本地 spider 文件 · 无 PHP 运行时';
-      case 'js':
-        // A js source is either a local spider file or a subscription address;
-        // only the latter can be booted. Either way the card shows sites.
-        return _remote ? _siteLine : '本地 spider 文件 · 待宿主执行';
-      case 'webdav':
-        // A share has no login step to report: it either lists or it does not.
-        // Folders and loose films are both "what this share has to show".
-        if (source.url.isEmpty) return '未设置地址';
-        if (source.movieCount > 0) {
-          final prefix = selected ? '当前使用 · ' : '';
-          return '$prefix${source.movieCount} 部';
-        }
-        if (source.showCount > 0) {
-          final prefix = selected ? '当前使用 · ' : '';
-          return '$prefix${source.showCount} 个目录';
-        }
-        return selected ? '当前使用 · 待检测' : '未使用 · 待检测';
-      case 'emby':
-      case 'jellyfin':
-        // Logged-out and logged-in are different states, and a mount that has a
-        // token but was never checked can still say whose account it is. Once
-        // 检测 has read the library, the title count takes over -- the same
-        // shape a 猫源 card shows.
-        if (source.token.isEmpty) {
-          return source.username.isEmpty
-              ? '未连接 · 待登录'
-              : '未连接 · ${source.username}';
-        }
-        if (source.movieCount > 0) {
-          final prefix = selected ? '当前使用 · ' : '';
-          return '$prefix${source.movieCount} 部';
-        }
-        if (!selected) return '已登录 · 未使用';
-        return '当前使用 · 待检测';
-      default:
-        // Enabled sites only: a switched-off site is one the user chose not to
-        // use, so counting it would overstate what this source actually does.
-        return _siteLine;
-    }
-  }
-
-  /// A subscription address can be booted; a local file cannot (yet).
-  bool get _remote => source.url.trimLeft().toLowerCase().startsWith('http');
-
-  /// The jar runtime state of this source, or null when it has no jar.
-  ///
-  /// A TVBox config's `spider` field points at the jar that holds its `csp_*`
-  /// sites. Whether that jar is a file shipped inside the package, already in
-  /// the local cache, or still to be fetched is the difference between "this
-  /// source works" and "this source needs the compat environment running
-  /// before it does anything" -- so it is worth saying on the card.
-  ///
-  /// Only configs that actually declare a jar get a line. A pure-CMS config
-  /// has no `spider` field and would only add noise.
-  JarRuntimeInfo? get _jar {
-    if (source.type != 'tvbox') return null;
-    // A jar is only worth talking about when some site actually needs it.
-    // A config that declares a `spider` but has no `csp_*` site never loads
-    // the jar, so saying "jar 未下载" about it would be noise.
-    final usesJar = source.sites.any((site) => isCspApi(site.api));
-    if (!usesJar) return null;
-    final info = jarIndex == null
-        ? jarRuntimeInfoOf(source.spider)
-        : jarRuntimeInfoWith(source.spider, jarIndex!);
-    return info.state == JarRuntimeState.none ? null : info;
-  }
-
-  /// The jar line's text and colour.
-  ///
-  /// `cached` is the good state and reads green; `remote` is a thing still to
-  /// do and reads amber; `local` is neutral because nothing has to happen.
-  (String, Color) get _jarLine {
-    final info = _jar!;
-    switch (info.state) {
-      case JarRuntimeState.local:
-        return ('本地 jar · 随包携带', LcbColors.quietLabel);
-      case JarRuntimeState.cached:
-        return ('jar 已缓存 · 离线可用', LcbColors.sysGreen);
-      case JarRuntimeState.remote:
-        return ('jar 未下载 · 需兼容环境', LcbColors.sysOrange);
-      case JarRuntimeState.none:
-        return ('', LcbColors.textTertiary);
-    }
-  }
-
-  /// Site count for the runnable spider types (猫源 / py / js): only sites that
-  /// are switched on, i.e. the ones that take part in search and categories.
-  String get _siteLine {
-    final sites = source.searchableSites.length;
-    // An address-only source says so even before it is selected: the user
-    // just added it and needs to know why no sites appeared.
-    final pending = sites == 0 && source.url.isNotEmpty;
-    if (pending) {
-      return selected ? '当前使用 · 待联网拉取' : '未使用 · 地址待拉取';
-    }
-    if (!selected) return '未使用';
-    if (sites > 0) return '当前使用 · $sites 个站点';
-    return selected ? '当前使用 · 待检测' : '未使用 · 待检测';
-  }
-
-  String get _latency {
-    final ms = source.latencyMs;
-    if (ms <= 0) return '—';
-    return '${(ms / 1000).toStringAsFixed(1)}s';
-  }
-
   @override
   Widget build(BuildContext context) {
-    // 主体与「⋯」是并列的两个焦点节点：源列表是竖排满宽卡片，方向键按几何
-    // 找不到内嵌的子节点；拆成左右同级后按右键就能从卡片主体移到 ⋯ 菜单。
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+    final jarLine = _jarLineOf(source, jarIndex);
+    final subtitle = _sourceSubtitle(source, selected: selected, detailed: false);
+    final inventory = _inventoryCount(source);
+    final age = _ageLabel(source);
+    final second = source.movieCount > 0 ? '${source.movieCount}' : '-';
+    final body = RemoteGestureDetector(
+      key: ValueKey('resource-card-body-${source.id}'),
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      borderRadius: LcbRadius.panel,
+      debugLabel: 'source-card:${source.id}',
       child: Container(
         decoration: BoxDecoration(
           color: LcbColors.card,
           borderRadius: BorderRadius.circular(LcbRadius.panel),
           border: Border.all(
-            color: selected
-                ? const Color(0xFF6FB2FC)
-                : const Color(0xFFE2EDF7),
+            color: selected ? const Color(0xFF6FB2FC) : Colors.transparent,
             width: 1,
           ),
         ),
-        child: Row(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: RemoteGestureDetector(
-                onTap: onTap,
-                behavior: HitTestBehavior.opaque,
-                borderRadius: LcbRadius.panel,
-                debugLabel: 'source-card:${source.id}',
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 0, 14),
-                  child: Row(
-                    children: [
-                      if (selecting) ...[
-                        Container(
-                          width: 20,
-                          height: 20,
-                          decoration: BoxDecoration(
-                            color: checked ? LcbColors.primary : Colors.transparent,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: checked
-                                  ? LcbColors.primary
-                                  : LcbColors.controlBorder,
-                              width: 1.5,
-                            ),
-                          ),
-                          child: checked
-                              ? const Icon(
-                                  CupertinoIcons.checkmark_alt,
-                                  size: 12,
-                                  color: Colors.white,
-                                )
-                              : null,
-                        ),
-                        const SizedBox(width: 12),
-                      ],
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: LcbColors.dialogField,
-                          borderRadius: BorderRadius.circular(LcbRadius.control),
-                        ),
-                        // An applied 图标包 / 本地图标 is copied per source and wins;
-                        // then a bundled-pack pick; then the type glyph.
-                        child: source.iconPath.isNotEmpty
-                            ? Padding(
-                                padding: const EdgeInsets.all(5),
-                                child: Image.file(
-                                  File(source.iconPath),
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (_, _, _) => Icon(
-                                    source.type.sourceIcon,
-                                    size: 20,
-                                    color: LcbColors.dialogTitle,
-                                  ),
-                                ),
-                              )
-                            : source.iconId.isEmpty
-                            ? Icon(
-                                source.type.sourceIcon,
-                                size: 20,
-                                color: LcbColors.dialogTitle,
-                              )
-                            : Padding(
-                                padding: const EdgeInsets.all(5),
-                                child: Image.asset(
-                                  'assets/app_icons/${source.iconId}.webp',
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (_, _, _) => Icon(
-                                    source.type.sourceIcon,
-                                    size: 20,
-                                    color: LcbColors.dialogTitle,
-                                  ),
-                                ),
-                              ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              source.name,
-                              style: TextStyle(
-                                fontSize: LcbType.section,
-                                fontWeight: FontWeight.w700,
-                                color: LcbColors.text,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _status,
-                              style: TextStyle(
-                                fontSize: LcbType.body,
-                                color: selected
-                                    ? LcbColors.primary
-                                    : LcbColors.textTertiary,
-                              ),
-                            ),
-                            // The jar line sits under the status line: how many
-                            // sites a source has and whether its runtime is
-                            // ready are two different facts, and merging them
-                            // into one sentence loses both.
-                            if (_jar != null) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                _jarLine.$1,
-                                style: TextStyle(
-                                  fontSize: LcbType.labelSmall,
-                                  color: _jarLine.$2,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        source.type.sourceTypeLabel,
-                        style: TextStyle(
-                          fontSize: LcbType.labelSmall,
-                          fontWeight: FontWeight.w500,
-                          color: LcbColors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        _latency,
-                        style: TextStyle(
-                          fontSize: LcbType.title,
-                          fontWeight: FontWeight.w600,
-                          color: LcbColors.sysRed,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+            Row(
+              children: [
+                if (selecting) ...[
+                  _SelectDot(checked: checked),
+                  const SizedBox(width: 8),
+                ],
+                _SourceGlyphBox(source: source, size: 32),
+                const Spacer(),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              source.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: LcbType.title,
+                fontWeight: FontWeight.w700,
+                color: LcbColors.text,
               ),
             ),
-            // Its own hit target, otherwise the card's onTap swallows the
-            // tap and the menu never opens. Hidden in 多选 -- a menu and a
-            // checkbox on the same row would be ambiguous to click.
-            if (onMenu != null)
-              RemoteGestureDetector(
-                onTap: onMenu,
-                behavior: HitTestBehavior.opaque,
-                borderRadius: LcbRadius.panel,
-                debugLabel: 'source-menu:${source.id}',
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 14, 16, 14),
-                  child: Icon(
-                    CupertinoIcons.ellipsis,
-                    size: 18,
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: LcbType.label,
+                color: selected ? LcbColors.primary : LcbColors.textTertiary,
+              ),
+            ),
+            if (jarLine != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  jarLine.$1,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: LcbType.micro, color: jarLine.$2),
+                ),
+              ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Text(
+                  _latencyLabel(source),
+                  style: TextStyle(
+                    fontSize: LcbType.label,
+                    fontWeight: FontWeight.w600,
+                    color: _latencyColor(source),
+                  ),
+                ),
+                if (age != null)
+                  Text(
+                    ' · $age',
+                    style: TextStyle(
+                      fontSize: LcbType.labelSmall,
+                      color: LcbColors.textTertiary,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Icon(
+                  CupertinoIcons.square_stack_3d_up,
+                  size: 13,
+                  color: LcbColors.textTertiary,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  inventory == null ? '-' : '$inventory',
+                  style: TextStyle(
+                    fontSize: LcbType.labelSmall,
                     color: LcbColors.textTertiary,
                   ),
                 ),
-              ),
+                const Spacer(),
+                Icon(
+                  CupertinoIcons.search,
+                  size: 13,
+                  color: LcbColors.textTertiary,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  second,
+                  style: TextStyle(
+                    fontSize: LcbType.labelSmall,
+                    color: LcbColors.textTertiary,
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
+      ),
+    );
+    if (onMenu == null) return body;
+    return Stack(
+      children: [
+        body,
+        Positioned(
+          top: 4,
+          right: 4,
+          child: RemoteGestureDetector(
+            onTap: onMenu!,
+            behavior: HitTestBehavior.opaque,
+            debugLabel: 'source-menu:${source.id}',
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(
+                CupertinoIcons.ellipsis,
+                size: 16,
+                color: LcbColors.textTertiary,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 列表项卡片：一行一个资源，名称 + 类型/分组/数量副标题，右侧延迟与 ⋯。
+class _SourceRow extends StatelessWidget {
+  const _SourceRow({
+    super.key,
+    required this.source,
+    required this.selected,
+    required this.onTap,
+    required this.onMenu,
+    this.jarIndex,
+    this.selecting = false,
+    this.checked = false,
+  });
+
+  final SourceInfo source;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback? onMenu;
+  final JarCacheIndex? jarIndex;
+  final bool selecting;
+  final bool checked;
+
+  @override
+  Widget build(BuildContext context) {
+    final jarLine = _jarLineOf(source, jarIndex);
+    final subtitle = _sourceSubtitle(source, selected: selected, detailed: true);
+    return Container(
+      decoration: BoxDecoration(
+        color: LcbColors.card,
+        borderRadius: BorderRadius.circular(LcbRadius.panel),
+        border: Border.all(
+          color: selected ? const Color(0xFF6FB2FC) : Colors.transparent,
+          width: 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: RemoteGestureDetector(
+              onTap: onTap,
+              behavior: HitTestBehavior.opaque,
+              borderRadius: LcbRadius.panel,
+              debugLabel: 'source-card:${source.id}',
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 0, 10),
+                child: Row(
+                  children: [
+                    if (selecting) ...[
+                      _SelectDot(checked: checked),
+                      const SizedBox(width: 10),
+                    ],
+                    _SourceGlyphBox(source: source, size: 34),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            source.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: LcbType.title,
+                              fontWeight: FontWeight.w600,
+                              color: LcbColors.text,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: LcbType.caption,
+                              color: selected
+                                  ? LcbColors.primary
+                                  : LcbColors.textTertiary,
+                            ),
+                          ),
+                          if (jarLine != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                jarLine.$1,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: LcbType.micro,
+                                  color: jarLine.$2,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      _latencyLabel(source),
+                      style: TextStyle(
+                        fontSize: LcbType.caption,
+                        fontWeight: FontWeight.w600,
+                        color: _latencyColor(source),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (onMenu != null)
+            RemoteGestureDetector(
+              onTap: onMenu!,
+              behavior: HitTestBehavior.opaque,
+              borderRadius: LcbRadius.panel,
+              debugLabel: 'source-menu:${source.id}',
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 14, 14, 14),
+                child: Icon(
+                  CupertinoIcons.ellipsis,
+                  size: 18,
+                  color: LcbColors.textTertiary,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 文件夹视图的一张分组卡片：文件夹轮廓 + 组名/数量 + 可用数量徽标 + 前两个源图标。
+class _SourceFolderCard extends StatelessWidget {
+  const _SourceFolderCard({
+    super.key,
+    required this.name,
+    required this.count,
+    required this.availableCount,
+    required this.sources,
+    required this.onTap,
+  });
+
+  final String name;
+  final int count;
+  final int availableCount;
+  final List<SourceInfo> sources;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final previews = sources.take(2).toList();
+    return RemoteGestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      debugLabel: 'source-folder:$name',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 62,
+            height: 14,
+            decoration: BoxDecoration(
+              color: LcbColors.card,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(10),
+              ),
+            ),
+          ),
+          Container(
+            height: 118,
+            padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
+            decoration: BoxDecoration(
+              color: LcbColors.card,
+              borderRadius: const BorderRadius.only(
+                topRight: Radius.circular(14),
+                bottomLeft: Radius.circular(14),
+                bottomRight: Radius.circular(14),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: LcbType.subtitle,
+                          fontWeight: FontWeight.w700,
+                          color: LcbColors.text,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '$count',
+                      style: TextStyle(
+                        fontSize: LcbType.caption,
+                        fontWeight: FontWeight.w600,
+                        color: LcbColors.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (availableCount > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0x2434C759),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          CupertinoIcons.checkmark_circle_fill,
+                          size: 12,
+                          color: LcbColors.sysGreen,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          '$availableCount',
+                          style: TextStyle(
+                            fontSize: LcbType.labelSmall,
+                            fontWeight: FontWeight.w600,
+                            color: LcbColors.sysGreen,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const Spacer(),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    for (final source in previews)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                        child: _SourceGlyphBox(source: source, size: 24),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -91,21 +91,26 @@ void main() {
     );
   }
 
-  testWidgets('分组视图里 Node.js 卡片带状态行与输出地址', (tester) async {
+  testWidgets('全部标签默认列出全部资源，Node.js 卡片带状态行与输出地址', (tester) async {
     final id = await register(
       'IPTV 面板',
       address: 'http://127.0.0.1:1905/interface.m3u',
     );
-    await pumpResources(tester);
+    final store = await pumpResources(tester);
     expect(find.text('还没有资源'), findsNothing);
+    final sourceCard = find.byKey(
+      ValueKey('resource-card-${store.sources.first.id}'),
+    );
 
-    // Node.js 组排在源分组之后，按「默认打开第一个分组」先折叠。
-    final header = find.byKey(const ValueKey('resource-group-node'));
-    expect(header, findsOneWidget);
-    expect(find.byKey(ValueKey('node-card-$id')), findsNothing);
-    await tester.tap(header);
+    // 默认落在「全部」标签上：源卡片与 Node.js 卡片一起列出。
+    expect(find.byKey(const ValueKey('resource-tab-all')), findsOneWidget);
+    expect(sourceCard, findsOneWidget);
+    expect(find.byKey(ValueKey('node-card-$id')), findsOneWidget);
+
+    // 切到 Node.js 标签后只剩 Node.js 项目。
+    await tester.tap(find.byKey(const ValueKey('resource-tab-node')));
     await tester.pumpAndSettle();
-
+    expect(sourceCard, findsNothing);
     expect(find.byKey(ValueKey('node-card-$id')), findsOneWidget);
     expect(find.text('IPTV 面板'), findsOneWidget);
     expect(find.text('已停止'), findsOneWidget);
@@ -115,7 +120,7 @@ void main() {
   testWidgets('没填输出路径的卡片明确提示启动后不生成可切换的源', (tester) async {
     final id = await register('IPTV 面板');
     await pumpResources(tester);
-    await tester.tap(find.byKey(const ValueKey('resource-group-node')));
+    await tester.tap(find.byKey(const ValueKey('resource-tab-node')));
     await tester.pumpAndSettle();
     expect(find.byKey(ValueKey('node-card-$id')), findsOneWidget);
     expect(find.text('未填输出路径 · 启动后不生成可切换的源'), findsOneWidget);
@@ -124,7 +129,7 @@ void main() {
   testWidgets('只填输出路径时卡片提示端口自动检测，不要求填端口', (tester) async {
     final id = await register('IPTV 面板', address: '/interface.m3u');
     await pumpResources(tester);
-    await tester.tap(find.byKey(const ValueKey('resource-group-node')));
+    await tester.tap(find.byKey(const ValueKey('resource-tab-node')));
     await tester.pumpAndSettle();
     expect(find.byKey(ValueKey('node-card-$id')), findsOneWidget);
     expect(
@@ -138,22 +143,23 @@ void main() {
     final store = await pumpResources(tester, clearSources: true);
     expect(store.sources, isEmpty);
     expect(find.text('还没有资源'), findsNothing);
-    // 页面上唯一的一组是第一组，默认展开。
-    expect(find.byKey(const ValueKey('resource-group-node')), findsOneWidget);
+    // 没有源时「全部」标签计数只剩 Node 项目，Node.js 标签也在。
+    expect(find.byKey(const ValueKey('resource-tab-all')), findsOneWidget);
+    expect(find.byKey(const ValueKey('resource-tab-node')), findsOneWidget);
     expect(find.byKey(ValueKey('node-card-$id')), findsOneWidget);
   });
 
-  testWidgets('平铺 + 搜索按名称/地址过滤 Node 项目（卡片在列表尾部）', (tester) async {
+  testWidgets('列表布局 + 搜索按名称/地址过滤 Node 项目（卡片在列表尾部）', (tester) async {
     final iptv = await register(
       'IPTV 面板',
       address: 'http://127.0.0.1:1905/interface.m3u',
       dirName: 'panel-a',
     );
     final tool = await register('字幕工具', dirName: 'panel-b');
-    await pumpResources(tester);
+    final store = await pumpResources(tester);
 
-    // 三条滑块横线切平铺：Node 项目固定在源卡片之后、不参与拖拽排序。
-    await tester.tap(find.byIcon(CupertinoIcons.slider_horizontal_3).first);
+    // 列表项卡片布局：Node 项目固定在源卡片之后、不参与拖拽排序。
+    await store.setSourceLayout('list');
     await tester.pumpAndSettle();
     expect(find.byKey(ValueKey('node-card-$iptv')), findsOneWidget);
     expect(find.byKey(ValueKey('node-card-$tool')), findsOneWidget);
@@ -180,7 +186,7 @@ void main() {
   testWidgets('多选删除 Node 项目走单独确认并移除记录', (tester) async {
     final id = await register('IPTV 面板');
     await pumpResources(tester);
-    await tester.tap(find.byKey(const ValueKey('resource-group-node')));
+    await tester.tap(find.byKey(const ValueKey('resource-tab-node')));
     await tester.pumpAndSettle();
 
     // 对勾圆圈进入多选，点卡片勾选。
@@ -232,7 +238,7 @@ void main() {
       final live = manager;
       final id = await register('IPTV 面板');
       await pumpResources(tester);
-      await tester.tap(find.byKey(const ValueKey('resource-group-node')));
+      await tester.tap(find.byKey(const ValueKey('resource-tab-node')));
       await tester.pumpAndSettle();
 
       // 真进程启停是异步 IO，widget 测试里要放进 runAsync 才会推进。
