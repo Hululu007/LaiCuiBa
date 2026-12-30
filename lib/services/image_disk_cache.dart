@@ -21,6 +21,35 @@ final Dio _dio = Dio(BaseOptions(
 /// FormatException。复用配置拉取那条链路已有的 IDNA 规范化。
 Uri coverUri(String url) => normalizeUriHost(Uri.parse(url));
 
+/// 把封面地址规范成可请求的 [Uri]；明显取不到的地址返回 null。
+///
+/// 源站数据里偶尔混进 `https://www..com#err...` 这类空标签主机名：
+/// [Uri.parse] 会放行，但 DNS 必然失败，既占住串行下载队列又刷出整段
+/// DioException。这里在入队前直接挡掉。
+Uri? fetchableCoverUri(String url) {
+  final Uri parsed;
+  try {
+    parsed = Uri.parse(url);
+  } on FormatException {
+    return null;
+  }
+  if (parsed.scheme != 'http' && parsed.scheme != 'https') return null;
+  if (!parsed.hasAuthority || parsed.host.isEmpty) return null;
+  final Uri normalized;
+  try {
+    normalized = normalizeUriHost(parsed);
+  } on Object {
+    return null;
+  }
+  final host = normalized.host;
+  if (host.isEmpty || host.contains('%') || host.contains(' ')) return null;
+  // 结尾的点是合法的绝对域名写法（example.com.），其余空标签都不合法。
+  final bare = host.endsWith('.') ? host.substring(0, host.length - 1) : host;
+  if (bare.isEmpty) return null;
+  if (bare.split('.').any((label) => label.isEmpty)) return null;
+  return normalized;
+}
+
 Future<List<int>?> _dioFetch(String url, Map<String, String> headers) async {
   final response = await _dio.getUri<List<int>>(
     coverUri(url),
@@ -304,6 +333,7 @@ class ImageDiskCache {
   /// 取一张图：命中索引且实体文件仍在、未过期就直接返回文件；否则排队下载
   /// 一次并落盘。任何失败都返回 null（由调用方画占位图），不抛给 UI。
   Future<File?> get(String url, Map<String, String> headers) {
+    if (fetchableCoverUri(url) == null) return Future.value(null);
     final hit = _inFlight[url];
     if (hit != null) return hit;
 
@@ -382,9 +412,18 @@ class ImageDiskCache {
       _saveBucket(bucket);
       return file;
     } on Object catch (e) {
-      debugPrint('LcbImageCache error $e $url');
+      debugPrint('LcbImageCache error $url: ${_fetchErrorSummary(e)}');
       return null;
     }
+  }
+
+  /// 只留一行可读摘要，避免 DioException 把整段嵌套异常刷进日志。
+  static String _fetchErrorSummary(Object error) {
+    if (error is DioException) {
+      final detail = error.error ?? error.message;
+      return '${error.type.name}: $detail';
+    }
+    return '$error';
   }
 
   /// 相对路径沿用原版的 UUID 文件名：随机 UUID + 原 URL 的扩展名。

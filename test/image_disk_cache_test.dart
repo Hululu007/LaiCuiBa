@@ -160,6 +160,42 @@ void main() {
     expect(calls, 2);
   });
 
+  test('空标签或非法主机名的封面地址直接跳过，不占队列', () async {
+    final attemptedInCache = <String>[];
+    final cache = cacheWith((url, headers) async {
+      attemptedInCache.add(url);
+      return utf8.encode('ok');
+    });
+    for (final bad in [
+      'https://www..com#err2026-12-29',
+      'https://.example.com/a.jpg',
+      'https://exa mple.com/a.jpg',
+      'https:///a.jpg',
+      'ftp://example.com/a.jpg',
+      'not a url',
+    ]) {
+      expect(await cache.get(bad, const {}), isNull, reason: bad);
+    }
+    expect(attemptedInCache, isEmpty);
+    expect(
+      await cache.get('https://img.example.com/after-bad.jpg', const {}),
+      isNotNull,
+      reason: '坏地址不能堵住后面的正常下载',
+    );
+    expect(attemptedInCache, ['https://img.example.com/after-bad.jpg']);
+  });
+
+  test('fetchableCoverUri 校验主机名并保留合法地址', () {
+    expect(fetchableCoverUri('https://www..com#err2026-12-29'), isNull);
+    expect(fetchableCoverUri('https://.example.com/a.jpg'), isNull);
+    expect(fetchableCoverUri('https://example.com./a.jpg')?.host, 'example.com.');
+    expect(fetchableCoverUri('http://127.0.0.1:8080/a.jpg')?.host, '127.0.0.1');
+    expect(
+      fetchableCoverUri('https://hb.小虎斑.site/assets/logo.jpg')?.host,
+      'hb.xn--yet24tmq1a.site',
+    );
+  });
+
   test('索引损坏按空处理，坏条目跳过', () async {
     File('${dataDir.path}/libCachedImageData.json')
         .writeAsStringSync('not json');
