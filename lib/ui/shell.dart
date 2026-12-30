@@ -42,6 +42,7 @@ import 'page_header.dart';
 import 'widgets/l10n_text.dart';
 import 'widgets/manual_scrape_dialog.dart';
 import 'widgets/manage_folders_sheet.dart';
+import 'widgets/manage_groups_dialog.dart';
 import 'widgets/browse_dialog.dart';
 import 'widgets/background_image.dart';
 import 'widgets/shell_header.dart';
@@ -148,8 +149,8 @@ class _ShellState extends State<Shell> {
     onRecordHistory: (keyword) => _store.recordSearchHistory(keyword),
   );
 
-  /// Owns the 资源 page's view mode: grouped / filter row / 多选. The header's
-  /// three tool icons drive it and the card list reads it.
+  /// Owns the 资源 page's transient view state: group tab, folder drilldown,
+  /// filter row and 多选. The header's tool icons drive it and the list reads it.
   final LcbResources _resources = LcbResources();
 
   /// Non-null while the detail page is open in the content column.
@@ -2824,8 +2825,7 @@ class _HeaderContent extends StatelessWidget {
               const SizedBox(width: 16),
               _HeaderToolIcon(
                 icon: CupertinoIcons.slider_horizontal_3,
-                active: resources.grouped,
-                onTap: resources.toggleGrouped,
+                onTap: () => showManageGroupsDialog(context),
               ),
               const SizedBox(width: 8),
               _HeaderToolIcon(

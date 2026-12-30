@@ -17,6 +17,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../services/store.dart';
 import '../../services/widgets/widget_center.dart';
+import 'group_chips.dart';
 import 'lcb_dialog_shell.dart';
 import 'remote_dialog_scope.dart';
 import 'remote_focusable.dart';
@@ -53,6 +54,9 @@ class _SourceSwitchDialogState extends State<SourceSwitchDialog> {
   bool _searching = false;
   bool _customExpanded = false;
   String _query = '';
+  // 「切换资源」的分组筛选：与资源页共用分组顺序与“全部”开关，但选中项是
+  // 弹框自己的临时状态；搜索时不参与筛选。
+  String? _sourceGroup;
   // 定位圆钮的锚点：平台页里当前勾选的站点 / 自定义组件行。用 GlobalKey
   // 而不是遍历列表，确保搜索过滤、列表/网格切换、折叠之后仍能找到那一行。
   final _siteLocateKey = GlobalKey();
@@ -162,7 +166,13 @@ class _SourceSwitchDialogState extends State<SourceSwitchDialog> {
             ],
             Expanded(
               child: isSource
-                  ? _SourceList(store: store, query: _query)
+                  ? _SourceList(
+                      store: store,
+                      query: _query,
+                      selectedGroup: _sourceGroup,
+                      onSelectGroup: (id) =>
+                          setState(() => _sourceGroup = id),
+                    )
                   : _PlatformList(
                       store: store,
                       query: _query,
@@ -240,108 +250,154 @@ class _RoundAction extends StatelessWidget {
 
 /// 切换资源：全部资源，选中项勾紫色。副标题按真实站点数给出。
 class _SourceList extends StatelessWidget {
-  const _SourceList({required this.store, required this.query});
+  const _SourceList({
+    required this.store,
+    required this.query,
+    required this.selectedGroup,
+    required this.onSelectGroup,
+  });
 
   final AppStore store;
   final String query;
+  final String? selectedGroup;
+  final ValueChanged<String> onSelectGroup;
 
   @override
   Widget build(BuildContext context) {
     final needle = query.trim();
-    final sources = store.sources
-        .where((source) => needle.isEmpty || source.name.contains(needle))
-        .toList();
-    if (sources.isEmpty) {
-      return Center(
-        child: Text(
-          '没有匹配的资源',
-          style: TextStyle(fontSize: LcbType.bodyLarge, color: LcbColors.textTertiary),
+    final tabs = <GroupChipTab>[
+      if (store.settings.showAllSourceGroup)
+        GroupChipTab(
+          id: kGroupTabAll,
+          label: '全部',
+          count: store.sources.length,
         ),
-      );
+      for (final group in store.sourceGroups)
+        GroupChipTab(id: group.name, label: group.name, count: group.count),
+    ];
+    var activeTab = selectedGroup;
+    if (activeTab == null || !tabs.any((tab) => tab.id == activeTab)) {
+      activeTab = tabs.isEmpty ? null : tabs.first.id;
     }
-    return ListView.separated(
-      padding: EdgeInsets.zero,
-      itemCount: sources.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (_, index) {
-        final source = sources[index];
-        final selected = source.id == store.currentSourceId;
-        final sites = source.searchableSites.length;
-        final kind = sourceTypeLabelOf(source.type);
-        return RemoteGestureDetector(
-          key: ValueKey('source-switch-item-${source.id}'),
-          onTap: () async {
-            await store.selectSource(source.id);
-            if (context.mounted) Navigator.of(context).pop();
-          },
-          behavior: HitTestBehavior.opaque,
-          child: Container(
-            height: 58,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: LcbColors.card,
-              borderRadius: BorderRadius.circular(LcbRadius.card),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: LcbColors.dialogSurface,
-                    borderRadius: BorderRadius.circular(LcbRadius.control),
-                  ),
-                  child: Icon(
-                    switch (source.type) {
-                      'tvbox' => CupertinoIcons.film,
-                      'cat' => CupertinoIcons.square_grid_2x2,
-                      _ => CupertinoIcons.tray_2,
-                    },
-                    size: 16,
-                    color: LcbColors.text,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        source.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: LcbType.subtitle,
-                          fontWeight: FontWeight.w600,
-                          height: 1.0,
-                          color: LcbColors.text,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        sites == 0 ? kind : '$kind · $sites 个站点',
-                        style: TextStyle(
-                          fontSize: LcbType.body,
-                          height: 1.0,
-                          color: LcbColors.settingsQuiet,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                if (selected)
-                  Icon(
-                    CupertinoIcons.checkmark_alt,
-                    size: 18,
-                    color: LcbColors.primaryDim,
-                  ),
-              ],
-            ),
+    final searching = needle.isNotEmpty;
+    final sources = store.sources.where((source) {
+      if (searching) return source.name.contains(needle);
+      if (activeTab == null || activeTab == kGroupTabAll) return true;
+      return store.sourceGroupOf(source) == activeTab;
+    }).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (tabs.isNotEmpty && !searching) ...[
+          GroupChipsBar(
+            tabs: tabs,
+            selectedId: activeTab,
+            onSelected: onSelectGroup,
+            keyPrefix: 'source-switch-group',
           ),
-        );
-      },
+          const SizedBox(height: 12),
+        ],
+        Expanded(
+          child: sources.isEmpty
+              ? Center(
+                  child: Text(
+                    '没有匹配的资源',
+                    style: TextStyle(
+                      fontSize: LcbType.bodyLarge,
+                      color: LcbColors.textTertiary,
+                    ),
+                  ),
+                )
+              : ListView.separated(
+                  padding: EdgeInsets.zero,
+                  itemCount: sources.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, index) {
+                    final source = sources[index];
+                    final selected = source.id == store.currentSourceId;
+                    final sites = source.searchableSites.length;
+                    final kind = sourceTypeLabelOf(source.type);
+                    return RemoteGestureDetector(
+                      key: ValueKey('source-switch-item-${source.id}'),
+                      onTap: () async {
+                        await store.selectSource(source.id);
+                        if (context.mounted) Navigator.of(context).pop();
+                      },
+                      behavior: HitTestBehavior.opaque,
+                      child: Container(
+                        height: 58,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: LcbColors.card,
+                          borderRadius: BorderRadius.circular(LcbRadius.card),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: LcbColors.dialogSurface,
+                                borderRadius: BorderRadius.circular(
+                                  LcbRadius.control,
+                                ),
+                              ),
+                              child: Icon(
+                                switch (source.type) {
+                                  'tvbox' => CupertinoIcons.film,
+                                  'cat' => CupertinoIcons.square_grid_2x2,
+                                  _ => CupertinoIcons.tray_2,
+                                },
+                                size: 16,
+                                color: LcbColors.text,
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    source.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: LcbType.subtitle,
+                                      fontWeight: FontWeight.w600,
+                                      height: 1.0,
+                                      color: LcbColors.text,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    sites == 0
+                                        ? kind
+                                        : '$kind · $sites 个站点',
+                                    style: TextStyle(
+                                      fontSize: LcbType.body,
+                                      height: 1.0,
+                                      color: LcbColors.settingsQuiet,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            if (selected)
+                              Icon(
+                                CupertinoIcons.checkmark_alt,
+                                size: 18,
+                                color: LcbColors.primaryDim,
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }

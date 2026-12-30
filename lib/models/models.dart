@@ -1044,6 +1044,20 @@ String sourceTypeLabelOf(String type) {
   }
 }
 
+/// Label for the type-derived group on the resource page: tabs, folder view and
+/// card subtitles. The original spells these two kinds as `Py` / `直播`, while
+/// the rest keep the [sourceTypeLabelOf] spelling.
+String sourceTypeGroupLabel(String type) {
+  switch (type) {
+    case 'py':
+      return 'Py';
+    case 'live':
+      return '直播';
+    default:
+      return sourceTypeLabelOf(type);
+  }
+}
+
 /// Chinese names stay searchable even though the displayed labels are English.
 const Map<String, String> sourceTypeSearchAliases = {
   'cat': '猫源',
@@ -1407,6 +1421,12 @@ class AppSettings {
     this.tvClassicUi = false,
     this.tvKeyboard = false,
     this.platformListLayout = 'preset2',
+    // 资源页显示形式：card（矩形卡片，默认）/ list（列表项卡片）/ folder（文件夹）。
+    this.sourceLayout = 'card',
+    // 「显示“全部”分组」：开时资源页与切换资源弹框的分组标签第一项是“全部”。
+    this.showAllSourceGroup = true,
+    // 分组标签顺序（自定义组与类型组的名字共用一份平铺顺序）。
+    this.sourceGroupOrder = const [],
     this.aggregateSearchMode = 'off',
     this.autoSwitchKernel = false,
     this.autoSwitchSource = false,
@@ -1499,6 +1519,9 @@ class AppSettings {
   /// 界面语言：1.1.9 的 Language / 语言，控制 App 自己画的中文文案。
   final String uiLanguage;
   final String platformListLayout;
+  final String sourceLayout;
+  final bool showAllSourceGroup;
+  final List<String> sourceGroupOrder;
 
   /// 1.1.9「聚合搜索」三态：off / emby / tvbox。选中一种资源类型时，把同族
   /// 的其它资源也纳入搜索；emby 对应挂载源，tvbox 对应爬虫源。旧版 bool
@@ -1745,6 +1768,9 @@ class AppSettings {
     String? language,
     String? uiLanguage,
     String? platformListLayout,
+    String? sourceLayout,
+    bool? showAllSourceGroup,
+    List<String>? sourceGroupOrder,
     String? aggregateSearchMode,
     bool? autoSwitchKernel,
     bool? autoSwitchSource,
@@ -1849,6 +1875,9 @@ class AppSettings {
       language: language ?? this.language,
       uiLanguage: uiLanguage ?? this.uiLanguage,
       platformListLayout: platformListLayout ?? this.platformListLayout,
+      sourceLayout: sourceLayout ?? this.sourceLayout,
+      showAllSourceGroup: showAllSourceGroup ?? this.showAllSourceGroup,
+      sourceGroupOrder: sourceGroupOrder ?? this.sourceGroupOrder,
       aggregateSearchMode: aggregateSearchMode ?? this.aggregateSearchMode,
       autoSwitchKernel: autoSwitchKernel ?? this.autoSwitchKernel,
       autoSwitchSource: autoSwitchSource ?? this.autoSwitchSource,
@@ -1960,6 +1989,9 @@ class AppSettings {
     'language': language,
     'uiLanguage': uiLanguage,
     'platformListLayout': platformListLayout,
+    'sourceLayout': sourceLayout,
+    'showAllSourceGroup': showAllSourceGroup,
+    'sourceGroupOrder': sourceGroupOrder,
     'aggregateSearchMode': aggregateSearchMode,
     'autoSwitchKernel': autoSwitchKernel,
     'autoSwitchSource': autoSwitchSource,
@@ -2098,6 +2130,16 @@ class AppSettings {
       language: pop('language', 'zh'),
       uiLanguage: pop('uiLanguage', 'zh'),
       platformListLayout: pop('platformListLayout', 'preset2'),
+      sourceLayout: () {
+        final layout = pop('sourceLayout', 'card');
+        return const {'card', 'list', 'folder'}.contains(layout)
+            ? layout
+            : 'card';
+      }(),
+      showAllSourceGroup: pop('showAllSourceGroup', true),
+      sourceGroupOrder: _readSourceGroupOrder(
+        extra.remove('sourceGroupOrder'),
+      ),
       // 旧版 bool aggregateSearch 迁移为三态：true -> tvbox, false -> off。
       aggregateSearchMode: () {
         final mode = extra.remove('aggregateSearchMode');
@@ -2219,6 +2261,20 @@ class AppSettings {
       extra: extra,
     );
   }
+}
+
+/// 分组标签顺序的清洗：只留非空字符串、去重、保序。写坏的偏好退回空表
+/// （＝按默认顺序：自定义组在前、类型组按固定顺序在后）。
+List<String> _readSourceGroupOrder(Object? raw) {
+  if (raw is! List) return const [];
+  final out = <String>[];
+  for (final item in raw) {
+    if (item is! String) continue;
+    final name = item.trim();
+    if (name.isEmpty || out.contains(name)) continue;
+    out.add(name);
+  }
+  return out;
 }
 
 /// 「我的界面」tab 顺序的合法排列：必须恰好是 0/1/2 各一次。写坏的偏好

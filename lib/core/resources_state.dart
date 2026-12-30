@@ -1,22 +1,39 @@
 import 'package:flutter/foundation.dart';
 
-/// 资源页的共享状态：分组视图、搜索词、多选。
+/// 资源页的共享状态：当前分组标签、文件夹下钻、搜索词、多选。
 ///
-/// 顶栏的三横线 / 放大镜 / 对勾圆圈活在 shell 的 header 里，卡片列表活在内容
-/// 列，两边共用这一个对象——所以由 shell 持有、各自读一份，不层层传参。
+/// 顶栏的放大镜 / 对勾圆圈活在 shell 的 header 里，卡片列表活在内容列，
+/// 两边共用这一个对象——所以由 shell 持有、各自读一份，不层层传参。
 ///
-/// 三项都只影响「看到的列表」，不动任何源数据：退出多选、清空搜索、切回平铺
-/// 都能立刻回到原样，不需要 store 参与。
+/// 这里只放「影响的只是看到的列表」的临时状态：退出多选、清空搜索、回到
+/// 顶层文件夹都能立刻回到原样，不动任何源数据。资源排列、分组顺序与
+/// 「显示“全部”分组」是长期偏好，存在 [AppSettings] 里。
 class LcbResources extends ChangeNotifier {
-  /// 分组视图。开着时按源的类型分组（默认展开第一组），关掉就平铺。
-  ///
-  /// 这是原版「关闭后资源页直接显示分组，默认打开第一个分组」的那条：
-  /// 开着＝先看到分组、点开看某组；关掉＝所有卡片一屏铺开。
-  bool _grouped = true;
-  bool get grouped => _grouped;
+  /// 当前选中的分组标签 id。null = 还没手动选过，界面落在第一个标签
+  /// （开启「全部」时是“全部”，否则是第一个分组）。
+  String? _activeGroup;
+  String? get activeGroup => _activeGroup;
 
-  void toggleGrouped() {
-    _grouped = !_grouped;
+  void selectGroup(String id) {
+    if (_activeGroup == id) return;
+    _activeGroup = id;
+    notifyListeners();
+  }
+
+  /// 文件夹视图里当前打开的文件夹（分组名或 Node.js 伪分组名）。null 表示
+  /// 停留在文件夹网格。
+  String? _folderOpen;
+  String? get folderOpen => _folderOpen;
+
+  void openFolder(String name) {
+    if (_folderOpen == name) return;
+    _folderOpen = name;
+    notifyListeners();
+  }
+
+  void closeFolder() {
+    if (_folderOpen == null) return;
+    _folderOpen = null;
     notifyListeners();
   }
 
@@ -73,22 +90,11 @@ class LcbResources extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 分组的展开/折叠。没有显式记录时由调用方给默认值——排在第一个的组默认
-  /// 展开、其余默认折叠，就是原版「默认打开第一个分组」。
-  final Map<String, bool> _collapsed = <String, bool>{};
-
-  bool isCollapsed(String group, {bool defaultCollapsed = true}) =>
-      _collapsed[group] ?? defaultCollapsed;
-
-  void toggleCollapsed(String group, {bool defaultCollapsed = true}) {
-    _collapsed[group] = !isCollapsed(group, defaultCollapsed: defaultCollapsed);
-    notifyListeners();
-  }
-
   /// Drops the transient view state when the page is left.
   ///
-  /// 分组偏好留着（那是长期口味），但搜索词和多选只对离开前那一屏有意义：
-  /// 回来时还看见被过滤的短列表、或者一屏勾选框，都会让人以为资源少了。
+  /// 搜索词、多选和文件夹下钻只对离开前那一屏有意义：回来时还看见被过滤
+  /// 的短列表、或者一屏勾选框，都会让人以为资源少了。选中的分组标签保留，
+  /// 分组被删时页面会自己落回第一个标签。
   void resetView() {
     var changed = false;
     if (_filtering || _query.isNotEmpty) {
@@ -99,6 +105,10 @@ class LcbResources extends ChangeNotifier {
     if (_selecting || _selected.isNotEmpty) {
       _selecting = false;
       _selected.clear();
+      changed = true;
+    }
+    if (_folderOpen != null) {
+      _folderOpen = null;
       changed = true;
     }
     if (changed) notifyListeners();

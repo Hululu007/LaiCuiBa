@@ -60,6 +60,23 @@ import 'video_codec_guard.dart';
 import 'widgets/widget_models.dart';
 import 'widgets/widget_runtime.dart';
 
+/// 资源页分组标签的一份只读快照：名字、包含的资源数、是否自定义组。
+///
+/// 自定义组由资源上的 `groupName` 聚合而来；没有自定义组的资源按类型归到
+/// 类型组（TVBox / Py / 直播 …）。`isCustom` 为 true 的分组可以在「管理分组」
+/// 里解散，类型组只能重命名。
+class SourceGroupInfo {
+  const SourceGroupInfo({
+    required this.name,
+    required this.count,
+    required this.isCustom,
+  });
+
+  final String name;
+  final int count;
+  final bool isCustom;
+}
+
 /// Test seam for building a CMS client. The real one opens HTTP sockets, which
 /// widget tests cannot do, so a fake client can be substituted for store-level
 /// routing tests without changing the source record.
@@ -3909,6 +3926,173 @@ class AppStore extends ChangeNotifier
     return ProbeReport(latencyMs: result.latencyMs, showCount: channels);
   }
 
+  /// The group a source shows under: its own group when set, otherwise the
+  /// type-derived group (`TVBox` / `Py` / `直播` …).
+  String sourceGroupOf(SourceInfo source) => source.groupName.isNotEmpty
+      ? source.groupName
+      : sourceTypeGroupLabel(source.type);
+
+  /// Canonical order of the type-derived groups when the user has not arranged
+  /// them yet. Streams / scripts after the VOD sources, 直播 last, matching the
+  /// original's default tab order.
+  static const List<String> _typeGroupOrder = [
+    'TVBox',
+    'CatVod',
+    'CMS',
+    'Emby',
+    'Jellyfin',
+    'WebDAV',
+    'AList',
+    'Mount',
+    'Hiker',
+    'Kazumi',
+    'Py',
+    'JS',
+    'PHP',
+    '直播',
+  ];
+
+  static int _typeGroupRank(String label) {
+    final index = _typeGroupOrder.indexOf(label);
+    return index < 0 ? _typeGroupOrder.length : index;
+  }
+
+  /// Resolves the visible group order from [preferred] (the stored
+  /// `sourceGroupOrder`) while keeping unlisted groups deterministic: listed
+  /// groups first in their stored order, then remaining custom groups in
+  /// appearance order, then remaining type groups in canonical order.
+  List<String> _resolveGroupOrder(
+    Iterable<SourceInfo> sources,
+    List<String> preferred,
+  ) {
+    final custom = <String>[];
+    final types = <String>{};
+    for (final source in sources) {
+      if (source.groupName.isNotEmpty) {
+        if (!custom.contains(source.groupName)) custom.add(source.groupName);
+      } else {
+        types.add(sourceTypeGroupLabel(source.type));
+      }
+    }
+    final present = <String>{...custom, ...types};
+    final ordered = <String>[];
+    for (final name in preferred) {
+      if (present.contains(name) && !ordered.contains(name)) ordered.add(name);
+    }
+    for (final name in custom) {
+      if (!ordered.contains(name)) ordered.add(name);
+    }
+    final restTypes = types.where((name) => !ordered.contains(name)).toList()
+      ..sort((a, b) => _typeGroupRank(a).compareTo(_typeGroupRank(b)));
+    ordered.addAll(restTypes);
+    return ordered;
+  }
+
+  List<String> get _resolvedGroupOrder =>
+      _resolveGroupOrder(_sources, _settings.sourceGroupOrder);
+
+  /// Every group currently present, in tab order.
+  List<SourceGroupInfo> get sourceGroups {
+    final order = _resolvedGroupOrder;
+    final counts = <String, int>{};
+    final custom = <String>{};
+    for (final source in _sources) {
+      final group = sourceGroupOf(source);
+      counts[group] = (counts[group] ?? 0) + 1;
+      if (source.groupName.isNotEmpty) custom.add(source.groupName);
+    }
+    return [
+      for (final name in order)
+        SourceGroupInfo(
+          name: name,
+          count: counts[name] ?? 0,
+          isCustom: custom.contains(name),
+        ),
+    ];
+  }
+
+  /// 资源页的显示形式：`card`（矩形卡片）/ `list`（列表项卡片）/ `folder`。
+  Future<void> setSourceLayout(String layout) async {
+    final next = const {'card', 'list', 'folder'}.contains(layout)
+        ? layout
+        : 'card';
+    if (_settings.sourceLayout == next) return;
+    _settings = _settings.copyWith(sourceLayout: next);
+    await _persistSettings();
+    notifyListeners();
+  }
+
+  /// 「显示“全部”分组」开关：同时影响资源页与切换资源弹框的分组标签。
+  Future<void> setShowAllSourceGroup(bool value) async {
+    if (_settings.showAllSourceGroup == value) return;
+    _settings = _settings.copyWith(showAllSourceGroup: value);
+    await _persistSettings();
+    notifyListeners();
+  }
+
+  /// 分组标签顺序：管理分组里拖动把手后写回。
+  Future<void> setSourceGroupOrder(List<String> order) async {
+    final cleaned = <String>[];
+    for (final raw in order) {
+      final name = raw.trim();
+      if (name.isEmpty || cleaned.contains(name)) continue;
+      cleaned.add(name);
+    }
+    if (listEquals(cleaned, _settings.sourceGroupOrder)) return;
+    _settings = _settings.copyWith(sourceGroupOrder: cleaned);
+    await _persistSettings();
+    notifyListeners();
+  }
+
+  /// Renames a group. Custom members move to [newName]; renaming a type group
+  /// turns every source currently grouped by that type into a custom group of
+  /// [newName], so the rename sticks on the sources themselves.
+  Future<void> renameSourceGroup(String oldName, String newName) async {
+    final from = oldName.trim();
+    final to = newName.trim();
+    if (from.isEmpty || to.isEmpty || from == to) return;
+    final preferred = _resolvedGroupOrder;
+    var changed = false;
+    for (var i = 0; i < _sources.length; i++) {
+      if (sourceGroupOf(_sources[i]) != from) continue;
+      _sources[i] = _sources[i].copyWith(groupName: to);
+      changed = true;
+    }
+    if (!changed) return;
+    final mapped = <String>[];
+    for (final name in preferred) {
+      final next = name == from ? to : name;
+      if (!mapped.contains(next)) mapped.add(next);
+    }
+    if (!mapped.contains(to)) mapped.add(to);
+    _settings = _settings.copyWith(
+      sourceGroupOrder: _resolveGroupOrder(_sources, mapped),
+    );
+    await _persistSources();
+    await _persistSettings();
+    notifyListeners();
+  }
+
+  /// 解散自定义组：组里的资源不删除，清空分组名回到按类型的分组。
+  Future<void> dissolveSourceGroup(String name) async {
+    final target = name.trim();
+    if (target.isEmpty) return;
+    final preferred = _resolvedGroupOrder;
+    var changed = false;
+    for (var i = 0; i < _sources.length; i++) {
+      if (_sources[i].groupName != target) continue;
+      _sources[i] = _sources[i].copyWith(groupName: '');
+      changed = true;
+    }
+    if (!changed) return;
+    _settings = _settings.copyWith(
+      sourceGroupOrder: _resolveGroupOrder(_sources, preferred),
+    );
+    await _persistSources();
+    await _persistSettings();
+    notifyListeners();
+  }
+
   /// Puts one source into the user's own [group]. An empty (or blank) name
   /// clears it, which is 原版's「分组名称（留空移出分组）」: the source goes back
   /// to being grouped by its type.
@@ -3917,8 +4101,27 @@ class AppStore extends ChangeNotifier
     if (index < 0) return;
     final name = group.trim();
     if (_sources[index].groupName == name) return;
+    final preferred = _resolvedGroupOrder;
+    // A brand-new custom group lands before the type groups, like the
+    // original's custom-first tab order.
+    if (name.isNotEmpty && !preferred.contains(name)) {
+      final typeLabels = <String>{
+        for (final source in _sources)
+          if (source.groupName.isEmpty) sourceTypeGroupLabel(source.type),
+      };
+      final firstType = preferred.indexWhere(typeLabels.contains);
+      if (firstType < 0) {
+        preferred.add(name);
+      } else {
+        preferred.insert(firstType, name);
+      }
+    }
     _sources[index] = _sources[index].copyWith(groupName: name);
+    _settings = _settings.copyWith(
+      sourceGroupOrder: _resolveGroupOrder(_sources, preferred),
+    );
     await _persistSources();
+    await _persistSettings();
     notifyListeners();
   }
 
