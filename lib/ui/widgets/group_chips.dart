@@ -33,6 +33,7 @@ class GroupChipsBar extends StatelessWidget {
     required this.onSelected,
     this.keyPrefix = 'group-chip',
     this.padding = EdgeInsets.zero,
+    this.keyForId,
   });
 
   final List<GroupChipTab> tabs;
@@ -43,7 +44,12 @@ class GroupChipsBar extends StatelessWidget {
   final String keyPrefix;
   final EdgeInsetsGeometry padding;
 
+  /// 自定义单个 id 对应的 key 段；默认加 `group-` 前缀以免与伪分组撞名。
+  /// 搜索页平台 id 本身就是站点名，需要沿用 `site-chip-<站点名>` 的老 key。
+  final String Function(String id)? keyForId;
+
   String _segment(String id) {
+    if (keyForId != null) return keyForId!(id);
     if (id == kGroupTabAll) return 'all';
     return 'group-$id';
   }

@@ -1,3 +1,11 @@
+/// 「搜索哪些资源」-- 搜索页右下角圆钮打开的参与搜索资源选择器。
+///
+/// 对齐原版：标题右侧紫色圆钮可开启 / 关闭资源搜索框；下面是一行可左右滑动
+/// 的分组 tab（全部 + 自定义分组 + 类型分组，与资源页同一套分组口径）；
+/// 当前 tab 的全选 / 取消全选胶囊；资源列表为每项独立灰底圆角卡片，右侧
+/// 对勾表示参与搜索。
+library;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -5,115 +13,224 @@ import '../../core/search_state.dart';
 import '../../core/store_scope.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
-import 'shell_bottom_nav.dart';
-import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
-import 'package:lai_cui_ba/ui/widgets/remote_focusable.dart';
+import '../../services/store.dart' show SourceGroupInfo;
+import 'group_chips.dart' show GroupChipTab, GroupChipsBar, kGroupTabAll;
+import 'lcb_dialog_shell.dart'
+    show LcbDialogField, LcbDialogItemCard, LcbDialogShell;
+import 'remote_dialog_scope.dart' show showRemoteDialog;
+import 'remote_focusable.dart' show ClickGestureDetector, RemoteGestureDetector;
 
-/// 搜索哪些资源 -- the source picker behind the header's grid glyph and the
-/// circular button in the bottom-right corner.
-///
-/// Measured at 1920x1040: a 558x561 sheet whose centre lands on the content
-/// column (1072) rather than the window (960), so the left inset reserves the
-/// sidebar. Title ink 25 from the top edge, a 30px pill, then 68px source rows
-/// with the one-line hint right under the last one.
+const searchSourcesSheetKey = ValueKey('search-sources-sheet');
+const searchSourcesSearchButtonKey = ValueKey('search-sources-search-button');
+const searchSourcesSearchFieldKey = ValueKey('search-sources-search-field');
+const searchSourcesSelectAllKey = ValueKey('search-sources-select-all');
+
+/// 弹框用统一 558 外壳，居中在侧栏右侧的内容列；窄屏由外壳自适应收紧。
 Future<void> showSearchSourcesSheet(BuildContext context) {
   final search = LcbSearchScope.of(context);
   final store = StoreScope.of(context);
+  // 直播源没有站点、也不走关键词搜索，放进这个「勾选参与搜索」的列表只会
+  // 给用户一个无效选项；store 里已有统一的可搜索源判定，这里只读结果。
   return showRemoteDialog<void>(
     context: context,
     barrierColor: const Color(0x78000000),
-    // 直播源没有站点、也不走关键词搜索，放进这个「勾选参与搜索」的列表只会
-    // 给用户一个无效选项；store 里已有统一的可搜索源判定，这里只读结果。
     builder: (_) => _SearchSourcesDialog(
       search: search,
       sources: store.searchableSources,
+      groups: store.searchableSourceGroups,
     ),
   );
 }
 
-class _SearchSourcesDialog extends StatelessWidget {
-  const _SearchSourcesDialog({required this.search, required this.sources});
+class _SearchSourcesDialog extends StatefulWidget {
+  const _SearchSourcesDialog({
+    required this.search,
+    required this.sources,
+    required this.groups,
+  });
 
   final LcbSearch search;
   final List<SourceInfo> sources;
+  final List<SourceGroupInfo> groups;
+
+  @override
+  State<_SearchSourcesDialog> createState() => _SearchSourcesDialogState();
+}
+
+class _SearchSourcesDialogState extends State<_SearchSourcesDialog> {
+  final _query = TextEditingController();
+  String _tab = kGroupTabAll;
+  bool _searchOpen = false;
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  List<SourceInfo> get _visible {
+    final q = _query.text.trim().toLowerCase();
+    return widget.sources.where((source) {
+      if (_tab != kGroupTabAll && widget.groups.isNotEmpty) {
+        // 与资源页一致：自定义分组优先，否则按类型分组。
+        final group = source.groupName.isNotEmpty
+            ? source.groupName
+            : sourceTypeGroupLabel(source.type);
+        if (group != _tab) return false;
+      }
+      if (q.isEmpty) return true;
+      final haystack = [
+        source.name,
+        source.url,
+        source.groupName,
+        sourceTypeLabelOf(source.type),
+        sourceTypeGroupLabel(source.type),
+        sourceTypeSearchAliases[source.type] ?? '',
+      ].join(' ').toLowerCase();
+      return haystack.contains(q);
+    }).toList(growable: false);
+  }
+
+  String get _tabLabel => _tab == kGroupTabAll ? '全部' : _tab;
 
   @override
   Widget build(BuildContext context) {
-    final compact = shellUsesBottomNav(MediaQuery.sizeOf(context).width);
-    final allIds = sources.map((s) => s.id).toList(growable: false);
-    return Dialog(
-      backgroundColor: LcbColors.dialogSurface,
-      // Centring happens inside the inset box, so reserving the sidebar on the
-      // left pushes the sheet over the content column. On a phone there is no
-      // sidebar to reserve, and a fixed 558px sheet would overflow a 411dp one.
-      insetPadding: compact
-          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 24)
-          : const EdgeInsets.only(
-              left: LcbMetrics.sidebarWidth,
-              top: 24,
-              bottom: 24,
-            ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(LcbRadius.sheet)),
-      child: SizedBox(
-        key: const ValueKey('search-sources-sheet'),
-        width: compact ? double.maxFinite : 558,
-        height: 561,
-        child: Padding(
-          // 1.1.9: pill 与资源行都距卡片 16px；标题另加 6 => 22px。
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final search = widget.search;
+    final allIds = widget.sources.map((s) => s.id).toList(growable: false);
+    final tabs = [
+      GroupChipTab(
+        id: kGroupTabAll,
+        label: '全部',
+        count: widget.sources.length,
+      ),
+      for (final group in widget.groups)
+        GroupChipTab(
+          id: group.name,
+          label: group.name,
+          count: group.count,
+        ),
+    ];
+
+    return LcbDialogShell(
+      title: '搜索哪些资源',
+      shellKey: searchSourcesSheetKey,
+      titleActions: [
+        _CircleAction(
+          key: searchSourcesSearchButtonKey,
+          icon: CupertinoIcons.search,
+          filled: true,
+          onTap: () => setState(() {
+            _searchOpen = !_searchOpen;
+            // 收起搜索框时一并清掉筛选，避免看不见的输入仍影响列表。
+            if (!_searchOpen) _query.clear();
+          }),
+        ),
+      ],
+      expand: true,
+      flexibleChild: true,
+      bottomPadding: 20,
+      child: ListenableBuilder(
+        listenable: search,
+        builder: (context, _) {
+          final visible = _visible;
+          final allVisibleSelected = visible.isNotEmpty &&
+              visible.every((s) => search.isSourceSelected(s.id));
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.only(left: 6),
-                child: _TitleBar(onClose: () => Navigator.of(context).pop()),
+              const SizedBox(height: LcbDialogShell.titleGap),
+              if (_searchOpen) ...[
+                LcbDialogField(
+                  key: searchSourcesSearchFieldKey,
+                  controller: _query,
+                  hint: '搜索资源名称、地址或类型',
+                  icon: CupertinoIcons.search,
+                  onChanged: (_) => setState(() {}),
+                  suffix: _query.text.isEmpty
+                      ? null
+                      : ClickGestureDetector(
+                          focusDebugLabel: 'search-sources-clear',
+                          onTap: () {
+                            _query.clear();
+                            setState(() {});
+                          },
+                          child: Icon(
+                            CupertinoIcons.xmark_circle_fill,
+                            size: 16,
+                            color: LcbColors.textTertiary,
+                          ),
+                        ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              GroupChipsBar(
+                keyPrefix: 'search-source-tab',
+                tabs: tabs,
+                selectedId: _tab,
+                onSelected: (id) => setState(() => _tab = id),
               ),
-              const SizedBox(height: 17),
-              // LcbSearchScope is a ChangeNotifier, but this sheet is pushed
-              // through the root navigator, so its context is not below the
-              // scope and InheritedNotifier cannot rebuild it. Subscribe
-              // explicitly: toggleSource/clearSources call notifyListeners,
-              // and without this the tick marks never change on screen.
-              Expanded(
-                child: ListenableBuilder(
-                  listenable: search,
-                  builder: (context, _) => ListView(
-                    padding: EdgeInsets.zero,
-                    children: [
-                      if (sources.isEmpty)
-                        const _NoSearchableSources()
-                      else ...[
-                        _ClearAllPill(
-                          allSelected: search.allSourcesSelected(allIds),
-                          onClear: () => search.clearSources(allIds),
-                          onSelectAll: search.selectAllSources,
+              const SizedBox(height: 12),
+              if (widget.sources.isEmpty)
+                const _NoSearchableSources()
+              else ...[
+                _SelectAllPill(
+                  key: searchSourcesSelectAllKey,
+                  allSelected: allVisibleSelected,
+                  label: _tabLabel,
+                  count: visible.length,
+                  onTap: () {
+                    final ids = visible.map((s) => s.id).toList();
+                    if (allVisibleSelected) {
+                      search.deselectSources(ids, allIds);
+                    } else {
+                      search.selectSources(ids, allIds);
+                    }
+                  },
+                ),
+                const SizedBox(height: 12),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: _searchOpen ? 280 : 320,
+                  ),
+                  child: visible.isEmpty
+                      ? const _NoMatchingSources()
+                      : ListView.builder(
+                          shrinkWrap: true,
+                          padding: EdgeInsets.zero,
+                          itemCount: visible.length,
+                          itemBuilder: (_, i) {
+                            final source = visible[i];
+                            return LcbDialogItemCard(
+                              // 每个兄弟卡片必须有唯一 key；固定常量会让
+                              // 切换到 Column/ListView(children:) 时直接断言。
+                              key: ValueKey('search-source-card-${source.id}'),
+                              height: 68,
+                              isFirst: i == 0,
+                              child: _SourceRow(
+                                key: const ValueKey('search-source-row'),
+                                source: source,
+                                selected: search.isSourceSelected(source.id),
+                                onTap: () =>
+                                    search.toggleSource(source.id, allIds),
+                              ),
+                            );
+                          },
                         ),
-                        const SizedBox(height: 20),
-                        for (final source in sources) ...[
-                          _SourceRow(
-                            source: source,
-                            selected: search.isSourceSelected(source.id),
-                            onTap: () => search.toggleSource(source.id, allIds),
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                        const SizedBox(height: 2),
-                        Text(
-                          '点资源加入或取消，可同时选多个，也可以整组全选；网络挂载只能单独搜索。',
-                          style: TextStyle(
-                            fontSize: LcbType.body,
-                            height: 1.4,
-                            color: LcbColors.settingsQuiet,
-                          ),
-                        ),
-                      ],
-                    ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  '点资源加入或取消，可同时选多个，也可以整组全选；网络挂载只能单独搜索。',
+                  style: TextStyle(
+                    fontSize: LcbType.body,
+                    height: 1.4,
+                    color: LcbColors.settingsQuiet,
                   ),
                 ),
-              ),
+              ],
             ],
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -128,7 +245,7 @@ class _NoSearchableSources extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        const SizedBox(height: 150),
+        const SizedBox(height: 120),
         Icon(CupertinoIcons.tray_2, size: 32, color: LcbColors.settingsQuiet),
         const SizedBox(height: 14),
         Text(
@@ -149,35 +266,71 @@ class _NoSearchableSources extends StatelessWidget {
   }
 }
 
-class _TitleBar extends StatelessWidget {
-  const _TitleBar({required this.onClose});
+class _NoMatchingSources extends StatelessWidget {
+  const _NoMatchingSources();
 
-  final VoidCallback onClose;
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 24),
+      child: Text(
+        '没有匹配的资源',
+        style: TextStyle(fontSize: LcbType.body, color: LcbColors.settingsQuiet),
+      ),
+    ),
+  );
+}
+
+/// 标题栏右侧的圆形按钮：紫色为可切换的搜索开关，浅灰为关闭钮。
+class _CircleAction extends StatelessWidget {
+  const _CircleAction({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    this.filled = false,
+  });
+
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool filled;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Text(
-          '搜索哪些资源',
-          style: TextStyle(
-            fontSize: LcbType.section,
-            fontWeight: FontWeight.w600,
-            height: 1.0,
-            color: LcbColors.text,
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: ClickGestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: filled ? LcbColors.primaryDim : LcbColors.dialogField,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            icon,
+            size: 14,
+            color: filled ? Colors.white : LcbColors.dialogQuiet,
           ),
         ),
-        const Spacer(),
-        _CircleButton(icon: CupertinoIcons.xmark, onTap: onClose),
-      ],
+      ),
     );
   }
 }
 
-class _CircleButton extends StatelessWidget {
-  const _CircleButton({required this.icon, required this.onTap});
+/// 互斥胶囊：当前分组已全选时显示「取消选择“分组”」，否则「全选“分组”」。
+class _SelectAllPill extends StatelessWidget {
+  const _SelectAllPill({
+    super.key,
+    required this.allSelected,
+    required this.label,
+    required this.count,
+    required this.onTap,
+  });
 
-  final IconData icon;
+  final bool allSelected;
+  final String label;
+  final int count;
   final VoidCallback onTap;
 
   @override
@@ -186,44 +339,12 @@ class _CircleButton extends StatelessWidget {
       cursor: SystemMouseCursors.click,
       child: RemoteGestureDetector(
         onTap: onTap,
-        child: Container(
-          width: 28,
-          height: 28,
-          decoration: BoxDecoration(
-            color: LcbColors.card,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon, size: 12, color: LcbColors.text),
-        ),
-      ),
-    );
-  }
-}
-
-/// Mutually exclusive pill: 取消全部 while every source is ticked, 选择全部
-/// once any of them is off. The minus/checkmark icon flips with it.
-class _ClearAllPill extends StatelessWidget {
-  const _ClearAllPill({
-    required this.allSelected,
-    required this.onClear,
-    required this.onSelectAll,
-  });
-
-  final bool allSelected;
-  final VoidCallback onClear;
-  final VoidCallback onSelectAll;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: RemoteGestureDetector(
-        onTap: allSelected ? onClear : onSelectAll,
+        debugLabel: 'search-sources-select-all',
         child: Container(
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: LcbColors.card,
+            color: LcbColors.dialogGroup,
             borderRadius: LcbRadius.pill(30),
           ),
           child: Row(
@@ -238,7 +359,7 @@ class _ClearAllPill extends StatelessWidget {
               ),
               const SizedBox(width: 7),
               Text(
-                allSelected ? '取消全部' : '选择全部',
+                '${allSelected ? '取消选择' : '全选'}“$label” ($count)',
                 style: TextStyle(
                   fontSize: LcbType.bodyLarge,
                   fontWeight: FontWeight.w600,
@@ -263,6 +384,7 @@ String _subtitleFor(SourceInfo source) {
 
 class _SourceRow extends StatelessWidget {
   const _SourceRow({
+    super.key,
     required this.source,
     required this.selected,
     required this.onTap,
@@ -278,14 +400,9 @@ class _SourceRow extends StatelessWidget {
       cursor: SystemMouseCursors.click,
       child: RemoteGestureDetector(
         onTap: onTap,
-        child: Container(
-          key: const ValueKey('search-source-row'),
-          height: 68,
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: LcbColors.card,
-            borderRadius: BorderRadius.circular(LcbRadius.panel),
-          ),
           child: Row(
             children: [
               Container(

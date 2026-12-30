@@ -51,13 +51,7 @@ class SearchOutcome {
 
   bool get isEmpty => hits.isEmpty;
 
-  /// How many sites are hidden behind the 还有 N 个站点 tail.
-  int overflow(int shown) => sites.length <= shown ? 0 : sites.length - shown;
 }
-
-/// Chips past this index collapse into the 还有 N 个站点 tail, as in the original
-/// (eight chips, then the tail).
-const int searchSitesShown = 8;
 
 /// Every title the bundled catalogue knows, de-duplicated by title so a show on
 /// both the hero carousel and its section does not count twice.

@@ -142,8 +142,12 @@ class _ShellState extends State<Shell> {
       selection,
       mode: _store.settings.aggregateSearchMode,
     ),
-    realSearchStream: (keyword, {strict = false}) =>
-        _store.searchRealStream(keyword, strict: strict),
+    realSearchStream: (keyword, {strict = false, onProgress}) =>
+        _store.searchRealStream(
+          keyword,
+          strict: strict,
+          onProgress: onProgress,
+        ),
     canReachSource: () => _store.canSearchReal,
     unavailableReason: () => _store.searchUnavailableReason,
     onRecordHistory: (keyword) => _store.recordSearchHistory(keyword),

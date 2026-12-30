@@ -54,7 +54,7 @@ void main() {
     expect(recorded, ['泥面人']);
   });
 
-  test('strict defaults on and toggleExpanded flips the chip row', () {
+  test('strict defaults on and toggleStrict flips it', () {
     final search = LcbSearch(
       sitesProvider: (_) => sites,
       realSearchStream: null,
@@ -63,18 +63,14 @@ void main() {
     expect(search.strict, isTrue);
     search.toggleStrict();
     expect(search.strict, isFalse);
-
-    expect(search.expanded, isFalse);
-    search.toggleExpanded();
-    expect(search.expanded, isTrue);
-    search.toggleExpanded();
-    expect(search.expanded, isFalse);
+    search.toggleStrict();
+    expect(search.strict, isTrue);
   });
 
   test('real search emits nothing: the page ends up with no results', () async {
     final search = LcbSearch(
       sitesProvider: (_) => sites,
-      realSearchStream: (keyword, {strict = false}) async* {
+      realSearchStream: (keyword, {strict = false, onProgress}) async* {
         // A slow real search that ultimately emits no site.
         await Future<void>.delayed(const Duration(milliseconds: 20));
       },
@@ -95,7 +91,7 @@ void main() {
   test('real search streams hits: appended site by site', () async {
     final search = LcbSearch(
       sitesProvider: (_) => sites,
-      realSearchStream: (keyword, {strict = false}) async* {
+      realSearchStream: (keyword, {strict = false, onProgress}) async* {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         yield const SpiderSearchSite(
           site: '玩偶',
@@ -121,13 +117,14 @@ void main() {
 
     // The first site lands and is shown immediately, still loading the rest.
     await Future<void>.delayed(const Duration(milliseconds: 30));
-    expect(search.loading, isFalse);
+    expect(search.loading, isTrue);
     expect(search.outcome.hits, hasLength(1));
     expect(search.outcome.hits.first.item.id, '100');
 
-    // The second site appends.
+    // The second site appends, and the stream finishes right after.
     await Future<void>.delayed(const Duration(milliseconds: 70));
     expect(search.outcome.hits, hasLength(2));
     expect(search.outcome.sites, hasLength(2));
+    expect(search.loading, isFalse);
   });
 }
