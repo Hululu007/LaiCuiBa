@@ -3486,7 +3486,12 @@ class AppStore extends ChangeNotifier
   Future<void> replaceSites(String sourceId, List<SiteInfo> sites) async {
     final index = _sources.indexWhere((source) => source.id == sourceId);
     if (index < 0) return;
-    _sources[index] = _sources[index].copyWith(sites: sites);
+    // Wholesale replacement (config parse / editor): the new list is
+    // authoritative, not an auto-expansion 检测 produced.
+    _sources[index] = _sources[index].copyWith(
+      sites: sites,
+      clearExpandedExt: true,
+    );
     await _persistSources();
     notifyListeners();
   }
@@ -3760,6 +3765,7 @@ class AppStore extends ChangeNotifier
   Future<SourceInfo> _expandPySites(SourceInfo source) async {
     final runtime = scripts;
     if (runtime == null) return source;
+    final originExt = _autoExpansionOriginExt(source);
     final sites = await runtime.expandSites(source);
     if (sites == null || sites.isEmpty) return source;
     final index = _sources.indexWhere((existing) => existing.id == source.id);
@@ -3771,11 +3777,34 @@ class AppStore extends ChangeNotifier
     final kept = home.isEmpty || sites.any((site) => site.key == home)
         ? home
         : _firstScriptKey(sites) ?? home;
-    final updated = _sources[index].copyWith(sites: sites, homeSite: kept);
+    // Returning a list without any platform selector is a collapse back to
+    // one pristine site; it must clear the marker. A fresh expansion from one
+    // source site records the original ext so later detections can fold it
+    // deterministically without inspecting child shapes.
+    final collapsed = !sites.any(
+      (site) => aggregatePlatformOf(site.ext) != null,
+    );
+    final updated = _sources[index].copyWith(
+      sites: sites,
+      homeSite: kept,
+      expandedExt: collapsed ? null : originExt,
+      clearExpandedExt: collapsed || originExt == null,
+    );
     _sources[index] = updated;
     await _persistSources();
     notifyListeners();
     return updated;
+  }
+
+  /// Original ext for an auto-expansion candidate: only a single-site Python
+  /// source (or one with no explicit sites yet, addressed by its own url) can
+  /// have its expansion traced back to one pristine site.
+  static String? _autoExpansionOriginExt(SourceInfo source) {
+    if (source.type != 'py') return null;
+    if (source.sites.isEmpty) return '';
+    if (source.sites.length != 1) return null;
+    final site = source.sites.single;
+    return site.api == source.url ? site.ext : null;
   }
 
   static String? _firstScriptKey(List<SiteInfo> sites) {
@@ -3888,7 +3917,10 @@ class AppStore extends ChangeNotifier
     if (index < 0) return;
     detailCache.drop(source.id);
     _dropScriptFeed();
-    _sources[index] = source;
+    final previous = _sources[index];
+    _sources[index] = previous.url != source.url || previous.type != source.type
+        ? source.copyWith(clearExpandedExt: true)
+        : source;
     await _persistSources();    notifyListeners();
   }
 
