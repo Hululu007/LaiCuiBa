@@ -53,10 +53,14 @@ void main() {
       final start = source.indexOf('private fun ensureStarted');
       final argv = source.indexOf('val argv = arrayOf(', start);
       final tail = source.substring(argv, source.indexOf('val rc = nativeStart', argv));
-      expect(tail, contains('"stdin"'));
+      // Android has no persistent stdin: passing the stdin watch flag makes
+      // cat_host.js call process.exit(0) and kills the whole app.
+      expect(tail, isNot(contains('"stdin"')));
+      expect(tail, contains('"none"'));
       expect(tail, contains(r'"$messagePort"'));
       final host = File('android/app/src/main/assets/cat_host.js').readAsStringSync();
       expect(host, contains('const [controlPort, token, tmpDir, watch, messagePort]'));
+      expect(host, contains("if (watch === 'stdin')"));
       expect(host, contains('messagePort: Number(messagePort) || 0'));
     });
 
