@@ -21,12 +21,16 @@ class BackupFile {
   String get name => path.split(Platform.pathSeparator).last;
 
   /// `2.4 KB` / `860 B` -- the unit the original uses in 数据与存储.
-  String get sizeLabel {
-    if (bytes < 1024) return '$bytes B';
-    final kb = bytes / 1024;
-    if (kb < 1024) return '${kb.toStringAsFixed(kb < 10 ? 1 : 0)} KB';
-    return '${(kb / 1024).toStringAsFixed(1)} MB';
-  }
+  String get sizeLabel => formatBackupSize(bytes);
+}
+
+/// Shared size label for exported bundles, so SAF exports and desktop files
+/// report the same text.
+String formatBackupSize(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  final kb = bytes / 1024;
+  if (kb < 1024) return '${kb.toStringAsFixed(kb < 10 ? 1 : 0)} KB';
+  return '${(kb / 1024).toStringAsFixed(1)} MB';
 }
 
 /// One expandable entry inside a backup category.

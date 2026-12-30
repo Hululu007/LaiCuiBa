@@ -1,8 +1,7 @@
 import 'dart:async' show Timer, unawaited;
 import 'dart:io' show Directory, HttpClient, Platform, Process;
 
-import 'package:file_selector/file_selector.dart'
-    show XTypeGroup, getSaveLocation, openFile;
+import 'package:file_selector/file_selector.dart' show XTypeGroup, openFile;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -112,6 +111,7 @@ import '../custom/page_editor.dart'
     show PageEditorContent, PageEditorController;
 import '../custom/widgets_settings_page.dart';
 import '../../services/backup.dart' show BackupItem, LcbBackup;
+import '../../services/backup_export.dart' show BackupExport;
 import '../widgets/lcb_dialog_shell.dart'
     show LcbDialogButton, LcbDialogField, LcbDialogShell;
 import '../widgets/account_settings.dart'
@@ -5419,32 +5419,21 @@ class _BackupRestoreSectionState extends State<_BackupRestoreSection> {
   Future<void> _export() async {
     if (_busy) return;
     // 让用户自己挑落盘位置：原版默认目录藏得太深，导出完根本找不到文件。
-    final location = await getSaveLocation(
-      suggestedName: LcbBackup.suggestedFileName(),
-      acceptedTypeGroups: const [
-        XTypeGroup(label: '备份文件', extensions: ['json']),
-      ],
-    );
-    if (location == null || !mounted) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final file = await LcbBackup.write(
+      final saved = await BackupExport.save(
         widget.store,
         categories: _selected,
         excluded: _excluded,
-        path: location.path,
       );
-      if (!mounted) return;
-      _toast(
-        '已导出 ${file.name}（${file.sizeLabel}）\n${file.path}',
-        duration: const Duration(seconds: 6),
-      );
+      if (!mounted || saved == null) return;
+      _toast(saved.message, duration: const Duration(seconds: 6));
     } on Object catch (error) {
       if (!mounted) return;
-      setState(() => _error = '备份失败：$error');
+      setState(() => _error = '备份失败：${BackupExport.describeError(error)}');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
