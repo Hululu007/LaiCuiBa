@@ -1,5 +1,6 @@
 package app.laicuiba
 
+import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
@@ -15,5 +16,12 @@ class MainActivity : FlutterActivity() {
         DeviceInfo.attach(flutterEngine.dartExecutor.binaryMessenger)
         // Phone's system cast / screen mirroring entry point.
         CastSettings.attach(this, flutterEngine)
+        // Saves backups through the system document picker on Android.
+        BackupExport.attach(this, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (BackupExport.onActivityResult(requestCode, resultCode, data)) return
+        super.onActivityResult(requestCode, resultCode, data)
     }
 }
