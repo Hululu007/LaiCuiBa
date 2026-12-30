@@ -238,7 +238,11 @@ object NodeRuntime {
             "$controlPort",
             token,
             tmp.absolutePath,
-            "stdin",
+            // Do NOT pass the stdin watch flag: cat_host.js exits the whole
+            // process on stdin 'end'/'error' (desktop-only lifecycle). An
+            // Android app has no persistent stdin, so that would kill the app
+            // right after Node starts, before /ping can ever answer.
+            "none",
             "$messagePort",
         )
         val rc = nativeStart(lib, argv)
