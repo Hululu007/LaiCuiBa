@@ -2,7 +2,7 @@
 ///
 /// 原版一个弹框里同时换源和换站，两个视图用标题行的 ↔ 圆钮互换：
 ///   * 切换资源 —— 列出全部资源（图标 + 名称 + type 副标题 + 勾选）；
-///   * 切换平台 —— 「自定义组件」折叠组 + TMDB 分组 + 当前资源的站点，
+///   * 切换平台 —— 「自定义组件」折叠组 + TMDB 首页项 + 当前资源的站点，
 ///     站点支持列表/网格两态，标题行有定位、布局、搜索圆钮。
 ///
 /// 数据全部来自真实 store：资源来自 [AppStore.sources]，站点来自当前资源的
@@ -57,6 +57,8 @@ class _SourceSwitchDialogState extends State<SourceSwitchDialog> {
   // 而不是遍历列表，确保搜索过滤、列表/网格切换、折叠之后仍能找到那一行。
   final _siteLocateKey = GlobalKey();
   final _pageLocateKey = GlobalKey();
+  // 平台页里 TMDB 项自己也是一次首页选择，选中时定位要能找到它。
+  final _tmdbLocateKey = GlobalKey();
 
   void _toggleSearch() {
     setState(() {
@@ -79,8 +81,9 @@ class _SourceSwitchDialogState extends State<SourceSwitchDialog> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final target =
-          _siteLocateKey.currentContext ?? _pageLocateKey.currentContext;
+      final target = _siteLocateKey.currentContext ??
+          _pageLocateKey.currentContext ??
+          _tmdbLocateKey.currentContext;
       if (target == null) return;
       Scrollable.ensureVisible(
         target,
@@ -167,6 +170,7 @@ class _SourceSwitchDialogState extends State<SourceSwitchDialog> {
                       customExpanded: _customExpanded,
                       siteLocateKey: _siteLocateKey,
                       pageLocateKey: _pageLocateKey,
+                      tmdbLocateKey: _tmdbLocateKey,
                       onToggleCustom: () =>
                           setState(() => _customExpanded = !_customExpanded),
                     ),
@@ -342,7 +346,7 @@ class _SourceList extends StatelessWidget {
   }
 }
 
-/// 切换平台：自定义组件折叠组 + TMDB 分组 + 当前资源站点（列表/网格两态）。
+/// 切换平台：自定义组件折叠组 + TMDB 首页项 + 当前资源站点（列表/网格两态）。
 class _PlatformList extends StatelessWidget {
   const _PlatformList({
     required this.store,
@@ -351,6 +355,7 @@ class _PlatformList extends StatelessWidget {
     required this.customExpanded,
     required this.siteLocateKey,
     required this.pageLocateKey,
+    required this.tmdbLocateKey,
     required this.onToggleCustom,
   });
 
@@ -360,6 +365,7 @@ class _PlatformList extends StatelessWidget {
   final bool customExpanded;
   final GlobalKey siteLocateKey;
   final GlobalKey pageLocateKey;
+  final GlobalKey tmdbLocateKey;
   final VoidCallback onToggleCustom;
 
   @override
@@ -370,7 +376,9 @@ class _PlatformList extends StatelessWidget {
         .toList();
     final pages = WidgetCenter.pages(store);
     final homePageId = store.settings.homePageId;
-    final currentKey = store.homeSite?.key;
+    // TMDB 选中时它独占勾选：存的站点/组件页保持原值待切回，但不能同时打勾。
+    final tmdbOn = store.tmdbHomeEnabled;
+    final currentKey = tmdbOn ? null : store.homeSite?.key;
 
     return ListView(
       padding: EdgeInsets.zero,
@@ -387,10 +395,10 @@ class _PlatformList extends StatelessWidget {
         if (customExpanded) ...[
           const SizedBox(height: 6),
           KeyedSubtree(
-            key: homePageId.isEmpty ? pageLocateKey : null,
+            key: !tmdbOn && homePageId.isEmpty ? pageLocateKey : null,
             child: _ChoiceRow(
               label: '使用资源自己的首页',
-              selected: homePageId.isEmpty,
+              selected: !tmdbOn && homePageId.isEmpty,
               onTap: () async {
                 await WidgetCenter.setHomePage(store, null);
                 if (context.mounted) Navigator.of(context).pop();
@@ -400,10 +408,10 @@ class _PlatformList extends StatelessWidget {
           for (final page in pages) ...[
             const SizedBox(height: 2),
             KeyedSubtree(
-              key: homePageId == page.id ? pageLocateKey : null,
+              key: !tmdbOn && homePageId == page.id ? pageLocateKey : null,
               child: _ChoiceRow(
                 label: page.displayName,
-                selected: homePageId == page.id,
+                selected: !tmdbOn && homePageId == page.id,
                 onTap: () async {
                   await WidgetCenter.setHomePage(store, page.id);
                   if (context.mounted) Navigator.of(context).pop();
@@ -413,24 +421,19 @@ class _PlatformList extends StatelessWidget {
           ],
         ],
         const SizedBox(height: 16),
-        // TMDB 分组：标题 + 副标题 + 站点列表
-        Padding(
-padding: const EdgeInsets.only(left: 2),
-          child: Text(
-            'TMDB',
-            style: TextStyle(
-              fontSize: LcbType.subtitle,
-              fontWeight: FontWeight.w700,
-              color: LcbColors.text,
-            ),
-          ),
-        ),
-        const SizedBox(height: 2),
-        Padding(
-padding: const EdgeInsets.only(left: 2),
-          child: Text(
-            '趋势、电影与剧集推荐',
-            style: TextStyle(fontSize: LcbType.caption, color: LcbColors.textSecondary),
+        // TMDB 首页项：沿用原版分组标题的「TMDB + 副标题」外观，整行可选、可勾。
+        KeyedSubtree(
+          key: tmdbOn ? tmdbLocateKey : null,
+          child: _ChoiceRow(
+            key: const ValueKey('source-switch-tmdb'),
+            label: 'TMDB',
+            subtitle: '趋势、电影与剧集推荐',
+            emphasized: true,
+            selected: tmdbOn,
+            onTap: () async {
+              await store.setTmdbHomeData(true);
+              if (context.mounted) Navigator.of(context).pop();
+            },
           ),
         ),
         const SizedBox(height: 10),
@@ -547,42 +550,78 @@ class _GroupCard extends StatelessWidget {
 }
 
 class _ChoiceRow extends StatelessWidget {
-  const _ChoiceRow({required this.label, required this.selected, required this.onTap});
+  const _ChoiceRow({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.subtitle,
+    this.emphasized = false,
+  });
 
   final String label;
+  final String? subtitle;
   final bool selected;
+
+  /// 分组标题级别的字重与字号（TMDB 项沿用原版分组标题外观）。
+  final bool emphasized;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return RemoteGestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        height: 40,
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
+    final hasDetail = subtitle != null;
+    final title = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: emphasized ? LcbType.subtitle : LcbType.bodyLarge,
+        color: selected ? LcbColors.primaryDim : LcbColors.text,
+        fontWeight: emphasized || selected ? FontWeight.w700 : FontWeight.w400,
+      ),
+    );
+    final Widget body = hasDetail
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              title,
+              const SizedBox(height: 2),
+              Text(
+                subtitle!,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: LcbType.bodyLarge,
-                  color: selected ? LcbColors.primaryDim : LcbColors.text,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  fontSize: LcbType.caption,
+                  color: LcbColors.textSecondary,
                 ),
               ),
-            ),
-            if (selected)
-              Icon(
-                CupertinoIcons.checkmark_alt,
-                size: 16,
-                color: LcbColors.primaryDim,
+            ],
+          )
+        : title;
+    final row = Row(
+      children: [
+        Expanded(child: body),
+        if (selected)
+          Icon(
+            CupertinoIcons.checkmark_alt,
+            size: 16,
+            color: LcbColors.primaryDim,
+          ),
+      ],
+    );
+    return RemoteGestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: hasDetail
+          ? ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: row,
               ),
-          ],
-        ),
-      ),
+            )
+          : SizedBox(height: 40, child: row),
     );
   }
 }
