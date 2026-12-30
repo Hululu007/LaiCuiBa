@@ -14,6 +14,7 @@ import 'package:lai_cui_ba/services/node_channel.dart';
 import 'package:lai_cui_ba/services/source_catalogue.dart';
 import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/home_page.dart';
+import 'package:lai_cui_ba/ui/widgets/pull_refresh.dart';
 
 /// A watch-history row recorded under the CMS source used by these tests.
 HistoryEntry _cmsHistory() => const HistoryEntry(
@@ -125,7 +126,7 @@ void main() {
 
     expect(find.text('还没有资源'), findsNothing);
     expect(find.byType(HomeNotice), findsOneWidget);
-    expect(find.byType(RefreshIndicator), findsOneWidget);
+    expect(find.byType(ExplicitPullRefresh), findsOneWidget);
     expect(find.text('加载失败'), findsOneWidget);
     expect(find.text('甲资源 请求超时'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
@@ -155,7 +156,7 @@ void main() {
 
     await tester.drag(
       find.byKey(const ValueKey('home-pull-refresh')),
-      const Offset(0, 180),
+      const Offset(0, 300),
     );
     await tester.pump();
     await tester.pumpAndSettle();
@@ -190,7 +191,7 @@ void main() {
 
       await tester.drag(
         find.byKey(const ValueKey('home-pull-refresh')),
-        const Offset(0, 180),
+        const Offset(0, 300),
         kind: PointerDeviceKind.mouse,
       );
       await tester.pump();
@@ -227,14 +228,193 @@ void main() {
       final center = tester.getCenter(
         find.byKey(const ValueKey('home-pull-refresh')),
       );
+      // 单格滚轮不算明确下拉：不触发。
       await tester.sendEventToBinding(
         PointerScrollEvent(position: center, scrollDelta: const Offset(0, -120)),
       );
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+
+      // 连续向上滚满三格才触发刷新。
+      for (var i = 0; i < 2; i++) {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(position: center, scrollDelta: const Offset(0, -120)),
+        );
+      }
       await tester.pumpAndSettle();
 
       expect(calls, 2);
       expect(find.text('电影'), findsOneWidget);
     });
+  });
+
+  testWidgets('桌面端滚轮中途停顿或已刷新后不再重复触发', (tester) async {
+    await _onWindows(() async {
+      final store = await cmsStore();
+      var calls = 0;
+      store.cmsCatalogueStub = (site) async {
+        calls++;
+        return const CatalogueFeed(
+          siteName: '甲资源',
+          sections: [HomeSection(title: '电影', items: [])],
+        );
+      };
+
+      await tester.pumpWidget(
+        MaterialApp(home: StoreScope(store: store, child: const HomePage())),
+      );
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+
+      final center = tester.getCenter(
+        find.byKey(const ValueKey('home-pull-refresh')),
+      );
+      // 每次间隔 1 秒，停顿后累计清零：滚多少格都不触发。
+      for (var i = 0; i < 4; i++) {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: center,
+            scrollDelta: const Offset(0, -120),
+            timeStamp: Duration(seconds: i),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(calls, 1);
+
+      // 连续滚满三格触发一次。
+      for (var i = 0; i < 3; i++) {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: center,
+            scrollDelta: const Offset(0, -120),
+            timeStamp: Duration(milliseconds: 10000 + 16 * i),
+          ),
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+
+      // 同一次连续向上滚继续滚，不再触发第二次。
+      for (var i = 0; i < 5; i++) {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: center,
+            scrollDelta: const Offset(0, -120),
+            timeStamp: Duration(milliseconds: 11000 + 16 * i),
+          ),
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+    });
+  });
+
+  testWidgets('安卓端向上滑动内容不会触发刷新', (tester) async {
+    final store = await cmsStore();
+    var calls = 0;
+    store.cmsCatalogueStub = (site) async {
+      calls++;
+      return CatalogueFeed(
+        siteName: site.name,
+        sections: [
+          HomeSection(
+            title: '电影',
+            items: [
+              for (var i = 0; i < 12; i++)
+                MediaItem(
+                  id: 'v$i',
+                  title: '影片 $i',
+                  siteKey: site.key,
+                  playLines: const [],
+                ),
+            ],
+          ),
+        ],
+      );
+    };
+    await tester.pumpWidget(
+      MaterialApp(home: StoreScope(store: store, child: const HomePage())),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+
+    // 向上滑 300 像素滚动内容：不刷新。
+    await tester.drag(
+      find.byKey(const ValueKey('home-pull-refresh')),
+      const Offset(0, -300),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+
+    // 回到顶部后再向上滑：仍不刷新。
+    await tester.drag(
+      find.byKey(const ValueKey('home-pull-refresh')),
+      const Offset(0, 600),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+    await tester.drag(
+      find.byKey(const ValueKey('home-pull-refresh')),
+      const Offset(0, -300),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+  });
+
+  testWidgets('安卓端下拉不足阈值、或拉一半往回推都不触发刷新', (tester) async {
+    final store = await cmsStore();
+    var calls = 0;
+    store.cmsCatalogueStub = (site) async {
+      calls++;
+      return CatalogueFeed(
+        siteName: site.name,
+        sections: const [HomeSection(title: '电影', items: [])],
+      );
+    };
+    await tester.pumpWidget(
+      MaterialApp(home: StoreScope(store: store, child: const HomePage())),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+
+    final center = tester.getCenter(
+      find.byKey(const ValueKey('home-pull-refresh')),
+    );
+
+    // 只下拉 120 像素（未达 180 阈值）：松手不刷新。
+    final short = await tester.startGesture(center);
+    for (var i = 0; i < 4; i++) {
+      await short.moveBy(const Offset(0, 30));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await short.up();
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+
+    // 先明确下拉 210 像素，再往回推 90 像素，净下拉只剩 120：不刷新。
+    final reverse = await tester.startGesture(center);
+    for (var i = 0; i < 7; i++) {
+      await reverse.moveBy(const Offset(0, 30));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    for (var i = 0; i < 3; i++) {
+      await reverse.moveBy(const Offset(0, -30));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await reverse.up();
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+
+    // 明确下拉满 180 像素以上：松手才刷新。
+    final pull = await tester.startGesture(center);
+    for (var i = 0; i < 7; i++) {
+      await pull.moveBy(const Offset(0, 30));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await pull.up();
+    await tester.pumpAndSettle();
+    expect(calls, 2);
   });
 
   testWidgets('首页继续观看只展示当前源的记录，其他源的历史不显示', (tester) async {
@@ -297,7 +477,7 @@ void main() {
 
     await tester.drag(
       find.byKey(const ValueKey('home-pull-refresh')),
-      const Offset(0, 180),
+      const Offset(0, 300),
     );
     await tester.pumpAndSettle();
     expect(calls, 2);
@@ -338,7 +518,7 @@ void main() {
 
     await tester.drag(
       find.byKey(const ValueKey('home-pull-refresh')),
-      const Offset(0, 180),
+      const Offset(0, 300),
     );
     await tester.pumpAndSettle();
     expect(calls, 2);
