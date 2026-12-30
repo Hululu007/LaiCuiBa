@@ -20,6 +20,7 @@ import '../../services/tvbox_host.dart'
     show TvBoxStatus, TvBoxPhase;
 import '../widgets/l10n_text.dart' show LText;
 import 'remote_focusable.dart';
+import 'settings_row_layout.dart';
 
 /// 电脑端「第三方环境插件配置」的 TVBox 兼容环境入口行；手机端原生支持
 /// TVBox，整页改用安卓端的三项插件入口，不走这里。
@@ -452,7 +453,8 @@ class _BareRow extends StatelessWidget {
           : LcbMetrics.settingsRowCompactHeight,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
+        child: SettingsRowLayout(
+          builder: (context, valueMaxWidth) => Row(
           children: [
             Expanded(
               child: Column(
@@ -461,6 +463,9 @@ class _BareRow extends StatelessWidget {
                 children: [
                   LText(
                     title,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: LcbType.section,
                       fontWeight: FontWeight.w600,
@@ -484,11 +489,17 @@ class _BareRow extends StatelessWidget {
             ),
             if (value != null) ...[
               const SizedBox(width: 12),
-              LText(
-                value!,
-                style: TextStyle(
-                  fontSize: LcbType.title,
-                  color: LcbColors.settingsQuiet,
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: valueMaxWidth),
+                child: LText(
+                  value!,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: LcbType.title,
+                    color: LcbColors.settingsQuiet,
+                  ),
                 ),
               ),
             ],
@@ -507,6 +518,7 @@ class _BareRow extends StatelessWidget {
                 ),
               ),
           ],
+        ),
         ),
       ),
     );

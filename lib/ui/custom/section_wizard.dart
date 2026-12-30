@@ -984,11 +984,16 @@ class _ConfigRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: LcbType.title, color: LcbColors.text),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: LcbType.title, color: LcbColors.text),
+            ),
           ),
-          const Spacer(),
+          const SizedBox(width: 8),
           Icon(
             CupertinoIcons.chevron_right,
             size: 15,

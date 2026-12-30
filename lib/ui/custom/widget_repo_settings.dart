@@ -10,6 +10,7 @@ import '../widgets/confirm_dialog.dart' show showLcbConfirmDialog;
 import '../widgets/lcb_dialog_shell.dart';
 import 'package:lai_cui_ba/ui/widgets/remote_dialog_scope.dart';
 import '../widgets/remote_focusable.dart';
+import '../widgets/settings_row_layout.dart';
 
 /// 「组件日志」弹框断言锚点。
 const widgetLogsShellKey = Key('widget_repo_logs_shell');
@@ -269,8 +270,9 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
       height: LcbMetrics.settingsRowHeight,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
-          children: [
+          child: SettingsRowLayout(
+            builder: (context, valueMaxWidth) => Row(
+            children: [
             iconUrl != null && iconUrl.isNotEmpty
                 ? ClipRRect(
                     borderRadius: BorderRadius.circular(LcbRadius.chip),
@@ -316,11 +318,18 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
               ),
             ),
             if (value != null)
-              Text(
-                value,
-                style: TextStyle(fontSize: LcbType.caption, color: LcbColors.sysBlue),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: valueMaxWidth),
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: LcbType.caption, color: LcbColors.sysBlue),
+                ),
               ),
           ],
+        ),
         ),
       ),
     ),

@@ -36,6 +36,7 @@ void main() {
     final store = await _openBackup(tester);
     expect(find.text('服务器配置'), findsOneWidget);
     expect(find.text('未配置'), findsOneWidget);
+    expect(tester.widget<Text>(find.text('服务器配置')).maxLines, 1);
 
     await tester.ensureVisible(find.text('服务器配置'));
     await tester.pumpAndSettle();
@@ -59,7 +60,9 @@ void main() {
     expect(config.username, 'lxy');
     expect(config.password, 'secret');
     expect(config.folder, 'sync');
-    expect(find.text('dav.example.com/sync'), findsOneWidget);
+    // 入口行只显示配置状态，地址/目录留在弹框里。
+    expect(find.text('已配置'), findsOneWidget);
+    expect(find.text('dav.example.com/sync'), findsNothing);
     expect(store.exportBundle().containsKey('webdav_sync_config'), isFalse);
 
     await tester.ensureVisible(find.text('自动同步观看历史'));

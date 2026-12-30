@@ -115,10 +115,16 @@ class GitHubMirrors {
     return prefix.trim();
   }
 
+  /// Whether [setting] leaves the route to the speed probe.
+  static bool isAuto(String? setting) {
+    final value = (setting ?? '').trim();
+    return value.isEmpty || value == auto;
+  }
+
   /// Text for the settings row value, e.g. `自动（v6.gh-proxy.org）`.
   static String describeSelection(String? setting) {
     final value = (setting ?? '').trim();
-    if (value.isEmpty || value == auto) {
+    if (isAuto(value)) {
       final best = _autoBest;
       return best == null ? '自动' : '自动（${labelFor(best)}）';
     }
