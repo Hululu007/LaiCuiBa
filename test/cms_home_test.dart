@@ -3,7 +3,13 @@ import 'dart:async';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/gestures.dart'
-    show PointerDeviceKind, PointerScrollEvent;
+    show
+        DragEndDetails,
+        DragStartDetails,
+        DragUpdateDetails,
+        PointerDeviceKind,
+        PointerScrollEvent,
+        Velocity;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -301,12 +307,25 @@ void main() {
           PointerScrollEvent(
             position: center,
             scrollDelta: const Offset(0, -120),
-            timeStamp: Duration(milliseconds: 11000 + 16 * i),
+            timeStamp: Duration(milliseconds: 10048 + 16 * i),
           ),
         );
       }
       await tester.pumpAndSettle();
       expect(calls, 2);
+
+      // 停顿超过窗口后再向上滚满三格，视为新的下拉手势，可再次刷新。
+      for (var i = 0; i < 3; i++) {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: center,
+            scrollDelta: const Offset(0, -120),
+            timeStamp: Duration(milliseconds: 12000 + 16 * i),
+          ),
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(calls, 3);
     });
   });
 
@@ -415,6 +434,80 @@ void main() {
     await pull.up();
     await tester.pumpAndSettle();
     expect(calls, 2);
+  });
+
+  testWidgets('iOS 回弹下拉后反向推回按净累计决定是否刷新', (tester) async {
+    var refreshes = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ExplicitPullRefresh(
+          onRefresh: () async {
+            refreshes++;
+          },
+          child: const SingleChildScrollView(child: SizedBox.shrink()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final element = tester.element(find.byType(SingleChildScrollView));
+    ScrollMetrics metrics(double pixels) => FixedScrollMetrics(
+          minScrollExtent: 0,
+          maxScrollExtent: 1000,
+          pixels: pixels,
+          viewportDimension: 800,
+          axisDirection: AxisDirection.down,
+          devicePixelRatio: 1,
+        );
+
+    Future<void> gesture(int pullSteps, int retractSteps) async {
+      ScrollStartNotification(
+        context: element,
+        metrics: metrics(0),
+        dragDetails: DragStartDetails(globalPosition: Offset.zero),
+      ).dispatch(element);
+      var pixels = 0.0;
+      for (var i = 0; i < pullSteps; i++) {
+        pixels -= 30;
+        ScrollUpdateNotification(
+          context: element,
+          metrics: metrics(pixels),
+          scrollDelta: -30,
+          dragDetails: DragUpdateDetails(
+            globalPosition: Offset(0, pixels),
+            delta: const Offset(0, -30),
+          ),
+        ).dispatch(element);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      for (var i = 0; i < retractSteps; i++) {
+        pixels += 30;
+        ScrollUpdateNotification(
+          context: element,
+          metrics: metrics(pixels),
+          scrollDelta: 30,
+          dragDetails: DragUpdateDetails(
+            globalPosition: Offset(0, pixels),
+            delta: const Offset(0, 30),
+          ),
+        ).dispatch(element);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      ScrollEndNotification(
+        context: element,
+        metrics: metrics(pixels),
+        dragDetails: DragEndDetails(velocity: Velocity.zero),
+      ).dispatch(element);
+      await tester.pumpAndSettle();
+    }
+
+    // 下拉 210 再回推 90，净累计 120 未达阈值：不刷新。
+    await gesture(7, 3);
+    expect(refreshes, 0);
+
+    // 下拉 210 再回推 30，净累计 180 达阈值：刷新。
+    await gesture(7, 1);
+    expect(refreshes, 1);
   });
 
   testWidgets('首页继续观看只展示当前源的记录，其他源的历史不显示', (tester) async {
