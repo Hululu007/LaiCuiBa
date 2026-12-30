@@ -597,9 +597,17 @@ class _HomePageState extends State<HomePage> {
           if (dy > 0) _wheelRefreshLocked = false;
           return;
         }
-        if (_wheelRefreshLocked) return;
-        if (_wheelRefreshAccum > 0 &&
-            event.timeStamp - _wheelRefreshLastAt > _kWheelRefreshWindow) {
+        final sinceLast = event.timeStamp - _wheelRefreshLastAt;
+        // 一次连续向上滚只刷新一次；但刷新后若停顿超过窗口再向上滚，
+        // 应视为新的下拉手势，避免停在顶部时无法再次刷新。
+        if (_wheelRefreshLocked) {
+          if (sinceLast <= _kWheelRefreshWindow) {
+            _wheelRefreshLastAt = event.timeStamp;
+            return;
+          }
+          _wheelRefreshLocked = false;
+        }
+        if (_wheelRefreshAccum > 0 && sinceLast > _kWheelRefreshWindow) {
           _wheelRefreshAccum = 0;
         }
         _wheelRefreshLastAt = event.timeStamp;

@@ -138,16 +138,21 @@ class _ExplicitPullRefreshState extends State<ExplicitPullRefresh>
       return false;
     }
     if (notification is ScrollUpdateNotification) {
-      if (!_pulling || _refreshing) return false;
+      if (!_pulling || _refreshing || notification.dragDetails == null) {
+        return false;
+      }
       final delta = notification.scrollDelta ?? 0;
-      if (delta > 0 && notification.dragDetails != null) {
+      // iOS 回弹物理下越界表现为负向滚动更新，与 Android 的 overscroll 等价：
+      // 下拉累计，反向推回扣减累计距离，行为与 OverscrollNotification 一致。
+      if (notification.metrics.pixels < notification.metrics.minScrollExtent) {
+        if (delta < 0) {
+          _addPull(-delta);
+        } else if (delta > 0) {
+          _retractPull(delta);
+        }
+      } else if (delta > 0) {
         // 内容在往下滚（手指向上滑）：这不是下拉，整次手势作废。
         _cancelPull();
-      } else if (delta < 0 &&
-          notification.dragDetails != null &&
-          notification.metrics.pixels < notification.metrics.minScrollExtent) {
-        // iOS 回弹物理下越界表现为负向滚动更新，与 Android 的 overscroll 等价。
-        _addPull(-delta);
       }
       return false;
     }
