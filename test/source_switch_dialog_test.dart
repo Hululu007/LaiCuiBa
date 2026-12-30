@@ -7,6 +7,8 @@ import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/core/theme.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/services/widgets/widget_center.dart';
+import 'package:lai_cui_ba/services/widgets/widget_models.dart';
 import 'package:lai_cui_ba/ui/widgets/search_field.dart';
 import 'package:lai_cui_ba/ui/widgets/source_switch_dialog.dart';
 
@@ -136,8 +138,9 @@ void main() {
     expect(find.text('切换资源'), findsNothing);
     expect(find.byKey(const ValueKey('source-switch-layout')), findsOneWidget);
     expect(find.byKey(const ValueKey('source-switch-locate')), findsOneWidget);
-    // 平台页：自定义组件折叠组 + TMDB 分组 + 当前资源的真实站点。
+    // 平台页：自定义组件折叠组 + TMDB 首页项 + 当前资源的真实站点。
     expect(find.byKey(const ValueKey('source-switch-custom-fold')), findsOneWidget);
+    expect(find.byKey(const ValueKey('source-switch-tmdb')), findsOneWidget);
     expect(find.text('TMDB'), findsOneWidget);
     expect(find.text('趋势、电影与剧集推荐'), findsOneWidget);
     expect(find.text('「直」荐片'), findsOneWidget);
@@ -331,5 +334,135 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.homeSite?.key, 'nodejs_baseset');
     expect(find.text('切换平台'), findsNothing);
+  });
+
+  testWidgets('平台页的 TMDB 项可点选，选中即开启首页 TMDB 数据并关闭', (tester) async {
+    final store = await _store();
+    await _open(tester, store, tab: SourceSwitchTab.platform);
+
+    expect(find.byKey(const ValueKey('source-switch-tmdb')), findsOneWidget);
+    expect(find.text('TMDB'), findsOneWidget);
+    expect(find.text('首页显示 TMDB 推荐'), findsNothing);
+    // 未配 Key 的提示留给 TMDB 首页内容区，弹框里不再多占一行。
+    expect(find.textContaining('配置 API Key'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('source-switch-tmdb')));
+    await tester.pumpAndSettle();
+
+    expect(store.tmdbHomeEnabled, isTrue);
+    expect(store.settings.extra['tmdbHomeData'], isTrue);
+    expect(find.text('切换平台'), findsNothing);
+  });
+
+  testWidgets('TMDB 选中时独占勾选，站点与自定义组件行都不打勾', (tester) async {
+    final store = await _store();
+    await WidgetCenter.savePage(
+      store,
+      const CustomPage(id: 'page-a', name: '示例组件页'),
+    );
+    await store.setTmdbHomeData(true);
+    await _open(tester, store, tab: SourceSwitchTab.platform);
+
+    // 勾只在 TMDB 行上；存的 homeSite 与空 homePageId 都不能同时显示勾。
+    expect(find.byIcon(CupertinoIcons.checkmark_alt), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('source-switch-tmdb')),
+        matching: find.byIcon(CupertinoIcons.checkmark_alt),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('source-switch-custom-fold')));
+    await tester.pumpAndSettle();
+    expect(find.text('使用资源自己的首页'), findsOneWidget);
+    expect(find.text('示例组件页'), findsOneWidget);
+    // 展开自定义组件后仍只有一个勾。
+    expect(find.byIcon(CupertinoIcons.checkmark_alt), findsOneWidget);
+  });
+
+  testWidgets('TMDB 选中时点站点都会关闭 TMDB，点当前站点也一样', (tester) async {
+    final store = await _store();
+    await store.setTmdbHomeData(true);
+    await _open(tester, store, tab: SourceSwitchTab.platform);
+
+    // 点当前 homeSite：原来会 early-return，但仍必须退出 TMDB 模式。
+    await tester.tap(
+      find.byKey(const ValueKey('source-switch-site-nodejs_jianpian')),
+    );
+    await tester.pumpAndSettle();
+    expect(store.tmdbHomeEnabled, isFalse);
+    expect(store.settings.extra['tmdbHomeData'], isFalse);
+    expect(store.homeSite?.key, 'nodejs_jianpian');
+    expect(find.text('切换平台'), findsNothing);
+
+    // 换另一个站点：homeSite 跟着换，TMDB 保持关闭。
+    await store.setTmdbHomeData(true);
+    await _open(tester, store, tab: SourceSwitchTab.platform);
+    await tester.tap(
+      find.byKey(const ValueKey('source-switch-site-nodejs_douban')),
+    );
+    await tester.pumpAndSettle();
+    expect(store.tmdbHomeEnabled, isFalse);
+    expect(store.homeSite?.key, 'nodejs_douban');
+
+    // 网格态点站点同样退出 TMDB。
+    await store.setTmdbHomeData(true);
+    await _open(tester, store, tab: SourceSwitchTab.platform);
+    await tester.tap(find.byKey(const ValueKey('source-switch-layout')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('source-switch-site-nodejs_wanou')),
+    );
+    await tester.pumpAndSettle();
+    expect(store.tmdbHomeEnabled, isFalse);
+    expect(store.homeSite?.key, 'nodejs_wanou');
+  });
+
+  testWidgets('TMDB 选中时选组件页或资源自己的首页都会关闭 TMDB', (tester) async {
+    final store = await _store();
+    await WidgetCenter.savePage(
+      store,
+      const CustomPage(id: 'page-a', name: '示例组件页'),
+    );
+    await store.setTmdbHomeData(true);
+    await _open(tester, store, tab: SourceSwitchTab.platform);
+    await tester.tap(find.byKey(const ValueKey('source-switch-custom-fold')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('示例组件页'));
+    await tester.pumpAndSettle();
+    expect(store.tmdbHomeEnabled, isFalse);
+    expect(store.settings.homePageId, 'page-a');
+
+    await store.setTmdbHomeData(true);
+    await _open(tester, store, tab: SourceSwitchTab.platform);
+    await tester.tap(find.byKey(const ValueKey('source-switch-custom-fold')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('使用资源自己的首页'));
+    await tester.pumpAndSettle();
+    expect(store.tmdbHomeEnabled, isFalse);
+    expect(store.settings.homePageId, isEmpty);
+  });
+
+  testWidgets('切回站点后 TMDB 行取消勾选，选中站点恢复打勾', (tester) async {
+    final store = await _store();
+    await store.selectHomeSite('nodejs_douban');
+    await store.setTmdbHomeData(true);
+    await _open(tester, store, tab: SourceSwitchTab.platform);
+    await tester.tap(
+      find.byKey(const ValueKey('source-switch-site-nodejs_jianpian')),
+    );
+    await tester.pumpAndSettle();
+
+    await _open(tester, store, tab: SourceSwitchTab.platform);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('source-switch-tmdb')),
+        matching: find.byIcon(CupertinoIcons.checkmark_alt),
+      ),
+      findsNothing,
+    );
+    expect(find.byIcon(CupertinoIcons.checkmark_alt), findsOneWidget);
+    expect(store.homeSite?.key, 'nodejs_jianpian');
   });
 }

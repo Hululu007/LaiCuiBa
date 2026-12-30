@@ -618,8 +618,7 @@ class _HomePageState extends State<HomePage> {
     final store = StoreScope.of(context);
     // 原版 1.1.9「首页 TMDB 数据」：默认显示 TMDB 推荐，点击后搜索播放资源。
     // 关掉后立即回到源首页，不改变已有的片单与分类状态。
-    if (widget.inlineContent == null &&
-        store.settings.extra['tmdbHomeData'] == true) {
+    if (widget.inlineContent == null && store.tmdbHomeEnabled) {
       final apiKey = store.settings.tmdbApiKey.trim();
       return _TmdbHomeView(
         key: ValueKey(

@@ -1192,6 +1192,23 @@ class AppStore extends ChangeNotifier
 
   AppSettings get settings => _settings;
 
+  /// The original「首页 TMDB 数据」mode. While it is on, TMDB recommendations
+  /// own the home page and the stored site / widget page stay dormant; the
+  /// settings switch and the platform picker both read this single flag.
+  bool get tmdbHomeEnabled => _settings.extra['tmdbHomeData'] == true;
+
+  Future<void> setTmdbHomeData(bool enabled) async {
+    if (tmdbHomeEnabled == enabled) return;
+    await updateSettings(
+      _settings.copyWith(
+        extra: <String, dynamic>{
+          ..._settings.extra,
+          'tmdbHomeData': enabled,
+        },
+      ),
+    );
+  }
+
   /// Updates a subset of settings and persists the whole map under
   /// `flutter.settings`, mirroring the original's flat JSON blob.
   Future<void> updateSettings(AppSettings next) async {
@@ -3098,6 +3115,9 @@ class AppStore extends ChangeNotifier
   /// and only quote it when it is read back from disk.
   Future<void> selectSource(String id) async {
     if (id == _current) return;
+    // Deliberately leaves TMDB home mode alone: TMDB recommendations open
+    // searches on the current resource, so switching resources is how a user
+    // picks which one backs that. Only a concrete home choice turns it off.
     // 「重新选择一次这个源即可刷新」——切走再切回时详情缓存也要跟着失效，
     // 否则用户按提示操作后仍看到上一次的剧集列表。
     detailCache.drop(id);
@@ -3236,6 +3256,9 @@ class AppStore extends ChangeNotifier
   Future<void> selectHomeSite(String siteKey) async {
     final index = _sources.indexWhere((source) => source.id == _current);
     if (index < 0) return;
+    // Choosing a concrete site makes it the home feed, so TMDB mode must yield
+    // even when this site already was the stored homeSite.
+    await setTmdbHomeData(false);
     if (_sources[index].homeSite == siteKey) return;
     _sources[index] = _sources[index].copyWith(homeSite: siteKey);
     // The previous site's category batch belongs to a page that is no longer

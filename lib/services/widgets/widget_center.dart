@@ -73,6 +73,9 @@ class WidgetCenter {
     final pageId = id == null || id.isEmpty ? '' : id;
     if (pageId.isNotEmpty && page(store, pageId) == null) return;
     await _write(store, homePageId: pageId);
+    // A concrete home page retires TMDB mode; otherwise the home screen would
+    // keep showing TMDB while this page is marked as the chosen home.
+    await store.setTmdbHomeData(false);
   }
 
   // -------------------------------------------------------------------------
