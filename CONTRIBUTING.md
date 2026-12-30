@@ -58,6 +58,27 @@ shown in the app's 版本更新 dialog. Write it for users, not for reviewers:
   An English-only line, code backticks, a raw URL/path, a camelCase identifier
   or an internal component name fails the tag.
 
+## Branches
+
+`master` is the upstream branch: it carries the MIT-licensed official release
+and is the only branch that receives feature and fix commits. `develop` is a
+downstream fork that adds the GPLv3 components (Android jar / QuickJS hosts,
+local Node.js project hosting and their tests); the pre-release builds are cut
+from it.
+
+- Commit to `master` and open pull requests against it. Never merge `develop`
+  into `master`.
+- Sync `develop` by merging `master` into it after a release, or after a
+  feature batch lands, so the two branches stay close. Release commits, tags,
+  `CHANGELOG.md` entries and version bumps originate on `master` and reach
+  `develop` through that merge.
+- Keep GPL-only code and its tests in dedicated files on `develop` rather than
+  inside files `master` also edits, so each sync only has to reconcile a small
+  set of shared files.
+- Files that intentionally differ per branch (`README*.md` badges,
+  `pubspec.yaml` license, `lib/core/build_channel.dart`, CI workflows) keep the
+  `develop` side when syncing.
+
 ## Pull requests
 
 Open a PR against `master` with a short description of what changed and why.
