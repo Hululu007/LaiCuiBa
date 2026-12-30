@@ -24,10 +24,12 @@ Future<void> _open(WidgetTester tester, VoidCallback onTap) async {
 }
 
 void main() {
-  testWidgets('换平台如实说没有跨源结果', (tester) async {
+  testWidgets('换平台无运行时可用时如实说明', (tester) async {
     await _open(tester, () => showPlatformDialog(tester.element(find.byType(Scaffold)), '尚公主'));
-    expect(find.textContaining('换平台'), findsOneWidget);
-    expect(find.textContaining('没有可用的跨源搜索结果'), findsOneWidget);
+    expect(find.text('换平台'), findsOneWidget);
+    // 没有 StoreScope 时搜索根本没发生，不能谎称「没有找到同名作品」。
+    expect(find.text('当前没有可用的搜索环境，无法到其它平台查找同名作品。'), findsOneWidget);
+    expect(find.textContaining('没有找到其它平台'), findsNothing);
   });
 
   testWidgets('下载列出真实集数并给出复制入口', (tester) async {

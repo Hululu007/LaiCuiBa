@@ -2358,6 +2358,20 @@ class AppStore extends ChangeNotifier
     ).load(source: source, md5Url: address, site: homeSite);
   }
 
+  /// How many sites [searchRealStream] fans a keyword out to, matching its
+  /// runtime branch. Used by the detail page's platform switcher to show
+  /// progress as `done / total` while the sites answer.
+  int get searchSiteCount {
+    if (searchStub != null) return 1;
+    final source = currentSource;
+    if (mountClientOf(source) != null) return 1;
+    final cms = cmsSitesOf(source);
+    if (cms.isNotEmpty) return cms.length;
+    final py = scriptSitesOf(source);
+    if (scripts != null && py.isNotEmpty) return py.length;
+    return source?.searchableSites.length ?? 0;
+  }
+
   /// Runs a keyword search against every enabled site behind the active source.
   /// Returns null when the runtime is unavailable, which the search page reads
   /// as "this query cannot leave the machine" rather than "no results".
@@ -2394,29 +2408,50 @@ class AppStore extends ChangeNotifier
 
   /// Streams search results one site at a time, in completion order, so the UI
   /// can show each site's hits as soon as it responds. Returns null when the
-  /// runtime is unavailable.
+  /// runtime is unavailable. [onProgress] reports how many of [searchSiteCount]
+  /// sites have answered, including the ones that failed or had no hits.
   Stream<SpiderSearchSite>? searchRealStream(
     String keyword, {
     bool strict = false,
+    void Function(int done, int total)? onProgress,
   }) {
     final stub = searchStub;
-    if (stub != null) return stub(keyword, strict: strict);
+    if (stub != null) {
+      final stream = stub(keyword, strict: strict);
+      if (stream == null || onProgress == null) return stream;
+      // The stub has no site fan-out of its own; count each emitted group and
+      // report completion when it closes.
+      var done = 0;
+      return stream.map((group) {
+        done++;
+        onProgress(done, done);
+        return group;
+      });
+    }
 
     // A mount answers as a single "site" named after the source, which is the
     // truth: one Emby box is one library, not a list of scraped sites. The
     // search page fans out over `SpiderSearchSite` groups without knowing
     // which kind of source produced them.
     final mount = mountClientOf(currentSource);
-    if (mount != null) return _mountSearchStream(mount, keyword, strict);
+    if (mount != null) {
+      return _mountSearchStream(mount, keyword, strict, onProgress);
+    }
 
     final cmsSites = cmsSitesOf(currentSource);
     if (cmsSites.isNotEmpty) {
-      return _cmsSearchStream(cmsSites, keyword, strict);
+      return _cmsSearchStream(cmsSites, keyword, strict, onProgress);
     }
 
     final pySites = scriptSitesOf(currentSource);
     if (scripts != null && pySites.isNotEmpty) {
-      return _scriptSearchStream(currentSource!, pySites, keyword, strict);
+      return _scriptSearchStream(
+        currentSource!,
+        pySites,
+        keyword,
+        strict,
+        onProgress,
+      );
     }
 
     final source = currentSource;
@@ -2431,6 +2466,7 @@ class AppStore extends ChangeNotifier
       sites: sites,
       keyword: keyword,
       strict: strict,
+      onProgress: onProgress,
     );
   }
 
@@ -2441,6 +2477,7 @@ class AppStore extends ChangeNotifier
     MediaMount client,
     String keyword,
     bool strict,
+    void Function(int done, int total)? onProgress,
   ) async* {
     try {
       final hits = _applyStrict(await client.search(keyword), strict, keyword);
@@ -2451,6 +2488,7 @@ class AppStore extends ChangeNotifier
         site: currentSource?.name ?? '影片库',
         items: hits,
       );
+      onProgress?.call(1, 1);
     } finally {
       client.close();
     }
@@ -2462,16 +2500,31 @@ class AppStore extends ChangeNotifier
     List<SiteInfo> sites,
     String keyword,
     bool strict,
+    void Function(int done, int total)? onProgress,
   ) {
     final controller = StreamController<SpiderSearchSite>();
     controller.onCancel = () {
       if (!controller.isClosed) controller.close();
     };
+    var done = 0;
+    void tick() {
+      done++;
+      onProgress?.call(done, sites.length);
+    }
+
     Future<void>(() async {
-      await Future.wait([
-        for (final site in sites) _searchOneCmsSite(site, keyword, strict, controller),
-      ]);
-      if (!controller.isClosed) await controller.close();
+      try {
+        await Future.wait([
+          for (final site in sites)
+            _searchOneCmsSite(site, keyword, strict, controller, tick),
+        ]);
+      } on Object {
+        // 单站失败已在 _searchOneCmsSite 内吞掉；这里兜底，保证异常时
+        // controller 仍会 close —— 调用方（搜索页加载态、换平台弹框）
+        // 以流结束作为完成信号，永不关闭会让它们一直停在加载中。
+      } finally {
+        if (!controller.isClosed) await controller.close();
+      }
     });
     return controller.stream;
   }
@@ -2481,9 +2534,11 @@ class AppStore extends ChangeNotifier
     String keyword,
     bool strict,
     StreamController<SpiderSearchSite> sink,
+    void Function() onDone,
   ) async {
-    final client = _cmsClient(site);
+    CmsSource? client;
     try {
+      client = _cmsClient(site);
       final page = await client.search(keyword);
       if (sink.isClosed) return;
       sink.add(
@@ -2495,7 +2550,10 @@ class AppStore extends ChangeNotifier
     } on Object {
       // One dead CMS interface must not silence the other sites' hits.
     } finally {
-      client.close();
+      // client 构造本身也可能抛（地址异常 / 测试替身），不能让它跳过
+      // onDone —— 那会让 done 永远少一个、进度停在 N-1。
+      client?.close();
+      onDone();
     }
   }
 
@@ -2531,17 +2589,29 @@ class AppStore extends ChangeNotifier
     List<SiteInfo> sites,
     String keyword,
     bool strict,
+    void Function(int done, int total)? onProgress,
   ) {
     final controller = StreamController<SpiderSearchSite>();
     controller.onCancel = () {
       if (!controller.isClosed) controller.close();
     };
+    var done = 0;
+    void tick() {
+      done++;
+      onProgress?.call(done, sites.length);
+    }
+
     Future<void>(() async {
-      await Future.wait([
-        for (final site in sites)
-          _searchOneScriptSite(source, site, keyword, strict, controller),
-      ]);
-      if (!controller.isClosed) await controller.close();
+      try {
+        await Future.wait([
+          for (final site in sites)
+            _searchOneScriptSite(source, site, keyword, strict, controller, tick),
+        ]);
+      } on Object {
+        // 同 _cmsSearchStream：保证单站异常不会让流永不关闭。
+      } finally {
+        if (!controller.isClosed) await controller.close();
+      }
     });
     return controller.stream;
   }
@@ -2552,6 +2622,7 @@ class AppStore extends ChangeNotifier
     String keyword,
     bool strict,
     StreamController<SpiderSearchSite> sink,
+    void Function() onDone,
   ) async {
     try {
       final client = await _scriptClientFor(source, site);
@@ -2567,6 +2638,8 @@ class AppStore extends ChangeNotifier
     } on Object {
       // A source that raises is a source with nothing to show here; the other
       // sites' results still arrive.
+    } finally {
+      onDone();
     }
   }
 
