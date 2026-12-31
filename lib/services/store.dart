@@ -2404,7 +2404,10 @@ class AppStore extends ChangeNotifier
       final sub = streams[i].listen(
         (group) {
           if (cancelled || controller.isClosed) return;
-          // 跨源同名站点只留第一份，避免结果页出现重复的站点胶囊 key。
+          // 跨源同名站点只留第一份（先到先得），避免结果页出现重复的站点
+          // 胶囊 key。被丢弃的组不计入结果，但它的进度照常计入——「已响应
+          // N/M」如实反映扇出规模。代价是同名配置下后一源的该站点命中会被
+          // 隐藏；站点名冲突在实际配置里极少见，换取 UI key 唯一性值得。
           if (!seenSites.add(group.site)) return;
           controller.add(group);
         },
@@ -3579,6 +3582,11 @@ class AppStore extends ChangeNotifier
   /// pulls in every other source of its family (mounts for emby, scrapers for
   /// tvbox, same type for the legacy all). Null / empty selections already
   /// mean "everything" and pass through untouched.
+  ///
+  /// 扩族是有意行为，不是勾选 UI 的疏漏：搜索的目的本来就是在同类平台上比
+  /// 出更优的播放源，勾中族内任一源表达的就是「在同类平台里找这部片」，所以
+  /// 扇出扩到整个族。勾选弹框只回显用户显式勾选的源，实际范围由加载文案与
+  /// 「已响应 N/M」进度如实呈现。
   Set<String>? _expandedSearchSelection(Set<String>? selection, String mode) {
     if (mode == 'off' || selection == null || selection.isEmpty) {
       return selection;
