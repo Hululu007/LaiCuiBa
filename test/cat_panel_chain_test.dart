@@ -31,7 +31,7 @@ void main() {
       expect(catPanelUri(null, host: '192.168.1.20'), isNull);
     });
 
-    test('catPanelLanUri 用首个非回环 IPv4，无局域网时退回 loopback', () async {
+    test('catPanelLanUri 用首个私有 IPv4，无私有地址时退回 loopback', () async {
       final loopback = Uri.parse('http://127.0.0.1:63313/website');
       expect(
         (await catPanelLanUri(
@@ -39,6 +39,27 @@ void main() {
           addresses: () async => ['192.168.0.8', '10.0.0.2'],
         )).toString(),
         'http://192.168.0.8:63313/website',
+      );
+      // 公网、链路本地与非法项不能进二维码；172.16/12 的私有段照常认。
+      expect(
+        (await catPanelLanUri(
+          loopback,
+          addresses: () async => [
+            '1.2.3.4',
+            '169.254.10.2',
+            '172.20.1.5',
+            'not-an-ip',
+          ],
+        )).toString(),
+        'http://172.20.1.5:63313/website',
+      );
+      // 172.32 已不在 172.16/12 私有段内。
+      expect(
+        (await catPanelLanUri(
+          loopback,
+          addresses: () async => ['172.32.0.9'],
+        )).toString(),
+        loopback.toString(),
       );
       expect(
         (await catPanelLanUri(

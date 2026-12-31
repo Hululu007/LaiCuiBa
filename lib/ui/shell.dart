@@ -44,7 +44,7 @@ import 'widgets/l10n_text.dart';
 import 'widgets/manual_scrape_dialog.dart';
 import 'widgets/manage_folders_sheet.dart';
 import 'widgets/manage_groups_dialog.dart';
-import 'cat_panel_launcher.dart' show openCatPanel;
+import 'cat_panel_launcher.dart' show openCatPanel, resolveCatPanel;
 import 'widgets/browse_dialog.dart';
 import 'widgets/background_image.dart';
 import 'widgets/shell_header.dart';
@@ -57,7 +57,8 @@ import 'widgets/add_source_menu.dart';
 import 'widgets/source_dialogs.dart';
 import 'widgets/source_switch_dialog.dart';
 import 'widgets/cat_netdisk_login_dialog.dart' show showCatNetdiskLoginDialog;
-import 'widgets/cat_panel_qr_card.dart' show openCatPanelInApp;
+import 'widgets/cat_panel_qr_card.dart'
+    show openCatPanelInApp, showCatPanelOpenSheet;
 import 'widgets/confirm_dialog.dart' show showLcbConfirmDialog;
 import 'widgets/user_agreement_gate.dart' show UserAgreementGate;
 
@@ -545,16 +546,42 @@ class _ShellState extends State<Shell> {
   bool _isCatConfigCard(MediaItem item) =>
       isCatConfigSiteKey(item.siteKey ?? '');
 
-  /// 点「配置」卡片只触发源的那次 detail 调用（由它打开浏览器），不换页。
-  /// 若继续进详情，空壳会被空壳兜底当成「没标 folder 的合集」去试探分类，
-  /// 而配置站的分类原样返回同一批卡片，结果是把用户带进一个重复的二级列表。
+  /// 点「配置」卡片：原版两端行为不同——电脑端直接拿 loopback 面板地址
+  /// （`http://127.0.0.1:<port>/website`）跳系统浏览器，不做其他动作；安卓端
+  /// 转成局域网地址，并在「通用配置」这一项上拦截为「在应用里打开 / 用浏览器
+  /// 打开 / 复制地址」三选一。其他配置卡片（弹幕服务等）交给源在 detail 里
+  /// 打开配置网页，不进入详情。
   Future<void> _openCatConfigCard(MediaItem item) async {
+    if (item.id == 'openInternalWebsite') {
+      if (lcbIsMobilePlatform) {
+        await _openCatConfigSheet();
+      } else {
+        await openCatPanel(context, store: _store);
+      }
+      return;
+    }
     try {
       final full = await _store.detailReal(item);
       if (mounted && full == null) _toast('源没有响应这个操作');
     } on Object {
       if (mounted) _toast('源没有响应这个操作');
     }
+  }
+
+  Future<void> _openCatConfigSheet() async {
+    final target = await resolveCatPanel(_store, source: _store.currentSource);
+    if (!mounted) return;
+    final uri = target.uri;
+    if (uri == null) {
+      _toast(target.reason ?? '当前没有可打开的配置网页。');
+      return;
+    }
+    await showCatPanelOpenSheet(
+      context,
+      store: _store,
+      loopbackUri: uri,
+      title: '猫源配置网页',
+    );
   }
 
   void _toast(String message) {

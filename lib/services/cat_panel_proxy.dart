@@ -81,9 +81,19 @@ class CatPanelProxy {
   int? get port => _server?.port;
   int? get upstreamPort => _upstreamPort;
 
-  /// Starts (or re-points) the proxy at [upstreamPort], returning the panel
-  /// URL the browser should open. Returns null if binding fails so the caller
-  /// can fall back to the panel's own address.
+  /// The address the proxy socket is bound to; [InternetAddress.anyIPv4] once
+  /// [start] succeeded on the LAN, or loopback if the wildcard bind failed.
+  InternetAddress? get address => _server?.address;
+
+  /// Starts (or re-points) the proxy at [upstreamPort], returning the loopback
+  /// panel URL the local browser / in-app WebView should open. Returns null if
+  /// binding fails so the caller can fall back to the panel's own address.
+  ///
+  /// The socket binds all IPv4 interfaces so the QR card's LAN address reaches
+  /// the proxied panel from another phone or PC on the same Wi-Fi. The 猫源
+  /// runtime upstream still listens on loopback only; this proxy is the single
+  /// LAN-facing surface. No access token is attached yet (accepted trade-off:
+  /// anyone on the same LAN can open the panel while the app runs).
   Future<Uri?> start(int upstreamPort, {CatPanelSession? session}) async {
     if (upstreamPort <= 0 || upstreamPort > 65535) return null;
     _upstreamPort = upstreamPort;
@@ -92,14 +102,22 @@ class CatPanelProxy {
     if (existing != null) {
       return Uri.parse('http://127.0.0.1:${existing.port}/website');
     }
+    HttpServer? bound;
     try {
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      _server = server;
-      server.listen(_handle);
-      return Uri.parse('http://127.0.0.1:${server.port}/website');
+      bound = await HttpServer.bind(InternetAddress.anyIPv4, 0);
     } on Object {
-      return null;
+      // Some sandboxes refuse wildcard binds; keep local panel access working.
+      try {
+        bound = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      } on Object {
+        bound = null;
+      }
     }
+    final server = bound;
+    if (server == null) return null;
+    _server = server;
+    server.listen(_handle);
+    return Uri.parse('http://127.0.0.1:${server.port}/website');
   }
 
   Future<void> stop() async {

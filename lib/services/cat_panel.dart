@@ -33,12 +33,15 @@ Uri? catPanelUri(int? port, {String host = '127.0.0.1'}) {
   return Uri.parse('http://$host:$port/website');
 }
 
-/// Replaces the loopback host with the first LAN IPv4 address, matching the
-/// original's phone-side QR card (which points at the LAN address so a PC or
-/// another phone on the same Wi-Fi can open the panel).
+/// Replaces the loopback host with the first private LAN IPv4 address,
+/// matching the original's phone-side QR card (which points at the LAN address
+/// so a PC or another phone on the same Wi-Fi can open the panel).
 ///
-/// Falls back to [loopback] when there is no LAN address; never returns null
-/// for a valid loopback so a QR card always has an address to display.
+/// Only RFC 1918 ranges (10/8, 172.16/12, 192.168/16) are advertised: the
+/// interface list can also contain VPN/virtual adapters or public addresses
+/// that a device on the same Wi-Fi cannot reach. Falls back to [loopback] when
+/// there is no private address; never returns null for a valid loopback so a
+/// QR card always has an address to display.
 Future<Uri?> catPanelLanUri(
   Uri? loopback, {
   Future<List<String>> Function()? addresses,
@@ -46,11 +49,27 @@ Future<Uri?> catPanelLanUri(
   if (loopback == null) return null;
   final list = await (addresses ?? lanIpv4Addresses)();
   for (final address in list) {
-    if (address.isNotEmpty && !address.contains(':')) {
+    if (_isPrivateIpv4(address)) {
       return loopback.replace(host: address);
     }
   }
   return loopback;
+}
+
+bool _isPrivateIpv4(String host) {
+  final parts = host.split('.');
+  if (parts.length != 4) return false;
+  final octets = <int>[];
+  for (final part in parts) {
+    final value = int.tryParse(part);
+    if (value == null || value < 0 || value > 255) return false;
+    octets.add(value);
+  }
+  final a = octets[0];
+  final b = octets[1];
+  if (a == 10) return true;
+  if (a == 172 && b >= 16 && b <= 31) return true;
+  return a == 192 && b == 168;
 }
 
 /// Finds an already-running panel, or boots the current source once to get it.

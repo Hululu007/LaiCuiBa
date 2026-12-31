@@ -98,6 +98,18 @@ void main() {
     upstream = null;
   });
 
+  test('binds all IPv4 interfaces so LAN QR clients can reach the panel',
+      () async {
+    await startUpstream((request) async {
+      request.response.write('ok');
+      await request.response.close();
+    });
+    proxy = CatPanelProxy();
+    final uri = await proxy!.start(upstream!.port);
+    expect(uri.toString(), startsWith('http://127.0.0.1:'));
+    expect(proxy!.address?.address, '0.0.0.0');
+  });
+
   test('passes ordinary panel routes and working repository replies through',
       () async {
     var mirrors = 0;

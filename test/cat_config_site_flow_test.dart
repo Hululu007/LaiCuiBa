@@ -4,12 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:lai_cui_ba/core/platform_info.dart'
+    show debugPlatformOverride, LcbPlatform;
 import 'package:lai_cui_ba/main.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/source_catalogue.dart';
 import 'package:lai_cui_ba/services/spider_client.dart';
 import 'package:lai_cui_ba/services/spider_session.dart';
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/ui/cat_panel_launcher.dart'
+    show debugCatPanelLauncher;
 import 'package:lai_cui_ba/ui/page_header.dart';
 import 'package:lai_cui_ba/ui/pages/detail_page.dart';
 import 'package:lai_cui_ba/ui/pages/grid_page.dart';
@@ -67,8 +71,11 @@ void main() {
 
   group('配置卡片交互', () {
     Future<(AppStore, _ConfigSession)> pumpConfigHome(
-      WidgetTester tester,
-    ) async {
+      WidgetTester tester, {
+      LcbPlatform platform = LcbPlatform.android,
+    }) async {
+      debugPlatformOverride = platform;
+      addTearDown(() => debugPlatformOverride = null);
       SharedPreferences.setMockInitialValues({});
       final session = _ConfigSession();
       final store = await AppStore.load();
@@ -92,7 +99,7 @@ void main() {
       return (store, session);
     }
 
-    testWidgets('首页只有配置栏一排卡片，点卡片只触发源打开网页', (tester) async {
+    testWidgets('首页只有配置栏一排卡片，点通用配置弹出三方式抽屉', (tester) async {
       final (_, session) = await pumpConfigHome(tester);
 
       expect(find.text('热门推荐'), findsNothing);
@@ -100,23 +107,71 @@ void main() {
       expect(find.text('通用配置'), findsOneWidget);
       expect(find.text('弹幕服务'), findsOneWidget);
 
-      await tester.tap(find.text('通用配置'));
+      await tester.runAsync(() async {
+        await tester.tap(find.text('通用配置'));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.pump(const Duration(milliseconds: 300));
 
-      // 源收到 detail（真实源借此打开浏览器），界面留在首页。
-      expect(session.calls, contains('detail:nodejs_baseset:openInternalWebsite'));
+      // 原版在「通用配置」卡片上拦截点击：弹出三方式抽屉，而不是交给源在
+      // detail 里直接打开网页，也不进入详情/二级列表。
+      expect(find.text('在应用里打开'), findsOneWidget);
+      expect(find.text('用浏览器打开'), findsOneWidget);
+      expect(find.text('复制地址'), findsOneWidget);
       expect(find.byType(GridPage), findsNothing);
       expect(find.byType(DetailPage), findsNothing);
       expect(find.byIcon(Icons.arrow_back), findsNothing);
-      expect(find.text('通用配置'), findsOneWidget);
-      // 不再拿卡片 id 去试探分类，不会拼出一个重复的二级列表。
       expect(
-        session.calls.where((c) => c.startsWith('category:')
-            && c.endsWith(':openInternalWebsite')),
+        session.calls.where((c) => c.startsWith('detail:')),
         isEmpty,
       );
+
+      Navigator.of(tester.element(find.text('在应用里打开'))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // 其他配置卡片（弹幕服务）仍交给源在 detail 里打开网页。
+      await tester.tap(find.text('弹幕服务'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        session.calls,
+        contains('detail:nodejs_baseset:builtinDanmuApiQr'),
+      );
+      expect(find.byType(GridPage), findsNothing);
+      expect(find.byType(DetailPage), findsNothing);
+    });
+
+    testWidgets('电脑端点通用配置直接跳浏览器，不弹三方式抽屉', (tester) async {
+      final launched = <Uri>[];
+      debugCatPanelLauncher = (uri) async {
+        launched.add(uri);
+        return true;
+      };
+      addTearDown(() => debugCatPanelLauncher = null);
+      final (_, session) = await pumpConfigHome(
+        tester,
+        platform: LcbPlatform.windows,
+      );
+
+      await tester.runAsync(() async {
+        await tester.tap(find.text('通用配置'));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // 原版电脑端：直接打开 loopback 的面板地址，没有弹框和额外动作。
+      expect(launched, hasLength(1));
+      expect(launched.single.host, '127.0.0.1');
+      expect(launched.single.path, '/website');
+      expect(find.text('在应用里打开'), findsNothing);
+      expect(find.text('用浏览器打开'), findsNothing);
+      expect(find.text('复制地址'), findsNothing);
+      expect(find.byType(GridPage), findsNothing);
+      expect(find.byType(DetailPage), findsNothing);
+      expect(session.calls.where((c) => c.startsWith('detail:')), isEmpty);
     });
 
     testWidgets('查看全部进入配置网格后，点卡片不跳走，返回回到首页', (tester) async {
@@ -127,7 +182,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byType(GridPage), findsOneWidget);
 
-      await tester.tap(find.text('通用配置'));
+      await tester.runAsync(() async {
+        await tester.tap(find.text('通用配置'));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('在应用里打开'), findsOneWidget);
+      Navigator.of(tester.element(find.text('在应用里打开'))).pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byType(GridPage), findsOneWidget);
@@ -158,6 +220,12 @@ class _ConfigSession extends SpiderSession {
     : super(nodePath: '', hostScript: '', bundleRoot: Directory.systemTemp);
 
   final List<String> calls = [];
+
+  @override
+  int? get sourcePort => 2333;
+
+  @override
+  String? get loadedId => 'cat-config';
 
   @override
   Future<bool> ensureLoaded({

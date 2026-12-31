@@ -18,7 +18,7 @@ import '../../services/cat_panel.dart';
 import '../../services/cat_panel_session.dart' show CatPanelSession;
 import '../../services/store.dart';
 import '../../services/system_browser.dart' show openInSystemBrowser;
-import '../cat_panel_launcher.dart' show openCatPanel;
+import '../cat_panel_launcher.dart' show openCatPanel, resolveCatPanel;
 import 'lcb_dialog_shell.dart';
 
 /// 手机端「配置」卡片点击后弹的三方式抽屉。
@@ -90,7 +90,9 @@ Future<void> showCatPanelOpenSheet(
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Text(
-                '同一 Wi-Fi 下的电脑、手机扫码也能打开（配置网盘账号、Cookie 等）',
+                qrTarget.host == '127.0.0.1' || qrTarget.host == 'localhost'
+                    ? '未检测到局域网地址，仅本机可打开（配置网盘账号、Cookie 等）'
+                    : '同一 Wi-Fi 下的电脑、手机扫码也能打开（配置网盘账号、Cookie 等）',
                 style: TextStyle(
                   fontSize: LcbType.label,
                   height: 1.5,
@@ -281,10 +283,18 @@ class _CatPanelWebViewPageState extends State<CatPanelWebViewPage> {
 ///
 /// 只在当前源是可打开配置网页的猫源时显示；地址走局域网，供同 Wi-Fi 设备扫码。
 class CatPanelQrCard extends StatefulWidget {
-  const CatPanelQrCard({super.key, required this.store, this.lanResolver});
+  const CatPanelQrCard({
+    super.key,
+    required this.store,
+    this.lanResolver,
+    this.proxyStarter,
+  });
 
   final AppStore store;
   final Future<Uri?> Function(Uri?)? lanResolver;
+
+  /// Test seam for the local proxy; production uses [CatPanelProxy.instance].
+  final Future<Uri?> Function(int port)? proxyStarter;
 
   @override
   State<CatPanelQrCard> createState() => _CatPanelQrCardState();
@@ -338,19 +348,14 @@ class _CatPanelQrCardState extends State<CatPanelQrCard> {
     _resolving = true;
     final source = widget.store.currentSource;
     _resolvedSourceId = source?.id;
-    final spider = widget.store.spider;
     Uri? resolved;
     try {
-      final uri = await resolveCatPanelTarget(
-        sourcePort: () => spider?.sourcePort,
-        loadedId: () => spider?.loadedId,
-        sourceId: source?.id,
-        subscriptionUrl: source == null
-            ? null
-            : widget.store.spiderAddressOf(source),
-        ensureLoaded: (id, url) async =>
-            spider != null && await spider.ensureLoaded(id: id, md5Url: url),
-        failureMessage: () => spider?.lastError,
+      // 走与「打开配置网页」相同的解析 + 代理入口：二维码里的局域网地址
+      // 指向代理端口（猫源运行时本身只监听 127.0.0.1，直连 LAN 打不开）。
+      final uri = await resolveCatPanel(
+        widget.store,
+        source: source,
+        proxyStarter: widget.proxyStarter,
       );
       resolved = uri.uri;
     } finally {

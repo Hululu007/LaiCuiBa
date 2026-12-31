@@ -11,6 +11,11 @@ import 'widgets/notice_dialog.dart' show showLcbNoticeDialog;
 /// spawn a real browser process.
 typedef CatPanelLauncher = Future<bool> Function(Uri uri);
 
+/// 测试缝：桌面端配置卡片直接跳浏览器（不需要注入 `openCatPanel`）时使用；
+/// 默认 `null` 走真实系统浏览器。用完记得复位。
+@visibleForTesting
+CatPanelLauncher? debugCatPanelLauncher;
+
 /// Opens the panel inside the app (the original's mobile「在应用里打开」).
 typedef CatPanelInAppOpener =
     Future<void> Function(BuildContext context, Uri uri);
@@ -32,6 +37,35 @@ Future<void> openCatPanel(
   CatPanelInAppOpener? inAppOpener,
   Future<Uri?> Function(int port)? proxyStarter,
 }) async {
+  final picked = source ?? store.currentSource;
+  final proxied = await resolveCatPanel(
+    store,
+    source: picked,
+    proxyStarter: proxyStarter,
+  );
+  if (!context.mounted) return;
+  store.catPanelSession.markOpened(picked?.id);
+  await presentCatPanelTarget(
+    context,
+    target: proxied,
+    launcher: launcher ?? debugCatPanelLauncher ?? openInSystemBrowser,
+    preferInApp: preferInApp,
+    inAppOpener: inAppOpener,
+  );
+}
+
+/// Resolves the panel address and routes it through the local reverse proxy so
+/// 「源仓库」 can fall back to the app's GitHub mirrors and the LAN QR address
+/// reaches the panel (the 猫源 runtime itself listens on loopback only). If the
+/// proxy cannot bind, the original loopback panel URL is still returned.
+///
+/// Shared by [openCatPanel] and the home QR card so both display the same
+/// proxied address and port.
+Future<CatPanelTarget> resolveCatPanel(
+  AppStore store, {
+  SourceInfo? source,
+  Future<Uri?> Function(int port)? proxyStarter,
+}) async {
   final spider = store.spider;
   final picked = source ?? store.currentSource;
   final target = await resolveCatPanelTarget(
@@ -46,38 +80,15 @@ Future<void> openCatPanel(
     failureMessage: () =>
         spider == null ? '没有可用的猫源运行环境，无法打开配置网页。' : spider.lastError,
   );
-  final proxied = proxyStarter == null
-      ? await _withProxyStarter(
-          target,
-          spider?.sourcePort,
-          (port) => CatPanelProxy.instance.start(
-            port,
-            session: store.catPanelSession,
-          ),
-        )
-      : await _withProxyStarter(target, spider?.sourcePort, proxyStarter);
-  if (!context.mounted) return;
-  store.catPanelSession.markOpened(picked?.id);
-  await presentCatPanelTarget(
-    context,
-    target: proxied,
-    launcher: launcher ?? openInSystemBrowser,
-    preferInApp: preferInApp,
-    inAppOpener: inAppOpener,
-  );
-}
-
-/// Routes the panel through the local reverse proxy so 「源仓库」 can fall back
-/// to the app's GitHub mirrors when the 猫源 runtime's bare axios call to
-/// raw.githubusercontent.com times out. If the proxy cannot bind, the original
-/// loopback panel URL is still used.
-Future<CatPanelTarget> _withProxyStarter(
-  CatPanelTarget target,
-  int? sourcePort,
-  Future<Uri?> Function(int port) starter,
-) async {
   final uri = target.uri;
+  final sourcePort = spider?.sourcePort;
   if (uri == null || sourcePort == null) return target;
+  final starter =
+      proxyStarter ??
+      (int port) => CatPanelProxy.instance.start(
+        port,
+        session: store.catPanelSession,
+      );
   final proxyUri = await starter(sourcePort);
   if (proxyUri == null) return target;
   return CatPanelTarget(proxyUri, reason: target.reason);
