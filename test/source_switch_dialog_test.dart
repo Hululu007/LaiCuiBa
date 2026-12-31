@@ -12,9 +12,10 @@ import 'package:lai_cui_ba/services/widgets/widget_models.dart';
 import 'package:lai_cui_ba/ui/widgets/search_field.dart';
 import 'package:lai_cui_ba/ui/widgets/source_switch_dialog.dart';
 
-Future<AppStore> _store() async {
+Future<AppStore> _store({String tmdbApiKey = ''}) async {
   SharedPreferences.setMockInitialValues({});
   final store = await AppStore.load();
+  if (tmdbApiKey.isNotEmpty) await store.applyTmdbApiKey(tmdbApiKey);
   await store.addSource(
     const SourceInfo(
       id: 'switch-a',
@@ -142,7 +143,8 @@ void main() {
     expect(find.byKey(const ValueKey('source-switch-custom-fold')), findsOneWidget);
     expect(find.byKey(const ValueKey('source-switch-tmdb')), findsOneWidget);
     expect(find.text('TMDB'), findsOneWidget);
-    expect(find.text('趋势、电影与剧集推荐'), findsOneWidget);
+    expect(find.text('请先到设置配置 TMDB API Key'), findsOneWidget);
+    expect(find.text('趋势、电影与剧集推荐'), findsNothing);
     expect(find.text('「直」荐片'), findsOneWidget);
     expect(find.text('「荐」豆瓣'), findsOneWidget);
     expect(find.text('「盘」玩偶'), findsOneWidget);
@@ -336,15 +338,61 @@ void main() {
     expect(find.text('切换平台'), findsNothing);
   });
 
-  testWidgets('平台页的 TMDB 项可点选，选中即开启首页 TMDB 数据并关闭', (tester) async {
+  testWidgets('未配置 TMDB API Key 时，平台页显示配置引导且 TMDB 项不可选', (tester) async {
     final store = await _store();
+    await store.setTmdbHomeData(true);
+    await _open(tester, store, tab: SourceSwitchTab.platform);
+
+    expect(
+      find.text('请先到设置配置 TMDB API Key'),
+      findsOneWidget,
+    );
+    expect(find.text('趋势、电影与剧集推荐'), findsNothing);
+    final row = find.byKey(const ValueKey('source-switch-tmdb'));
+    expect(
+      find.descendant(of: row, matching: find.byIcon(CupertinoIcons.checkmark_alt)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: row, matching: find.byType(MouseRegion)),
+      findsNothing,
+    );
+    // 禁用只影响可选性，标题与副标题颜色/字重保持默认，不弱化。
+    final title = tester.widget<Text>(
+      find.descendant(of: row, matching: find.text('TMDB')),
+    );
+    expect(title.style?.color, LcbColors.text);
+    expect(title.style?.fontWeight, FontWeight.w700);
+    final subtitle = tester.widget<Text>(
+      find.descendant(of: row, matching: find.text('请先到设置配置 TMDB API Key')),
+    );
+    expect(subtitle.style?.color, LcbColors.textSecondary);
+    // 未配 Key 时不参与勾选独占，站点仍能看到自己的勾。
+    expect(find.byIcon(CupertinoIcons.checkmark_alt), findsOneWidget);
+
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(store.tmdbHomeEnabled, isTrue);
+    expect(find.text('切换平台'), findsOneWidget);
+  });
+
+  testWidgets('平台页的 TMDB 项可点选，选中即开启首页 TMDB 数据并关闭', (tester) async {
+    final store = await _store(tmdbApiKey: 'demo-tmdb-key');
     await _open(tester, store, tab: SourceSwitchTab.platform);
 
     expect(find.byKey(const ValueKey('source-switch-tmdb')), findsOneWidget);
     expect(find.text('TMDB'), findsOneWidget);
-    expect(find.text('首页显示 TMDB 推荐'), findsNothing);
-    // 未配 Key 的提示留给 TMDB 首页内容区，弹框里不再多占一行。
-    expect(find.textContaining('配置 API Key'), findsNothing);
+    expect(find.text('趋势、电影与剧集推荐'), findsOneWidget);
+    expect(find.text('请先到设置配置 TMDB API Key'), findsNothing);
+    expect(
+      tester.widget<MouseRegion>(
+        find.descendant(
+          of: find.byKey(const ValueKey('source-switch-tmdb')),
+          matching: find.byType(MouseRegion),
+        ).first,
+      ).cursor,
+      SystemMouseCursors.click,
+    );
 
     await tester.tap(find.byKey(const ValueKey('source-switch-tmdb')));
     await tester.pumpAndSettle();
@@ -355,7 +403,7 @@ void main() {
   });
 
   testWidgets('TMDB 选中时独占勾选，站点与自定义组件行都不打勾', (tester) async {
-    final store = await _store();
+    final store = await _store(tmdbApiKey: 'demo-tmdb-key');
     await WidgetCenter.savePage(
       store,
       const CustomPage(id: 'page-a', name: '示例组件页'),
@@ -382,7 +430,7 @@ void main() {
   });
 
   testWidgets('TMDB 选中时点站点都会关闭 TMDB，点当前站点也一样', (tester) async {
-    final store = await _store();
+    final store = await _store(tmdbApiKey: 'demo-tmdb-key');
     await store.setTmdbHomeData(true);
     await _open(tester, store, tab: SourceSwitchTab.platform);
 
@@ -420,7 +468,7 @@ void main() {
   });
 
   testWidgets('TMDB 选中时选组件页或资源自己的首页都会关闭 TMDB', (tester) async {
-    final store = await _store();
+    final store = await _store(tmdbApiKey: 'demo-tmdb-key');
     await WidgetCenter.savePage(
       store,
       const CustomPage(id: 'page-a', name: '示例组件页'),
@@ -445,7 +493,7 @@ void main() {
   });
 
   testWidgets('切回站点后 TMDB 行取消勾选，选中站点恢复打勾', (tester) async {
-    final store = await _store();
+    final store = await _store(tmdbApiKey: 'demo-tmdb-key');
     await store.selectHomeSite('nodejs_douban');
     await store.setTmdbHomeData(true);
     await _open(tester, store, tab: SourceSwitchTab.platform);

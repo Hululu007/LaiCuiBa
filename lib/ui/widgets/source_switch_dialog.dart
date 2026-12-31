@@ -432,8 +432,10 @@ class _PlatformList extends StatelessWidget {
         .toList();
     final pages = WidgetCenter.pages(store);
     final homePageId = store.settings.homePageId;
-    // TMDB 选中时它独占勾选：存的站点/组件页保持原值待切回，但不能同时打勾。
-    final tmdbOn = store.tmdbHomeEnabled;
+    // TMDB 需要设置里的 API Key 才能提供首页内容：未配置时只显示引导文案，
+    // 整行不可选、不参与勾选；配置后它才独占勾选，存的站点/组件页保持原值待切回。
+    final tmdbConfigured = store.settings.tmdbApiKey.trim().isNotEmpty;
+    final tmdbOn = tmdbConfigured && store.tmdbHomeEnabled;
     final currentKey = tmdbOn ? null : store.homeSite?.key;
 
     return ListView(
@@ -477,19 +479,24 @@ class _PlatformList extends StatelessWidget {
           ],
         ],
         const SizedBox(height: 16),
-        // TMDB 首页项：沿用原版分组标题的「TMDB + 副标题」外观，整行可选、可勾。
+        // TMDB 首页项：沿用原版分组标题的「TMDB + 副标题」外观；
+        // 未配 Key 时副标题改为配置引导，整行禁用。
         KeyedSubtree(
           key: tmdbOn ? tmdbLocateKey : null,
           child: _ChoiceRow(
             key: const ValueKey('source-switch-tmdb'),
             label: 'TMDB',
-            subtitle: '趋势、电影与剧集推荐',
+            subtitle: tmdbConfigured
+                ? '趋势、电影与剧集推荐'
+                : '请先到设置配置 TMDB API Key',
             emphasized: true,
             selected: tmdbOn,
-            onTap: () async {
-              await store.setTmdbHomeData(true);
-              if (context.mounted) Navigator.of(context).pop();
-            },
+            onTap: tmdbConfigured
+                ? () async {
+                    await store.setTmdbHomeData(true);
+                    if (context.mounted) Navigator.of(context).pop();
+                  }
+                : null,
           ),
         ),
         const SizedBox(height: 10),
@@ -610,7 +617,7 @@ class _ChoiceRow extends StatelessWidget {
     super.key,
     required this.label,
     required this.selected,
-    required this.onTap,
+    this.onTap,
     this.subtitle,
     this.emphasized = false,
   });
@@ -621,7 +628,9 @@ class _ChoiceRow extends StatelessWidget {
 
   /// 分组标题级别的字重与字号（TMDB 项沿用原版分组标题外观）。
   final bool emphasized;
-  final VoidCallback onTap;
+
+  /// 为空表示这一行不可选：不接点击/手型光标/遥控确认；外观与其他行保持一致。
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
