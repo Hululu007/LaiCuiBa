@@ -103,16 +103,16 @@ void main() {
   group('LcbSearch.searchUnavailableReason', () {
     test('能搜时返回 none', () {
       final search = LcbSearch(
-        canReachSource: () => true,
-        unavailableReason: () => SearchUnavailableReason.liveSource,
+        canReachSource: (_) => true,
+        unavailableReason: (_) => SearchUnavailableReason.liveSource,
       );
       expect(search.searchUnavailableReason, SearchUnavailableReason.none);
     });
 
     test('不能搜时透传注入的原因', () {
       final search = LcbSearch(
-        canReachSource: () => false,
-        unavailableReason: () => SearchUnavailableReason.liveSource,
+        canReachSource: (_) => false,
+        unavailableReason: (_) => SearchUnavailableReason.liveSource,
       );
       expect(search.searchUnavailableReason, SearchUnavailableReason.liveSource);
     });
@@ -120,7 +120,7 @@ void main() {
     test('没有注入原因时回退到 missingRuntime，保留旧行为', () {
       final search = LcbSearch(
         realSearchStream: null,
-        canReachSource: () => false,
+        canReachSource: (_) => false,
       );
       expect(search.searchUnavailableReason, SearchUnavailableReason.missingRuntime);
     });
@@ -139,8 +139,9 @@ void main() {
     final search = LcbSearch(
       sitesProvider: (_) => const [],
       realSearchStream: null,
-      canReachSource: () => store.canSearchReal,
-      unavailableReason: () => store.searchUnavailableReason,
+      canReachSource: (selection) => store.canSearchRealFor(selection),
+      unavailableReason: (selection) =>
+          store.searchUnavailableReasonFor(selection),
     );
     search.setQuery('周星星');
     search.submit();

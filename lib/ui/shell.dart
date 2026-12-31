@@ -138,18 +138,23 @@ class _ShellState extends State<Shell> {
 
   /// Owns the 搜索 mode: the field in the header and the results in the column.
   late final _search = LcbSearch(
+    sourceIds: () =>
+        _store.searchableSources.map((source) => source.id).toList(),
+    currentSourceId: () => _store.currentSource?.id,
     sitesProvider: (selection) => _store.sitesForSearch(
       selection,
       mode: _store.settings.aggregateSearchMode,
     ),
-    realSearchStream: (keyword, {strict = false, onProgress}) =>
-        _store.searchRealStream(
+    realSearchStream: (keyword, {strict = false, onProgress, selection}) =>
+        _store.searchRealStreamFor(
+          selection,
           keyword,
           strict: strict,
           onProgress: onProgress,
         ),
-    canReachSource: () => _store.canSearchReal,
-    unavailableReason: () => _store.searchUnavailableReason,
+    canReachSource: (selection) => _store.canSearchRealFor(selection),
+    unavailableReason: (selection) =>
+        _store.searchUnavailableReasonFor(selection),
     onRecordHistory: (keyword) => _store.recordSearchHistory(keyword),
   );
 
@@ -442,7 +447,8 @@ class _ShellState extends State<Shell> {
 
   /// 导航/推荐源（如「导航|万事顺遂」）的条目用 `msearch:` 前缀标明它没有
   /// 播放地址、是去别处搜的入口。原版点这类卡片直接跳搜索页并按片名搜；这里
-  /// 复用搜索模式，把标题写进输入框后立刻提交，全局搜索所有有播放地址的源。
+  /// 复用搜索模式，把标题写进输入框后立刻提交，搜索范围遵循「搜索哪些资源」
+  /// 的默认勾选（进入搜索页默认只勾当前源）。
   void _openSearchFor(String keyword) {
     if (keyword.trim().isEmpty) return;
     setState(() {

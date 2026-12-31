@@ -91,7 +91,7 @@ void main() {
     test('submit records the query, blank submit does not', () {
       final recorded = <String>[];
       final search = LcbSearch(
-        canReachSource: () => false,
+        canReachSource: (_) => false,
         onRecordHistory: recorded.add,
       );
       search.setQuery('尚公主');
@@ -105,7 +105,7 @@ void main() {
   });
 
   group('SearchPage history UI', () {
-    LcbSearch emptySearch() => LcbSearch(canReachSource: () => false);
+    LcbSearch emptySearch() => LcbSearch(canReachSource: (_) => false);
 
     Widget host(AppStore store, LcbSearch search) => StoreScope(
           store: store,
@@ -150,7 +150,7 @@ void main() {
       await store.recordSearchHistory('尚公主');
       final recorded = <String>[];
       final search = LcbSearch(
-        canReachSource: () => false,
+        canReachSource: (_) => false,
         onRecordHistory: recorded.add,
       );
 

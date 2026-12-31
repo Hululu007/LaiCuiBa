@@ -70,7 +70,7 @@ void main() {
   test('real search emits nothing: the page ends up with no results', () async {
     final search = LcbSearch(
       sitesProvider: (_) => sites,
-      realSearchStream: (keyword, {strict = false, onProgress}) async* {
+      realSearchStream: (keyword, {strict = false, onProgress, selection}) async* {
         // A slow real search that ultimately emits no site.
         await Future<void>.delayed(const Duration(milliseconds: 20));
       },
@@ -91,7 +91,7 @@ void main() {
   test('real search streams hits: appended site by site', () async {
     final search = LcbSearch(
       sitesProvider: (_) => sites,
-      realSearchStream: (keyword, {strict = false, onProgress}) async* {
+      realSearchStream: (keyword, {strict = false, onProgress, selection}) async* {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         yield const SpiderSearchSite(
           site: '玩偶',

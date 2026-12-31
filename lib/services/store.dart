@@ -2093,27 +2093,72 @@ class AppStore extends ChangeNotifier
   /// a logged-in mount to query, or a stub standing in for either.
   bool get canSearchReal => searchUnavailableReason == SearchUnavailableReason.none;
 
-  /// Why a search cannot reach a source right now, so the page can name the real
-  /// cause instead of always blaming the cat runtime. Checked most-specific
-  /// first: an IPTV list never supports keyword search regardless of runtime;
-  /// a VOD source with no runnable host is the one case the runtime wording
-  /// fits; everything else means the selected source has nothing searchable.
-  SearchUnavailableReason get searchUnavailableReason {
-    if (searchStub != null) return SearchUnavailableReason.none;
-    final source = currentSource;
+  /// Why a search cannot reach the active source right now, so the page can
+  /// name the real cause instead of always blaming the cat runtime. Checked
+  /// most-specific first: an IPTV list never supports keyword search regardless
+  /// of runtime; a VOD source with no runnable host is the one case the
+  /// runtime wording fits; everything else means the source has nothing
+  /// searchable.
+  SearchUnavailableReason get searchUnavailableReason =>
+      searchStub != null
+          ? SearchUnavailableReason.none
+          : _reasonForSource(currentSource);
 
+  /// Whether any source picked by [selection] can run a real search right now.
+  /// [selection] null means every searchable source -- the same set
+  /// [sourcesForSearch] fans out to.
+  bool canSearchRealFor(Set<String>? selection) =>
+      searchUnavailableReasonFor(selection) == SearchUnavailableReason.none;
+
+  /// Why the sources picked by [selection] cannot answer a search right now.
+  /// Returns [SearchUnavailableReason.none] as soon as one selected source can
+  /// search: the fan-out only needs one live path to produce results. Names an
+  /// IPTV list explicitly when that is what was picked (or the store only holds
+  /// live sources) instead of blaming a missing runtime.
+  SearchUnavailableReason searchUnavailableReasonFor(Set<String>? selection) {
+    if (searchStub != null) return SearchUnavailableReason.none;
+    final sources = sourcesForSearch(selection);
+    if (sources.isEmpty) {
+      final picked = selection == null
+          ? <SourceInfo>[if (currentSource != null) currentSource!]
+          : <SourceInfo>[
+              for (final source in _sources)
+                if (selection.contains(source.id)) source,
+            ];
+      if (picked.any((source) => source.type == 'live')) {
+        return SearchUnavailableReason.liveSource;
+      }
+      return SearchUnavailableReason.noSites;
+    }
+    var reason = SearchUnavailableReason.noSites;
+    for (final source in sources) {
+      final sourceReason = _reasonForSource(source);
+      if (sourceReason == SearchUnavailableReason.none) {
+        return SearchUnavailableReason.none;
+      }
+      if (sourceReason == SearchUnavailableReason.missingRuntime) {
+        reason = sourceReason;
+      } else if (sourceReason == SearchUnavailableReason.liveSource &&
+          reason != SearchUnavailableReason.missingRuntime) {
+        reason = sourceReason;
+      }
+    }
+    return reason;
+  }
+
+  /// Why one source cannot answer a search right now;
+  /// [SearchUnavailableReason.none] when it can.
+  SearchUnavailableReason _reasonForSource(SourceInfo? source) {
     // 直播 / IPTV: channels are the whole source, there is no keyword search
     // to run and no component is missing.
     if (source != null && source.type == 'live') {
       return SearchUnavailableReason.liveSource;
     }
-
     if (mountClientOf(source) != null) return SearchUnavailableReason.none;
     if (cmsSitesOf(source).isNotEmpty) return SearchUnavailableReason.none;
     if (scripts != null && scriptSitesOf(source).isNotEmpty) {
       return SearchUnavailableReason.none;
     }
-
     // A cat / js / tvbox source with a usable address needs the spider host.
     // Only when that host is actually missing does the runtime wording apply.
     if (_catHostAddressOf(source) != null) {
@@ -2121,7 +2166,6 @@ class AppStore extends ChangeNotifier
           ? SearchUnavailableReason.none
           : SearchUnavailableReason.missingRuntime;
     }
-
     // No source at all, or a source with nothing searchable configured.
     return SearchUnavailableReason.noSites;
   }
@@ -2201,15 +2245,20 @@ class AppStore extends ChangeNotifier
   /// How many sites [searchRealStream] fans a keyword out to, matching its
   /// runtime branch. Used by the detail page's platform switcher to show
   /// progress as `done / total` while the sites answer.
-  int get searchSiteCount {
-    if (searchStub != null) return 1;
-    final source = currentSource;
+  int get searchSiteCount =>
+      searchStub != null ? 1 : _searchSiteCountFor(currentSource);
+
+  /// Sites one source fans a keyword out to, matching
+  /// [_searchStreamForSource]'s runtime branch. Zero means the source has
+  /// nothing to ask.
+  int _searchSiteCountFor(SourceInfo? source) {
+    if (source == null) return 0;
     if (mountClientOf(source) != null) return 1;
     final cms = cmsSitesOf(source);
     if (cms.isNotEmpty) return cms.length;
     final py = scriptSitesOf(source);
     if (scripts != null && py.isNotEmpty) return py.length;
-    return source?.searchableSites.length ?? 0;
+    return source.searchableSites.length;
   }
 
   /// Runs a keyword search against every enabled site behind the active source.
@@ -2250,6 +2299,10 @@ class AppStore extends ChangeNotifier
   /// can show each site's hits as soon as it responds. Returns null when the
   /// runtime is unavailable. [onProgress] reports how many of [searchSiteCount]
   /// sites have answered, including the ones that failed or had no hits.
+  ///
+  /// Always searches the active source; kept for callers that mean exactly
+  /// that (详情页换平台). The main 搜索 page uses [searchRealStreamFor] so the
+  /// selection made in 「搜索哪些资源」 decides the fan-out.
   Stream<SpiderSearchSite>? searchRealStream(
     String keyword, {
     bool strict = false,
@@ -2268,25 +2321,137 @@ class AppStore extends ChangeNotifier
         return group;
       });
     }
+    final source = currentSource;
+    if (source == null) return null;
+    return _searchStreamForSource(source, keyword, strict, onProgress);
+  }
 
+  /// Streams search results for the sources picked by [selection]: null means
+  /// every searchable source; an explicit set is widened by the 聚合搜索 mode
+  /// exactly like [sourcesForSearch]. Each source runs its own runtime branch
+  /// ([_searchStreamForSource]) and the streams are merged into one, so the
+  /// page still sees one site group at a time as they answer. Returns null when
+  /// no selected source can run a search.
+  ///
+  /// [onProgress] reports `(sum of sites answered, sum of sites asked)` across
+  /// the participating sources, which keeps 「还有 N 个站点」 honest when more
+  /// than one source fans out.
+  Stream<SpiderSearchSite>? searchRealStreamFor(
+    Set<String>? selection,
+    String keyword, {
+    bool strict = false,
+    void Function(int done, int total)? onProgress,
+  }) {
+    final stub = searchStub;
+    if (stub != null) {
+      // 测试桩替代的是整套搜索后端，不区分资源。
+      return searchRealStream(keyword, strict: strict, onProgress: onProgress);
+    }
+    final sources = sourcesForSearch(selection);
+    final streams = <Stream<SpiderSearchSite>>[];
+    final counts = <int>[];
+    final donePerSource = <int>[];
+    var total = 0;
+    void report() {
+      var done = 0;
+      for (final value in donePerSource) {
+        done += value;
+      }
+      onProgress?.call(done, total);
+    }
+
+    for (final source in sources) {
+      final count = _searchSiteCountFor(source);
+      if (count <= 0) continue;
+      final slot = donePerSource.length;
+      final stream = _searchStreamForSource(source, keyword, strict, (
+        done,
+        _,
+      ) {
+        // 进度回调只在订阅之后触发，此时 donePerSource 已经定长。
+        if (slot >= donePerSource.length) return;
+        donePerSource[slot] = done > count ? count : done;
+        report();
+      });
+      if (stream == null) continue;
+      streams.add(stream);
+      counts.add(count);
+      donePerSource.add(0);
+      total += count;
+    }
+    if (streams.isEmpty) return null;
+    if (streams.length == 1) return streams.single;
+
+    final controller = StreamController<SpiderSearchSite>();
+    final subs = <StreamSubscription<SpiderSearchSite>>[];
+    final seenSites = <String>{};
+    var finished = 0;
+    var cancelled = false;
+    void maybeClose() {
+      if (!cancelled && finished == streams.length && !controller.isClosed) {
+        controller.close();
+      }
+    }
+
+    controller.onCancel = () {
+      cancelled = true;
+      for (final sub in subs) {
+        sub.cancel();
+      }
+    };
+    for (var i = 0; i < streams.length; i++) {
+      final index = i;
+      final sub = streams[i].listen(
+        (group) {
+          if (cancelled || controller.isClosed) return;
+          // 跨源同名站点只留第一份，避免结果页出现重复的站点胶囊 key。
+          if (!seenSites.add(group.site)) return;
+          controller.add(group);
+        },
+        onError: (Object _) {
+          // 一个源自异常不能拖垮其它源的结果；等它的 done 到齐再关流。
+        },
+        onDone: () {
+          if (donePerSource[index] < counts[index]) {
+            donePerSource[index] = counts[index];
+            report();
+          }
+          finished++;
+          maybeClose();
+        },
+      );
+      subs.add(sub);
+    }
+    return controller.stream;
+  }
+
+  /// One source's search stream, picking the runtime that can answer for it:
+  /// mount -> CMS -> script -> cat spider. Returns null when [source] has no
+  /// runnable search path right now.
+  Stream<SpiderSearchSite>? _searchStreamForSource(
+    SourceInfo source,
+    String keyword,
+    bool strict,
+    void Function(int done, int total)? onProgress,
+  ) {
     // A mount answers as a single "site" named after the source, which is the
     // truth: one Emby box is one library, not a list of scraped sites. The
     // search page fans out over `SpiderSearchSite` groups without knowing
     // which kind of source produced them.
-    final mount = mountClientOf(currentSource);
+    final mount = mountClientOf(source);
     if (mount != null) {
-      return _mountSearchStream(mount, keyword, strict, onProgress);
+      return _mountSearchStream(source, mount, keyword, strict, onProgress);
     }
 
-    final cmsSites = cmsSitesOf(currentSource);
+    final cmsSites = cmsSitesOf(source);
     if (cmsSites.isNotEmpty) {
       return _cmsSearchStream(cmsSites, keyword, strict, onProgress);
     }
 
-    final pySites = scriptSitesOf(currentSource);
+    final pySites = scriptSitesOf(source);
     if (scripts != null && pySites.isNotEmpty) {
       return _scriptSearchStream(
-        currentSource!,
+        source,
         pySites,
         keyword,
         strict,
@@ -2294,10 +2459,9 @@ class AppStore extends ChangeNotifier
       );
     }
 
-    final source = currentSource;
     final session = spider;
     final host = _catHostAddressOf(source);
-    if (source == null || session == null || host == null) return null;
+    if (session == null || host == null) return null;
     final sites = source.searchableSites;
     if (sites.isEmpty) return null;
     return session.searchStream(
@@ -2314,6 +2478,7 @@ class AppStore extends ChangeNotifier
   /// subscription still closes the client, because the whole body runs inside
   /// `try/finally` -- the search page cancels on every new keystroke.
   Stream<SpiderSearchSite> _mountSearchStream(
+    SourceInfo source,
     MediaMount client,
     String keyword,
     bool strict,
@@ -2325,7 +2490,7 @@ class AppStore extends ChangeNotifier
       // library has nothing matching", which is a different statement from
       // "the search never ran".
       yield SpiderSearchSite(
-        site: currentSource?.name ?? '影片库',
+        site: source.name,
         items: hits,
       );
       onProgress?.call(1, 1);
@@ -3390,22 +3555,48 @@ class AppStore extends ChangeNotifier
     // 1.1.9「聚合搜索」三态：off 不聚合；emby 只聚合挂载源族；tvbox 只聚合
     // 爬虫源族。旧调用方传 bool aggregate，等价全类型聚合，保留兼容。
     final resolved = mode ?? (aggregate == true ? 'all' : 'off');
-    if (resolved == 'off' || selection == null || selection.isEmpty) {
-      return sitesForSelection(selection);
+    return sitesForSelection(_expandedSearchSelection(selection, resolved));
+  }
+
+  /// Sources a search should fan out to for [selection]: null means every
+  /// searchable source; an explicit set is widened by the 聚合搜索 [mode]
+  /// exactly like [sitesForSearch] widens its sites. Live lists are never part
+  /// of a fan-out: they have no keyword search.
+  List<SourceInfo> sourcesForSearch(Set<String>? selection, {String? mode}) {
+    final expanded = _expandedSearchSelection(
+      selection,
+      mode ?? _settings.aggregateSearchMode,
+    );
+    return List.unmodifiable([
+      for (final source in _sources)
+        if (source.type != 'live' &&
+            (expanded == null || expanded.contains(source.id)))
+          source,
+    ]);
+  }
+
+  /// Expands an explicit selection under the 聚合搜索 [mode]: a picked source
+  /// pulls in every other source of its family (mounts for emby, scrapers for
+  /// tvbox, same type for the legacy all). Null / empty selections already
+  /// mean "everything" and pass through untouched.
+  Set<String>? _expandedSearchSelection(Set<String>? selection, String mode) {
+    if (mode == 'off' || selection == null || selection.isEmpty) {
+      return selection;
     }
     final inFamily = _sources.where(
       (source) =>
-          selection.contains(source.id) && _inAggregateFamily(source.type, resolved),
+          selection.contains(source.id) &&
+          _inAggregateFamily(source.type, mode),
     );
     final types = inFamily.map((source) => source.type).toSet();
-    if (types.isEmpty) return sitesForSelection(selection);
-    final expanded = <String>{
+    if (types.isEmpty) return selection;
+    return <String>{
       ...selection,
       for (final source in _sources)
-        if (types.contains(source.type) && _inAggregateFamily(source.type, resolved))
+        if (types.contains(source.type) &&
+            _inAggregateFamily(source.type, mode))
           source.id,
     };
-    return sitesForSelection(expanded);
   }
 
   /// Emby 族是媒体挂载（Emby / Jellyfin / WebDAV），TVBox 族是爬虫源；
