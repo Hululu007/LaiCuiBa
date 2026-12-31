@@ -2330,8 +2330,10 @@ class AppStore extends ChangeNotifier
   /// every searchable source; an explicit set is widened by the 聚合搜索 mode
   /// exactly like [sourcesForSearch]. Each source runs its own runtime branch
   /// ([_searchStreamForSource]) and the streams are merged into one, so the
-  /// page still sees one site group at a time as they answer. Returns null when
-  /// no selected source can run a search.
+  /// page still sees one site group at a time as they answer. Each stream is
+  /// wrapped by [asTerminatingSearchStream], so an escaped error ends that
+  /// source's slice instead of stalling the merge. Returns null when no
+  /// selected source can run a search.
   ///
   /// [onProgress] reports `(sum of sites answered, sum of sites asked)` across
   /// the participating sources, which keeps 「还有 N 个站点」 honest when more
@@ -2374,7 +2376,7 @@ class AppStore extends ChangeNotifier
         report();
       });
       if (stream == null) continue;
-      streams.add(stream);
+      streams.add(asTerminatingSearchStream(stream));
       counts.add(count);
       donePerSource.add(0);
       total += count;
@@ -2412,7 +2414,8 @@ class AppStore extends ChangeNotifier
           controller.add(group);
         },
         onError: (Object _) {
-          // 一个源自异常不能拖垮其它源的结果；等它的 done 到齐再关流。
+          // 正常情况下 [_asTerminatingSearchStream] 已把 error 收口成 done；
+          // 这里兜底：一个源自异常不能拖垮其它源的结果。
         },
         onDone: () {
           if (donePerSource[index] < counts[index]) {
@@ -2426,6 +2429,32 @@ class AppStore extends ChangeNotifier
       subs.add(sub);
     }
     return controller.stream;
+  }
+
+  /// 把「逃逸到合并层的异常视为该源终止」收口成显式契约：四条内部实现
+  /// （CMS / 脚本 / mount / spider 会话）都把单站失败吞成正常事件或干脆
+  /// 不产组，绝不用 error 表示「后面还有数据」；因此任何到达合并层的
+  /// error 都是终止信号。这里在 error 处取消底层订阅并干净收尾（done 照
+  /// 发），保证只发 error 不发 done 的异常实现不会让搜索页永远停在加载态。
+  ///
+  /// 实现必须用 `await for` 而不是 `yield*`：async* 生成器挂起在 yield*
+  /// 上时，内部流的中途 error 会被直接转发给消费者而不进入生成器体的
+  /// catch（实测行为）；`await for` 则把 error 变成可捕获的异常，并在
+  /// 退出循环时取消底层订阅。error 前已产出的事件全部保留。
+  ///
+  /// 暴露为公开静态并标 [visibleForTesting]，让测试能用「只发 error 不发
+  /// done」的流直接验证这条保证；生产调用方只有 [searchRealStreamFor]。
+  @visibleForTesting
+  static Stream<SpiderSearchSite> asTerminatingSearchStream(
+    Stream<SpiderSearchSite> stream,
+  ) async* {
+    try {
+      await for (final group in stream) {
+        yield group;
+      }
+    } on Object {
+      // 终止即收尾：该源剩余站点的进度由合并层 onDone 的补齐逻辑兜底。
+    }
   }
 
   /// One source's search stream, picking the runtime that can answer for it:

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
@@ -374,6 +376,54 @@ void main() {
       expect(search.selection, {'src-a', 'src-b'});
       expect(search.resubmitIfSelectionChanged(null), isFalse);
       expect(seen, hasLength(1));
+    });
+  });
+
+  group('asTerminatingSearchStream contract', () {
+    test('an error-only stream ends cleanly with no events', () async {
+      // 只发 error 不发 done 的流：包装后必须正常收尾，否则搜索页会永远
+      // 停在加载态。这条用例就是合并层终止契约的回归保护。
+      final stream = AppStore.asTerminatingSearchStream(
+        Stream<SpiderSearchSite>.error(Exception('dead spider')),
+      );
+      final events = <SpiderSearchSite>[];
+      var closed = false;
+      final completer = Completer<void>();
+      stream.listen(
+        events.add,
+        onError: (Object _) {},
+        onDone: () {
+          closed = true;
+          completer.complete();
+        },
+      );
+      await completer.future.timeout(const Duration(seconds: 2));
+      expect(events, isEmpty);
+      expect(closed, isTrue);
+    });
+
+    test('an error mid-stream keeps earlier events and ends cleanly', () async {
+      final controller = StreamController<SpiderSearchSite>();
+      final stream = AppStore.asTerminatingSearchStream(controller.stream);
+      final events = <SpiderSearchSite>[];
+      var closed = false;
+      final completer = Completer<void>();
+      stream.listen(
+        events.add,
+        onError: (Object _) {},
+        onDone: () {
+          closed = true;
+          completer.complete();
+        },
+      );
+      const site = SpiderSearchSite(site: '甲站', items: []);
+      controller.add(site);
+      await Future<void>.delayed(Duration.zero);
+      controller.addError(Exception('mid-stream'));
+      // error 即终止：无需底层 close，包装流自己就把 done 补上了。
+      await completer.future.timeout(const Duration(seconds: 2));
+      expect(events, [site]);
+      expect(closed, isTrue);
     });
   });
 
