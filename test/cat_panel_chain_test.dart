@@ -9,8 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/cat_message_bridge.dart';
-import 'package:lai_cui_ba/services/cat_netdisk_login.dart';
 import 'package:lai_cui_ba/services/cat_panel.dart';
+import 'package:lai_cui_ba/services/cat_panel_session.dart';
 import 'package:lai_cui_ba/services/spider_client.dart';
 import 'package:lai_cui_ba/services/spider_session.dart';
 import 'package:lai_cui_ba/services/store.dart';
@@ -20,16 +20,6 @@ import 'package:lai_cui_ba/ui/widgets/cat_netdisk_login_dialog.dart';
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    CatPanelSync.pendingSourceId = null;
-    CatPanelSync.lastError = null;
-    CatNetdiskLoginPrompt.show = null;
-    CatNetdiskLoginPrompt.retryPlayback = null;
-    CatMessageBridge.onOpenPanelRequest = null;
-  });
-
-  tearDown(() {
-    CatMessageBridge.onOpenPanelRequest = null;
-    CatNetdiskLoginPrompt.show = null;
   });
 
   group('地址生成', () {
@@ -95,7 +85,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(openedInApp.toString(), 'http://127.0.0.1:2334/website');
-      expect(CatPanelSync.pendingSourceId, 'demo-cat');
+      expect(store.catPanelSession.pendingSourceId, 'demo-cat');
     });
   });
 
@@ -158,8 +148,9 @@ void main() {
       HttpOverrides.global = null;
       addTearDown(() => HttpOverrides.global = overrides);
       final received = <Uri>[];
-      CatMessageBridge.onOpenPanelRequest = received.add;
-      final bridge = CatMessageBridge(token: 'demo-token');
+      final session = CatPanelSession();
+      session.onOpenPanelRequest = received.add;
+      final bridge = CatMessageBridge(token: 'demo-token', session: session);
       final port = await bridge.start();
       addTearDown(bridge.stop);
       final client = HttpClient();
@@ -212,6 +203,35 @@ void main() {
       );
       expect(target, isNull);
       expect(status, 401);
+    });
+
+    test('playTarget 在 401 空响应体时仍透出状态码', () async {
+      final overrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = overrides);
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((req) async {
+        req.response.statusCode = 401;
+        await req.response.close();
+      });
+      final httpClient = HttpClient();
+      addTearDown(httpClient.close);
+      final client = SpiderClient(server.port, client: httpClient);
+      int? status;
+      Map<String, dynamic>? body;
+      final target = await client.playTarget(
+        'quanpansou',
+        '3',
+        'demo*credential',
+        onStatus: (code, result) {
+          status = code;
+          body = result;
+        },
+      );
+      expect(target, isNull);
+      expect(status, 401);
+      expect(body, isEmpty);
     });
   });
 }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'cat_panel_session.dart';
 import 'system_browser.dart' show openInSystemBrowser;
 
 /// Panel-to-app messages emitted by a loaded 猫源 via `messageToDart`.
@@ -36,18 +37,26 @@ class CatPanelMessages {
 /// narrow: `toast` and `openInternalWebview` (the two whitelisted by the
 /// worker bridge). Unknown actions are acknowledged and ignored.
 class CatMessageBridge {
-  /// Set once by the app root so panel-originated `openInternalWebview` events
-  /// go through the same unified entry (proxy + sync marker + LAN/WebView on
-  /// mobile) as the settings and playback-failure entries.
-  static void Function(Uri uri)? onOpenPanelRequest;
-
   CatMessageBridge({
     void Function(String message)? onToast,
     void Function(Uri uri)? onOpenWebview,
     this.token,
+    CatPanelSession? session,
   })  : _onToast = onToast ??
             ((message) => CatPanelMessages.instance.push(message)),
-        _onOpenWebview = onOpenWebview ?? _defaultOpenWebview;
+        _onOpenWebview = onOpenWebview ??
+            ((uri) {
+              // Panel-originated `openInternalWebview` goes through the same
+              // unified entry (proxy + sync marker + LAN/WebView on mobile)
+              // as the settings and playback-failure entries when the app
+              // session has registered one.
+              final handler = session?.onOpenPanelRequest;
+              if (handler != null) {
+                handler(uri);
+                return;
+              }
+              unawaited(openInSystemBrowser(uri));
+            });
 
   final void Function(String message) _onToast;
   final void Function(Uri uri) _onOpenWebview;
@@ -71,15 +80,6 @@ class CatMessageBridge {
     _server = server;
     server.listen(_handle);
     return server.port;
-  }
-
-  static Future<void> _defaultOpenWebview(Uri uri) async {
-    final handler = onOpenPanelRequest;
-    if (handler != null) {
-      handler(uri);
-      return;
-    }
-    await openInSystemBrowser(uri);
   }
 
   static String _randomToken() {

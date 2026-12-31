@@ -10,6 +10,7 @@ import '../core/nav.dart' show lcbNavEntryHideKey;
 import '../core/search_state.dart';
 import '../models/models.dart';
 import 'background_images.dart';
+import 'cat_panel_session.dart';
 import 'cms_source.dart';
 import 'collection_sync.dart';
 import 'config_fetcher.dart';
@@ -174,6 +175,10 @@ class AppStore extends ChangeNotifier
   /// in which case nothing can answer a spider request, and the pages say so
   /// rather than filling in fixtures.
   SpiderSession? spider;
+
+  /// 猫源配置面板的会话状态：面板同步、网盘登录引导与重试播放都由每个
+  /// store 自己持有，不再放在全局静态字段里，避免跨 store 串状态。
+  final CatPanelSession catPanelSession = CatPanelSession();
 
   /// The TVBox script runtimes (Python and js), also wired up lazily. Null when
   /// neither binary is present -- the same rule as [spider]: no runtime, no
@@ -5472,4 +5477,10 @@ static String relocateDataRootPath(
     latest: '共 2 集',
     addedAt: 1795101878495,
   );
+
+  @override
+  void dispose() {
+    catPanelSession.dispose();
+    super.dispose();
+  }
 }

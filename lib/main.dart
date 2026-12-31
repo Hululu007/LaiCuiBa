@@ -13,8 +13,6 @@ import 'core/theme.dart';
 import 'services/chaquopy_py_host.dart';
 import 'services/cat_bundle.dart' show CatBundle;
 import 'services/cat_message_bridge.dart' show CatMessageBridge, CatPanelMessages;
-import 'services/cat_netdisk_login.dart' show CatNetdiskLoginPrompt;
-import 'services/cat_panel.dart' show CatPanelSync;
 import 'services/config_fetcher.dart';
 import 'services/custom_fonts.dart';
 import 'services/data_locale.dart';
@@ -171,7 +169,7 @@ Future<void> main() async {
     // The Node host runs inside the app via JNI on Android; SpiderSession only
     // needs the CatControl seam. Whether libnode.so is installed is checked on
     // first use (state()), so an uninstalled runtime shows an honest message.
-    final bridge = CatMessageBridge();
+    final bridge = CatMessageBridge(session: store.catPanelSession);
     store.spider = SpiderSession(
       nodePath: '',
       hostScript: '',
@@ -185,7 +183,7 @@ Future<void> main() async {
       nodePath: runtime.node,
       hostScript: runtime.hostScript,
       bundleRoot: Directory('$dataRoot${sep}cat'),
-      messageBridge: CatMessageBridge(),
+      messageBridge: CatMessageBridge(session: store.catPanelSession),
     );
     debugPrint('LcbSpider: runtime ready (${runtime.node})');
   } else {
@@ -447,8 +445,9 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     _catPanelMessageSub = CatPanelMessages.instance.stream.listen(
       _onCatPanelMessage,
     );
-    CatMessageBridge.onOpenPanelRequest = _onOpenCatPanelRequest;
-    CatPanelSync.onPanelChanged = _onCatPanelChanged;
+    final session = widget.store.catPanelSession;
+    session.onOpenPanelRequest = _onOpenCatPanelRequest;
+    session.onPanelChanged = _onCatPanelChanged;
     _agreementAccepted = widget.initialAgreementAccepted;
     if (_agreementAccepted) _startPostAgreementTasks();
   }
@@ -514,11 +513,12 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     _startupHistorySyncTimer?.cancel();
     _historySyncTimer?.cancel();
     _catPanelMessageSub?.cancel();
-    if (CatMessageBridge.onOpenPanelRequest == _onOpenCatPanelRequest) {
-      CatMessageBridge.onOpenPanelRequest = null;
+    final session = widget.store.catPanelSession;
+    if (session.onOpenPanelRequest == _onOpenCatPanelRequest) {
+      session.onOpenPanelRequest = null;
     }
-    if (CatPanelSync.onPanelChanged == _onCatPanelChanged) {
-      CatPanelSync.onPanelChanged = null;
+    if (session.onPanelChanged == _onCatPanelChanged) {
+      session.onPanelChanged = null;
     }
     widget.store.removeListener(_onStoreChanged);
     WidgetsBinding.instance.removeObserver(this);
@@ -531,7 +531,7 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     // 网盘登录失效必须给可操作的引导（打开配置网页 / 已登录重试播放），
     // 而不是一闪而过的 SnackBar 或手机端裸报 401。
     if (isCatNetdiskLoginMessage(message)) {
-      unawaited(CatNetdiskLoginPrompt.invoke(message));
+      unawaited(widget.store.catPanelSession.promptNetdiskLogin(message));
       return;
     }
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -544,9 +544,10 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
   void _onCatPanelChanged() => _syncCatPanel();
 
   void _syncCatPanel() {
+    final session = widget.store.catPanelSession;
     unawaited(
-      CatPanelSync.syncIfNeeded(widget.store).then((_) {
-        final reason = CatPanelSync.lastError;
+      session.syncIfNeeded(widget.store).then((_) {
+        final reason = session.lastError;
         final context = _navigatorKey.currentContext;
         if (reason != null && context != null && context.mounted) {
           ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -572,7 +573,11 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
         context,
         store: widget.store,
         preferInApp: lcbIsMobilePlatform,
-        inAppOpener: openCatPanelInApp,
+        inAppOpener: (ctx, uri) => openCatPanelInApp(
+          ctx,
+          uri,
+          session: widget.store.catPanelSession,
+        ),
       ),
     );
   }

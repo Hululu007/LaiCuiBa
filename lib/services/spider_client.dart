@@ -360,10 +360,24 @@ class SpiderClient {
       final text = await utf8.decodeStream(response).timeout(
         const Duration(seconds: 12),
       );
-      if (text.trim().isEmpty) return const {};
-      final decoded = jsonDecode(text);
-      final result = decoded is Map<String, dynamic> ? decoded : const <String, dynamic>{};
-      onStatus?.call(response.statusCode, result);
+      // 状态码先于 body 解析上报：401 可能带空 body 或非 JSON 错误页，
+      // 只靠解析结果回调会把「需要登录」误当成普通死线路。
+      final status = response.statusCode;
+      if (text.trim().isEmpty) {
+        onStatus?.call(status, const <String, dynamic>{});
+        return const {};
+      }
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(text);
+      } on Object {
+        onStatus?.call(status, const <String, dynamic>{});
+        return null;
+      }
+      final result = decoded is Map<String, dynamic>
+          ? decoded
+          : const <String, dynamic>{};
+      onStatus?.call(status, result);
       return result;
     } on Object {
       return null;

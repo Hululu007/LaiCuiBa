@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
 
-import 'cat_panel.dart' show CatPanelSync;
+import 'cat_panel_session.dart';
 import 'github_mirrors.dart';
 import 'network_settings.dart';
 
@@ -33,7 +33,10 @@ class CatPanelProxy {
     this.upstreamTimeout = const Duration(seconds: 4),
     this._mirrorFetcher,
     this._mirrorCandidates,
-  });
+    CatPanelSession? session,
+  }) : _panelSession = session;
+
+  CatPanelSession? _panelSession;
 
   /// One proxy per app process is enough: the runtime holds one source at a
   /// time, and [start] simply re-points it whenever the source port changes.
@@ -81,9 +84,10 @@ class CatPanelProxy {
   /// Starts (or re-points) the proxy at [upstreamPort], returning the panel
   /// URL the browser should open. Returns null if binding fails so the caller
   /// can fall back to the panel's own address.
-  Future<Uri?> start(int upstreamPort) async {
+  Future<Uri?> start(int upstreamPort, {CatPanelSession? session}) async {
     if (upstreamPort <= 0 || upstreamPort > 65535) return null;
     _upstreamPort = upstreamPort;
+    _panelSession = session ?? _panelSession;
     final existing = _server;
     if (existing != null) {
       return Uri.parse('http://127.0.0.1:${existing.port}/website');
@@ -444,7 +448,7 @@ class CatPanelProxy {
     } on Object {
       // A follow-up failure must never turn a successful import into an error.
     }
-    CatPanelSync.onPanelChanged?.call();
+    _panelSession?.notifyPanelChanged();
   }
 
   Future<void> _persistImportedSites() async {

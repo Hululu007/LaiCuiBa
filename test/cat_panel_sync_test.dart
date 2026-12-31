@@ -1,4 +1,5 @@
 // 猫源配置面板与 App 的双向同步：动态站点发现 + messageToDart 回调。
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,7 +8,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/cat_message_bridge.dart';
-import 'package:lai_cui_ba/services/cat_panel.dart';
 import 'package:lai_cui_ba/services/spider_client.dart';
 import 'package:lai_cui_ba/services/spider_session.dart';
 import 'package:lai_cui_ba/services/store.dart';
@@ -378,7 +378,7 @@ void main() {
     });
   });
 
-  group('AppStore / CatPanelSync', () {
+  group('AppStore / CatPanelSession', () {
     test('syncCatPanelSites replaces static sites with the panel list',
         () async {
       final store = await AppStore.load();
@@ -453,14 +453,45 @@ void main() {
         sites: const [SiteInfo(key: 'nodejs_dmbus', name: '动漫巴士', type: '3')],
       );
 
-      expect(await CatPanelSync.syncIfNeeded(store), 0);
-      CatPanelSync.markOpened('douer');
-      expect(await CatPanelSync.syncIfNeeded(store), 1);
+      expect(await store.catPanelSession.syncIfNeeded(store), 0);
+      store.catPanelSession.markOpened('douer');
+      expect(await store.catPanelSession.syncIfNeeded(store), 1);
       expect(
         store.sources.singleWhere((s) => s.id == 'douer').sites.single.key,
         'nodejs_dmbus',
       );
-      expect(CatPanelSync.pendingSourceId, isNull);
+      expect(store.catPanelSession.pendingSourceId, isNull);
+    });
+
+    test('syncIfNeeded coalesces overlapping runs into one sync', () async {
+      final store = await AppStore.load();
+      const source = SourceInfo(
+        id: 'douer',
+        type: 'cat',
+        name: '豆儿猫源',
+        url: 'https://gh-proxy.org/raw.githubusercontent.com/woleigedouer/CatPawOpen/main/dist/index.js.md5',
+        sites: [
+          SiteInfo(key: 'nodejs_myquark', name: '「盘」夸克', type: '3'),
+        ],
+      );
+      await store.addSource(source);
+      final gate = Completer<void>();
+      store.spider = _FakeRuntimeSession(
+        sites: const [
+          SiteInfo(key: 'nodejs_dmbus', name: '动漫巴士', type: '3'),
+        ],
+        gate: gate.future,
+      );
+      store.catPanelSession.markOpened('douer');
+
+      final first = store.catPanelSession.syncIfNeeded(store);
+      final second = store.catPanelSession.syncIfNeeded(store);
+      expect(identical(first, second), isTrue,
+          reason: '并发触发应共享同一次同步');
+      gate.complete();
+      expect(await first, 1);
+      expect(await second, 1);
+      expect(store.catPanelSession.pendingSourceId, isNull);
     });
 
     test('syncCatPanelSites keeps local disables but honours panel disables',
@@ -591,23 +622,23 @@ void main() {
         ],
       );
       await store.addSource(source);
-      CatPanelSync.markOpened('douer');
+      store.catPanelSession.markOpened('douer');
 
       store.spider = _FakeRuntimeSession(sites: const [], unavailable: true);
-      expect(await CatPanelSync.syncIfNeeded(store), 0);
-      expect(CatPanelSync.pendingSourceId, 'douer');
+      expect(await store.catPanelSession.syncIfNeeded(store), 0);
+      expect(store.catPanelSession.pendingSourceId, 'douer');
 
       store.spider = _FakeRuntimeSession(sites: const [], throwOnResolve: true);
-      expect(await CatPanelSync.syncIfNeeded(store), 0);
-      expect(CatPanelSync.pendingSourceId, 'douer');
+      expect(await store.catPanelSession.syncIfNeeded(store), 0);
+      expect(store.catPanelSession.pendingSourceId, 'douer');
 
       store.spider = _FakeRuntimeSession(
         sites: const [
           SiteInfo(key: 'nodejs_dmbus', name: '动漫巴士', type: '3'),
         ],
       );
-      expect(await CatPanelSync.syncIfNeeded(store), 1);
-      expect(CatPanelSync.pendingSourceId, isNull);
+      expect(await store.catPanelSession.syncIfNeeded(store), 1);
+      expect(store.catPanelSession.pendingSourceId, isNull);
       expect(
         store.sources.singleWhere((s) => s.id == 'douer').sites.single.key,
         'nodejs_dmbus',
@@ -765,12 +796,14 @@ class _FakeRuntimeSession extends SpiderSession {
     this.disabledKeys = const {},
     this.unavailable = false,
     this.throwOnResolve = false,
+    this.gate,
   }) : super(nodePath: '', hostScript: '', bundleRoot: Directory.systemTemp);
 
   final List<SiteInfo> sites;
   final Set<String> disabledKeys;
   final bool unavailable;
   final bool throwOnResolve;
+  final Future<void>? gate;
 
   @override
   Future<bool> ensureLoaded({
@@ -782,6 +815,8 @@ class _FakeRuntimeSession extends SpiderSession {
 
   @override
   Future<List<SiteInfo>?> resolveRuntimeSites() async {
+    final wait = gate;
+    if (wait != null) await wait;
     if (throwOnResolve) throw StateError('panel sites failed');
     if (unavailable) return null;
     return sites

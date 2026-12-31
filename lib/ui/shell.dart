@@ -16,7 +16,7 @@ import '../core/theme.dart';
 import 'widgets/field_optics.dart';
 import '../models/models.dart';
 import '../services/awake.dart';
-import '../services/cat_netdisk_login.dart' show CatNetdiskLoginPrompt;
+import '../services/cat_panel_session.dart' show CatPanelSession;
 import '../services/player/boss_key.dart';
 import '../services/player/keyboard_shortcuts.dart' as shortcuts;
 import '../services/player/line_auto_switch.dart';
@@ -139,6 +139,7 @@ class _ShellState extends State<Shell> {
   /// to store changes -- that is what makes a newly added or deleted source
   /// reach the chip row without the search page knowing about sources at all.
   late AppStore _store;
+  CatPanelSession? _catSession;
 
   /// Owns the 搜索 mode: the field in the header and the results in the column.
   late final _search = LcbSearch(
@@ -308,6 +309,17 @@ class _ShellState extends State<Shell> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _store = StoreScope.of(context);
+    final catSession = _store.catPanelSession;
+    if (!identical(_catSession, catSession)) {
+      final previous = _catSession;
+      if (previous != null &&
+          previous.netdiskLoginShower == _showCatNetdiskLogin) {
+        previous.netdiskLoginShower = null;
+        previous.clearAllPlaybackRetry();
+      }
+      _catSession = catSession;
+      catSession.netdiskLoginShower = _showCatNetdiskLogin;
+    }
     // 首次进入或「导航栏」顺序/显隐变化后，按当前可见项重建焦点序列。
     // 只在签名变化时做，避免 store 的无关通知（播放、收藏等）反复重建节点。
     if (_navConfigKey != _navConfig) {
@@ -338,8 +350,6 @@ class _ShellState extends State<Shell> {
     TvLanBridge.webProgressHandler = _lanWebProgress;
     TvLanBridge.frameProvider = TvMirrorController.captureFrame;
     TvLanBridge.screenSizeProvider = TvMirrorController.screenSize;
-    // 猫源网盘登录失效（toast 或 /play 401）统一弹可操作引导。
-    CatNetdiskLoginPrompt.show = _showCatNetdiskLogin;
   }
 
   @override
@@ -350,9 +360,13 @@ class _ShellState extends State<Shell> {
       unawaited(TvLanHost.instance.stop());
       TvLanBridge.clear();
     }
-    if (CatNetdiskLoginPrompt.show == _showCatNetdiskLogin) {
-      CatNetdiskLoginPrompt.show = null;
-      CatNetdiskLoginPrompt.retryPlayback = null;
+    final catSession = _catSession;
+    if (catSession != null) {
+      if (catSession.netdiskLoginShower == _showCatNetdiskLogin) {
+        catSession.netdiskLoginShower = null;
+      }
+      catSession.clearAllPlaybackRetry();
+      _catSession = null;
     }
     RemoteFocusRegistry.unregisterContent(_pageScrollKey);
     RemoteFocusRegistry.focusSidebarCallback = null;
@@ -1301,7 +1315,13 @@ class _ShellState extends State<Shell> {
     // 猫源「全盘搜」的 detail 给的是网盘凭证串（不含 ://）：必须把它作为
     // vodId 交给猫源 /play，用配置网页已扫码登录的 Cookie 换直链与请求头。
     // 直接塞给 mpv 会被当成本地路径，Windows 上因含 * 报 Invalid argument。
-    final playId = (url != null &&
+    // 只在当前源确实是猫源时才这样判：其它源的无协议串可能是本地路径等，
+    // 不能被误送进猫源 /play。
+    final catSource = _store.currentSource;
+    final isCatSource =
+        catSource != null && _store.spiderAddressOf(catSource) != null;
+    final playId = (isCatSource &&
+            url != null &&
             url.isNotEmpty &&
             !url.contains('://') &&
             !live)
@@ -1315,13 +1335,16 @@ class _ShellState extends State<Shell> {
     if (_store.resolvesPlayUrl ||
         (url != null && PlayTarget.isLiveId(url)) ||
         playId != null) {
-      CatNetdiskLoginPrompt.retryPlayback = () => _openPlayer(
-            item,
-            episodeIndex,
-            lineIndex,
-            carry: carry,
-            openEpisodePanel: openEpisodePanel,
-          );
+      final session = _store.catPanelSession;
+      final retryToken = session.setPlaybackRetry(
+        () => _openPlayer(
+          item,
+          episodeIndex,
+          lineIndex,
+          carry: carry,
+          openEpisodePanel: openEpisodePanel,
+        ),
+      );
       int? playStatus;
       Map<String, dynamic>? playBody;
       _store.playTargetReal(
@@ -1336,17 +1359,25 @@ class _ShellState extends State<Shell> {
       ).then((
         target,
       ) {
-        if (!mounted) return;
-        if (_navigatedAway(item)) return;
+        if (!mounted) {
+          session.clearPlaybackRetry(retryToken);
+          return;
+        }
+        if (_navigatedAway(item)) {
+          session.clearPlaybackRetry(retryToken);
+          return;
+        }
         // Some TVBox sources answer parse=0 with an empty url when their own
         // parse API fails. That used to be a silent no-op on tap -- the button
         // looked broken. Treat it like any other dead line instead.
         if (target == null || target.url.isEmpty) {
           if (playStatus == 401 ||
               playBody?['code'] == 'PANEL_LOGIN_REQUIRED') {
+            // 保留这次重试回调，用户登录后点「已登录，重试播放」重跑本集。
             unawaited(_showCatNetdiskLogin(null));
             return;
           }
+          session.clearPlaybackRetry(retryToken);
           _nextPlayLine(
             item,
             episodeIndex,
@@ -1356,6 +1387,7 @@ class _ShellState extends State<Shell> {
           );
           return;
         }
+        session.clearPlaybackRetry(retryToken);
         _showPlayer(
           item,
           episodeIndex,
@@ -1406,6 +1438,7 @@ class _ShellState extends State<Shell> {
     if (!mounted) return;
     final ctx = context;
     final store = _store;
+    final session = store.catPanelSession;
     await showCatNetdiskLoginDialog(
       context: ctx,
       message: message,
@@ -1415,10 +1448,14 @@ class _ShellState extends State<Shell> {
           ctx,
           store: store,
           preferInApp: lcbIsMobilePlatform,
-          inAppOpener: openCatPanelInApp,
+          inAppOpener: (context, uri) => openCatPanelInApp(
+            context,
+            uri,
+            session: session,
+          ),
         );
       },
-      onRetry: () => CatNetdiskLoginPrompt.retryPlayback?.call(),
+      onRetry: session.invokePlaybackRetry,
     );
   }
 

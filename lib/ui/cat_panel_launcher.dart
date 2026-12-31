@@ -47,10 +47,17 @@ Future<void> openCatPanel(
         spider == null ? '没有可用的猫源运行环境，无法打开配置网页。' : spider.lastError,
   );
   final proxied = proxyStarter == null
-      ? await _throughProxy(target, spider?.sourcePort)
+      ? await _withProxyStarter(
+          target,
+          spider?.sourcePort,
+          (port) => CatPanelProxy.instance.start(
+            port,
+            session: store.catPanelSession,
+          ),
+        )
       : await _withProxyStarter(target, spider?.sourcePort, proxyStarter);
   if (!context.mounted) return;
-  CatPanelSync.markOpened(picked?.id);
+  store.catPanelSession.markOpened(picked?.id);
   await presentCatPanelTarget(
     context,
     target: proxied,
@@ -76,8 +83,6 @@ Future<CatPanelTarget> _withProxyStarter(
   return CatPanelTarget(proxyUri, reason: target.reason);
 }
 
-Future<CatPanelTarget> _throughProxy(CatPanelTarget target, int? sourcePort) =>
-    _withProxyStarter(target, sourcePort, CatPanelProxy.instance.start);
 
 /// Shared presentation so tests can inject a launcher that records the URL
 /// instead of spawning a real browser, and so every surface gets the same

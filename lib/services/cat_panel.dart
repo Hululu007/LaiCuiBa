@@ -9,9 +9,6 @@
 /// running source to open.
 library;
 
-import 'package:flutter/foundation.dart' show VoidCallback;
-
-import 'store.dart';
 import 'tv_lan_pairing.dart' show lanIpv4Addresses;
 
 /// A panel address, or the honest reason why there is none.
@@ -103,61 +100,4 @@ Future<CatPanelTarget> resolveCatPanelTarget({
     );
   }
   return CatPanelTarget(booted);
-}
-
-/// Bridges edits made in the source's own config panel back into the app.
-///
-/// Opening the panel hands control to the system browser, where the user can
-/// import/enable sites or scan a netdisk QR code. Flutter does not get a
-/// "browser closed" event, so [panelOpened] is set on launch and consumed on
-/// the next app resume: [syncIfNeeded] then asks the running source for its
-/// own site list (and any other runtime state) so the app's search/home chips
-/// match what the user just configured.
-class CatPanelSync {
-  static String? pendingSourceId;
-
-  /// Reason the last sync did not complete, surfaced to the UI so a
-  /// password-protected panel (401) is not mistaken for "nothing changed".
-  static String? lastError;
-
-  /// Called when the panel itself reports a change (repository import via
-  /// [CatPanelProxy] or the in-app WebView closing), so the app syncs right
-  /// away instead of waiting for the next [AppLifecycleState.resumed].
-  static VoidCallback? onPanelChanged;
-
-  static void markOpened(String? sourceId) => pendingSourceId = sourceId;
-
-  static Future<int> syncIfNeeded(AppStore store) async {
-    final id = pendingSourceId;
-    if (id == null) return 0;
-    final matches = [for (final source in store.sources) if (source.id == id) source];
-    if (matches.isEmpty || store.spiderAddressOf(matches.first) == null) {
-      // The source no longer exists or is not panel-capable: retrying on every
-      // resume would never succeed, so drop the flag.
-      if (pendingSourceId == id) pendingSourceId = null;
-      lastError = null;
-      return 0;
-    }
-    try {
-      final count = await store.syncCatPanelSites(matches.first);
-      if (count == null) {
-        // Runtime/list unavailable right now (panel password 401, not loaded,
-        // route absent, ...): keep pending so the next resume retries instead
-        // of silently losing the edits made in the panel.
-        final reason = store.spider?.lastError;
-        lastError = (reason != null && reason.isNotEmpty)
-            ? reason
-            : '猫源站点列表同步失败，请检查配置网页是否需要登录';
-        return 0;
-      }
-      if (pendingSourceId == id) pendingSourceId = null;
-      lastError = null;
-      return count;
-    } on Object {
-      // A sync failure (or even a store/spider exception) must never escape
-      // into the lifecycle callback; keep pending for the next resume.
-      lastError = '猫源站点列表同步失败，请稍后重试';
-      return 0;
-    }
-  }
 }

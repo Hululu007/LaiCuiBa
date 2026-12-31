@@ -15,6 +15,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/theme.dart';
 import '../../services/cat_panel.dart';
+import '../../services/cat_panel_session.dart' show CatPanelSession;
 import '../../services/store.dart';
 import '../../services/system_browser.dart' show openInSystemBrowser;
 import '../cat_panel_launcher.dart' show openCatPanel;
@@ -169,7 +170,11 @@ Future<void> showCatPanelOpenSheet(
           context,
           store: store,
           preferInApp: true,
-          inAppOpener: openCatPanelInApp,
+          inAppOpener: (context, uri) => openCatPanelInApp(
+            context,
+            uri,
+            session: store.catPanelSession,
+          ),
         );
       }
     case 'browser':
@@ -189,16 +194,25 @@ Future<void> showCatPanelOpenSheet(
 }
 
 /// 应用内 WebView 页面（原版手机端「在应用里打开」）。
-Future<void> openCatPanelInApp(BuildContext context, Uri uri) {
+Future<void> openCatPanelInApp(
+  BuildContext context,
+  Uri uri, {
+  CatPanelSession? session,
+}) {
   return Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(builder: (_) => CatPanelWebViewPage(uri: uri)),
+    MaterialPageRoute<void>(
+      builder: (_) => CatPanelWebViewPage(uri: uri, session: session),
+    ),
   );
 }
 
 class CatPanelWebViewPage extends StatefulWidget {
-  const CatPanelWebViewPage({super.key, required this.uri});
+  const CatPanelWebViewPage({super.key, required this.uri, this.session});
 
   final Uri uri;
+
+  /// 关闭后通知所属会话立即同步站点；独立页面测试可为空。
+  final CatPanelSession? session;
 
   @override
   State<CatPanelWebViewPage> createState() => _CatPanelWebViewPageState();
@@ -212,7 +226,7 @@ class _CatPanelWebViewPageState extends State<CatPanelWebViewPage> {
   void dispose() {
     // 应用内 WebView 的打开/关闭不会触发 AppLifecycleState.resumed；
     // 面板里点过「保存」或调整过站点开关后，返回即同步到 App。
-    CatPanelSync.onPanelChanged?.call();
+    widget.session?.notifyPanelChanged();
     super.dispose();
   }
 
@@ -280,39 +294,75 @@ class _CatPanelQrCardState extends State<CatPanelQrCard> {
   static const _danmuPath = '/website/danmu/setting';
 
   Uri? _loopback;
+  String? _resolvedSourceId;
+  bool _resolving = false;
 
   @override
   void initState() {
     super.initState();
+    widget.store.addListener(_onStoreChanged);
     _refresh();
   }
 
   @override
   void didUpdateWidget(CatPanelQrCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.store.currentSource?.id != widget.store.currentSource?.id) {
+    if (!identical(oldWidget.store, widget.store)) {
+      oldWidget.store.removeListener(_onStoreChanged);
+      widget.store.addListener(_onStoreChanged);
+      _refresh();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.store.removeListener(_onStoreChanged);
+    super.dispose();
+  }
+
+  /// 首页首帧时猫源可能还没启动完成：只挂一次组件的话地址会一直为空。
+  /// store 异步就绪后（或切换了猫源）自动重试解析。
+  void _onStoreChanged() {
+    final source = widget.store.currentSource;
+    if (_resolving) return;
+    if (source?.id != _resolvedSourceId ||
+        (_loopback == null &&
+            source != null &&
+            widget.store.spiderAddressOf(source) != null)) {
       _refresh();
     }
   }
 
   Future<void> _refresh() async {
+    if (_resolving) return;
+    _resolving = true;
     final source = widget.store.currentSource;
+    _resolvedSourceId = source?.id;
     final spider = widget.store.spider;
-    final uri = await resolveCatPanelTarget(
-      sourcePort: () => spider?.sourcePort,
-      loadedId: () => spider?.loadedId,
-      sourceId: source?.id,
-      subscriptionUrl: source == null
-          ? null
-          : widget.store.spiderAddressOf(source),
-      ensureLoaded: (id, url) async =>
-          spider != null && await spider.ensureLoaded(id: id, md5Url: url),
-      failureMessage: () => spider?.lastError,
-    );
+    Uri? resolved;
+    try {
+      final uri = await resolveCatPanelTarget(
+        sourcePort: () => spider?.sourcePort,
+        loadedId: () => spider?.loadedId,
+        sourceId: source?.id,
+        subscriptionUrl: source == null
+            ? null
+            : widget.store.spiderAddressOf(source),
+        ensureLoaded: (id, url) async =>
+            spider != null && await spider.ensureLoaded(id: id, md5Url: url),
+        failureMessage: () => spider?.lastError,
+      );
+      resolved = uri.uri;
+    } finally {
+      _resolving = false;
+    }
     if (!mounted) return;
     setState(() {
-      _loopback = uri.uri;
+      _loopback = resolved;
     });
+    if (widget.store.currentSource?.id != _resolvedSourceId) {
+      _onStoreChanged();
+    }
   }
 
   Future<void> _open(String title, Uri loopback, Uri? lan) async {

@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lai_cui_ba/services/cat_panel.dart' show CatPanelSync;
+import 'package:lai_cui_ba/services/cat_panel_session.dart';
 import 'package:lai_cui_ba/services/cat_panel_proxy.dart';
 
 /// Offline tests for the local reverse proxy that keeps CatPawOpen's 「源仓库」
@@ -96,7 +96,6 @@ void main() {
     await upstream?.close(force: true);
     proxy = null;
     upstream = null;
-    CatPanelSync.onPanelChanged = null;
   });
 
   test('passes ordinary panel routes and working repository replies through',
@@ -443,7 +442,8 @@ export default demo;
     final item = entry('demo', 'demo.js', js);
     mirrorFiles['demo.js'] = js;
     var changed = 0;
-    CatPanelSync.onPanelChanged = () => changed++;
+    final session = CatPanelSession();
+    session.onPanelChanged = () => changed++;
     List? persisted;
 
     await startUpstream((request) async {
@@ -497,6 +497,7 @@ export default demo;
     });
     proxy = CatPanelProxy(
       mirrorFetcher: (name, _) async => mirrorFiles[name],
+      session: session,
     );
 
     final res = await post('/website/local-js/repository/import', item);
@@ -521,7 +522,8 @@ export default demo;
     mirrorFiles['demo.js'] = js;
     var changed = 0;
     var writes = 0;
-    CatPanelSync.onPanelChanged = () => changed++;
+    final session = CatPanelSession();
+    session.onPanelChanged = () => changed++;
 
     await startUpstream((request) async {
       final response = request.response;
@@ -535,6 +537,7 @@ export default demo;
     });
     proxy = CatPanelProxy(
       mirrorFetcher: (name, _) async => mirrorFiles[name],
+      session: session,
     );
 
     final res = await post('/website/local-js/repository/import', item);
