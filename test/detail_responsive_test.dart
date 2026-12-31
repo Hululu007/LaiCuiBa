@@ -8,8 +8,8 @@ import 'package:lai_cui_ba/services/store.dart';
 import 'package:lai_cui_ba/ui/pages/detail_page.dart';
 
 /// 详情页在窄窗口下不能出现 RenderFlex 溢出（用户缩小首页宽度后进入详情
-/// 看到的黄黑条纹）；操作按钮要像选集 chip 一样保持内容宽度、按需换行；
-/// 演员阵容要像选集一样自适应换行，长名单不能被横向 rail 截断。
+/// 看到的黄黑条纹）；操作按钮像原版一样保持内容宽度、按需换行；
+/// 演员阵容按原版保持单行横向滑动，长名单不换行、不把页面往下撑。
 void main() {
   MediaItem makeItem() => MediaItem(
         id: 'detail-responsive',
@@ -126,42 +126,63 @@ void main() {
     expect((heroPadding.renderObject as RenderBox).size.height, 386);
   });
 
-  testWidgets('演员阵容用自适应 Wrap，24 个演员全部渲染', (tester) async {
+  testWidgets('演员阵容是单行横向 rail，24 个演员全部渲染', (tester) async {
     await pumpDetail(tester, 1000, makeItem());
-    // 不再是固定横向 ListView。
-    expect(find.byType(ListView), findsNothing,
-        reason: '演员阵容不应再用横向 ListView 截断');
-    final castWrap = find.byWidgetPredicate(
-      (w) => w is Wrap && w.spacing == 18 && w.runSpacing == 22,
+    // 原版是单行横滑，不再是多行 Wrap。
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Wrap && w.spacing == 18 && w.runSpacing == 22,
+      ),
+      findsNothing,
     );
-    expect(castWrap, findsOneWidget);
-    expect(castWrap.evaluate().single.widget as Wrap,
-        isA<Wrap>().having((w) => w.children.length, 'children', 24));
+    final rail = find.byWidgetPredicate(
+      (w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
+    );
+    expect(rail, findsOneWidget);
+    final row = find.descendant(of: rail, matching: find.byType(Row)).first;
+    expect(row.evaluate().single.widget as Row,
+        isA<Row>().having((r) => r.children.length, 'children', 24));
 
     for (var i = 1; i <= 24; i++) {
       expect(find.text('演员$i'), findsOneWidget);
     }
   });
 
-  testWidgets('窄屏演员阵容换成多行', (tester) async {
+  testWidgets('窄屏演员阵容高度不变，横向滑动不换成多行', (tester) async {
     double castHeight(double width) {
       final el = find.byWidgetPredicate(
-        (w) => w is Wrap && w.spacing == 18 && w.runSpacing == 22,
+        (w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
       ).evaluate().single;
       return (el.renderObject as RenderBox).size.height;
     }
 
     await pumpDetail(tester, 1840, makeItem());
     final wide = castHeight(1840);
-    // 1840 下 24 人排 2 行（98*2 + 22 = 218）。
-    expect(wide, 218);
+    expect(wide, 98, reason: '单行演员 rail 高度应为 72 圆盘 + 10 间距 + 16 名字');
 
-    // WidgetsBinding 复用，重新 pump 到窄屏。
     tester.view.physicalSize = const Size(700, 900);
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(castHeight(700), greaterThan(wide), reason: '窄屏演员应换成更多行');
+    expect(castHeight(700), wide, reason: '窄屏下演员仍是单行高度，不换行');
+  });
+
+  testWidgets('演员 rail 可横向滑动查看溢出项', (tester) async {
+    await pumpDetail(tester, 700, makeItem());
+    final scrollable = find.descendant(
+      of: find.byWidgetPredicate(
+        (w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
+      ),
+      matching: find.byType(Scrollable),
+    );
+    final position = tester.state<ScrollableState>(scrollable).position;
+    expect(position.pixels, 0);
+    expect(position.maxScrollExtent, greaterThan(0),
+        reason: '24 个演员在 700 宽下应溢出并可滑动');
+
+    await tester.drag(scrollable, const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(0));
   });
 
   testWidgets('电影只有几个版本时选集 chip 不被拉伸到半屏', (tester) async {

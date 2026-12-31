@@ -2784,8 +2784,11 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// 聚合搜索：关闭 / Emby / TVBox-Py 三选一，关闭就是弹框右上角 × 取消。
+  /// 聚合搜索：Emby / TVBox-Py 两项可空单选，形态对齐原版截图——行尾圆
+  /// 形单选钮，再点一次已选项就取消聚合，两项都未选即「关闭」，所以不摆
+  /// 独立的「关闭」项；底部说明逐字用原版文案。
   Future<void> _pickAggregateSearch(AppStore store) async {
+    final current = store.settings.aggregateSearchMode;
     final picked = await _choose<String>(
       '聚合搜索',
       [
@@ -2796,14 +2799,19 @@ class _SettingsPageState extends State<SettingsPage> {
           hint: '当前资源是 TVBox/Py 时，同时搜索全部 TVBox/Py 资源',
         ),
       ],
-      isCurrent: (v) => v == store.settings.aggregateSearchMode,
+      isCurrent: (v) => v == current,
       footer:
           '只聚合与当前资源同一类的资源：当前是 Emby 就搜全部 Emby，'
           '当前是 TVBox/Py 就搜全部 TVBox/Py。',
+      radioStyle: true,
     );
     if (picked == null || !mounted) return;
+    // 与其它单选弹框「点当前项不动」不同：这里点已选项是取消——写回
+    // 「关闭」。弹框组件本就把所点值原样 pop 回来，取消语义收在这里。
     await store.updateSettings(
-      store.settings.copyWith(aggregateSearchMode: picked),
+      store.settings.copyWith(
+        aggregateSearchMode: picked == current ? 'off' : picked,
+      ),
     );
   }
 
@@ -3695,6 +3703,7 @@ class _SettingsPageState extends State<SettingsPage> {
     required bool Function(T value) isCurrent,
     double? contentWidth,
     String? footer,
+    bool radioStyle = false,
   }) {
     return showLcbChoiceDialog<T>(
       context: context,
@@ -3703,6 +3712,7 @@ class _SettingsPageState extends State<SettingsPage> {
       isCurrent: isCurrent,
       footer: footer,
       width: contentWidth ?? 558,
+      radioStyle: radioStyle,
     );
   }
 

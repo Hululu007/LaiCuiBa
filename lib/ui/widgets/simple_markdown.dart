@@ -36,3 +36,22 @@ class SimpleMarkdownText extends StatelessWidget {
     );
   }
 }
+
+/// 用与 [SimpleMarkdownText] 完全相同的 span 结构测量：文本在 [maxWidth]
+/// 宽度、[maxLines] 行限制下是否会截断。详情页「展开 >>」按钮据此决定
+/// 要不要出现，避免渲染与判断用了不同布局导致按钮错位。
+bool simpleMarkdownOverflows(
+  String text,
+  TextStyle style,
+  int maxLines,
+  double maxWidth,
+) {
+  final painter = TextPainter(
+    text: TextSpan(children: buildNoteSpans(text, style)),
+    maxLines: maxLines,
+    textDirection: TextDirection.ltr,
+  )..layout(maxWidth: maxWidth);
+  final truncated = painter.didExceedMaxLines;
+  painter.dispose();
+  return truncated;
+}

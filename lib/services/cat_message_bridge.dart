@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'cat_panel_session.dart';
 import 'system_browser.dart' show openInSystemBrowser;
 
 /// Panel-to-app messages emitted by a loaded 猫源 via `messageToDart`.
@@ -40,9 +41,22 @@ class CatMessageBridge {
     void Function(String message)? onToast,
     void Function(Uri uri)? onOpenWebview,
     this.token,
+    CatPanelSession? session,
   })  : _onToast = onToast ??
             ((message) => CatPanelMessages.instance.push(message)),
-        _onOpenWebview = onOpenWebview ?? openInSystemBrowser;
+        _onOpenWebview = onOpenWebview ??
+            ((uri) {
+              // Panel-originated `openInternalWebview` goes through the same
+              // unified entry (proxy + sync marker + LAN/WebView on mobile)
+              // as the settings and playback-failure entries when the app
+              // session has registered one.
+              final handler = session?.onOpenPanelRequest;
+              if (handler != null) {
+                handler(uri);
+                return;
+              }
+              unawaited(openInSystemBrowser(uri));
+            });
 
   final void Function(String message) _onToast;
   final void Function(Uri uri) _onOpenWebview;

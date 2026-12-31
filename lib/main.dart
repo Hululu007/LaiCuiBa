@@ -8,6 +8,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/app_info.dart';
+import 'core/platform_info.dart' show lcbIsMobilePlatform;
 import 'core/store_scope.dart';
 import 'core/theme.dart';
 import 'services/android_jar_host.dart';
@@ -15,7 +16,6 @@ import 'services/android_quickjs_host.dart';
 import 'services/chaquopy_py_host.dart';
 import 'services/cat_bundle.dart' show CatBundle;
 import 'services/cat_message_bridge.dart' show CatMessageBridge, CatPanelMessages;
-import 'services/cat_panel.dart' show CatPanelSync;
 import 'services/config_fetcher.dart';
 import 'services/custom_fonts.dart';
 import 'services/data_locale.dart';
@@ -42,11 +42,15 @@ import 'services/tvbox_controller.dart'
 import 'services/tmdb.dart';
 import 'services/tvbox_engine_layout.dart' show migrateLegacyEngineLayout;
 import 'services/ui_locale.dart';
+import 'services/system_browser.dart' show openInSystemBrowser;
 import 'services/user_agreement.dart' show UserAgreementStore;
 import 'services/widgets/widget_center.dart';
 import 'services/widgets/widget_models.dart';
 import 'services/widgets/widget_runtime.dart';
+import 'ui/cat_panel_launcher.dart' show openCatPanel;
 import 'ui/shell.dart';
+import 'ui/widgets/cat_netdisk_login_dialog.dart' show isCatNetdiskLoginMessage;
+import 'ui/widgets/cat_panel_qr_card.dart' show openCatPanelInApp;
 import 'ui/widgets/focus_ring.dart';
 import 'ui/widgets/update_dialog.dart' show showUpdateDialog;
 import 'services/app_update.dart' show AppUpdateChecker;
@@ -109,13 +113,6 @@ Future<void> main() async {
   // load() is called by the test suite, and deleting files from the real
   // data directory would be the test suite's business, not the app's.
   unawaited(store.pruneUnreferencedLocalCopies());
-  // 之前导入/同步被过滤掉的猫源「配置」平台条目补回存量源，让切换平台里
-  // 始终能选到「配置」。与上面的迁移一样只在启动入口执行，不进 load()。
-  try {
-    await store.restoreMissingCatConfigSites();
-  } on Object catch (error) {
-    debugPrint('LcbCat: config site restore skipped: $error');
-  }
   NetworkSettings.apply(store.settings);
   TmdbConfig.apply(store.settings);
   // 上次测速得到的最佳镜像只在 24 小时内有效；随后把用户选择交给运行时。
@@ -171,7 +168,7 @@ Future<void> main() async {
     // The Node host runs inside the app via JNI on Android; SpiderSession only
     // needs the CatControl seam. Whether libnode.so is installed is checked on
     // first use (state()), so an uninstalled runtime shows an honest message.
-    final bridge = CatMessageBridge();
+    final bridge = CatMessageBridge(session: store.catPanelSession);
     store.spider = SpiderSession(
       nodePath: '',
       hostScript: '',
@@ -185,7 +182,7 @@ Future<void> main() async {
       nodePath: runtime.node,
       hostScript: runtime.hostScript,
       bundleRoot: Directory('$dataRoot${sep}cat'),
-      messageBridge: CatMessageBridge(),
+      messageBridge: CatMessageBridge(session: store.catPanelSession),
     );
     debugPrint('LcbSpider: runtime ready (${runtime.node})');
   } else {
@@ -484,6 +481,10 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     _catPanelMessageSub = CatPanelMessages.instance.stream.listen(
       _onCatPanelMessage,
     );
+    final session = widget.store.catPanelSession;
+    session.onOpenPanelRequest = _onOpenCatPanelRequest;
+    session.onPanelChanged = _onCatPanelChanged;
+    session.onBackupRestored = _onCatBackupRestored;
     _agreementAccepted = widget.initialAgreementAccepted;
     if (_agreementAccepted) _startPostAgreementTasks();
   }
@@ -549,6 +550,16 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     _startupHistorySyncTimer?.cancel();
     _historySyncTimer?.cancel();
     _catPanelMessageSub?.cancel();
+    final session = widget.store.catPanelSession;
+    if (session.onOpenPanelRequest == _onOpenCatPanelRequest) {
+      session.onOpenPanelRequest = null;
+    }
+    if (session.onPanelChanged == _onCatPanelChanged) {
+      session.onPanelChanged = null;
+    }
+    if (session.onBackupRestored == _onCatBackupRestored) {
+      session.onBackupRestored = null;
+    }
     widget.store.removeListener(_onStoreChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -557,6 +568,12 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
   void _onCatPanelMessage(String message) {
     final context = _navigatorKey.currentContext;
     if (context == null) return;
+    // 网盘登录失效必须给可操作的引导（打开配置网页 / 已登录重试播放），
+    // 而不是一闪而过的 SnackBar 或手机端裸报 401。
+    if (isCatNetdiskLoginMessage(message)) {
+      unawaited(widget.store.catPanelSession.promptNetdiskLogin(message));
+      return;
+    }
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(content: Text(message)),
     );
@@ -568,6 +585,63 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
   Future<AppExitResponse> didRequestAppExit() async {
     await widget.store.nodeProjects?.shutdown();
     return AppExitResponse.exit;
+  }
+
+  /// 源仓库「导入/更新」成功或应用内配置网页关闭后立即同步站点，
+  /// 不必等下一次前后台切换，也不必让用户滑到底部点「保存」。
+  void _onCatPanelChanged() => unawaited(_syncCatPanel());
+
+  Future<void> _syncCatPanel() async {
+    final session = widget.store.catPanelSession;
+    await session.syncIfNeeded(widget.store);
+    final reason = session.lastError;
+    final context = _navigatorKey.currentContext;
+    if (reason != null && context != null && context.mounted) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(reason)));
+    }
+  }
+
+  /// 面板里恢复备份后，原版提示「请重启服务以完整生效」。App 自己管理猫源
+  /// 运行时，因此直接卸载重载当前猫源并重同步站点，再把结果告诉用户。
+  Future<void> _onCatBackupRestored() async {
+    final session = widget.store.catPanelSession;
+    final ok = await session.reloadAfterRestore(widget.store);
+    if (!mounted) return;
+    final context = _navigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    final reason = session.lastError;
+    final message = ok
+        ? (reason ?? '备份已恢复，猫源已重新加载并同步站点')
+        : (reason ?? '备份已恢复，但猫源重新加载失败');
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// 猫源经 messageToDart(openInternalWebview) 请求打开配置页：统一走
+  /// [openCatPanel]（代理 + 同步标记），手机端用应用内 WebView。
+  void _onOpenCatPanelRequest(Uri uri) {
+    final context = _navigatorKey.currentContext;
+    final isPanel = (uri.host == '127.0.0.1' || uri.host == 'localhost') &&
+        uri.path.startsWith('/website');
+    if (context == null || !isPanel) {
+      unawaited(openInSystemBrowser(uri));
+      return;
+    }
+    unawaited(
+      openCatPanel(
+        context,
+        store: widget.store,
+        preferInApp: lcbIsMobilePlatform,
+        inAppOpener: (ctx, uri) => openCatPanelInApp(
+          ctx,
+          uri,
+          session: widget.store.catPanelSession,
+        ),
+      ),
+    );
   }
 
   void _kickCollectionSyncs() {
@@ -592,7 +666,7 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
         _startHistorySyncTimer();
         _kickCollectionSyncs();
         // 从猫源配置网页切回来后，把面板里新启用/导入的站点同步到 App。
-        unawaited(CatPanelSync.syncIfNeeded(widget.store));
+        unawaited(_syncCatPanel());
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
         _historySyncTimer?.cancel();

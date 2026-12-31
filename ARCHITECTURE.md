@@ -802,8 +802,8 @@ dart run tool/verify_player_info_live.dart # 无 GPU 时降级退出 0
 
 # 发版校验（CI 也会跑）
 python tool/ci_release.py version
-python tool/ci_release.py check-tag v0.6.3
-python tool/ci_release.py release-body 0.6.3
+python tool/ci_release.py check-tag v0.6.4
+python tool/ci_release.py release-body 0.6.4
 ```
 
 环境约束（**已锁定，勿随意升级**）：

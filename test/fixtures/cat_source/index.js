@@ -139,6 +139,28 @@ async function start(config) {
       return json(res, { error: 'not found' }, 404);
     }
     const [, key, type, action] = parts;
+    if (key === 'baseset') {
+      // 「配置」平台：与真实猫源同一个形状，首页只有一个 setting 分类，
+      // 分类下是配置入口卡片。
+      await readBody(req);
+      if (action === 'home') {
+        return json(res, {
+          class: [{ type_id: 'setting', type_name: '配置' }],
+        });
+      }
+      if (action === 'category') {
+        return json(res, {
+          page: 1,
+          pagecount: 1,
+          total: 2,
+          list: [
+            { vod_id: 'openInternalWebsite', vod_name: '通用配置', vod_pic: '' },
+            { vod_id: 'builtinDanmuApiQr', vod_name: '弹幕服务', vod_pic: '' },
+          ],
+        });
+      }
+      return json(res, { error: 'unknown action' }, 404);
+    }
     if (key !== 'fixture' && key !== 'fixture-many') {
       return json(res, { error: 'unknown site' }, 404);
     }

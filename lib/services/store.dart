@@ -11,6 +11,7 @@ import '../core/search_state.dart';
 import '../models/models.dart';
 import '../models/node_project.dart';
 import 'background_images.dart';
+import 'cat_panel_session.dart';
 import 'cms_source.dart';
 import 'collection_sync.dart';
 import 'config_fetcher.dart';
@@ -177,6 +178,10 @@ class AppStore extends ChangeNotifier
   /// rather than filling in fixtures.
   SpiderSession? spider;
 
+  /// 猫源配置面板的会话状态：面板同步、网盘登录引导与重试播放都由每个
+  /// store 自己持有，不再放在全局静态字段里，避免跨 store 串状态。
+  final CatPanelSession catPanelSession = CatPanelSession();
+
   /// The TVBox script runtimes (Python and js), also wired up lazily. Null when
   /// neither binary is present -- the same rule as [spider]: no runtime, no
   /// answer, and the pages say so.
@@ -295,9 +300,6 @@ class AppStore extends ChangeNotifier
   static const _kCurrent = 'current';
   static const _kSettings = 'settings';
   static const _kSeeded = 'seeded';
-  /// One-time migration flag for putting the catvod 「配置」 site back into
-  /// sources that were synced/imported before it was preserved.
-  static const _kCatConfigSiteRestored = 'catConfigSiteRestored';
 
   /// Set once the fixture rows left behind by earlier builds are gone.
   static const _kPurgedFixtures = 'purgedFixtureRows';
@@ -2108,27 +2110,72 @@ class AppStore extends ChangeNotifier
   /// a logged-in mount to query, or a stub standing in for either.
   bool get canSearchReal => searchUnavailableReason == SearchUnavailableReason.none;
 
-  /// Why a search cannot reach a source right now, so the page can name the real
-  /// cause instead of always blaming the cat runtime. Checked most-specific
-  /// first: an IPTV list never supports keyword search regardless of runtime;
-  /// a VOD source with no runnable host is the one case the runtime wording
-  /// fits; everything else means the selected source has nothing searchable.
-  SearchUnavailableReason get searchUnavailableReason {
-    if (searchStub != null) return SearchUnavailableReason.none;
-    final source = currentSource;
+  /// Why a search cannot reach the active source right now, so the page can
+  /// name the real cause instead of always blaming the cat runtime. Checked
+  /// most-specific first: an IPTV list never supports keyword search regardless
+  /// of runtime; a VOD source with no runnable host is the one case the
+  /// runtime wording fits; everything else means the source has nothing
+  /// searchable.
+  SearchUnavailableReason get searchUnavailableReason =>
+      searchStub != null
+          ? SearchUnavailableReason.none
+          : _reasonForSource(currentSource);
 
+  /// Whether any source picked by [selection] can run a real search right now.
+  /// [selection] null means every searchable source -- the same set
+  /// [sourcesForSearch] fans out to.
+  bool canSearchRealFor(Set<String>? selection) =>
+      searchUnavailableReasonFor(selection) == SearchUnavailableReason.none;
+
+  /// Why the sources picked by [selection] cannot answer a search right now.
+  /// Returns [SearchUnavailableReason.none] as soon as one selected source can
+  /// search: the fan-out only needs one live path to produce results. Names an
+  /// IPTV list explicitly when that is what was picked (or the store only holds
+  /// live sources) instead of blaming a missing runtime.
+  SearchUnavailableReason searchUnavailableReasonFor(Set<String>? selection) {
+    if (searchStub != null) return SearchUnavailableReason.none;
+    final sources = sourcesForSearch(selection);
+    if (sources.isEmpty) {
+      final picked = selection == null
+          ? <SourceInfo>[if (currentSource != null) currentSource!]
+          : <SourceInfo>[
+              for (final source in _sources)
+                if (selection.contains(source.id)) source,
+            ];
+      if (picked.any((source) => source.type == 'live')) {
+        return SearchUnavailableReason.liveSource;
+      }
+      return SearchUnavailableReason.noSites;
+    }
+    var reason = SearchUnavailableReason.noSites;
+    for (final source in sources) {
+      final sourceReason = _reasonForSource(source);
+      if (sourceReason == SearchUnavailableReason.none) {
+        return SearchUnavailableReason.none;
+      }
+      if (sourceReason == SearchUnavailableReason.missingRuntime) {
+        reason = sourceReason;
+      } else if (sourceReason == SearchUnavailableReason.liveSource &&
+          reason != SearchUnavailableReason.missingRuntime) {
+        reason = sourceReason;
+      }
+    }
+    return reason;
+  }
+
+  /// Why one source cannot answer a search right now;
+  /// [SearchUnavailableReason.none] when it can.
+  SearchUnavailableReason _reasonForSource(SourceInfo? source) {
     // 直播 / IPTV: channels are the whole source, there is no keyword search
     // to run and no component is missing.
     if (source != null && source.type == 'live') {
       return SearchUnavailableReason.liveSource;
     }
-
     if (mountClientOf(source) != null) return SearchUnavailableReason.none;
     if (cmsSitesOf(source).isNotEmpty) return SearchUnavailableReason.none;
     if (scripts != null && scriptSitesOf(source).isNotEmpty) {
       return SearchUnavailableReason.none;
     }
-
     // A cat / js / tvbox source with a usable address needs the spider host.
     // Only when that host is actually missing does the runtime wording apply.
     if (_catHostAddressOf(source) != null) {
@@ -2136,7 +2183,6 @@ class AppStore extends ChangeNotifier
           ? SearchUnavailableReason.none
           : SearchUnavailableReason.missingRuntime;
     }
-
     // No source at all, or a source with nothing searchable configured.
     return SearchUnavailableReason.noSites;
   }
@@ -2351,25 +2397,41 @@ class AppStore extends ChangeNotifier
     if (session == null || source == null) return null;
     final address = spiderAddressOf(source);
     if (address == null) return null;
+    // 站点清单空着时先向面板要一次：旧版本可能把没保存过的空面板列表当成
+    // 权威结果清过站点（连「配置」一起），首页「重试」应当能自愈，而不是
+    // 只能去资源页手动检测或重新添加源。
+    var effective = source;
+    if (effective.platformSites.isEmpty) {
+      final count = await syncCatPanelSites(effective);
+      if (count != null) {
+        final index = _sources.indexWhere((s) => s.id == effective.id);
+        if (index >= 0) effective = _sources[index];
+      }
+    }
     // 首页画的就是 [homeSite] 这一个站点。换站之后这里跟着换，页面才不会一边
     // 顶着新站的名字、一边摆着旧站的片单。
     return SourceCatalogue(
       session,
-    ).load(source: source, md5Url: address, site: homeSite);
+    ).load(source: effective, md5Url: address, site: homeSite);
   }
 
   /// How many sites [searchRealStream] fans a keyword out to, matching its
   /// runtime branch. Used by the detail page's platform switcher to show
   /// progress as `done / total` while the sites answer.
-  int get searchSiteCount {
-    if (searchStub != null) return 1;
-    final source = currentSource;
+  int get searchSiteCount =>
+      searchStub != null ? 1 : _searchSiteCountFor(currentSource);
+
+  /// Sites one source fans a keyword out to, matching
+  /// [_searchStreamForSource]'s runtime branch. Zero means the source has
+  /// nothing to ask.
+  int _searchSiteCountFor(SourceInfo? source) {
+    if (source == null) return 0;
     if (mountClientOf(source) != null) return 1;
     final cms = cmsSitesOf(source);
     if (cms.isNotEmpty) return cms.length;
     final py = scriptSitesOf(source);
     if (scripts != null && py.isNotEmpty) return py.length;
-    return source?.searchableSites.length ?? 0;
+    return source.searchableSites.length;
   }
 
   /// Runs a keyword search against every enabled site behind the active source.
@@ -2410,6 +2472,10 @@ class AppStore extends ChangeNotifier
   /// can show each site's hits as soon as it responds. Returns null when the
   /// runtime is unavailable. [onProgress] reports how many of [searchSiteCount]
   /// sites have answered, including the ones that failed or had no hits.
+  ///
+  /// Always searches the active source; kept for callers that mean exactly
+  /// that (详情页换平台). The main 搜索 page uses [searchRealStreamFor] so the
+  /// selection made in 「搜索哪些资源」 decides the fan-out.
   Stream<SpiderSearchSite>? searchRealStream(
     String keyword, {
     bool strict = false,
@@ -2428,25 +2494,169 @@ class AppStore extends ChangeNotifier
         return group;
       });
     }
+    final source = currentSource;
+    if (source == null) return null;
+    return _searchStreamForSource(source, keyword, strict, onProgress);
+  }
 
+  /// Streams search results for the sources picked by [selection]: null means
+  /// every searchable source; an explicit set is widened by the 聚合搜索 mode
+  /// exactly like [sourcesForSearch]. Each source runs its own runtime branch
+  /// ([_searchStreamForSource]) and the streams are merged into one, so the
+  /// page still sees one site group at a time as they answer. Each stream is
+  /// wrapped by [asTerminatingSearchStream], so an escaped error ends that
+  /// source's slice instead of stalling the merge. Returns null when no
+  /// selected source can run a search.
+  ///
+  /// [onProgress] reports `(sum of sites answered, sum of sites asked)` across
+  /// the participating sources, which keeps 「还有 N 个站点」 honest when more
+  /// than one source fans out.
+  Stream<SpiderSearchSite>? searchRealStreamFor(
+    Set<String>? selection,
+    String keyword, {
+    bool strict = false,
+    void Function(int done, int total)? onProgress,
+  }) {
+    final stub = searchStub;
+    if (stub != null) {
+      // 测试桩替代的是整套搜索后端，不区分资源。
+      return searchRealStream(keyword, strict: strict, onProgress: onProgress);
+    }
+    final sources = sourcesForSearch(selection);
+    final streams = <Stream<SpiderSearchSite>>[];
+    final counts = <int>[];
+    final donePerSource = <int>[];
+    var total = 0;
+    void report() {
+      var done = 0;
+      for (final value in donePerSource) {
+        done += value;
+      }
+      onProgress?.call(done, total);
+    }
+
+    for (final source in sources) {
+      final count = _searchSiteCountFor(source);
+      if (count <= 0) continue;
+      final slot = donePerSource.length;
+      final stream = _searchStreamForSource(source, keyword, strict, (
+        done,
+        _,
+      ) {
+        // 进度回调只在订阅之后触发，此时 donePerSource 已经定长。
+        if (slot >= donePerSource.length) return;
+        donePerSource[slot] = done > count ? count : done;
+        report();
+      });
+      if (stream == null) continue;
+      streams.add(asTerminatingSearchStream(stream));
+      counts.add(count);
+      donePerSource.add(0);
+      total += count;
+    }
+    if (streams.isEmpty) return null;
+    if (streams.length == 1) return streams.single;
+
+    final controller = StreamController<SpiderSearchSite>();
+    final subs = <StreamSubscription<SpiderSearchSite>>[];
+    final seenSites = <String>{};
+    var finished = 0;
+    var cancelled = false;
+    void maybeClose() {
+      if (!cancelled && finished == streams.length && !controller.isClosed) {
+        controller.close();
+      }
+    }
+
+    controller.onCancel = () {
+      cancelled = true;
+      for (final sub in subs) {
+        sub.cancel();
+      }
+    };
+    for (var i = 0; i < streams.length; i++) {
+      final index = i;
+      final sub = streams[i].listen(
+        (group) {
+          if (cancelled || controller.isClosed) return;
+          // 跨源同名站点只留第一份（先到先得），避免结果页出现重复的站点
+          // 胶囊 key。被丢弃的组不计入结果，但它的进度照常计入——「已响应
+          // N/M」如实反映扇出规模。代价是同名配置下后一源的该站点命中会被
+          // 隐藏；站点名冲突在实际配置里极少见，换取 UI key 唯一性值得。
+          if (!seenSites.add(group.site)) return;
+          controller.add(group);
+        },
+        onError: (Object _) {
+          // 正常情况下 [_asTerminatingSearchStream] 已把 error 收口成 done；
+          // 这里兜底：一个源自异常不能拖垮其它源的结果。
+        },
+        onDone: () {
+          if (donePerSource[index] < counts[index]) {
+            donePerSource[index] = counts[index];
+            report();
+          }
+          finished++;
+          maybeClose();
+        },
+      );
+      subs.add(sub);
+    }
+    return controller.stream;
+  }
+
+  /// 把「逃逸到合并层的异常视为该源终止」收口成显式契约：四条内部实现
+  /// （CMS / 脚本 / mount / spider 会话）都把单站失败吞成正常事件或干脆
+  /// 不产组，绝不用 error 表示「后面还有数据」；因此任何到达合并层的
+  /// error 都是终止信号。这里在 error 处取消底层订阅并干净收尾（done 照
+  /// 发），保证只发 error 不发 done 的异常实现不会让搜索页永远停在加载态。
+  ///
+  /// 实现必须用 `await for` 而不是 `yield*`：async* 生成器挂起在 yield*
+  /// 上时，内部流的中途 error 会被直接转发给消费者而不进入生成器体的
+  /// catch（实测行为）；`await for` 则把 error 变成可捕获的异常，并在
+  /// 退出循环时取消底层订阅。error 前已产出的事件全部保留。
+  ///
+  /// 暴露为公开静态并标 [visibleForTesting]，让测试能用「只发 error 不发
+  /// done」的流直接验证这条保证；生产调用方只有 [searchRealStreamFor]。
+  @visibleForTesting
+  static Stream<SpiderSearchSite> asTerminatingSearchStream(
+    Stream<SpiderSearchSite> stream,
+  ) async* {
+    try {
+      await for (final group in stream) {
+        yield group;
+      }
+    } on Object {
+      // 终止即收尾：该源剩余站点的进度由合并层 onDone 的补齐逻辑兜底。
+    }
+  }
+
+  /// One source's search stream, picking the runtime that can answer for it:
+  /// mount -> CMS -> script -> cat spider. Returns null when [source] has no
+  /// runnable search path right now.
+  Stream<SpiderSearchSite>? _searchStreamForSource(
+    SourceInfo source,
+    String keyword,
+    bool strict,
+    void Function(int done, int total)? onProgress,
+  ) {
     // A mount answers as a single "site" named after the source, which is the
     // truth: one Emby box is one library, not a list of scraped sites. The
     // search page fans out over `SpiderSearchSite` groups without knowing
     // which kind of source produced them.
-    final mount = mountClientOf(currentSource);
+    final mount = mountClientOf(source);
     if (mount != null) {
-      return _mountSearchStream(mount, keyword, strict, onProgress);
+      return _mountSearchStream(source, mount, keyword, strict, onProgress);
     }
 
-    final cmsSites = cmsSitesOf(currentSource);
+    final cmsSites = cmsSitesOf(source);
     if (cmsSites.isNotEmpty) {
       return _cmsSearchStream(cmsSites, keyword, strict, onProgress);
     }
 
-    final pySites = scriptSitesOf(currentSource);
+    final pySites = scriptSitesOf(source);
     if (scripts != null && pySites.isNotEmpty) {
       return _scriptSearchStream(
-        currentSource!,
+        source,
         pySites,
         keyword,
         strict,
@@ -2454,10 +2664,9 @@ class AppStore extends ChangeNotifier
       );
     }
 
-    final source = currentSource;
     final session = spider;
     final host = _catHostAddressOf(source);
-    if (source == null || session == null || host == null) return null;
+    if (session == null || host == null) return null;
     final sites = source.searchableSites;
     if (sites.isEmpty) return null;
     return session.searchStream(
@@ -2474,6 +2683,7 @@ class AppStore extends ChangeNotifier
   /// subscription still closes the client, because the whole body runs inside
   /// `try/finally` -- the search page cancels on every new keystroke.
   Stream<SpiderSearchSite> _mountSearchStream(
+    SourceInfo source,
     MediaMount client,
     String keyword,
     bool strict,
@@ -2485,7 +2695,7 @@ class AppStore extends ChangeNotifier
       // library has nothing matching", which is a different statement from
       // "the search never ran".
       yield SpiderSearchSite(
-        site: currentSource?.name ?? '影片库',
+        site: source.name,
         items: hits,
       );
       onProgress?.call(1, 1);
@@ -2801,10 +3011,19 @@ class AppStore extends ChangeNotifier
   /// referer it scraped with, and an Emby stream carries its token in the URL.
   /// Returning them together is what lets the caller open the player once
   /// instead of resolving, then discovering a second answer.
+  ///
+  /// [directUrl] is the address the detail payload already carried for this
+  /// episode (when it is a real URL). For 猫源 it lets the source's `/play`
+  /// run first (for headers / a converted address), and falls back to it when
+  /// the site turns out not to implement `/play` for direct URLs — see
+  /// [isCatPlayIncompatible].
   Future<PlayTarget?> playTargetReal(
     MediaItem item, {
     String? flag,
     int? nid,
+    String? playId,
+    String? directUrl,
+    void Function(int status, Map<String, dynamic> body)? onPlayStatus,
   }) async {
     final mount = mountClientOf(currentSource);
     if (mount != null) {
@@ -2847,12 +3066,31 @@ class AppStore extends ChangeNotifier
 
     final session = spider;
     final host = _catHostAddressOf(currentSource);
-    if (session == null || host == null) return null;
+    // 只有当前集本身就是直链时才存在可回退的目标；网盘凭证串、直播频道 id
+    // 没有直链可以兜底。
+    final direct = _catDirectPlayUrl(directUrl);
+    if (session == null || host == null) {
+      return direct == null ? null : PlayTarget(url: direct);
+    }
     final siteKey = item.siteKey;
     final site = siteKey == null ? null : siteOf(host.sourceId, siteKey);
-    if (site == null) return null;
-    final vodId = item.id;
-    if (vodId.isEmpty) return null;
+    if (site == null) {
+      return direct == null ? null : PlayTarget(url: direct);
+    }
+    // 直链统一先走 /play 拿源的请求头或转换后的地址；该站点已被确认
+    // `/play` 不兼容直链时直接播，不再重复探测。
+    if (direct != null &&
+        catPanelSession.isDirectPlaySite(host.sourceId, site.key)) {
+      return PlayTarget(url: direct);
+    }
+    // 猫源「全盘搜」在 detail 阶段给的是网盘凭证串（不含 ://），需要把它作为
+    // vodId 交给猫源的 play 接口换取真实直链和请求头；playId 省略时沿用 item.id。
+    final vodId = (playId != null && playId.isNotEmpty) ? playId : item.id;
+    if (vodId.isEmpty) {
+      return direct == null ? null : PlayTarget(url: direct);
+    }
+    int? playStatus;
+    Map<String, dynamic>? playBody;
     final target = await session.playTarget(
       sourceId: host.sourceId,
       md5Url: host.md5Url,
@@ -2860,9 +3098,30 @@ class AppStore extends ChangeNotifier
       vodId: vodId,
       flag: flag,
       nid: nid,
+      onStatus: (status, body) {
+        playStatus = status;
+        playBody = body;
+        onPlayStatus?.call(status, body);
+      },
     );
-    if (target == null || target.url.isEmpty) return null;
-    return PlayTarget(url: target.url, headers: target.headers);
+    if (target != null && target.url.isNotEmpty) {
+      return PlayTarget(url: target.url, headers: target.headers);
+    }
+    // 源不兼容直链的 /play（404 / no such vod / unknown action）：回退 detail
+    // 已给的直链，并记住该站点，之后直接播。401 与 5xx/超时不在此列。
+    if (direct != null && isCatPlayIncompatible(playStatus, playBody)) {
+      catPanelSession.markDirectPlaySite(host.sourceId, site.key);
+      return PlayTarget(url: direct);
+    }
+    return null;
+  }
+
+  /// 当前集可直接播放的地址；不是地址（直播 id、网盘凭证串、空值）时返回
+  /// null。
+  static String? _catDirectPlayUrl(String? raw) {
+    final text = raw?.trim() ?? '';
+    if (text.isEmpty || !text.contains('://')) return null;
+    return text;
   }
 
   /// Asks a TVBox source's `playerContent` about one episode.
@@ -3550,22 +3809,53 @@ class AppStore extends ChangeNotifier
     // 1.1.9「聚合搜索」三态：off 不聚合；emby 只聚合挂载源族；tvbox 只聚合
     // 爬虫源族。旧调用方传 bool aggregate，等价全类型聚合，保留兼容。
     final resolved = mode ?? (aggregate == true ? 'all' : 'off');
-    if (resolved == 'off' || selection == null || selection.isEmpty) {
-      return sitesForSelection(selection);
+    return sitesForSelection(_expandedSearchSelection(selection, resolved));
+  }
+
+  /// Sources a search should fan out to for [selection]: null means every
+  /// searchable source; an explicit set is widened by the 聚合搜索 [mode]
+  /// exactly like [sitesForSearch] widens its sites. Live lists are never part
+  /// of a fan-out: they have no keyword search.
+  List<SourceInfo> sourcesForSearch(Set<String>? selection, {String? mode}) {
+    final expanded = _expandedSearchSelection(
+      selection,
+      mode ?? _settings.aggregateSearchMode,
+    );
+    return List.unmodifiable([
+      for (final source in _sources)
+        if (source.type != 'live' &&
+            (expanded == null || expanded.contains(source.id)))
+          source,
+    ]);
+  }
+
+  /// Expands an explicit selection under the 聚合搜索 [mode]: a picked source
+  /// pulls in every other source of its family (mounts for emby, scrapers for
+  /// tvbox, same type for the legacy all). Null / empty selections already
+  /// mean "everything" and pass through untouched.
+  ///
+  /// 扩族是有意行为，不是勾选 UI 的疏漏：搜索的目的本来就是在同类平台上比
+  /// 出更优的播放源，勾中族内任一源表达的就是「在同类平台里找这部片」，所以
+  /// 扇出扩到整个族。勾选弹框只回显用户显式勾选的源，实际范围由加载文案与
+  /// 「已响应 N/M」进度如实呈现。
+  Set<String>? _expandedSearchSelection(Set<String>? selection, String mode) {
+    if (mode == 'off' || selection == null || selection.isEmpty) {
+      return selection;
     }
     final inFamily = _sources.where(
       (source) =>
-          selection.contains(source.id) && _inAggregateFamily(source.type, resolved),
+          selection.contains(source.id) &&
+          _inAggregateFamily(source.type, mode),
     );
     final types = inFamily.map((source) => source.type).toSet();
-    if (types.isEmpty) return sitesForSelection(selection);
-    final expanded = <String>{
+    if (types.isEmpty) return selection;
+    return <String>{
       ...selection,
       for (final source in _sources)
-        if (types.contains(source.type) && _inAggregateFamily(source.type, resolved))
+        if (types.contains(source.type) &&
+            _inAggregateFamily(source.type, mode))
           source.id,
     };
-    return sitesForSelection(expanded);
   }
 
   /// Emby 族是媒体挂载（Emby / Jellyfin / WebDAV），TVBox 族是爬虫源；
@@ -3685,7 +3975,10 @@ class AppStore extends ChangeNotifier
   /// runtime exposes no site list at all (so static parsing remains the
   /// fallback); a non-null count is authoritative, including 0 for a panel
   /// that genuinely has no content sites.
-  Future<int?> syncCatPanelSites(SourceInfo source) async {
+  Future<int?> syncCatPanelSites(
+    SourceInfo source, {
+    bool reloadForNewSites = true,
+  }) async {
     final session = spider;
     final md5Url = spiderAddressOf(source);
     if (session == null || md5Url == null || md5Url.isEmpty) return null;
@@ -3696,12 +3989,21 @@ class AppStore extends ChangeNotifier
     // user turned off in this app must not be re-enabled by a plain resync;
     // otherwise tapping 检测 would undo a local 静音/禁用.
     final previous = {for (final s in source.sites) s.key: s};
+    // 面板里新导入的单文件蜘蛛只有源重新加载后才会挂上 `/spider/<key>/...`
+    // 路由：面板会立刻把它列出来、App 也同步到了站点，但运行中的源仍回
+    // 404「站源不存在」，首页因此显示「加载失败：<站点> 没有答上来」，
+    // 直到手动重新检测（会强制重载）。站点清单出现新键时先重载源，再通知
+    // 界面刷新，切换平台就能直接出片单。
+    final hasNewSite = runtime.any((site) => !previous.containsKey(site.key));
     final merged = <SiteInfo>[];
     for (final site in runtime) {
       final old = previous[site.key];
       merged.add(old != null && site.enabled && !old.enabled
           ? site.copyWith(enabled: false)
           : site);
+    }
+    if (hasNewSite && reloadForNewSites) {
+      await session.ensureLoaded(id: source.id, md5Url: md5Url, force: true);
     }
     await replaceSites(source.id, merged);
     final index = _sources.indexWhere((s) => s.id == source.id);
@@ -3737,45 +4039,6 @@ class AppStore extends ChangeNotifier
       }
     }
     return runtime.length;
-  }
-
-  /// One-time restoration of the catvod 「配置」 site on existing sources.
-  ///
-  /// Sources imported or synced before the runtime site list stopped dropping
-  /// `nodejs_baseset` lost their config-panel entry. Called from the app entry
-  /// point rather than [load] (which the test suite calls directly), guarded by
-  /// a one-time preference flag. Only source records gain the management entry
-  /// at the front of their site list; no files are touched.
-  ///
-  /// Scoped to `cat` sources that already have a site list: other bundle
-  /// addresses (`js`/`tvbox`) and address-only records never had the entry
-  /// dropped by an earlier import or sync. The flag is written only after the
-  /// restored list is persisted, so a failed write is retried on next launch.
-  Future<int> restoreMissingCatConfigSites() async {
-    if (_prefs.getBool(_kCatConfigSiteRestored) == true) return 0;
-    var restored = 0;
-    for (var i = 0; i < _sources.length; i++) {
-      final source = _sources[i];
-      if (source.type != 'cat' || source.sites.isEmpty) continue;
-      if (spiderAddressOf(source) == null) continue;
-      if (source.sites.any((s) => isCatConfigSiteKey(s.key))) continue;
-      _sources[i] = source.copyWith(sites: [
-        const SiteInfo(
-          key: kCatConfigSiteKey,
-          name: kCatConfigSiteName,
-          type: '3',
-          api: kCatConfigSiteKey,
-        ),
-        ...source.sites,
-      ]);
-      restored++;
-    }
-    if (restored > 0) {
-      await _persistSources();
-      notifyListeners();
-    }
-    await _prefs.setBool(_kCatConfigSiteRestored, true);
-    return restored;
   }
 
   /// A mount is checked by asking the server for its library counts, which is
@@ -3836,7 +4099,11 @@ class AppStore extends ChangeNotifier
     // 静态解析路径按 key 保留用户手动禁用的站点状态。
     var effective = source;
     if (md5Url.isNotEmpty) {
-      final runtimeCount = await syncCatPanelSites(effective);
+      // SourceProbe always force-reloads right after; avoid reloading twice.
+      final runtimeCount = await syncCatPanelSites(
+        effective,
+        reloadForNewSites: false,
+      );
       if (runtimeCount != null) {
         final index = _sources.indexWhere((s) => s.id == effective.id);
         if (index >= 0) effective = _sources[index];
@@ -5392,4 +5659,10 @@ static String relocateDataRootPath(
     latest: '共 2 集',
     addedAt: 1795101878495,
   );
+
+  @override
+  void dispose() {
+    catPanelSession.dispose();
+    super.dispose();
+  }
 }

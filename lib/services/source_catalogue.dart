@@ -150,11 +150,16 @@ class SourceCatalogue {
     required String md5Url,
     SiteInfo? site,
   }) async {
-    final sites = source.searchableSites;
-    if (sites.isEmpty) {
+    // 「配置」站点（baseset）不参与搜索与内容计数，但仍是可加载的平台：
+    // 一个刚导入的猫源常常只有它一个启用站点，原版与其它壳都会把它放在
+    // 第一项，进入后看到的是通用配置 / 弹幕服务等入口卡片。所以只有
+    // 「一个启用站点都没有」才算没有可用站点，而不是 searchableSites 为空。
+    final platforms = source.platformSites;
+    if (platforms.isEmpty) {
       return const CatalogueFeed.failure('这个影视源里没有可用的站点');
     }
-    final picked = site ?? _defaultSite(sites);
+    final sites = source.searchableSites;
+    final picked = _pickSite(sites, site, platforms);
     // Reuse a worker that is already up: a home screen is not a 检测, and
     // re-resolving the bundle on every visit would add a download round-trip
     // to the one screen the user sees first.
@@ -296,6 +301,25 @@ class SourceCatalogue {
       );
     }
     return CatalogueFeed(sections: sections, siteName: picked.name);
+  }
+
+  /// The site whose feed the home screen draws.
+  ///
+  /// An explicitly chosen site (including 「配置」) stays selected; otherwise
+  /// the first enabled content site wins, falling back to the config platform
+  /// when the source has no content site yet.
+  static SiteInfo _pickSite(
+    List<SiteInfo> contentSites,
+    SiteInfo? requested,
+    List<SiteInfo> platforms,
+  ) {
+    if (requested != null && requested.enabled) {
+      for (final platform in platforms) {
+        if (platform.key == requested.key) return platform;
+      }
+    }
+    if (contentSites.isNotEmpty) return _defaultSite(contentSites);
+    return platforms.first;
   }
 
   /// First enabled content site when the caller names none.

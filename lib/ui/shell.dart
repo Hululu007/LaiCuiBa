@@ -16,6 +16,7 @@ import '../core/theme.dart';
 import 'widgets/field_optics.dart';
 import '../models/models.dart';
 import '../services/awake.dart';
+import '../services/cat_panel_session.dart' show CatPanelSession;
 import '../services/player/boss_key.dart';
 import '../services/player/keyboard_shortcuts.dart' as shortcuts;
 import '../services/player/line_auto_switch.dart';
@@ -43,6 +44,7 @@ import 'widgets/l10n_text.dart';
 import 'widgets/manual_scrape_dialog.dart';
 import 'widgets/manage_folders_sheet.dart';
 import 'widgets/manage_groups_dialog.dart';
+import 'cat_panel_launcher.dart' show openCatPanel, resolveCatPanel;
 import 'widgets/browse_dialog.dart';
 import 'widgets/background_image.dart';
 import 'widgets/shell_header.dart';
@@ -54,6 +56,9 @@ import 'widgets/page_scroll.dart';
 import 'widgets/add_source_menu.dart';
 import 'widgets/source_dialogs.dart';
 import 'widgets/source_switch_dialog.dart';
+import 'widgets/cat_netdisk_login_dialog.dart' show showCatNetdiskLoginDialog;
+import 'widgets/cat_panel_qr_card.dart'
+    show openCatPanelInApp, showCatPanelOpenSheet;
 import 'widgets/confirm_dialog.dart' show showLcbConfirmDialog;
 import 'widgets/user_agreement_gate.dart' show UserAgreementGate;
 
@@ -135,21 +140,27 @@ class _ShellState extends State<Shell> {
   /// to store changes -- that is what makes a newly added or deleted source
   /// reach the chip row without the search page knowing about sources at all.
   late AppStore _store;
+  CatPanelSession? _catSession;
 
   /// Owns the 搜索 mode: the field in the header and the results in the column.
   late final _search = LcbSearch(
+    sourceIds: () =>
+        _store.searchableSources.map((source) => source.id).toList(),
+    currentSourceId: () => _store.currentSource?.id,
     sitesProvider: (selection) => _store.sitesForSearch(
       selection,
       mode: _store.settings.aggregateSearchMode,
     ),
-    realSearchStream: (keyword, {strict = false, onProgress}) =>
-        _store.searchRealStream(
+    realSearchStream: (keyword, {strict = false, onProgress, selection}) =>
+        _store.searchRealStreamFor(
+          selection,
           keyword,
           strict: strict,
           onProgress: onProgress,
         ),
-    canReachSource: () => _store.canSearchReal,
-    unavailableReason: () => _store.searchUnavailableReason,
+    canReachSource: (selection) => _store.canSearchRealFor(selection),
+    unavailableReason: (selection) =>
+        _store.searchUnavailableReasonFor(selection),
     onRecordHistory: (keyword) => _store.recordSearchHistory(keyword),
   );
 
@@ -299,6 +310,17 @@ class _ShellState extends State<Shell> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _store = StoreScope.of(context);
+    final catSession = _store.catPanelSession;
+    if (!identical(_catSession, catSession)) {
+      final previous = _catSession;
+      if (previous != null &&
+          previous.netdiskLoginShower == _showCatNetdiskLogin) {
+        previous.netdiskLoginShower = null;
+        previous.clearAllPlaybackRetry();
+      }
+      _catSession = catSession;
+      catSession.netdiskLoginShower = _showCatNetdiskLogin;
+    }
     // 首次进入或「导航栏」顺序/显隐变化后，按当前可见项重建焦点序列。
     // 只在签名变化时做，避免 store 的无关通知（播放、收藏等）反复重建节点。
     if (_navConfigKey != _navConfig) {
@@ -338,6 +360,14 @@ class _ShellState extends State<Shell> {
     if (TvLanBridge.webPlayProvider == _lanWebPlay) {
       unawaited(TvLanHost.instance.stop());
       TvLanBridge.clear();
+    }
+    final catSession = _catSession;
+    if (catSession != null) {
+      if (catSession.netdiskLoginShower == _showCatNetdiskLogin) {
+        catSession.netdiskLoginShower = null;
+      }
+      catSession.clearAllPlaybackRetry();
+      _catSession = null;
     }
     RemoteFocusRegistry.unregisterContent(_pageScrollKey);
     RemoteFocusRegistry.focusSidebarCallback = null;
@@ -440,9 +470,18 @@ class _ShellState extends State<Shell> {
     );
   }
 
-  /// 导航/推荐源（如「导航|万事顺遂」）的条目用 `msearch:` 前缀标明它没有
+  /// 导航/推荐源的条目（id 带 `msearch:` 前缀，如「导航|万事顺遂」）没有
   /// 播放地址、是去别处搜的入口。原版点这类卡片直接跳搜索页并按片名搜；这里
-  /// 复用搜索模式，把标题写进输入框后立刻提交，全局搜索所有有播放地址的源。
+  /// 复用搜索模式，把标题写进输入框后立刻提交。所有 msearch 入口——卡片
+  /// 点击、播放按钮、首页 [HomePage.onSearchTitle] 回调——统一汇到这里，
+  /// 搜索范围都遵循「搜索哪些资源」的默认勾选（进入搜索页默认只勾当前源）。
+  ///
+  /// 只搜当前源是有意收窄，不是忘了全源扇出：用户正停留在某个源上，默认
+  /// 假设就是「先在当前源找这部片」；当前源搜不到时，用户会在「搜索哪些
+  /// 资源」里自行勾选更多源（或全选）再搜，而不是一上来就全源扇出打满
+  /// 所有站点。`open()` 每次都会把勾选重置回默认（当前源），所以已勾选的
+  /// 多源在再次点 msearch 卡片后也会回到当前源——这与手动点搜索框进入
+  /// 搜索页的行为一致。
   void _openSearchFor(String keyword) {
     if (keyword.trim().isEmpty) return;
     setState(() {
@@ -507,16 +546,42 @@ class _ShellState extends State<Shell> {
   bool _isCatConfigCard(MediaItem item) =>
       isCatConfigSiteKey(item.siteKey ?? '');
 
-  /// 点「配置」卡片只触发源的那次 detail 调用（由它打开浏览器），不换页。
-  /// 若继续进详情，空壳会被空壳兜底当成「没标 folder 的合集」去试探分类，
-  /// 而配置站的分类原样返回同一批卡片，结果是把用户带进一个重复的二级列表。
+  /// 点「配置」卡片：原版两端行为不同——电脑端直接拿 loopback 面板地址
+  /// （`http://127.0.0.1:<port>/website`）跳系统浏览器，不做其他动作；安卓端
+  /// 转成局域网地址，并在「通用配置」这一项上拦截为「在应用里打开 / 用浏览器
+  /// 打开 / 复制地址」三选一。其他配置卡片（弹幕服务等）交给源在 detail 里
+  /// 打开配置网页，不进入详情。
   Future<void> _openCatConfigCard(MediaItem item) async {
+    if (item.id == 'openInternalWebsite') {
+      if (lcbIsMobilePlatform) {
+        await _openCatConfigSheet();
+      } else {
+        await openCatPanel(context, store: _store);
+      }
+      return;
+    }
     try {
       final full = await _store.detailReal(item);
       if (mounted && full == null) _toast('源没有响应这个操作');
     } on Object {
       if (mounted) _toast('源没有响应这个操作');
     }
+  }
+
+  Future<void> _openCatConfigSheet() async {
+    final target = await resolveCatPanel(_store, source: _store.currentSource);
+    if (!mounted) return;
+    final uri = target.uri;
+    if (uri == null) {
+      _toast(target.reason ?? '当前没有可打开的配置网页。');
+      return;
+    }
+    await showCatPanelOpenSheet(
+      context,
+      store: _store,
+      loopbackUri: uri,
+      title: '猫源配置网页',
+    );
   }
 
   void _toast(String message) {
@@ -789,8 +854,10 @@ class _ShellState extends State<Shell> {
     });
   }
 
-  /// 详情页「重试」按钮：对当前详情原件重新补拉一次剧集。
-  void _retryDetail() {
+  /// 详情页「重试 / 下拉刷新」：对当前详情原件重新补拉一次剧集。
+  /// 返回的 Future 在刷新真正落定时完结，下拉刷新指示器据此等到数据
+  /// 到齐再收回，而不是发完请求就收。
+  Future<void> _retryDetail() async {
     final raw = _detailRaw;
     if (raw == null) return;
     setState(() {
@@ -799,29 +866,28 @@ class _ShellState extends State<Shell> {
     });
     _focusContentSoon();
     // 重试是「强制刷新」：绕过 15 分钟的详情缓存，直接问源站拿最新剧集。
-    _store.detailReal(raw, force: true).then((full) {
-      if (!mounted) return;
-      if (_detail?.id != raw.id) return;
-      if (full == null) {
-        // 与首次进入保持一致：补拉失败如实显示原因，不改跳搜索。
-        setState(() {
-          _detailLoading = false;
-          _detailError = '这个平台没有返回剧集列表，可能是暂时不可用。';
-        });
-        return;
-      }
-      final rawFull = full.withPosterFrom(raw);
-      final loadedTmdb = _detailTmdbId == rawFull.id ? _detailTmdb : null;
+    final full = await _store.detailReal(raw, force: true);
+    if (!mounted) return;
+    if (_detail?.id != raw.id) return;
+    if (full == null) {
+      // 与首次进入保持一致：补拉失败如实显示原因，不改跳搜索。
       setState(() {
-        _detailRaw = rawFull;
-        _detail = loadedTmdb != null && _detailTmdbApplied
-            ? rawFull.withTmdbMeta(loadedTmdb.toMetaMap())
-            : _withManualTmdb(rawFull);
         _detailLoading = false;
-        _detailError = null;
+        _detailError = '这个平台没有返回剧集列表，可能是暂时不可用。';
       });
-      unawaited(_startDetailTmdb(rawFull, force: true));
+      return;
+    }
+    final rawFull = full.withPosterFrom(raw);
+    final loadedTmdb = _detailTmdbId == rawFull.id ? _detailTmdb : null;
+    setState(() {
+      _detailRaw = rawFull;
+      _detail = loadedTmdb != null && _detailTmdbApplied
+          ? rawFull.withTmdbMeta(loadedTmdb.toMetaMap())
+          : _withManualTmdb(rawFull);
+      _detailLoading = false;
+      _detailError = null;
     });
+    unawaited(_startDetailTmdb(rawFull, force: true));
   }
 
   /// 手动刮削保存/清除后，用原件重建详情的 TMDB 叠加，立即反映结果。
@@ -1082,11 +1148,19 @@ class _ShellState extends State<Shell> {
     if (index < 0 || index >= episodes.length) return null;
     final raw = episodes[index].url;
     PlayTarget? target;
-    if (_store.resolvesPlayUrl || PlayTarget.isLiveId(raw)) {
+    final catSource = _store.currentSource;
+    final isCatSource =
+        catSource != null && _store.spiderAddressOf(catSource) != null;
+    // 猫源直链同样先经 playTargetReal 走一次 `/play`（取源附加请求头）；
+    // 站点不兼容时它会回退到 raw 这条直链并按站点记住。
+    if (_store.resolvesPlayUrl ||
+        PlayTarget.isLiveId(raw) ||
+        (isCatSource && raw.isNotEmpty)) {
       target = await _store.playTargetReal(
         full,
         flag: lines[line].name,
         nid: index,
+        directUrl: raw,
       );
     } else if (raw.isNotEmpty) {
       target = PlayTarget(url: raw);
@@ -1273,21 +1347,82 @@ class _ShellState extends State<Shell> {
         PlayTarget.isLiveId(item.id) ||
         (url != null && PlayTarget.isLiveId(url));
 
+    // 猫源「全盘搜」的 detail 给的是网盘凭证串（不含 ://）：必须把它作为
+    // vodId 交给猫源 /play，用配置网页已扫码登录的 Cookie 换直链与请求头。
+    // 直接塞给 mpv 会被当成本地路径，Windows 上因含 * 报 Invalid argument。
+    // 只在当前源确实是猫源时才这样判：其它源的无协议串可能是本地路径等，
+    // 不能被误送进猫源 /play。
+    final catSource = _store.currentSource;
+    final isCatSource =
+        catSource != null && _store.spiderAddressOf(catSource) != null;
+    final playId = (isCatSource &&
+            url != null &&
+            url.isNotEmpty &&
+            !url.contains('://') &&
+            !live)
+        ? url
+        : null;
+
+    // 猫源直链（m3u8/mp4）：也先经 playTargetReal 走一次 `/play`，拿源附加
+    // 的请求头与转换后的地址；站点不兼容时 store 回退这条直链并按站点记住。
+    final catDirect = isCatSource &&
+        url != null &&
+        url.isNotEmpty &&
+        url.contains('://') &&
+        !live;
+
     // A TVBox source's play_url entries are inputs to its playerContent, not
     // final addresses. A live row goes further: its "URL" is a channel id such
     // as `huya_rid:52647`, which the source's play action turns into a stream.
     // Handing that id straight to the player only produces a "file not found".
     if (_store.resolvesPlayUrl ||
-        (url != null && PlayTarget.isLiveId(url))) {
-      _store.playTargetReal(item, flag: line?.name, nid: episodeIndex).then((
+        (url != null && PlayTarget.isLiveId(url)) ||
+        playId != null ||
+        catDirect) {
+      final session = _store.catPanelSession;
+      final retryToken = session.setPlaybackRetry(
+        () => _openPlayer(
+          item,
+          episodeIndex,
+          lineIndex,
+          carry: carry,
+          openEpisodePanel: openEpisodePanel,
+        ),
+      );
+      int? playStatus;
+      Map<String, dynamic>? playBody;
+      _store.playTargetReal(
+        item,
+        flag: line?.name,
+        nid: episodeIndex,
+        playId: playId,
+        directUrl: catDirect ? url : null,
+        onPlayStatus: (status, body) {
+          playStatus = status;
+          playBody = body;
+        },
+      ).then((
         target,
       ) {
-        if (!mounted) return;
-        if (_navigatedAway(item)) return;
+        if (!mounted) {
+          session.clearPlaybackRetry(retryToken);
+          return;
+        }
+        if (_navigatedAway(item)) {
+          session.clearPlaybackRetry(retryToken);
+          return;
+        }
         // Some TVBox sources answer parse=0 with an empty url when their own
         // parse API fails. That used to be a silent no-op on tap -- the button
         // looked broken. Treat it like any other dead line instead.
         if (target == null || target.url.isEmpty) {
+          if (playStatus == 401 ||
+              playBody?['code'] == 'PANEL_LOGIN_REQUIRED') {
+            // 保留这次重试回调，用户登录后点「已登录，重试播放」重跑本集。
+            unawaited(_showCatNetdiskLogin(null));
+            return;
+          }
+          session.clearPlaybackRetry(retryToken);
           _nextPlayLine(
             item,
             episodeIndex,
@@ -1297,6 +1432,7 @@ class _ShellState extends State<Shell> {
           );
           return;
         }
+        session.clearPlaybackRetry(retryToken);
         _showPlayer(
           item,
           episodeIndex,
@@ -1339,6 +1475,33 @@ class _ShellState extends State<Shell> {
         openEpisodePanel: openEpisodePanel,
       );
     });
+  }
+
+  /// 猫源网盘登录失效时给统一的可操作弹窗：打开配置网页扫码、已登录重试播放。
+  /// 桌面/电视端与手机端共用这一条，不再让手机只报「猫源返回 401」。
+  Future<void> _showCatNetdiskLogin(String? message) async {
+    if (!mounted) return;
+    final ctx = context;
+    final store = _store;
+    final session = store.catPanelSession;
+    await showCatNetdiskLoginDialog(
+      context: ctx,
+      message: message,
+      onOpenPanel: () async {
+        if (!mounted || !ctx.mounted) return;
+        await openCatPanel(
+          ctx,
+          store: store,
+          preferInApp: lcbIsMobilePlatform,
+          inAppOpener: (context, uri) => openCatPanelInApp(
+            context,
+            uri,
+            session: session,
+          ),
+        );
+      },
+      onRetry: session.invokePlaybackRetry,
+    );
   }
 
   /// A line that never produced a URL is a dead line. Try the next one the

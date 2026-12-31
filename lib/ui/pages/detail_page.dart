@@ -1,6 +1,9 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/material.dart';
 
 import '../../core/store_scope.dart';
@@ -12,6 +15,9 @@ import '../../services/ai/title_clean_display.dart';
 import '../../services/ratings.dart';
 import '../../services/tmdb.dart' show TmdbDetail, TmdbService;
 import '../widgets/media_badges.dart';
+import '../widgets/pull_refresh.dart' show ExplicitPullRefresh;
+import '../widgets/lcb_dialog_shell.dart' show LcbDialogShell;
+import '../widgets/remote_dialog_scope.dart' show showRemoteDialog;
 import '../widgets/poster_art.dart';
 import '../widgets/shell_bottom_nav.dart';
 import '../widgets/simple_markdown.dart';
@@ -65,7 +71,10 @@ class DetailPage extends StatefulWidget {
   /// 用三态替代「海报下方一片空白」：加载中 / 失败可重试 / 确实无剧集。
   final bool detailLoading;
   final String? detailError;
-  final VoidCallback? onRetryDetail;
+
+  /// 强制刷新剧集：绕过详情缓存重新向源站拉取。返回的 Future 在刷新真正
+  /// 结束时完结，下拉刷新的指示器据此等到数据落定再收回。
+  final Future<void> Function()? onRetryDetail;
 
   /// TMDB 刮削出的横版剧照；为空时详情页背景仍用海报模糊铺底。
   final String? tmdbBackdrop;
@@ -108,6 +117,68 @@ class _DetailPageState extends State<DetailPage> {
   /// 按片名补查到的豆瓣 / Trakt 评分，合并进 [item] 的评分排。
   List<MediaRating>? _extraRatings;
   bool _ratingsPrimed = false;
+
+  /// 根滚动是否停在顶部，由 [_onRootScrollNotification] 维护；
+  /// 滚轮触发的下拉刷新只认顶部。
+  bool _atTop = true;
+
+  /// 桌面端滚轮到顶后继续向上滚的累计距离：滚轮事件不会发出下拉刷新所需的
+  /// OverscrollNotification，单独累计；一格滚轮约 120 像素，必须连续滚满约
+  /// 3 格才算明确下拉，避免刚到顶时多滚一点就触发刷新。（对齐首页）
+  static const double _kWheelRefreshDistance = 360;
+
+  /// 两次滚轮事件相隔超过这个时长就当作新的手势，累计清零。
+  static const Duration _kWheelRefreshWindow = Duration(milliseconds: 350);
+
+  double _wheelRefreshAccum = 0;
+  Duration _wheelRefreshLastAt = Duration.zero;
+
+  /// 一次连续向上滚只刷新一次：触发后锁住，向下滚或离开顶部才解除。
+  bool _wheelRefreshLocked = false;
+
+  /// 根滚动通知：只记录「是否在顶部」，不拦截事件。
+  bool _onRootScrollNotification(ScrollNotification notification) {
+    if (notification.depth == 0) {
+      _atTop = notification.metrics.extentBefore <= 0.5;
+    }
+    return false;
+  }
+
+  /// 桌面端滚轮没有 overscroll 通知：到顶后连续向上滚满三格触发一次强刷；
+  /// 中途停顿、向下滚过或正在加载都要重新累计。（对齐首页行为）
+  void _onWheelSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    if (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS) {
+      return;
+    }
+    final dy = event.scrollDelta.dy;
+    if (dy >= 0 || !_atTop) {
+      _wheelRefreshAccum = 0;
+      if (dy > 0) _wheelRefreshLocked = false;
+      return;
+    }
+    final sinceLast = event.timeStamp - _wheelRefreshLastAt;
+    if (_wheelRefreshLocked) {
+      if (sinceLast <= _kWheelRefreshWindow) {
+        _wheelRefreshLastAt = event.timeStamp;
+        return;
+      }
+      _wheelRefreshLocked = false;
+    }
+    if (_wheelRefreshAccum > 0 && sinceLast > _kWheelRefreshWindow) {
+      _wheelRefreshAccum = 0;
+    }
+    _wheelRefreshLastAt = event.timeStamp;
+    _wheelRefreshAccum += -dy;
+    if (_wheelRefreshAccum >= _kWheelRefreshDistance &&
+        !widget.detailLoading &&
+        widget.onRetryDetail != null) {
+      _wheelRefreshAccum = 0;
+      _wheelRefreshLocked = true;
+      widget.onRetryDetail!();
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -358,9 +429,20 @@ class _DetailPageState extends State<DetailPage> {
     };
     final stillMode = _stillCards && stillsByIndex.isNotEmpty;
 
-    return ScrollConfiguration(
-      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: true),
+    // 下拉刷新对齐首页：明确下拉（触屏拖拽 / 鼠标按住拖动 / 滚轮到顶连续
+    // 上滚三格）才触发强刷；短内容也允许拉起（AlwaysScrollable）。指示器
+    // 只认根滚动（depth == 0），嵌套的横向筛选行不会误触发。
+    Widget scroll = ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(
+        scrollbars: true,
+        // Flutter 桌面端 dragDevices 默认不含鼠标；放开鼠标按住往下拖下拉。
+        dragDevices: {
+          ...ScrollConfiguration.of(context).dragDevices,
+          PointerDeviceKind.mouse,
+        },
+      ),
       child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -436,7 +518,6 @@ class _DetailPageState extends State<DetailPage> {
                       onLocate: () => setState(
                         () => _range = _rangeOf(widget.episodeIndex),
                       ),
-                      onRefresh: widget.onRetryDetail,
                       hasStills: stillsByIndex.isNotEmpty,
                       stillCards: stillMode,
                       onToggleStills: () =>
@@ -449,7 +530,14 @@ class _DetailPageState extends State<DetailPage> {
                         fallback: item.sourceName ?? '全部站点',
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    // 桌面筛选与「选集」标题同行，10px 已够；手机端筛选独占
+                    // 一行，离集数格太近会读成一整块，放宽到 18。
+                    SizedBox(
+                      height: shellUsesBottomNav(
+                              MediaQuery.sizeOf(context).width)
+                          ? 18
+                          : 10,
+                    ),
                     _EpisodeGrid(
                       labels: pageItems,
                       indices: pageIndices,
@@ -463,16 +551,20 @@ class _DetailPageState extends State<DetailPage> {
                     _DetailLoadState(
                       loading: widget.detailLoading,
                       error: widget.detailError,
-                      onRetry: widget.onRetryDetail,
+                      onRetry: widget.onRetryDetail == null
+                          ? null
+                          : () => widget.onRetryDetail!(),
                     ),
                   if (item.actors.isNotEmpty) ...[
-                    const SizedBox(height: 26),
+                    // 区块节奏统一：每个区块标题上方一律 32，标题到内容 16，
+                    // 不再一段 26 一段 41 地各自为政。
+                    const SizedBox(height: 32),
                     const _SectionTitle('演员阵容'),
                     const SizedBox(height: 16),
                     _CastRail(names: item.actors),
                   ],
                   if (item.categories.isNotEmpty) ...[
-                    const SizedBox(height: 41),
+                    const SizedBox(height: 32),
                     const _SectionTitle('分类'),
                     const SizedBox(height: 16),
                     _CategoryRow(categories: item.categories),
@@ -482,6 +574,23 @@ class _DetailPageState extends State<DetailPage> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+    if (widget.onRetryDetail == null) return scroll;
+    return Listener(
+      // 桌面端鼠标滚轮没有 overscroll 通知：到顶后连续向上滚满三格触发。
+      onPointerSignal: _onWheelSignal,
+      child: ExplicitPullRefresh(
+        onRefresh: () => widget.onRetryDetail!(),
+        color: LcbColors.primaryDim,
+        backgroundColor: LcbColors.surface,
+        strokeWidth: 3,
+        displacement: 48,
+        notificationPredicate: (notification) => notification.depth == 0,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _onRootScrollNotification,
+          child: scroll,
         ),
       ),
     );
@@ -611,11 +720,11 @@ class _Hero extends StatelessWidget {
                         const SizedBox(height: 14),
                         // The synopsis column is far narrower than the band: the
                         // original wraps it at ~845 rather than at the window edge.
+                        // 原版默认展示 3 行，放不下时给「展开 >>」弹完整说明。
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 845),
-                          child: SimpleMarkdownText(
+                          child: _OverviewText(
                             overview,
-                            maxLines: 2,
                             style: const TextStyle(
                               fontSize: LcbType.bodyLarge,
                               height: 1.62,
@@ -726,9 +835,8 @@ class _Hero extends StatelessWidget {
               ),
               if (overview != null && overview.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                SimpleMarkdownText(
+                _OverviewText(
                   overview,
-                  maxLines: 3,
                   style: const TextStyle(
                     fontSize: LcbType.body,
                     height: 1.5,
@@ -869,9 +977,10 @@ class _MetaChips extends StatelessWidget {
   }
 }
 
-/// 继续 + the five secondary actions. Heights and gaps are measured: 42 tall,
-/// 13 between pills. Wraps onto extra lines when the window is narrow instead
-/// of overflowing the hero band.
+/// 继续 + the five secondary actions. Heights and gaps are measured from the
+/// original: 42 tall, 13 apart, rounded rectangles (r12) rather than capsules.
+/// Primary vs secondary is carried by fill weight, not by shape. Wraps onto
+/// extra lines when the window is narrow instead of overflowing the hero band.
 class _ActionRow extends StatelessWidget {
   const _ActionRow({
     required this.resumeLabel,
@@ -895,48 +1004,60 @@ class _ActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 13,
-      runSpacing: 13,
-      children: [
-        _PillButton(
-          label: resumeLabel,
-          icon: CupertinoIcons.play_fill,
-          primary: true,
-          onTap: onPlay,
+    final buttons = <Widget>[
+      _ActionButton(
+        label: resumeLabel,
+        icon: CupertinoIcons.play_fill,
+        primary: true,
+        onTap: onPlay,
+      ),
+      _ActionButton(
+        label: '换平台',
+        icon: CupertinoIcons.search,
+        onTap: onPlatform,
+      ),
+      _ActionButton(
+        label: '下载',
+        icon: CupertinoIcons.arrow_down_to_line,
+        onTap: onDownload,
+      ),
+      _ActionButton(
+        label: '收藏',
+        icon: favorite ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+        onTap: onFavorite,
+      ),
+      _ActionButton(
+        label: '追更',
+        icon: CupertinoIcons.calendar,
+        onTap: onFollow,
+      ),
+      _ActionButton(
+        label: '评论',
+        icon: CupertinoIcons.chat_bubble_2,
+        onTap: onComments,
+      ),
+    ];
+    // 手机窄屏放不下六个动作：固定一行左右滑动，不再折成三行把 hero 撑高。
+    // 桌面端宽度充裕，保持原 Wrap 布局不变。
+    if (shellUsesBottomNav(MediaQuery.sizeOf(context).width)) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final (i, button) in buttons.indexed) ...[
+              if (i > 0) const SizedBox(width: 13),
+              button,
+            ],
+          ],
         ),
-        _PillButton(
-          label: '换平台',
-          icon: CupertinoIcons.search,
-          onTap: onPlatform,
-        ),
-        _PillButton(
-          label: '下载',
-          icon: CupertinoIcons.arrow_down_to_line,
-          onTap: onDownload,
-        ),
-        _PillButton(
-          label: '收藏',
-          icon: favorite ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
-          onTap: onFavorite,
-        ),
-        _PillButton(
-          label: '追更',
-          icon: CupertinoIcons.calendar,
-          onTap: onFollow,
-        ),
-        _PillButton(
-          label: '评论',
-          icon: CupertinoIcons.chat_bubble_2,
-          onTap: onComments,
-        ),
-      ],
-    );
+      );
+    }
+    return Wrap(spacing: 13, runSpacing: 13, children: buttons);
   }
 }
 
-class _PillButton extends StatefulWidget {
-  const _PillButton({
+class _ActionButton extends StatefulWidget {
+  const _ActionButton({
     required this.label,
     required this.icon,
     this.primary = false,
@@ -949,10 +1070,10 @@ class _PillButton extends StatefulWidget {
   final VoidCallback? onTap;
 
   @override
-  State<_PillButton> createState() => _PillButtonState();
+  State<_ActionButton> createState() => _ActionButtonState();
 }
 
-class _PillButtonState extends State<_PillButton> {
+class _ActionButtonState extends State<_ActionButton> {
   bool _hover = false;
 
   @override
@@ -973,7 +1094,7 @@ class _PillButtonState extends State<_PillButton> {
           padding: const EdgeInsets.symmetric(horizontal: 20),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: LcbRadius.pill(42),
+            borderRadius: BorderRadius.circular(LcbRadius.card),
             border: Border.all(
               color: primary ? Colors.transparent : const Color(0x2EFFFFFF),
             ),
@@ -1046,7 +1167,6 @@ class _EpisodeHeader extends StatelessWidget {
     required this.descending,
     required this.onDescending,
     required this.onLocate,
-    this.onRefresh,
     this.hasStills = false,
     this.stillCards = false,
     this.onToggleStills,
@@ -1077,9 +1197,6 @@ class _EpisodeHeader extends StatelessWidget {
   final VoidCallback onDescending;
   final VoidCallback onLocate;
 
-  /// 强制刷新剧集（绕过详情缓存）。null 时不画刷新钮。
-  final VoidCallback? onRefresh;
-
   /// 有 TMDB 分集剧照时才出现「剧照卡片 / 分集」切换。
   final bool hasStills;
   final bool stillCards;
@@ -1097,7 +1214,8 @@ class _EpisodeHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               const _SectionTitle('选集'),
-              const SizedBox(width: 10),
+              // 计数推到行尾：标题在左、总数在右，与筛选行拉开层次。
+              const Spacer(),
               Text(
                 '共 $total 集',
                 style: TextStyle(
@@ -1106,57 +1224,62 @@ class _EpisodeHeader extends StatelessWidget {
                   color: LcbColors.textSecondary,
                 ),
               ),
-              if (onRefresh != null) ...[
-                const SizedBox(width: 8),
-                _RefreshButton(onTap: onRefresh!),
-              ],
             ],
           ),
           const SizedBox(height: 14),
-          // Each filter used to grow to the full card width inside Wrap: the
-          // internal Row took Wrap's max width instead of its content width,
-          // so five filters read as five stacked bars. Keep them as compact
-          // pills and let them wrap naturally on a phone.
-          Wrap(
-            spacing: 8,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _FilterChip(
-                label: siteLabel,
-                icon: CupertinoIcons.layers,
-                caret: true,
-                onTap: onPlatform,
-              ),
-              _LineChip(
-                lineNames: lineNames,
-                selectedLine: selectedLine,
-                onSelectLine: onSelectLine,
-              ),
-              if (hasStills)
+          // 手机端筛选项固定成一行：内容超出屏宽时左右滑动查看，不再换行
+          // 把选集区向下撑开。chip 都是 MainAxisSize.min 按内容收缩，在
+          // 无界宽度的横向 Row 里仍是紧凑胶囊。
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
                 _FilterChip(
-                  label: stillCards ? '分集' : '剧照卡片',
-                  icon: CupertinoIcons.photo_on_rectangle,
-                  onTap: onToggleStills ?? () {},
+                  label: siteLabel,
+                  icon: CupertinoIcons.layers,
+                  caret: true,
+                  onTap: onPlatform,
                 ),
-              // 1.1.9 的切换按钮不改底色，只换文字：当前显示整理后时
-              // 按钮写「原集名」，切到原集名后写「整理后」以便切回去。
-              _FilterChip(
-                label: originalNames ? '整理后' : '原集名',
-                icon: CupertinoIcons.arrow_right_arrow_left,
-                onTap: onOriginalNames,
-              ),
-              _FilterChip(
-                label: descending ? '倒序' : '正序',
-                icon: CupertinoIcons.arrow_up_arrow_down,
-                onTap: onDescending,
-              ),
-              _FilterChip(
-                label: '定位',
-                icon: CupertinoIcons.scope,
-                onTap: onLocate,
-              ),
-            ],
+                const SizedBox(width: 8),
+                _LineChip(
+                  lineNames: lineNames,
+                  selectedLine: selectedLine,
+                  onSelectLine: onSelectLine,
+                ),
+                if (hasStills) ...[
+                  const SizedBox(width: 8),
+                  _FilterChip(
+                    label: stillCards ? '分集' : '剧照卡片',
+                    icon: CupertinoIcons.photo_on_rectangle,
+                    onTap: onToggleStills ?? () {},
+                  ),
+                ],
+                // 手机端窄屏：切换/定位钮只留图标（状态用图标着色表达）。
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: originalNames ? '整理后' : '原集名',
+                  icon: CupertinoIcons.sparkles,
+                  iconOnly: true,
+                  active: originalNames,
+                  onTap: onOriginalNames,
+                ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: descending ? '倒序' : '正序',
+                  icon: CupertinoIcons.arrow_up_arrow_down,
+                  iconOnly: true,
+                  active: descending,
+                  onTap: onDescending,
+                ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: '定位',
+                  icon: CupertinoIcons.scope,
+                  iconOnly: true,
+                  onTap: onLocate,
+                ),
+              ],
+            ),
           ),
           if (ranges.length > 1) ...[
             const SizedBox(height: 12),
@@ -1232,7 +1355,7 @@ class _EpisodeHeader extends StatelessWidget {
                   // 同上：按钮文字是「切到哪一边」，不靠选中底色表达状态。
                   _FilterChip(
                     label: originalNames ? '整理后' : '原集名',
-                    icon: CupertinoIcons.arrow_right_arrow_left,
+                    icon: CupertinoIcons.sparkles,
                     onTap: onOriginalNames,
                   ),
                   _FilterChip(
@@ -1256,11 +1379,6 @@ class _EpisodeHeader extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (onRefresh != null)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 2),
-                      child: _RefreshButton(onTap: onRefresh!),
-                    ),
                 ],
               ),
             ),
@@ -1318,7 +1436,8 @@ class _RangePill extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected ? LcbColors.episodeAccent : LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(LcbRadius.card),
+            // 原版分页页签是胶囊，和圆角矩形的集号 chip 区分开。
+            borderRadius: LcbRadius.pill(36),
           ),
           child: Text(
             label,
@@ -1686,62 +1805,193 @@ class _EpisodeChipState extends State<_EpisodeChip> {
   }
 }
 
-/// 演员阵容: 72px discs with the name centred underneath. Wraps onto as many
-/// rows as fit — the same adaptive grid as 选集 — so a long cast is never cut
-/// off at the edge of a narrow window.
-class _CastRail extends StatelessWidget {
+/// 演员阵容：原版是单行横向滑动的一条 rail（72px 圆盘 + 名字居中在下，
+/// 固定高度 98），长名单不换行，避免把详情页向下撑开好几行。
+class _CastRail extends StatefulWidget {
   const _CastRail({required this.names});
 
   final List<String> names;
 
   @override
+  State<_CastRail> createState() => _CastRailState();
+}
+
+class _CastRailState extends State<_CastRail> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// 桌面端鼠标滚轮只带纵向 delta，横向 rail 自己把它映射成横滑；横向滚轮
+  /// 和触控板交给 Scrollable 默认处理，避免双倍滚动。
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final dy = event.scrollDelta.dy;
+    if (dy == 0 || event.scrollDelta.dx != 0) return;
+    if (!_controller.hasClients) return;
+    final pos = _controller.position;
+    final target = (pos.pixels + dy).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    if (target != pos.pixels) _controller.jumpTo(target);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 18,
-      runSpacing: 22,
-      children: [
-        for (final name in names)
-          SizedBox(
-            width: 72,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 72,
-                  height: 72,
-                  decoration: BoxDecoration(
-                    color: LcbColors.card,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    CupertinoIcons.person,
-                    size: 30,
-                    color: LcbColors.castAvatarIcon,
-                  ),
+    final config = ScrollConfiguration.of(context);
+    return ScrollConfiguration(
+      behavior: config.copyWith(
+        dragDevices: {...config.dragDevices, PointerDeviceKind.mouse},
+      ),
+      child: Listener(
+        onPointerSignal: _onPointerSignal,
+        child: SingleChildScrollView(
+          controller: _controller,
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < widget.names.length; i++)
+                Padding(
+                  padding: EdgeInsets.only(left: i == 0 ? 0 : 18),
+                  child: _CastAvatar(name: widget.names[i]),
                 ),
-                const SizedBox(height: 10),
-                // Fixed 16px line box keeps a single row at 98, matching the
-                // original's measured baseline; extra rows add runSpacing.
-                SizedBox(
-                  height: 16,
-                  child: Center(
-                    child: Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: LcbType.body,
-                        height: 1.0,
-                        fontWeight: FontWeight.w600,
-                        color: LcbColors.text,
-                      ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CastAvatar extends StatelessWidget {
+  const _CastAvatar({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 72,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              color: LcbColors.card,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              CupertinoIcons.person,
+              size: 30,
+              color: LcbColors.castAvatarIcon,
+            ),
+          ),
+          const SizedBox(height: 10),
+          // Fixed 16px line box keeps the rail at 98 tall, matching the
+          // original's measured baseline.
+          SizedBox(
+            height: 16,
+            child: Center(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: LcbType.body,
+                  height: 1.0,
+                  fontWeight: FontWeight.w600,
+                  color: LcbColors.text,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 影视说明：默认最多 3 行（对齐原版），3 行放不下时末尾出现「展开 >>」
+/// 文字按钮，点击弹出完整说明弹框。截断判断与渲染共用同一套 span 结构
+/// （simpleMarkdownOverflows），保证「有按钮 ⇔ 真截断」。弹框内文案换用
+/// 主题前景色——说明区是深色 hero 背景，样式里的浅灰在白卡弹框里看不见。
+class _OverviewText extends StatelessWidget {
+  const _OverviewText(this.text, {required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  void _showFull(BuildContext context) {
+    showRemoteDialog<void>(
+      context: context,
+      barrierColor: const Color(0x78000000),
+      builder: (_) => LcbDialogShell(
+        title: '简介',
+        flexibleChild: true,
+        // 手机窄屏撑满可用宽度；固定 558 会横向溢出屏幕。
+        expand: true,
+        bottomPadding: 24,
+        child: Padding(
+          padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
+          child: SingleChildScrollView(
+            child: SimpleMarkdownText(
+              text,
+              style: TextStyle(
+                fontSize: style.fontSize ?? LcbType.bodyLarge,
+                height: 1.62,
+                color: LcbColors.text,
+              ),
+              // 关键：ellipsis 在 maxLines 为 null 时会被 TextPainter 当成
+              // 单行截断（「展开」后只剩一行就是它）。放开行数必须同时
+              // 换掉默认的 ellipsis。
+              overflow: TextOverflow.visible,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final truncated = simpleMarkdownOverflows(
+          text,
+          style,
+          3,
+          constraints.maxWidth,
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SimpleMarkdownText(text, maxLines: 3, style: style),
+            if (truncated) ...[
+              const SizedBox(height: 2),
+              // hero 是常暗背景，强调色固定用深色主题的紫（浅色主题的
+              // primary 在暗底上偏闷），与简介正文 #E2E2E2 同为硬编码。
+              MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: ClickGestureDetector(
+                  onTap: () => _showFull(context),
+                  child: Text(
+                    '展开 >>',
+                    style: TextStyle(
+                      fontSize: style.fontSize ?? LcbType.bodyLarge,
+                      height: 1.5,
+                      color: const Color(0xFF9B8AFF),
                     ),
                   ),
                 ),
-              ],
-            ),
-          ),
-      ],
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
@@ -1762,6 +2012,7 @@ class _CategoryRow extends StatelessWidget {
             decoration: BoxDecoration(
               color: LcbColors.categoryChip,
               borderRadius: BorderRadius.circular(LcbRadius.control),
+              border: Border.all(color: LcbColors.controlBorder),
             ),
             child: Text(
               c,
@@ -1905,87 +2156,90 @@ class _LineChipState extends State<_LineChip> {
 
 /// A grey pill used by the 选集 filter row. Inert in Phase 1 — the values come
 /// from the source's play-URL flags.
-/// 24px 灰色刷新圆钮，强制绕过详情缓存重拉剧集。尺寸/配色沿用弹框工具钮。
-class _RefreshButton extends StatelessWidget {
-  const _RefreshButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: ClickGestureDetector(
-        onTap: onTap,
-        child: Container(
-          width: 24,
-          height: 24,
-          decoration: BoxDecoration(
-            color: LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(LcbRadius.sm),
-          ),
-          child: Icon(
-            CupertinoIcons.refresh,
-            size: 14,
-            color: LcbColors.textSecondary,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _FilterChip extends StatelessWidget {
   const _FilterChip({
     required this.label,
     required this.icon,
     this.caret = false,
+    this.iconOnly = false,
+    this.active,
     this.onTap,
   });
 
   final String label;
   final IconData icon;
   final bool caret;
+
+  /// 手机端窄屏模式：隐藏文字只留图标，标签交给 [Semantics] 供读屏。
+  final bool iconOnly;
+
+  /// 切换钮（原集名/正序）的状态原来写在文字里，iconOnly 后改用图标
+  /// 着色表达：激活为主题紫，非激活为灰。null 表示无状态、恒用灰色。
+  final bool? active;
+
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: ClickGestureDetector(
-        onTap: onTap ?? () {},
-        child: Container(
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(LcbRadius.control),
-          ),
-          child: Row(
-            // Without this, Wrap's bounded maxWidth makes every filter a full
-            //-width bar on phones instead of a compact pill.
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 13, color: LcbColors.primaryDim),
-              const SizedBox(width: 5),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: LcbType.body,
-                  fontWeight: FontWeight.w600,
-                  color: LcbColors.text,
-                ),
+    final iconColor = active == null
+        ? LcbColors.primaryDim
+        : (active! ? LcbColors.primary : LcbColors.primaryDim);
+    final chip = Container(
+      height: 32,
+      padding: iconOnly
+          ? null
+          : const EdgeInsets.symmetric(horizontal: 10),
+      width: iconOnly ? 32 : null,
+      alignment: iconOnly ? Alignment.center : null,
+      decoration: BoxDecoration(
+        color: LcbColors.searchFill,
+        borderRadius: BorderRadius.circular(LcbRadius.control),
+      ),
+      child: Row(
+        // Without this, Wrap's bounded maxWidth makes every filter a full
+        //-width bar on phones instead of a compact pill.
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: iconColor),
+          if (!iconOnly) ...[
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: LcbType.body,
+                fontWeight: FontWeight.w600,
+                color: LcbColors.text,
               ),
-              if (caret) ...[
-                const SizedBox(width: 3),
-                Icon(
-                  CupertinoIcons.chevron_compact_down,
-                  size: 12,
-                  color: LcbColors.textSecondary,
-                ),
-              ],
-            ],
-          ),
+            ),
+          ],
+          if (caret) ...[
+            const SizedBox(width: 3),
+            Icon(
+              CupertinoIcons.chevron_compact_down,
+              size: 12,
+              color: LcbColors.textSecondary,
+            ),
+          ],
+        ],
+      ),
+    );
+    if (!iconOnly) {
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: ClickGestureDetector(
+          onTap: onTap ?? () {},
+          child: chip,
+        ),
+      );
+    }
+    return Semantics(
+      label: label,
+      button: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: ClickGestureDetector(
+          onTap: onTap ?? () {},
+          child: chip,
         ),
       ),
     );

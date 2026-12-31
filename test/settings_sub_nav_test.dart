@@ -2244,18 +2244,37 @@ void main() {
     expect((await AppStore.load()).settings.platformListLayout, 'single');
     expect(find.text('左侧竖排'), findsOneWidget);
 
-    // 聚合搜索是三态弹框：Emby / TVBox-Py 两项带原版副标题与底部说明。
+    // 聚合搜索是可空单选弹框（对齐原版截图）：Emby / TVBox-Py 两项带原版
+    // 副标题与底部说明。
     await tester.tap(find.text('聚合搜索'));
     await tester.pumpAndSettle();
     expect(find.text('当前资源是 Emby 时，同时搜索全部 Emby 服务器'), findsOneWidget);
     expect(find.text('当前资源是 TVBox/Py 时，同时搜索全部 TVBox/Py 资源'), findsOneWidget);
     expect(find.textContaining('只聚合与当前资源同一类的资源'), findsOneWidget);
     expect(tester.widget<LcbDialogShell>(find.byType(LcbDialogShell)).width, 558);
+    // 两项都未选（关闭态）：行尾是空心圆环单选钮。
+    expect(find.byIcon(Icons.radio_button_unchecked), findsNWidgets(2));
     await tester.tap(find.text('TVBox / Py'));
     await tester.pumpAndSettle();
     expect(store.settings.aggregateSearchMode, 'tvbox');
     expect((await AppStore.load()).settings.aggregateSearchMode, 'tvbox');
     expect(find.text('TVBox / Py'), findsOneWidget);
+
+    // 重新打开：选中项实心圆点、另一项空心圆环（对齐原版单选钮形态）。
+    await tester.tap(find.text('聚合搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+    expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
+    // 再点一次已选项 = 取消聚合（原版可空单选），写回「关闭」并持久化。
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(LcbChoiceDialog.optionsKey),
+        matching: find.text('TVBox / Py'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(store.settings.aggregateSearchMode, 'off');
+    expect((await AppStore.load()).settings.aggregateSearchMode, 'off');
 
     // 遥控器键盘三选一形态；应用内键盘未接入，选非关闭项给诚实 toast 且不写值。
     await tester.tap(find.text('遥控器键盘'));

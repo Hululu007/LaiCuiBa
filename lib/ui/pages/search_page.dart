@@ -103,7 +103,7 @@ class _SearchEmpty extends StatelessWidget {
         child: _CenteredNote(
           icon: CupertinoIcons.search,
           title: '搜索影视',
-          subtitle: '会同时搜索影视源里的全部站点，结果按平台分组。',
+          subtitle: '会搜索所选资源里的站点，可在右下角调整搜索哪些资源。',
         ),
       );
     }
@@ -257,7 +257,7 @@ class _SearchLoading extends StatelessWidget {
       child: _CenteredNote(
         icon: CupertinoIcons.search,
         title: '正在搜索',
-        subtitle: '正在向全部站点发起搜索…',
+        subtitle: '正在向所选资源的站点发起搜索…',
       ),
     );
   }

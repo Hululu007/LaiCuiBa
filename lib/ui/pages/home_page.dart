@@ -1099,7 +1099,7 @@ String _failureReason(String error) {
 }
 
 /// 原版首页的空态/错误态：居中无卡片，灰图标 + 粗体标题 + 灰色原因 +
-/// 主题色胶囊按钮。之前做成带边框的卡片会把原因压得不起眼、也与原版不符。
+/// 主题色圆角矩形按钮。之前做成带边框的卡片会把原因压得不起眼、也与原版不符。
 class HomeNotice extends StatelessWidget {
   const HomeNotice({
     super.key,
@@ -1240,7 +1240,7 @@ class HomeNotice extends StatelessWidget {
   }
 }
 
-/// 空态/错误态胶囊按钮：原版实测高 50、宽约 180，主题紫实心 + 白字；
+/// 空态/错误态按钮：高 50、宽约 180，圆角矩形（r12），主题紫实心 + 白字；
 /// 次级按钮用淡紫底承接，与弹框按钮体系一致。
 class _NoticeAction extends StatelessWidget {
   const _NoticeAction({
@@ -1273,7 +1273,7 @@ class _NoticeAction extends StatelessWidget {
           shape: WidgetStateProperty.resolveWith((states) {
             final focused = states.contains(WidgetState.focused);
             return RoundedRectangleBorder(
-              borderRadius: LcbRadius.pill(50),
+              borderRadius: BorderRadius.circular(LcbRadius.card),
               side: focused
                   ? const BorderSide(color: Color(0xFF5B4BDB), width: 3)
                   : BorderSide.none,

@@ -32,7 +32,7 @@ void main() {
   LcbSearch sitesSearch(int count) {
     final search = LcbSearch(
       sitesProvider: (_) => const [],
-      realSearchStream: (keyword, {strict = false, onProgress}) async* {
+      realSearchStream: (keyword, {strict = false, onProgress, selection}) async* {
         for (var i = 0; i < count; i++) {
           yield SpiderSearchSite(
             site: '站点$i',
@@ -40,7 +40,7 @@ void main() {
           );
         }
       },
-      canReachSource: () => true,
+      canReachSource: (_) => true,
     );
     search.setQuery('测试');
     search.submit();
@@ -236,7 +236,7 @@ void main() {
     final controller = StreamController<SpiderSearchSite>();
     final search = LcbSearch(
       sitesProvider: (_) => const [],
-      realSearchStream: (keyword, {strict = false, onProgress}) {
+      realSearchStream: (keyword, {strict = false, onProgress, selection}) {
         onProgress?.call(1, 145);
         controller.add(
           const SpiderSearchSite(
@@ -247,7 +247,7 @@ void main() {
         onProgress?.call(2, 145);
         return controller.stream;
       },
-      canReachSource: () => true,
+      canReachSource: (_) => true,
     );
     search.setQuery('测试');
     search.submit();
@@ -276,12 +276,12 @@ void main() {
     Widget hostWithGroups(AppStore store, List<SpiderSearchSite> groups) {
       final search = LcbSearch(
         sitesProvider: (_) => const [],
-        realSearchStream: (keyword, {strict = false, onProgress}) async* {
+        realSearchStream: (keyword, {strict = false, onProgress, selection}) async* {
           for (final group in groups) {
             yield group;
           }
         },
-        canReachSource: () => true,
+        canReachSource: (_) => true,
       );
       search.setQuery('测试');
       search.submit();

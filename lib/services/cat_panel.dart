@@ -9,7 +9,7 @@
 /// running source to open.
 library;
 
-import 'store.dart';
+import 'tv_lan_pairing.dart' show lanIpv4Addresses;
 
 /// A panel address, or the honest reason why there is none.
 class CatPanelTarget {
@@ -21,14 +21,55 @@ class CatPanelTarget {
   bool get ok => uri != null;
 }
 
-/// Builds the loopback panel URL for a running source port.
+/// Builds the panel URL for a running source port.
 ///
 /// Returns null rather than a blank page for a missing/invalid port: opening
 /// `about:blank` would look like a working panel while showing nothing.
-Uri? catPanelUri(int? port) {
+/// [host] defaults to loopback; the mobile QR card swaps in a LAN address via
+/// [catPanelLanUri] so another device on the same Wi-Fi can scan it.
+Uri? catPanelUri(int? port, {String host = '127.0.0.1'}) {
   if (port == null || port <= 0 || port > 65535) return null;
   // The panel group is registered under /website, so the bare root is a 404.
-  return Uri.parse('http://127.0.0.1:$port/website');
+  return Uri.parse('http://$host:$port/website');
+}
+
+/// Replaces the loopback host with the first private LAN IPv4 address,
+/// matching the original's phone-side QR card (which points at the LAN address
+/// so a PC or another phone on the same Wi-Fi can open the panel).
+///
+/// Only RFC 1918 ranges (10/8, 172.16/12, 192.168/16) are advertised: the
+/// interface list can also contain VPN/virtual adapters or public addresses
+/// that a device on the same Wi-Fi cannot reach. Falls back to [loopback] when
+/// there is no private address; never returns null for a valid loopback so a
+/// QR card always has an address to display.
+Future<Uri?> catPanelLanUri(
+  Uri? loopback, {
+  Future<List<String>> Function()? addresses,
+}) async {
+  if (loopback == null) return null;
+  final list = await (addresses ?? lanIpv4Addresses)();
+  for (final address in list) {
+    if (_isPrivateIpv4(address)) {
+      return loopback.replace(host: address);
+    }
+  }
+  return loopback;
+}
+
+bool _isPrivateIpv4(String host) {
+  final parts = host.split('.');
+  if (parts.length != 4) return false;
+  final octets = <int>[];
+  for (final part in parts) {
+    final value = int.tryParse(part);
+    if (value == null || value < 0 || value > 255) return false;
+    octets.add(value);
+  }
+  final a = octets[0];
+  final b = octets[1];
+  if (a == 10) return true;
+  if (a == 172 && b >= 16 && b <= 31) return true;
+  return a == 192 && b == 168;
 }
 
 /// Finds an already-running panel, or boots the current source once to get it.
@@ -78,45 +119,4 @@ Future<CatPanelTarget> resolveCatPanelTarget({
     );
   }
   return CatPanelTarget(booted);
-}
-
-/// Bridges edits made in the source's own config panel back into the app.
-///
-/// Opening the panel hands control to the system browser, where the user can
-/// import/enable sites or scan a netdisk QR code. Flutter does not get a
-/// "browser closed" event, so [panelOpened] is set on launch and consumed on
-/// the next app resume: [syncIfNeeded] then asks the running source for its
-/// own site list (and any other runtime state) so the app's search/home chips
-/// match what the user just configured.
-class CatPanelSync {
-  static String? pendingSourceId;
-
-  static void markOpened(String? sourceId) => pendingSourceId = sourceId;
-
-  static Future<int> syncIfNeeded(AppStore store) async {
-    final id = pendingSourceId;
-    if (id == null) return 0;
-    final matches = [for (final source in store.sources) if (source.id == id) source];
-    if (matches.isEmpty || store.spiderAddressOf(matches.first) == null) {
-      // The source no longer exists or is not panel-capable: retrying on every
-      // resume would never succeed, so drop the flag.
-      if (pendingSourceId == id) pendingSourceId = null;
-      return 0;
-    }
-    try {
-      final count = await store.syncCatPanelSites(matches.first);
-      if (count == null) {
-        // Runtime/list unavailable right now (not loaded, route absent, ...):
-        // keep pending so the next resume retries instead of silently losing
-        // the edits made in the panel.
-        return 0;
-      }
-      if (pendingSourceId == id) pendingSourceId = null;
-      return count;
-    } on Object {
-      // A sync failure (or even a store/spider exception) must never escape
-      // into the lifecycle callback; keep pending for the next resume.
-      return 0;
-    }
-  }
 }

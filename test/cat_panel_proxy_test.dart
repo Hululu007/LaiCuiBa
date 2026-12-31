@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lai_cui_ba/services/cat_panel_session.dart';
 import 'package:lai_cui_ba/services/cat_panel_proxy.dart';
 
 /// Offline tests for the local reverse proxy that keeps CatPawOpen's 「源仓库」
@@ -95,6 +96,18 @@ void main() {
     await upstream?.close(force: true);
     proxy = null;
     upstream = null;
+  });
+
+  test('binds all IPv4 interfaces so LAN QR clients can reach the panel',
+      () async {
+    await startUpstream((request) async {
+      request.response.write('ok');
+      await request.response.close();
+    });
+    proxy = CatPanelProxy();
+    final uri = await proxy!.start(upstream!.port);
+    expect(uri.toString(), startsWith('http://127.0.0.1:'));
+    expect(proxy!.address?.address, '0.0.0.0');
   });
 
   test('passes ordinary panel routes and working repository replies through',
@@ -431,5 +444,243 @@ export default demo;
     final repo = await get('/website/local-js/repository');
     expect(repo['status'], 502);
     expect(repo['body']['message'], contains('源仓库清单格式无效'));
+  });
+
+  test('repository import persists the panel site list and notifies the app',
+      () async {
+    final js = utf8.encode(
+      'var demo = { meta: { key: "demo", name: "演示", type: 3 } };',
+    );
+    final item = entry('demo', 'demo.js', js);
+    mirrorFiles['demo.js'] = js;
+    var changed = 0;
+    final session = CatPanelSession();
+    session.onPanelChanged = () => changed++;
+    List? persisted;
+
+    await startUpstream((request) async {
+      final response = request.response;
+      final path = request.uri.path;
+      if (path == '/website/local-js/repository/import') {
+        response.statusCode = 502;
+      } else if (path == '/website/local-js/upload') {
+        response.write(jsonEncode({'code': 0}));
+      } else if (path == '/website/local-js/list') {
+        response.write(jsonEncode({
+          'code': 0,
+          'data': {
+            'files': [
+              {
+                'name': 'demo.js',
+                'sourceKey': 'demo',
+                'sourceType': 3,
+                'sourceName': '演示源',
+              },
+            ],
+          },
+        }));
+      } else if (path == '/full-config') {
+        response.write(jsonEncode({
+          'video': {
+            'sites': [
+              {'key': 'nodejs_static', 'name': '静态站'},
+            ],
+          },
+        }));
+      } else if (path == '/website/sites/list') {
+        if (request.method == 'PUT') {
+          final raw = await request.fold<List<int>>(
+            <int>[],
+            (acc, chunk) => acc..addAll(chunk),
+          );
+          persisted = (jsonDecode(utf8.decode(raw)) as Map)['list'] as List;
+        } else {
+          response.write(jsonEncode({
+            'code': 0,
+            'data': [
+              {'key': 'nodejs_static', 'name': '静态站', 'enable': false},
+            ],
+          }));
+        }
+      } else {
+        response.statusCode = 404;
+      }
+      await response.close();
+    });
+    proxy = CatPanelProxy(
+      mirrorFetcher: (name, _) async => mirrorFiles[name],
+      session: session,
+    );
+
+    final res = await post('/website/local-js/repository/import', item);
+    expect(res['status'], 200, reason: 'response=$res');
+    await proxy!.lastImportFollowUp;
+    expect(changed, 1);
+    expect(persisted, isNotNull);
+    final list = persisted!.cast<Map<String, dynamic>>();
+    expect(
+      list.map((s) => s['key']),
+      ['nodejs_static', 'demo'],
+    );
+    expect(list.first['enable'], false);
+    expect(list.last['name'], '演示源');
+    expect(list.last['enable'], true);
+    expect(list.last['localJsFile'], 'demo.js');
+  });
+
+  test('failed repository import neither persists nor notifies', () async {
+    final js = utf8.encode('var meta = { key: "demo", type: 3 };');
+    final item = {...entry('demo', 'demo.js', js), 'revision': '0000000000000000'};
+    mirrorFiles['demo.js'] = js;
+    var changed = 0;
+    var writes = 0;
+    final session = CatPanelSession();
+    session.onPanelChanged = () => changed++;
+
+    await startUpstream((request) async {
+      final response = request.response;
+      if (request.uri.path == '/website/local-js/repository/import') {
+        response.statusCode = 502;
+      } else if (request.method == 'PUT' &&
+          request.uri.path == '/website/sites/list') {
+        writes++;
+      }
+      await response.close();
+    });
+    proxy = CatPanelProxy(
+      mirrorFetcher: (name, _) async => mirrorFiles[name],
+      session: session,
+    );
+
+    final res = await post('/website/local-js/repository/import', item);
+    expect(res['status'], 502);
+    await proxy!.lastImportFollowUp;
+    expect(writes, 0);
+    expect(changed, 0);
+  });
+
+  test('mirrors panel password 401 and login state into the session', () async {
+    await startUpstream((request) async {
+      final response = request.response;
+      response.headers.contentType = ContentType.json;
+      if (request.uri.path == '/website/sites/list') {
+        response.statusCode = 401;
+        response.write(jsonEncode({
+          'code': 'PANEL_LOGIN_REQUIRED',
+          'message': '请先登录配置面板',
+        }));
+      } else if (request.uri.path == '/website/panel-auth/login') {
+        response.write(jsonEncode({
+          'code': 0,
+          'data': {
+            'enabled': true,
+            'source': 'local',
+            'authenticated': true,
+          },
+        }));
+      } else {
+        response.statusCode = 404;
+      }
+      await response.close();
+    });
+    final session = CatPanelSession();
+    addTearDown(session.dispose);
+    proxy = CatPanelProxy(session: session);
+
+    expect((await get('/website/sites/list'))['status'], 401);
+    expect(session.panelLoginRequired, isTrue);
+
+    final login = await post('/website/panel-auth/login', {
+      'password': 'demo-password',
+    });
+    expect(login['status'], 200);
+    expect(session.panelLoginRequired, isFalse);
+    expect(session.panelAuthEnabled, isTrue);
+  });
+
+  test('refreshAuthStatus reads panel-auth/status without faking a 401',
+      () async {
+    await startUpstream((request) async {
+      final response = request.response;
+      response.headers.contentType = ContentType.json;
+      if (request.uri.path == '/website/panel-auth/status') {
+        response.write(jsonEncode({
+          'code': 0,
+          'data': {
+            'enabled': true,
+            'source': 'local',
+            'authenticated': false,
+          },
+        }));
+      } else {
+        response.statusCode = 404;
+      }
+      await response.close();
+    });
+    final session = CatPanelSession();
+    addTearDown(session.dispose);
+    proxy = CatPanelProxy(session: session);
+    await proxy!.start(upstream!.port);
+
+    await proxy!.refreshAuthStatus();
+    expect(session.panelAuthEnabled, isTrue);
+    expect(session.panelLoginRequired, isFalse);
+  });
+
+  test('successful backup restore notifies once and failed restore does not',
+      () async {
+    var restores = 0;
+    var received = <int>[];
+    var failNext = false;
+    await startUpstream((request) async {
+      final response = request.response;
+      if (request.method == 'PUT' && request.uri.path == '/website/backup') {
+        received = await request.fold<List<int>>(
+          <int>[],
+          (acc, chunk) => acc..addAll(chunk),
+        );
+        if (failNext) {
+          response.statusCode = 500;
+        } else {
+          response.headers.contentType = ContentType.json;
+          response.write(jsonEncode({'code': 0}));
+        }
+      } else {
+        response.statusCode = 404;
+      }
+      await response.close();
+    });
+    final session = CatPanelSession();
+    addTearDown(session.dispose);
+    session.onBackupRestored = () async => restores++;
+    proxy = CatPanelProxy(session: session);
+    final base = await baseUrl();
+
+    Future<int> putBackup(List<int> bytes) async {
+      final client = HttpClient();
+      try {
+        final request = await client.putUrl(
+          Uri.parse('$base/website/backup'),
+        );
+        request.headers.set('content-type', 'application/octet-stream');
+        request.add(bytes);
+        final response = await request.close();
+        await response.drain<void>();
+        return response.statusCode;
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    final archive = List<int>.generate(1024, (i) => i % 251);
+    expect(await putBackup(archive), 200);
+    expect(received, archive, reason: '恢复压缩包必须原样转发');
+    await Future<void>.delayed(Duration.zero);
+    expect(restores, 1);
+
+    failNext = true;
+    expect(await putBackup(archive), 500);
+    await Future<void>.delayed(Duration.zero);
+    expect(restores, 1, reason: '失败的恢复不能触发重载');
   });
 }

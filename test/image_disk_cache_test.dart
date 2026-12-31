@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lai_cui_ba/services/image_disk_cache.dart';
 
@@ -157,6 +158,24 @@ void main() {
     final entityDir = Directory(cache.entityDirectoryPath(tmdb: false));
     expect(entityDir.existsSync(), isFalse);
     expect(await cache.get(url, const {}), isNotNull);
+    expect(calls, 2);
+  });
+
+  test('临时连接失败会重试并落盘，不把封面永久停在占位图', () async {
+    var calls = 0;
+    final cache = cacheWith((url, headers) async {
+      calls++;
+      if (calls == 1) {
+        throw DioException(
+          requestOptions: RequestOptions(path: url),
+          type: DioExceptionType.connectionError,
+        );
+      }
+      return utf8.encode('qr');
+    });
+    final file = await cache.get('https://img.example.com/qr.png', const {});
+    expect(file, isNotNull);
+    expect(file!.existsSync(), isTrue);
     expect(calls, 2);
   });
 

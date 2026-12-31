@@ -345,7 +345,7 @@ void main() {
 
     expect(find.text('全网搜索影视'), findsOneWidget);
     expect(find.text('搜索影视'), findsOneWidget);
-    expect(find.text('会同时搜索影视源里的全部站点，结果按平台分组。'), findsOneWidget);
+    expect(find.text('会搜索所选资源里的站点，可在右下角调整搜索哪些资源。'), findsOneWidget);
 
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();

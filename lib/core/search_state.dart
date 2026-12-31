@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/widgets.dart';
 
 import '../models/models.dart';
@@ -60,11 +61,13 @@ extension SearchUnavailableText on SearchUnavailableReason {
 /// from the bundled fixtures unless [lcbDemoCatalogue] is on, so an empty result
 /// means the sites said nothing -- not that the page had a placeholder to spare.
 /// 搜索 fan-out 的流工厂；[onProgress] 回报「已响应 / 总站点数」，
-/// 供搜索加载期展示还有多少个站点未响应。
+/// 供搜索加载期展示还有多少个站点未响应。`selection` 是用户在「搜索哪些
+/// 资源」里勾中的源 id 集合，null 表示全部可搜索源。
 typedef LcbSearchStream = Stream<SpiderSearchSite>? Function(
   String keyword, {
   bool strict,
   void Function(int done, int total)? onProgress,
+  Set<String>? selection,
 });
 
 class LcbSearch extends ChangeNotifier {
@@ -74,17 +77,30 @@ class LcbSearch extends ChangeNotifier {
     this.canReachSource,
     this.unavailableReason,
     this.onRecordHistory,
+    this.sourceIds,
+    this.currentSourceId,
   });
 
-  /// Answers "can this query reach a site right now". The store's answer moves
-  /// when the active source changes, so it is a callback rather than a value
-  /// read once at construction.
-  final bool Function()? canReachSource;
+  /// Every source that can take part in a search, in picker order. Used to
+  /// pick the default selection (当前源) when the page opens and the fallback
+  /// when 取消全部 empties the selection. Null keeps the legacy "all" default
+  /// for standalone callers that have no store.
+  final Iterable<String> Function()? sourceIds;
 
-  /// Why the query cannot reach a site. Injected alongside [canReachSource] so
-  /// the page can name the real cause (IPTV list, missing runtime, empty
-  /// source) instead of always blaming the cat runtime.
-  final SearchUnavailableReason Function()? unavailableReason;
+  /// The active source id. 搜索 opens with it ticked, and 取消全部 keeps it as
+  /// the fallback source instead of always keeping the first one.
+  final String? Function()? currentSourceId;
+
+  /// Answers "can the picked sources reach a site right now". The store's
+  /// answer moves when the active source or the selection changes, so it is a
+  /// callback taking the current selection rather than a value read once.
+  final bool Function(Set<String>? selection)? canReachSource;
+
+  /// Why the picked sources cannot reach a site. Injected alongside
+  /// [canReachSource] so the page can name the real cause (IPTV list, missing
+  /// runtime, empty source) instead of always blaming the cat runtime.
+  final SearchUnavailableReason Function(Set<String>? selection)?
+      unavailableReason;
 
   /// Records a committed query into the search-history list shown when the
   /// field is empty. Injected so the history stays owned by the store, and so
@@ -136,6 +152,8 @@ class LcbSearch extends ChangeNotifier {
   /// bumps the generation and only the matching response is kept.
   int _generation = 0;
 
+  bool _disposed = false;
+
   /// The active stream subscription, cancelled when a newer submit supersedes
   /// it or the controller is disposed.
   StreamSubscription<SpiderSearchSite>? _searchSub;
@@ -152,9 +170,10 @@ class LcbSearch extends ChangeNotifier {
   /// Non-null when one site's chip is selected; null means 全部.
   String? get site => _site;
 
-  /// Which sources the fan-out should hit. Null means "all of them", which is
-  /// the state the page starts in; an empty set means the user removed every
-  /// source with 取消选择"全部", and then there is nothing to search.
+  /// Which sources the fan-out should hit. Null means "all searchable
+  /// sources" (the state 全选 produces); otherwise the ticked ids. [open]
+  /// starts with only the current source ticked, and 取消全部 keeps it as the
+  /// fallback instead of emptying the set.
   Set<String>? _sources;
 
   Set<String>? get selection => _sources;
@@ -174,14 +193,16 @@ class LcbSearch extends ChangeNotifier {
   /// Whether a query can reach a source at all. False when the app is running
   /// without the cat host, where "no results" would be a lie: the search never
   /// left the machine.
-  bool get canSearch => canReachSource?.call() ?? realSearchStream != null;
+  bool get canSearch =>
+      canReachSource?.call(_sources) ?? realSearchStream != null;
 
   /// The reason to show when [canSearch] is false. Falls back to the original
   /// "missing runtime" wording when no store callback is injected, which keeps
   /// standalone callers (and tests) honest without a second decision tree.
   SearchUnavailableReason get searchUnavailableReason {
     if (canSearch) return SearchUnavailableReason.none;
-    return unavailableReason?.call() ?? SearchUnavailableReason.missingRuntime;
+    return unavailableReason?.call(_sources) ??
+        SearchUnavailableReason.missingRuntime;
   }
 
   /// Results for the committed query. Replaced in place once the real search
@@ -210,9 +231,27 @@ class LcbSearch extends ChangeNotifier {
     _site = null;
     _searchTotal = 0;
     _searchDone = 0;
+    _sources = _defaultSelection();
     _outcome = const SearchOutcome(hits: [], sites: []);
     text.clear();
     notifyListeners();
+  }
+
+  /// 进入搜索页默认只勾当前源；当前源是直播等不可搜索源（或没有当前源）时
+  /// 落到第一个可搜索源。拿不到源列表的独立调用方保持旧的「全部」语义。
+  Set<String>? _defaultSelection() {
+    final ids = sourceIds?.call().toList(growable: false);
+    if (ids == null || ids.isEmpty) return null;
+    final current = currentSourceId?.call();
+    final pick = current != null && ids.contains(current) ? current : ids.first;
+    return <String>{pick};
+  }
+
+  /// 清空选择时留下的兜底源：当前源在列表里就留当前源，否则留第一个。
+  String _fallbackSource(List<String> all) {
+    final current = currentSourceId?.call();
+    if (current != null && all.contains(current)) return current;
+    return all.first;
   }
 
   void close() {
@@ -292,6 +331,7 @@ class LcbSearch extends ChangeNotifier {
     final stream = streamFn(
       _query,
       strict: _strict,
+      selection: _sources,
       onProgress: (done, total) {
         if (gen != _generation || !_submitted) return;
         _searchDone = done;
@@ -387,11 +427,13 @@ class LcbSearch extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 取消全部 -- search must keep one source, so this leaves the first
-  /// one ticked instead of emptying the selection. The pill then flips to
-  /// 选择全部, which calls [selectAllSources] to restore all of them.
+  /// 取消全部 -- search must keep one source, so this leaves the current
+  /// source ticked (falling back to the first when it is not in the list)
+  /// instead of emptying the selection. The pill then flips to 选择全部,
+  /// which calls [selectAllSources] to restore all of them.
   void clearSources(Iterable<String> all) {
-    _sources = all.isEmpty ? <String>{} : <String>{all.first};
+    final ids = all.toList(growable: false);
+    _sources = ids.isEmpty ? <String>{} : <String>{_fallbackSource(ids)};
     notifyListeners();
   }
 
@@ -412,19 +454,52 @@ class LcbSearch extends ChangeNotifier {
   }
 
   /// Removes every source in [ids] from the fan-out, but never leaves zero:
-  /// search needs at least one source to hit.
+  /// search needs at least one source to hit, so emptying the set falls back
+  /// to the current source (or the first one).
   void deselectSources(Iterable<String> ids, Iterable<String> all) {
-    if (all.isEmpty) return;
-    final next = _sources == null ? all.toSet() : Set<String>.from(_sources!);
+    final allIds = all.toList(growable: false);
+    if (allIds.isEmpty) return;
+    final next = _sources == null
+        ? allIds.toSet()
+        : Set<String>.from(_sources!);
     next.removeAll(ids);
-    if (next.isEmpty) next.add(all.first);
-    _sources = next.length >= all.length ? null : next;
+    if (next.isEmpty) next.add(_fallbackSource(allIds));
+    _sources = next.length >= allIds.length ? null : next;
     notifyListeners();
   }
 
   void clearQuery() {
     text.clear();
     setQuery('');
+  }
+
+  /// 选源弹框关闭后调用：选择相对 [previous] 真的变了、且当前已提交过搜索时，
+  /// 按新选择自动重跑（对齐原版「勾选后关闭弹框自动重搜」），返回是否触发。
+  ///
+  /// 还没提交查询时不触发：页面显示的是空态或建议列表，没有结果可刷新，此时
+  /// 改选源由用户下一次提交生效。站点胶囊一并回到「全部」——换源后原先选中的
+  /// 站点可能已不在结果里。
+  bool resubmitIfSelectionChanged(Set<String>? previous) {
+    if (_disposed || !_open || !_submitted || _query.trim().isEmpty) {
+      return false;
+    }
+    if (setEquals(
+      _effectiveSelection(previous),
+      _effectiveSelection(_sources),
+    )) {
+      return false;
+    }
+    _site = null;
+    submit();
+    return true;
+  }
+
+  /// null 表示「全部可搜索源」；把它与显式集合都折算成同一批源 id 再比较，
+  /// 避免「全选」的 null 与逐个勾满的集合被当成不同选择。
+  Set<String>? _effectiveSelection(Set<String>? selection) {
+    final ids = sourceIds?.call().toSet();
+    if (ids == null) return selection;
+    return selection == null ? ids : selection.where(ids.contains).toSet();
   }
 
   /// The offline answer: the fixture catalogue when it is enabled, nothing
@@ -468,6 +543,7 @@ class LcbSearch extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _cancelSearch();
     text.dispose();
     focus.dispose();

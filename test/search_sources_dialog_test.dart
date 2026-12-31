@@ -188,8 +188,8 @@ void main() {
     expect(find.byKey(const ValueKey('search-source-row')), findsOneWidget);
     expect(find.text('单飞脚本'), findsOneWidget);
     expect(find.text('王二小甲'), findsNothing);
-    // 胶囊计数跟着搜索结果走。
-    expect(find.text('取消选择“全部” (1)'), findsOneWidget);
+    // 胶囊计数跟着搜索结果走；这张卡不是当前源，默认没被勾选。
+    expect(find.text('全选“全部” (1)'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).last, 'TVBox');
     await tester.pumpAndSettle();
@@ -243,23 +243,27 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('search-source-tab-group-王二小')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('search-source-row')), findsNWidgets(2));
-    expect(find.text('取消选择“王二小” (2)'), findsOneWidget);
-
-    // 整组取消只影响该分组（列表此时只显示这 2 项）。
-    await tester.tap(find.byKey(searchSourcesSelectAllKey));
-    await tester.pumpAndSettle();
+    // 默认只勾当前源（g1 是第一个加入的源），所以这一组还没被全选。
     expect(find.text('全选“王二小” (2)'), findsOneWidget);
-    expect(find.byIcon(CupertinoIcons.checkmark_alt), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('search-source-tab-all')));
-    await tester.pumpAndSettle();
-    expect(find.byIcon(CupertinoIcons.checkmark_alt), findsNWidgets(3));
+    expect(find.byIcon(CupertinoIcons.checkmark_alt), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('search-source-tab-group-王二小')));
-    await tester.pumpAndSettle();
+    // 整组全选：本组两项都勾上，pill 翻成「取消选择」。
     await tester.tap(find.byKey(searchSourcesSelectAllKey));
     await tester.pumpAndSettle();
     expect(find.text('取消选择“王二小” (2)'), findsOneWidget);
     expect(find.byIcon(CupertinoIcons.checkmark_alt), findsNWidgets(2));
+
+    // 整组取消：只清掉本组，但空集合由当前源兜底，不会把选择清空。
+    await tester.tap(find.byKey(searchSourcesSelectAllKey));
+    await tester.pumpAndSettle();
+    expect(find.text('全选“王二小” (2)'), findsOneWidget);
+    expect(find.byIcon(CupertinoIcons.checkmark_alt), findsOneWidget);
+
+    // 回到「全部」：只剩兜底保留的当前源，其余分组没被带上。
+    await tester.tap(find.byKey(const ValueKey('search-source-tab-all')));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(CupertinoIcons.checkmark_alt), findsOneWidget);
+    expect(find.text('全选“全部” (5)'), findsOneWidget);
   });
 
   testWidgets('直播源不出现在搜索源列表里，影视源仍可勾选', (tester) async {
@@ -318,9 +322,7 @@ void main() {
     );
   });
 
-  testWidgets('取消全部保留第一个，pill 互斥切换，最后一个源不许取消', (
-    tester,
-  ) async {
+  testWidgets('默认只勾当前源，取消全部兜底保留当前源，pill 互斥切换', (tester) async {
     final store = await AppStore.load();
     for (var i = 0; i < 2; i++) {
       await store.addSource(
@@ -333,8 +335,10 @@ void main() {
         ),
       );
     }
+    // 把当前源设成最后加入的那个，证明兜底留的是当前源而不是列表第一个。
+    await store.selectSource('extra-src-1');
     final count = store.sources.length;
-    expect(count, greaterThanOrEqualTo(2));
+    expect(count, greaterThanOrEqualTo(3));
     await openSheet(tester, store: store);
 
     final tick = find.byIcon(CupertinoIcons.checkmark_alt);
@@ -342,38 +346,60 @@ void main() {
     final selectAll = find.text('全选“全部” ($count)');
     final rows = find.byKey(const ValueKey('search-source-row'));
 
-    // 初始全部勾选，pill 是「取消选择“全部”」
+    // 进入搜索页默认只勾当前源（extra-src-1，不是列表第一个）。
+    expect(tick, findsOneWidget);
+    expect(selectAll, findsOneWidget);
+    expect(clearAll, findsNothing);
+    final currentCard = find.ancestor(
+      of: tick,
+      matching: find.byType(LcbDialogItemCard),
+    );
+    expect(
+      find.descendant(of: currentCard, matching: find.text('追加源1')),
+      findsOneWidget,
+    );
+
+    // 全选“全部” -> 全部勾上，pill 翻成互斥的「取消选择“全部”」。
+    await tester.tap(selectAll);
+    await tester.pumpAndSettle();
     expect(tick, findsNWidgets(count));
     expect(clearAll, findsOneWidget);
-    expect(selectAll, findsNothing);
     expect(find.byIcon(CupertinoIcons.minus_circle), findsOneWidget);
 
-    // 取消全部 -> 保留第一个，pill 翻成互斥的「全选“全部”」，图标换成圈中对号
+    // 取消全部 -> 兜底保留当前源，pill 翻回「全选“全部”」。
     await tester.tap(clearAll);
     await tester.pumpAndSettle();
     expect(tick, findsOneWidget);
     expect(clearAll, findsNothing);
     expect(selectAll, findsOneWidget);
     expect(find.byIcon(CupertinoIcons.check_mark_circled), findsOneWidget);
+    final fallbackCard = find.ancestor(
+      of: tick,
+      matching: find.byType(LcbDialogItemCard),
+    );
+    expect(
+      find.descendant(of: fallbackCard, matching: find.text('追加源1')),
+      findsOneWidget,
+    );
 
-    // 唯一勾选的源不许再取消（搜索至少要保留一个源）
-    await tester.tap(rows.first);
+    // 唯一勾选的源不许再取消（搜索至少要保留一个源）。
+    await tester.tap(find.text('追加源1'));
     await tester.pumpAndSettle();
     expect(tick, findsOneWidget);
 
-    // 勾上第二个 -> 2 个勾选，pill 仍是「全选“全部”」
-    await tester.tap(rows.at(1));
+    // 勾上第二个 -> 2 个勾选，pill 仍是「全选“全部”」。
+    await tester.tap(find.text('追加源0'));
     await tester.pumpAndSettle();
     expect(tick, findsNWidgets(2));
     expect(selectAll, findsOneWidget);
 
-    // 全选“全部” -> 恢复全选，pill 翻回「取消选择“全部”」
+    // 全选“全部” -> 恢复全选，pill 翻回「取消选择“全部”」。
     await tester.tap(selectAll);
     await tester.pumpAndSettle();
     expect(tick, findsNWidgets(count));
     expect(clearAll, findsOneWidget);
 
-    // 部分取消一个 -> pill 又翻成「全选“全部”」
+    // 部分取消一个 -> pill 又翻成「全选“全部”」。
     await tester.tap(rows.first);
     await tester.pumpAndSettle();
     expect(tick, findsNWidgets(count - 1));
