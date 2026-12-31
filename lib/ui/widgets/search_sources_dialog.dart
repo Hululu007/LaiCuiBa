@@ -26,12 +26,14 @@ const searchSourcesSearchFieldKey = ValueKey('search-sources-search-field');
 const searchSourcesSelectAllKey = ValueKey('search-sources-select-all');
 
 /// 弹框用统一 558 外壳，居中在侧栏右侧的内容列；窄屏由外壳自适应收紧。
-Future<void> showSearchSourcesSheet(BuildContext context) {
+/// 关闭弹框时若勾选有变化且已提交过关键词，按新选择自动重搜（原版行为）。
+Future<void> showSearchSourcesSheet(BuildContext context) async {
   final search = LcbSearchScope.of(context);
   final store = StoreScope.of(context);
+  final previous = search.selection;
   // 直播源没有站点、也不走关键词搜索，放进这个「勾选参与搜索」的列表只会
   // 给用户一个无效选项；store 里已有统一的可搜索源判定，这里只读结果。
-  return showRemoteDialog<void>(
+  await showRemoteDialog<void>(
     context: context,
     barrierColor: const Color(0x78000000),
     builder: (_) => _SearchSourcesDialog(
@@ -40,6 +42,7 @@ Future<void> showSearchSourcesSheet(BuildContext context) {
       groups: store.searchableSourceGroups,
     ),
   );
+  search.resubmitIfSelectionChanged(previous);
 }
 
 class _SearchSourcesDialog extends StatefulWidget {

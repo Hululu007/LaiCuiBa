@@ -1,11 +1,16 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lai_cui_ba/core/search_state.dart';
+import 'package:lai_cui_ba/core/store_scope.dart';
 import 'package:lai_cui_ba/models/models.dart';
 import 'package:lai_cui_ba/services/cms_source.dart';
 import 'package:lai_cui_ba/services/spider_client.dart';
+import 'package:lai_cui_ba/services/spider_session.dart' show SpiderSearchSite;
 import 'package:lai_cui_ba/services/store.dart';
+import 'package:lai_cui_ba/ui/widgets/search_sources_dialog.dart';
 
 /// CMS 客户端替身：搜索返回一条带站点 key 的结果，用来判断哪些源真的被打到。
 class _EchoCmsSource extends CmsSource {
@@ -300,5 +305,136 @@ void main() {
         '乙站',
       });
     });
+
+    test(
+      'closing the picker after changing the selection re-runs the query',
+      () async {
+        final store = await storeWithTwoCmsSources();
+        final seen = <Set<String>?>[];
+        final search = wireSearch(store, onStream: seen.add);
+        addTearDown(search.dispose);
+        search.open();
+        search.setQuery('尚公主');
+        search.submit();
+        await waitIdle(search);
+        expect(seen, [
+          {'src-a'},
+        ]);
+
+        // 未改选择：关闭弹框不重搜。
+        final before = search.selection;
+        expect(search.resubmitIfSelectionChanged(before), isFalse);
+        expect(seen, hasLength(1));
+
+        // 改选后关闭：按新选择重跑，原站点胶囊回到「全部」。
+        search.selectSite('甲站');
+        search.toggleSource('src-b', const ['src-a', 'src-b']);
+        expect(search.resubmitIfSelectionChanged(before), isTrue);
+        await waitIdle(search);
+        expect(seen, [
+          {'src-a'},
+          {'src-a', 'src-b'},
+        ]);
+        expect(search.site, isNull);
+        expect(search.outcome.sites.map((site) => site.site).toSet(), {
+          '甲站',
+          '乙站',
+        });
+      },
+    );
+
+    test(
+      'closing the picker before submitting does not start a search',
+      () async {
+        final store = await storeWithTwoCmsSources();
+        final seen = <Set<String>?>[];
+        final search = wireSearch(store, onStream: seen.add);
+        addTearDown(search.dispose);
+        search.open();
+        search.setQuery('尚公主');
+        final before = search.selection;
+        search.toggleSource('src-b', const ['src-a', 'src-b']);
+        expect(search.resubmitIfSelectionChanged(before), isFalse);
+        expect(search.submitted, isFalse);
+        expect(seen, isEmpty);
+      },
+    );
+
+    test('全选与逐个勾满视为同一选择，不触发重搜', () async {
+      final store = await storeWithTwoCmsSources();
+      final seen = <Set<String>?>[];
+      final search = wireSearch(store, onStream: seen.add);
+      addTearDown(search.dispose);
+      search.open();
+      search.setQuery('尚公主');
+      search.submit();
+      await waitIdle(search);
+      // 默认只勾 src-a，勾上 src-b 后显式集合等于全部可搜索源，与 null 等价。
+      search.toggleSource('src-b', const ['src-a', 'src-b']);
+      expect(search.selection, {'src-a', 'src-b'});
+      expect(search.resubmitIfSelectionChanged(null), isFalse);
+      expect(seen, hasLength(1));
+    });
+  });
+
+  testWidgets('defers the re-search until the picker sheet is dismissed', (
+    tester,
+  ) async {
+    final store = await storeWithTwoCmsSources();
+    final seen = <Set<String>?>[];
+    final search = LcbSearch(
+      sourceIds: () =>
+          store.searchableSources.map((source) => source.id).toList(),
+      currentSourceId: () => store.currentSource?.id,
+      realSearchStream: (keyword, {strict = false, onProgress, selection}) {
+        seen.add(selection);
+        return const Stream<SpiderSearchSite>.empty();
+      },
+      canReachSource: (_) => true,
+    );
+    addTearDown(search.dispose);
+    search.open();
+    search.setQuery('尚公主');
+    search.submit();
+    expect(seen, [
+      {'src-a'},
+    ]);
+
+    await tester.pumpWidget(
+      StoreScope(
+        store: store,
+        child: LcbSearchScope(
+          search: search,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: ElevatedButton(
+                    onPressed: () => showSearchSourcesSheet(context),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(searchSourcesSheetKey), findsOneWidget);
+
+    // 勾选期间不重搜，只在关闭弹框后重跑一次。
+    await tester.tap(find.text('源 B'));
+    await tester.pump();
+    expect(seen, hasLength(1));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(searchSourcesSheetKey), findsNothing);
+    expect(seen, [
+      {'src-a'},
+      {'src-a', 'src-b'},
+    ]);
   });
 }

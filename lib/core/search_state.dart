@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/widgets.dart';
 
 import '../models/models.dart';
@@ -150,6 +151,8 @@ class LcbSearch extends ChangeNotifier {
   /// Guards against a stale response overwriting a newer query: each submit
   /// bumps the generation and only the matching response is kept.
   int _generation = 0;
+
+  bool _disposed = false;
 
   /// The active stream subscription, cancelled when a newer submit supersedes
   /// it or the controller is disposed.
@@ -470,6 +473,35 @@ class LcbSearch extends ChangeNotifier {
     setQuery('');
   }
 
+  /// 选源弹框关闭后调用：选择相对 [previous] 真的变了、且当前已提交过搜索时，
+  /// 按新选择自动重跑（对齐原版「勾选后关闭弹框自动重搜」），返回是否触发。
+  ///
+  /// 还没提交查询时不触发：页面显示的是空态或建议列表，没有结果可刷新，此时
+  /// 改选源由用户下一次提交生效。站点胶囊一并回到「全部」——换源后原先选中的
+  /// 站点可能已不在结果里。
+  bool resubmitIfSelectionChanged(Set<String>? previous) {
+    if (_disposed || !_open || !_submitted || _query.trim().isEmpty) {
+      return false;
+    }
+    if (setEquals(
+      _effectiveSelection(previous),
+      _effectiveSelection(_sources),
+    )) {
+      return false;
+    }
+    _site = null;
+    submit();
+    return true;
+  }
+
+  /// null 表示「全部可搜索源」；把它与显式集合都折算成同一批源 id 再比较，
+  /// 避免「全选」的 null 与逐个勾满的集合被当成不同选择。
+  Set<String>? _effectiveSelection(Set<String>? selection) {
+    final ids = sourceIds?.call().toSet();
+    if (ids == null) return selection;
+    return selection == null ? ids : selection.where(ids.contains).toSet();
+  }
+
   /// The offline answer: the fixture catalogue when it is enabled, nothing
   /// otherwise. Synchronous so a build with [lcbDemoCatalogue] on can still
   /// answer without a runtime.
@@ -511,6 +543,7 @@ class LcbSearch extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _cancelSearch();
     text.dispose();
     focus.dispose();
