@@ -14,6 +14,8 @@ import '../../services/ai/title_clean_display.dart';
 import '../../services/ratings.dart';
 import '../../services/tmdb.dart' show TmdbDetail, TmdbService;
 import '../widgets/media_badges.dart';
+import '../widgets/lcb_dialog_shell.dart' show LcbDialogShell;
+import '../widgets/remote_dialog_scope.dart' show showRemoteDialog;
 import '../widgets/poster_art.dart';
 import '../widgets/shell_bottom_nav.dart';
 import '../widgets/simple_markdown.dart';
@@ -451,7 +453,14 @@ class _DetailPageState extends State<DetailPage> {
                         fallback: item.sourceName ?? '全部站点',
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    // 桌面筛选与「选集」标题同行，10px 已够；手机端筛选独占
+                    // 一行，离集数格太近会读成一整块，放宽到 18。
+                    SizedBox(
+                      height: shellUsesBottomNav(
+                              MediaQuery.sizeOf(context).width)
+                          ? 18
+                          : 10,
+                    ),
                     _EpisodeGrid(
                       labels: pageItems,
                       indices: pageIndices,
@@ -468,13 +477,15 @@ class _DetailPageState extends State<DetailPage> {
                       onRetry: widget.onRetryDetail,
                     ),
                   if (item.actors.isNotEmpty) ...[
-                    const SizedBox(height: 26),
+                    // 区块节奏统一：每个区块标题上方一律 32，标题到内容 16，
+                    // 不再一段 26 一段 41 地各自为政。
+                    const SizedBox(height: 32),
                     const _SectionTitle('演员阵容'),
                     const SizedBox(height: 16),
                     _CastRail(names: item.actors),
                   ],
                   if (item.categories.isNotEmpty) ...[
-                    const SizedBox(height: 41),
+                    const SizedBox(height: 32),
                     const _SectionTitle('分类'),
                     const SizedBox(height: 16),
                     _CategoryRow(categories: item.categories),
@@ -613,11 +624,13 @@ class _Hero extends StatelessWidget {
                         const SizedBox(height: 14),
                         // The synopsis column is far narrower than the band: the
                         // original wraps it at ~845 rather than at the window edge.
+                        // The synopsis column is far narrower than the band: the
+                        // original wraps it at ~845 rather than at the window edge.
+                        // 原版默认展示 3 行，放不下时给「展开 >>」弹完整说明。
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 845),
-                          child: SimpleMarkdownText(
+                          child: _OverviewText(
                             overview,
-                            maxLines: 2,
                             style: const TextStyle(
                               fontSize: LcbType.bodyLarge,
                               height: 1.62,
@@ -728,9 +741,8 @@ class _Hero extends StatelessWidget {
               ),
               if (overview != null && overview.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                SimpleMarkdownText(
+                _OverviewText(
                   overview,
-                  maxLines: 3,
                   style: const TextStyle(
                     fontSize: LcbType.body,
                     height: 1.5,
@@ -1100,7 +1112,8 @@ class _EpisodeHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               const _SectionTitle('选集'),
-              const SizedBox(width: 10),
+              // 计数推到行尾：标题在左、总数在右，与筛选行拉开层次。
+              const Spacer(),
               Text(
                 '共 $total 集',
                 style: TextStyle(
@@ -1800,6 +1813,87 @@ class _CastAvatar extends StatelessWidget {
   }
 }
 
+/// 影视说明：默认最多 3 行（对齐原版），3 行放不下时末尾出现「展开 >>」
+/// 文字按钮，点击弹出完整说明弹框。截断判断与渲染共用同一套 span 结构
+/// （simpleMarkdownOverflows），保证「有按钮 ⇔ 真截断」。弹框内文案换用
+/// 主题前景色——说明区是深色 hero 背景，样式里的浅灰在白卡弹框里看不见。
+class _OverviewText extends StatelessWidget {
+  const _OverviewText(this.text, {required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  void _showFull(BuildContext context) {
+    showRemoteDialog<void>(
+      context: context,
+      barrierColor: const Color(0x78000000),
+      builder: (_) => LcbDialogShell(
+        title: '简介',
+        flexibleChild: true,
+        // 手机窄屏撑满可用宽度；固定 558 会横向溢出屏幕。
+        expand: true,
+        bottomPadding: 24,
+        child: Padding(
+          padding: const EdgeInsets.only(top: LcbDialogShell.titleGap),
+          child: SingleChildScrollView(
+            child: SimpleMarkdownText(
+              text,
+              style: TextStyle(
+                fontSize: style.fontSize ?? LcbType.bodyLarge,
+                height: 1.62,
+                color: LcbColors.text,
+              ),
+              // 关键：ellipsis 在 maxLines 为 null 时会被 TextPainter 当成
+              // 单行截断（「展开」后只剩一行就是它）。放开行数必须同时
+              // 换掉默认的 ellipsis。
+              overflow: TextOverflow.visible,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final truncated = simpleMarkdownOverflows(
+          text,
+          style,
+          3,
+          constraints.maxWidth,
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SimpleMarkdownText(text, maxLines: 3, style: style),
+            if (truncated) ...[
+              const SizedBox(height: 2),
+              // hero 是常暗背景，强调色固定用深色主题的紫（浅色主题的
+              // primary 在暗底上偏闷），与简介正文 #E2E2E2 同为硬编码。
+              MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: ClickGestureDetector(
+                  onTap: () => _showFull(context),
+                  child: Text(
+                    '展开 >>',
+                    style: TextStyle(
+                      fontSize: style.fontSize ?? LcbType.bodyLarge,
+                      height: 1.5,
+                      color: const Color(0xFF9B8AFF),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _CategoryRow extends StatelessWidget {
   const _CategoryRow({required this.categories});
 
@@ -1816,6 +1910,7 @@ class _CategoryRow extends StatelessWidget {
             decoration: BoxDecoration(
               color: LcbColors.categoryChip,
               borderRadius: BorderRadius.circular(LcbRadius.control),
+              border: Border.all(color: LcbColors.controlBorder),
             ),
             child: Text(
               c,
