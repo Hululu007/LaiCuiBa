@@ -302,12 +302,19 @@ class SpiderClient {
     String vodId, {
     String? flag,
     int? nid,
+    void Function(int status, Map<String, dynamic> body)? onStatus,
   }) async {
-    final json = await _call(storeKey, type, 'play', {
-      'id': PlayTarget.normalizeLiveId(vodId),
-      if (flag != null && flag.isNotEmpty) 'flag': flag,
-      if (nid != null) 'nid': nid,
-    });
+    final json = await _call(
+      storeKey,
+      type,
+      'play',
+      {
+        'id': PlayTarget.normalizeLiveId(vodId),
+        if (flag != null && flag.isNotEmpty) 'flag': flag,
+        if (nid != null) 'nid': nid,
+      },
+      onStatus,
+    );
     if (json == null) return null;
     var url = PlayTarget.playUrl(json['url']);
     if (url.isEmpty) {
@@ -333,6 +340,7 @@ class SpiderClient {
     String type,
     String action, [
     Map<String, dynamic>? body,
+    void Function(int status, Map<String, dynamic> result)? onStatus,
   ]) async {
     final key = spiderKey(storeKey);
     final uri = Uri.parse('http://127.0.0.1:$port/spider/$key/$type/$action');
@@ -354,7 +362,9 @@ class SpiderClient {
       );
       if (text.trim().isEmpty) return const {};
       final decoded = jsonDecode(text);
-      return decoded is Map<String, dynamic> ? decoded : const {};
+      final result = decoded is Map<String, dynamic> ? decoded : const <String, dynamic>{};
+      onStatus?.call(response.statusCode, result);
+      return result;
     } on Object {
       return null;
     }
@@ -554,56 +564,160 @@ class SpiderClient {
     return lines;
   }
 
-  /// Reads the site list the running panel itself maintains
-  /// (`GET /website/sites/list`), for CatPawOpen-style dynamic bundles.
+  /// Reads the site list the running panel maintains, for CatPawOpen-style
+  /// dynamic bundles.
   ///
-  /// CatPawOpen's `dist/index.js` only declares 9 static `meta:{key}` sites;
-  /// the other ~50 are imported as single JS files and enabled in the panel,
-  /// then stored in the source's own DB. They use the same
-  /// `/spider/<key>/<type>/<action>` protocol as static sites, they just never
-  /// appear in the bundle source. Returns null only when the route is absent,
-  /// panel auth blocks it, or the reply is malformed, so callers keep the
-  /// static list; a valid empty list means the panel really has no content
-  /// sites and must not be mistaken for "route unavailable".
+  /// The panel's visible list is a merge (`Ji` in its web bundle): every site
+  /// declared by `GET /full-config` (`video.sites`) plus each imported
+  /// single-file spider from `GET /website/local-js/list`, overlaid with the
+  /// names, enable flags and order saved in `GET /website/sites/list`. That
+  /// saved route only returns the stored overlay, so a panel that was never
+  /// saved answers `[]` while the source still declares dozens of sites;
+  /// treating that empty array as the whole list wiped every site (including
+  /// 「配置」), leaving the home screen with nothing and the panel unreachable.
+  ///
+  /// Returns null only when the saved route is absent, panel auth blocks it or
+  /// the reply is malformed, so callers keep the static list; a valid merged
+  /// list with no enabled content sites is authoritative.
   Future<List<SiteInfo>?> siteList() async {
+    final saved = await _getJson('/website/sites/list');
+    final savedList = saved?['data'];
+    if (saved == null || savedList is! List) return null;
+
+    final base = await _declaredSites();
+
+    bool sameSite(Map<String, dynamic> candidate, Map<String, dynamic> row) {
+      final file = candidate['localJsFile'];
+      if (file != null) {
+        return file == row['localJsFile'] || file == row['name'];
+      }
+      return candidate['key'] != null && candidate['key'] == row['key'];
+    }
+
+    // Mirrors the panel's merge: saved rows first (keeping their order, name
+    // and enable flag), then every remaining declared site enabled. A bundle
+    // without `/full-config` keeps the saved rows on their own.
+    final merged = <Map<String, dynamic>>[];
+    if (base.isEmpty) {
+      for (final raw in savedList) {
+        if (raw is Map) merged.add(Map<String, dynamic>.from(raw));
+      }
+    } else {
+      for (final raw in savedList) {
+        if (raw is! Map) continue;
+        final row = Map<String, dynamic>.from(raw);
+        Map<String, dynamic>? match;
+        for (final candidate in base) {
+          if (sameSite(candidate, row)) {
+            match = candidate;
+            break;
+          }
+        }
+        if (match == null) continue;
+        final savedName = row['name'];
+        merged.add({
+          ...match,
+          if (savedName is String && savedName.trim().isNotEmpty)
+            'name': savedName,
+          'enable': row['enable'] != false,
+        });
+      }
+      for (final candidate in base) {
+        if (merged.any((m) => sameSite(candidate, m))) continue;
+        merged.add({...candidate, 'enable': true});
+      }
+    }
+
+    final sites = <SiteInfo>[];
+    for (final raw in merged) {
+      final key = raw['key'];
+      final name = raw['name'];
+      if (key is! String || key.isEmpty || name is! String) continue;
+      final bare = key.startsWith('nodejs_') ? key.substring(7) : key;
+      // 「网页入口」 is a management page, not a content site. 「配置」
+      // (baseset) is kept: the original shows it as the first selectable
+      // platform, and dropping it here made the config panel unreachable
+      // after an import or resync.
+      if (bare == 'webpage') continue;
+      final storeKey = bare == 'baseset' ? kCatConfigSiteKey : 'nodejs_$bare';
+      final cleanName = name.trim();
+      if (cleanName.isEmpty && bare != 'baseset') continue;
+      sites.add(
+        SiteInfo(
+          key: storeKey,
+          // Same forced display name as static parsing and the migration.
+          name: bare == 'baseset' ? kCatConfigSiteName : cleanName,
+          type: '${raw['type'] ?? 3}',
+          api: storeKey,
+          enabled: raw['enable'] != false,
+        ),
+      );
+    }
+    // 「配置」 is always the first selectable platform, as the original and
+    // other shells show it; the remaining sites keep the panel's order.
+    final configIndex = sites.indexWhere((s) => isCatConfigSiteKey(s.key));
+    if (configIndex > 0) sites.insert(0, sites.removeAt(configIndex));
+    return sites;
+  }
+
+  /// The sites the panel declares before saved overrides: `/full-config`'s
+  /// `video.sites` followed by imported local-js spiders. Best effort -- an
+  /// older bundle without those routes simply yields an empty list.
+  Future<List<Map<String, dynamic>>> _declaredSites() async {
+    final full = await _getJson('/full-config');
+    final video = full?['video'];
+    if (video is! Map || video['sites'] is! List) return const [];
+    final base = <Map<String, dynamic>>[
+      for (final raw in video['sites'] as List)
+        if (raw is Map && raw['localJsFile'] == null)
+          Map<String, dynamic>.from(raw),
+    ];
+    final localJs = await _getJson('/website/local-js/list');
+    final data = localJs?['data'];
+    final files = data is Map ? data['files'] : null;
+    if (files is! List) return base;
+    for (final raw in files) {
+      if (raw is! Map) continue;
+      final name = raw['name'];
+      if (name is! String || name.isEmpty) continue;
+      if (base.any((s) => s['localJsFile'] == name)) continue;
+      final sourceName = raw['sourceName'];
+      final label = sourceName is String && sourceName.trim().isNotEmpty
+          ? sourceName.trim()
+          : name.replaceFirst(RegExp(r'\.(js|mjs|cjs)$'), '');
+      // Prefer the imported spider's real meta key so `/spider/<key>/...`
+      // resolves; the web UI's internal `local-js:<name>` row id is not a
+      // spider key.
+      final sourceKey = raw['sourceKey'];
+      final key = sourceKey is String && sourceKey.isNotEmpty
+          ? sourceKey
+          : 'local-js:${Uri.encodeComponent(name)}';
+      base.add({
+        'key': key,
+        'name': label,
+        'localJsFile': name,
+        'type': raw['sourceType'] ?? 3,
+      });
+    }
+    return base;
+  }
+
+  /// One GET against the source's own port, decoded as a JSON object. Any
+  /// transport, status or decode failure is null so callers can degrade.
+  Future<Map<String, dynamic>?> _getJson(String path) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 5);
     try {
       final request = await client
-          .getUrl(Uri.parse('http://127.0.0.1:$port/website/sites/list'))
+          .getUrl(Uri.parse('http://127.0.0.1:$port$path'))
           .timeout(const Duration(seconds: 5));
       final response = await request.close().timeout(const Duration(seconds: 5));
       if (response.statusCode != HttpStatus.ok) return null;
-      final decoded = jsonDecode(await utf8.decodeStream(response));
-      final list = (decoded as Map)['data'];
-      if (list is! List) return null;
-      final sites = <SiteInfo>[];
-      for (final raw in list) {
-        if (raw is! Map) continue;
-        final key = raw['key'];
-        final name = raw['name'];
-        if (key is! String || key.isEmpty || name is! String) continue;
-        final bare = key.startsWith('nodejs_') ? key.substring(7) : key;
-        // 「网页入口」 is a management page, not a content site. 「配置」
-        // (baseset) is kept: the original shows it as the first selectable
-        // platform, and dropping it here made the config panel unreachable
-        // after an import or resync.
-        if (bare == 'webpage') continue;
-        final storeKey = bare == 'baseset' ? kCatConfigSiteKey : 'nodejs_$bare';
-        final cleanName = name.trim();
-        if (cleanName.isEmpty && bare != 'baseset') continue;
-        sites.add(
-          SiteInfo(
-            key: storeKey,
-            // Same forced display name as static parsing and the migration.
-            name: bare == 'baseset' ? kCatConfigSiteName : cleanName,
-            type: '${raw['type'] ?? 3}',
-            api: storeKey,
-            enabled: raw['enable'] != false,
-          ),
-        );
-      }
-      return sites;
+      final text = await utf8
+          .decodeStream(response)
+          .timeout(const Duration(seconds: 5));
+      final decoded = jsonDecode(text);
+      return decoded is Map<String, dynamic> ? decoded : null;
     } on Object {
       return null;
     } finally {

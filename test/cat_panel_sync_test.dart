@@ -106,6 +106,151 @@ void main() {
       expect(sites!.map((s) => s.key).toList(), ['nodejs_baseset']);
       expect(sites.single.name, '配置');
     });
+
+    test('merges the full-config sites when the panel was never saved',
+        () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        request.response.headers.contentType = ContentType.json;
+        final path = request.uri.path;
+        if (path == '/website/sites/list') {
+          request.response.write(jsonEncode({'code': 0, 'data': []}));
+        } else if (path == '/full-config') {
+          request.response.write(jsonEncode({
+            'video': {
+              'sites': [
+                {
+                  'key': 'nodejs_douban',
+                  'name': '「荐」豆瓣',
+                  'type': 3,
+                  'api': '/spider/douban/3',
+                },
+                {
+                  'key': 'nodejs_baseset',
+                  'name': '「设」配置',
+                  'type': 3,
+                  'api': '/spider/baseset/3',
+                },
+                {'key': 'nodejs_webpage', 'name': '网页入口', 'type': 7},
+              ],
+            },
+          }));
+        } else if (path == '/website/local-js/list') {
+          request.response.write(jsonEncode({
+            'code': 0,
+            'data': {'files': []},
+          }));
+        } else {
+          request.response.statusCode = HttpStatus.notFound;
+        }
+        await request.response.close();
+      });
+      addTearDown(() => server.close(force: true));
+
+      final sites = await SpiderClient(server.port).siteList();
+      expect(sites, isNotNull);
+      expect(
+        sites!.map((s) => s.key).toList(),
+        ['nodejs_baseset', 'nodejs_douban'],
+      );
+      expect(sites.every((s) => s.enabled), isTrue);
+      expect(sites.first.name, '配置');
+      expect(sites.last.name, '「荐」豆瓣');
+    });
+
+    test('saved rows override names and enable flags, then declared sites follow',
+        () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        request.response.headers.contentType = ContentType.json;
+        final path = request.uri.path;
+        if (path == '/website/sites/list') {
+          request.response.write(jsonEncode({
+            'code': 0,
+            'data': [
+              {'key': 'nodejs_baseset', 'name': '配置', 'enable': true},
+              {'key': 'nodejs_douban', 'name': '我的豆瓣', 'enable': false},
+            ],
+          }));
+        } else if (path == '/full-config') {
+          request.response.write(jsonEncode({
+            'video': {
+              'sites': [
+                {'key': 'nodejs_douban', 'name': '「荐」豆瓣', 'type': 3},
+                {'key': 'nodejs_baseset', 'name': '「设」配置', 'type': 3},
+                {'key': 'nodejs_wanou', 'name': '「盘」玩偶', 'type': 3},
+                {'key': 'nodejs_webpage', 'name': '网页入口', 'type': 7},
+              ],
+            },
+          }));
+        } else if (path == '/website/local-js/list') {
+          request.response.write(jsonEncode({
+            'code': 0,
+            'data': {
+              'files': [
+                {
+                  'name': 'demo.js',
+                  'sourceKey': 'demo',
+                  'sourceType': 3,
+                  'sourceName': '演示源',
+                },
+              ],
+            },
+          }));
+        } else {
+          request.response.statusCode = HttpStatus.notFound;
+        }
+        await request.response.close();
+      });
+      addTearDown(() => server.close(force: true));
+
+      final sites = await SpiderClient(server.port).siteList();
+      expect(sites, isNotNull);
+      expect(
+        sites!.map((s) => s.key).toList(),
+        ['nodejs_baseset', 'nodejs_douban', 'nodejs_wanou', 'nodejs_demo'],
+      );
+      expect(
+        sites.map((s) => s.name).toList(),
+        ['配置', '我的豆瓣', '「盘」玩偶', '演示源'],
+      );
+      expect(
+        sites.map((s) => s.enabled).toList(),
+        [true, false, true, true],
+      );
+      expect(sites.last.type, '3');
+    });
+
+    test('keeps the saved rows when the bundle has no full-config route',
+        () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        request.response.headers.contentType = ContentType.json;
+        if (request.uri.path == '/website/sites/list') {
+          request.response.write(jsonEncode({
+            'code': 0,
+            'data': [
+              {
+                'key': 'nodejs_123ypzysq',
+                'name': '123社区',
+                'type': 3,
+                'enable': true,
+              },
+            ],
+          }));
+        } else {
+          request.response.statusCode = HttpStatus.notFound;
+        }
+        await request.response.close();
+      });
+      addTearDown(() => server.close(force: true));
+
+      final sites = await SpiderClient(server.port).siteList();
+      expect(sites, isNotNull);
+      expect(sites!.map((s) => s.key).toList(), ['nodejs_123ypzysq']);
+      expect(sites.single.name, '123社区');
+      expect(sites.single.enabled, isTrue);
+    });
   });
 
   group('CatMessageBridge', () {
@@ -260,6 +405,36 @@ void main() {
       final updated = store.sources.singleWhere((s) => s.id == 'douer');
       expect(updated.sites.map((s) => s.name).toList(), ['123社区', '爱动漫']);
       expect(updated.homeSite, 'nodejs_123ypzysq');
+    });
+
+    test('spiderCatalogue refills wiped sites from the panel before loading',
+        () async {
+      final store = await AppStore.load();
+      const source = SourceInfo(
+        id: 'douer',
+        type: 'cat',
+        name: '豆儿猫源',
+        url: 'https://gh-proxy.org/raw.githubusercontent.com/woleigedouer/CatPawOpen/main/dist/index.js.md5',
+      );
+      await store.addSource(source);
+      await store.selectSource('douer');
+      store.spider = _FakeRuntimeSession(
+        sites: const [SiteInfo(key: 'nodejs_dmbus', name: '动漫巴士', type: '3')],
+      );
+
+      final feed = await store.spiderCatalogue();
+
+      expect(
+        store.sources
+            .singleWhere((s) => s.id == 'douer')
+            .sites
+            .map((s) => s.key)
+            .toList(),
+        ['nodejs_dmbus'],
+      );
+      expect(feed, isNotNull);
+      expect(feed!.siteName, '动漫巴士');
+      expect(feed.error, isNull);
     });
 
     test('syncIfNeeded consumes the pending panel flag once', () async {
@@ -615,4 +790,21 @@ class _FakeRuntimeSession extends SpiderSession {
             : s)
         .toList(growable: false);
   }
+
+  @override
+  Future<List<SpiderClass>?> home({
+    required String sourceId,
+    required String md5Url,
+    required SiteInfo site,
+  }) async => const [];
+
+  @override
+  Future<SpiderList> category({
+    required String sourceId,
+    required String md5Url,
+    required SiteInfo site,
+    required String tid,
+    String page = '1',
+    Map<String, String> filters = const {},
+  }) async => const SpiderList(items: [], page: 1, pageCount: 1, total: 0);
 }

@@ -16,6 +16,7 @@ import '../core/theme.dart';
 import 'widgets/field_optics.dart';
 import '../models/models.dart';
 import '../services/awake.dart';
+import '../services/cat_netdisk_login.dart' show CatNetdiskLoginPrompt;
 import '../services/player/boss_key.dart';
 import '../services/player/keyboard_shortcuts.dart' as shortcuts;
 import '../services/player/line_auto_switch.dart';
@@ -43,6 +44,7 @@ import 'widgets/l10n_text.dart';
 import 'widgets/manual_scrape_dialog.dart';
 import 'widgets/manage_folders_sheet.dart';
 import 'widgets/manage_groups_dialog.dart';
+import 'cat_panel_launcher.dart' show openCatPanel;
 import 'widgets/browse_dialog.dart';
 import 'widgets/background_image.dart';
 import 'widgets/shell_header.dart';
@@ -54,6 +56,8 @@ import 'widgets/page_scroll.dart';
 import 'widgets/add_source_menu.dart';
 import 'widgets/source_dialogs.dart';
 import 'widgets/source_switch_dialog.dart';
+import 'widgets/cat_netdisk_login_dialog.dart' show showCatNetdiskLoginDialog;
+import 'widgets/cat_panel_qr_card.dart' show openCatPanelInApp;
 import 'widgets/confirm_dialog.dart' show showLcbConfirmDialog;
 import 'widgets/user_agreement_gate.dart' show UserAgreementGate;
 
@@ -334,6 +338,8 @@ class _ShellState extends State<Shell> {
     TvLanBridge.webProgressHandler = _lanWebProgress;
     TvLanBridge.frameProvider = TvMirrorController.captureFrame;
     TvLanBridge.screenSizeProvider = TvMirrorController.screenSize;
+    // 猫源网盘登录失效（toast 或 /play 401）统一弹可操作引导。
+    CatNetdiskLoginPrompt.show = _showCatNetdiskLogin;
   }
 
   @override
@@ -343,6 +349,10 @@ class _ShellState extends State<Shell> {
     if (TvLanBridge.webPlayProvider == _lanWebPlay) {
       unawaited(TvLanHost.instance.stop());
       TvLanBridge.clear();
+    }
+    if (CatNetdiskLoginPrompt.show == _showCatNetdiskLogin) {
+      CatNetdiskLoginPrompt.show = null;
+      CatNetdiskLoginPrompt.retryPlayback = null;
     }
     RemoteFocusRegistry.unregisterContent(_pageScrollKey);
     RemoteFocusRegistry.focusSidebarCallback = null;
@@ -1288,13 +1298,42 @@ class _ShellState extends State<Shell> {
         PlayTarget.isLiveId(item.id) ||
         (url != null && PlayTarget.isLiveId(url));
 
+    // 猫源「全盘搜」的 detail 给的是网盘凭证串（不含 ://）：必须把它作为
+    // vodId 交给猫源 /play，用配置网页已扫码登录的 Cookie 换直链与请求头。
+    // 直接塞给 mpv 会被当成本地路径，Windows 上因含 * 报 Invalid argument。
+    final playId = (url != null &&
+            url.isNotEmpty &&
+            !url.contains('://') &&
+            !live)
+        ? url
+        : null;
+
     // A TVBox source's play_url entries are inputs to its playerContent, not
     // final addresses. A live row goes further: its "URL" is a channel id such
     // as `huya_rid:52647`, which the source's play action turns into a stream.
     // Handing that id straight to the player only produces a "file not found".
     if (_store.resolvesPlayUrl ||
-        (url != null && PlayTarget.isLiveId(url))) {
-      _store.playTargetReal(item, flag: line?.name, nid: episodeIndex).then((
+        (url != null && PlayTarget.isLiveId(url)) ||
+        playId != null) {
+      CatNetdiskLoginPrompt.retryPlayback = () => _openPlayer(
+            item,
+            episodeIndex,
+            lineIndex,
+            carry: carry,
+            openEpisodePanel: openEpisodePanel,
+          );
+      int? playStatus;
+      Map<String, dynamic>? playBody;
+      _store.playTargetReal(
+        item,
+        flag: line?.name,
+        nid: episodeIndex,
+        playId: playId,
+        onPlayStatus: (status, body) {
+          playStatus = status;
+          playBody = body;
+        },
+      ).then((
         target,
       ) {
         if (!mounted) return;
@@ -1303,6 +1342,11 @@ class _ShellState extends State<Shell> {
         // parse API fails. That used to be a silent no-op on tap -- the button
         // looked broken. Treat it like any other dead line instead.
         if (target == null || target.url.isEmpty) {
+          if (playStatus == 401 ||
+              playBody?['code'] == 'PANEL_LOGIN_REQUIRED') {
+            unawaited(_showCatNetdiskLogin(null));
+            return;
+          }
           _nextPlayLine(
             item,
             episodeIndex,
@@ -1354,6 +1398,28 @@ class _ShellState extends State<Shell> {
         openEpisodePanel: openEpisodePanel,
       );
     });
+  }
+
+  /// 猫源网盘登录失效时给统一的可操作弹窗：打开配置网页扫码、已登录重试播放。
+  /// 桌面/电视端与手机端共用这一条，不再让手机只报「猫源返回 401」。
+  Future<void> _showCatNetdiskLogin(String? message) async {
+    if (!mounted) return;
+    final ctx = context;
+    final store = _store;
+    await showCatNetdiskLoginDialog(
+      context: ctx,
+      message: message,
+      onOpenPanel: () async {
+        if (!mounted || !ctx.mounted) return;
+        await openCatPanel(
+          ctx,
+          store: store,
+          preferInApp: lcbIsMobilePlatform,
+          inAppOpener: openCatPanelInApp,
+        );
+      },
+      onRetry: () => CatNetdiskLoginPrompt.retryPlayback?.call(),
+    );
   }
 
   /// A line that never produced a URL is a dead line. Try the next one the

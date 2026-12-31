@@ -309,7 +309,7 @@ void main() {
       expect(feed.sections.first.items.single.siteKey, 'fixture');
     });
 
-    test('only 「配置」 enabled is not a content site', () async {
+    test('only 「配置」 enabled loads the config platform cards', () async {
       const config = SiteInfo(
         key: 'nodejs_baseset',
         name: '配置',
@@ -317,6 +317,50 @@ void main() {
       );
       final feed = await SourceCatalogue(session!).load(
         source: sourceWith(id: 'fixture-config-only', sites: const [config]),
+        md5Url: subscription(),
+      );
+      expect(feed.ok, isTrue, reason: feed.error);
+      expect(feed.siteName, '配置');
+      expect(feed.sections.map((s) => s.title).toList(), ['配置']);
+      expect(
+        feed.sections.single.items.map((i) => i.title).toList(),
+        ['通用配置', '弹幕服务'],
+      );
+    });
+
+    test('explicitly choosing 「配置」 stays on it', () async {
+      const config = SiteInfo(
+        key: 'nodejs_baseset',
+        name: '配置',
+        type: '3',
+      );
+      const content = SiteInfo(key: 'fixture', name: '夹具', type: 'fixture');
+      final feed = await SourceCatalogue(session!).load(
+        source: sourceWith(
+          id: 'fixture-config-picked',
+          homeSite: 'nodejs_baseset',
+          sites: const [config, content],
+        ),
+        md5Url: subscription(),
+        site: config,
+      );
+      expect(feed.ok, isTrue, reason: feed.error);
+      expect(feed.siteName, '配置');
+      expect(
+        feed.sections.single.items.map((i) => i.title).toList(),
+        ['通用配置', '弹幕服务'],
+      );
+    });
+
+    test('a source with every site disabled still has no usable site', () async {
+      const off = SiteInfo(
+        key: 'fixture',
+        name: '夹具',
+        type: 'fixture',
+        enabled: false,
+      );
+      final feed = await SourceCatalogue(session!).load(
+        source: sourceWith(id: 'fixture-all-disabled', sites: const [off]),
         md5Url: subscription(),
       );
       expect(feed.ok, isFalse);

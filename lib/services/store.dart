@@ -2235,11 +2235,22 @@ class AppStore extends ChangeNotifier
     if (session == null || source == null) return null;
     final address = spiderAddressOf(source);
     if (address == null) return null;
+    // 站点清单空着时先向面板要一次：旧版本可能把没保存过的空面板列表当成
+    // 权威结果清过站点（连「配置」一起），首页「重试」应当能自愈，而不是
+    // 只能去资源页手动检测或重新添加源。
+    var effective = source;
+    if (effective.platformSites.isEmpty) {
+      final count = await syncCatPanelSites(effective);
+      if (count != null) {
+        final index = _sources.indexWhere((s) => s.id == effective.id);
+        if (index >= 0) effective = _sources[index];
+      }
+    }
     // 首页画的就是 [homeSite] 这一个站点。换站之后这里跟着换，页面才不会一边
     // 顶着新站的名字、一边摆着旧站的片单。
     return SourceCatalogue(
       session,
-    ).load(source: source, md5Url: address, site: homeSite);
+    ).load(source: effective, md5Url: address, site: homeSite);
   }
 
   /// How many sites [searchRealStream] fans a keyword out to, matching its
@@ -2842,6 +2853,8 @@ class AppStore extends ChangeNotifier
     MediaItem item, {
     String? flag,
     int? nid,
+    String? playId,
+    void Function(int status, Map<String, dynamic> body)? onPlayStatus,
   }) async {
     final mount = mountClientOf(currentSource);
     if (mount != null) {
@@ -2888,7 +2901,9 @@ class AppStore extends ChangeNotifier
     final siteKey = item.siteKey;
     final site = siteKey == null ? null : siteOf(host.sourceId, siteKey);
     if (site == null) return null;
-    final vodId = item.id;
+    // 猫源「全盘搜」在 detail 阶段给的是网盘凭证串（不含 ://），需要把它作为
+    // vodId 交给猫源的 play 接口换取真实直链和请求头；playId 省略时沿用 item.id。
+    final vodId = (playId != null && playId.isNotEmpty) ? playId : item.id;
     if (vodId.isEmpty) return null;
     final target = await session.playTarget(
       sourceId: host.sourceId,
@@ -2897,6 +2912,7 @@ class AppStore extends ChangeNotifier
       vodId: vodId,
       flag: flag,
       nid: nid,
+      onStatus: onPlayStatus,
     );
     if (target == null || target.url.isEmpty) return null;
     return PlayTarget(url: target.url, headers: target.headers);

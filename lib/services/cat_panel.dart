@@ -9,7 +9,10 @@
 /// running source to open.
 library;
 
+import 'package:flutter/foundation.dart' show VoidCallback;
+
 import 'store.dart';
+import 'tv_lan_pairing.dart' show lanIpv4Addresses;
 
 /// A panel address, or the honest reason why there is none.
 class CatPanelTarget {
@@ -21,14 +24,36 @@ class CatPanelTarget {
   bool get ok => uri != null;
 }
 
-/// Builds the loopback panel URL for a running source port.
+/// Builds the panel URL for a running source port.
 ///
 /// Returns null rather than a blank page for a missing/invalid port: opening
 /// `about:blank` would look like a working panel while showing nothing.
-Uri? catPanelUri(int? port) {
+/// [host] defaults to loopback; the mobile QR card swaps in a LAN address via
+/// [catPanelLanUri] so another device on the same Wi-Fi can scan it.
+Uri? catPanelUri(int? port, {String host = '127.0.0.1'}) {
   if (port == null || port <= 0 || port > 65535) return null;
   // The panel group is registered under /website, so the bare root is a 404.
-  return Uri.parse('http://127.0.0.1:$port/website');
+  return Uri.parse('http://$host:$port/website');
+}
+
+/// Replaces the loopback host with the first LAN IPv4 address, matching the
+/// original's phone-side QR card (which points at the LAN address so a PC or
+/// another phone on the same Wi-Fi can open the panel).
+///
+/// Falls back to [loopback] when there is no LAN address; never returns null
+/// for a valid loopback so a QR card always has an address to display.
+Future<Uri?> catPanelLanUri(
+  Uri? loopback, {
+  Future<List<String>> Function()? addresses,
+}) async {
+  if (loopback == null) return null;
+  final list = await (addresses ?? lanIpv4Addresses)();
+  for (final address in list) {
+    if (address.isNotEmpty && !address.contains(':')) {
+      return loopback.replace(host: address);
+    }
+  }
+  return loopback;
 }
 
 /// Finds an already-running panel, or boots the current source once to get it.
@@ -91,6 +116,15 @@ Future<CatPanelTarget> resolveCatPanelTarget({
 class CatPanelSync {
   static String? pendingSourceId;
 
+  /// Reason the last sync did not complete, surfaced to the UI so a
+  /// password-protected panel (401) is not mistaken for "nothing changed".
+  static String? lastError;
+
+  /// Called when the panel itself reports a change (repository import via
+  /// [CatPanelProxy] or the in-app WebView closing), so the app syncs right
+  /// away instead of waiting for the next [AppLifecycleState.resumed].
+  static VoidCallback? onPanelChanged;
+
   static void markOpened(String? sourceId) => pendingSourceId = sourceId;
 
   static Future<int> syncIfNeeded(AppStore store) async {
@@ -101,21 +135,28 @@ class CatPanelSync {
       // The source no longer exists or is not panel-capable: retrying on every
       // resume would never succeed, so drop the flag.
       if (pendingSourceId == id) pendingSourceId = null;
+      lastError = null;
       return 0;
     }
     try {
       final count = await store.syncCatPanelSites(matches.first);
       if (count == null) {
-        // Runtime/list unavailable right now (not loaded, route absent, ...):
-        // keep pending so the next resume retries instead of silently losing
-        // the edits made in the panel.
+        // Runtime/list unavailable right now (panel password 401, not loaded,
+        // route absent, ...): keep pending so the next resume retries instead
+        // of silently losing the edits made in the panel.
+        final reason = store.spider?.lastError;
+        lastError = (reason != null && reason.isNotEmpty)
+            ? reason
+            : '猫源站点列表同步失败，请检查配置网页是否需要登录';
         return 0;
       }
       if (pendingSourceId == id) pendingSourceId = null;
+      lastError = null;
       return count;
     } on Object {
       // A sync failure (or even a store/spider exception) must never escape
       // into the lifecycle callback; keep pending for the next resume.
+      lastError = '猫源站点列表同步失败，请稍后重试';
       return 0;
     }
   }

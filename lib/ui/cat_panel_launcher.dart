@@ -11,22 +11,26 @@ import 'widgets/notice_dialog.dart' show showLcbNoticeDialog;
 /// spawn a real browser process.
 typedef CatPanelLauncher = Future<bool> Function(Uri uri);
 
+/// Opens the panel inside the app (the original's mobile「在应用里打开」).
+typedef CatPanelInAppOpener =
+    Future<void> Function(BuildContext context, Uri uri);
+
 /// Opens a source's own panel from any surface (settings picker, playback
-/// failure). Kept in one place so both paths share the same honest no-source
-/// behaviour instead of one of them opening a blank page.
+/// failure, config QR sheet, panel-originated `openInternalWebview`). Kept in
+/// one place so every path shares the proxy, the sync marker and the same
+/// honest no-source behaviour instead of one of them opening a blank page.
 ///
-/// The original opens this address in the **system browser** (verified on the
-/// BieCuiLe desktop app), not an embedded WebView: the panel is an ordinary
-/// loopback page and the browser owns the login/Cookie state. On Windows the
-/// shell call lives in [openInSystemBrowser] so no Pigeon channel is involved.
-///
-/// [source] lets the settings picker open a source other than the active one;
-/// omitted means the current source (the playback failure case).
+/// Desktop opens the loopback panel in the system browser; mobile can ask for
+/// the in-app WebView via [preferInApp]. [source] lets the settings picker open
+/// a source other than the active one; omitted means the current source.
 Future<void> openCatPanel(
   BuildContext context, {
   required AppStore store,
   SourceInfo? source,
   CatPanelLauncher? launcher,
+  bool preferInApp = false,
+  CatPanelInAppOpener? inAppOpener,
+  Future<Uri?> Function(int port)? proxyStarter,
 }) async {
   final spider = store.spider;
   final picked = source ?? store.currentSource;
@@ -39,17 +43,20 @@ Future<void> openCatPanel(
       if (spider == null) return false;
       return spider.ensureLoaded(id: id, md5Url: url);
     },
-    failureMessage: () => spider == null
-        ? '没有可用的猫源运行环境，无法打开配置网页。'
-        : spider.lastError,
+    failureMessage: () =>
+        spider == null ? '没有可用的猫源运行环境，无法打开配置网页。' : spider.lastError,
   );
-  final proxied = await _throughProxy(target, spider?.sourcePort);
+  final proxied = proxyStarter == null
+      ? await _throughProxy(target, spider?.sourcePort)
+      : await _withProxyStarter(target, spider?.sourcePort, proxyStarter);
   if (!context.mounted) return;
   CatPanelSync.markOpened(picked?.id);
   await presentCatPanelTarget(
     context,
     target: proxied,
     launcher: launcher ?? openInSystemBrowser,
+    preferInApp: preferInApp,
+    inAppOpener: inAppOpener,
   );
 }
 
@@ -57,16 +64,20 @@ Future<void> openCatPanel(
 /// to the app's GitHub mirrors when the 猫源 runtime's bare axios call to
 /// raw.githubusercontent.com times out. If the proxy cannot bind, the original
 /// loopback panel URL is still used.
-Future<CatPanelTarget> _throughProxy(
+Future<CatPanelTarget> _withProxyStarter(
   CatPanelTarget target,
   int? sourcePort,
+  Future<Uri?> Function(int port) starter,
 ) async {
   final uri = target.uri;
   if (uri == null || sourcePort == null) return target;
-  final proxyUri = await CatPanelProxy.instance.start(sourcePort);
+  final proxyUri = await starter(sourcePort);
   if (proxyUri == null) return target;
   return CatPanelTarget(proxyUri, reason: target.reason);
 }
+
+Future<CatPanelTarget> _throughProxy(CatPanelTarget target, int? sourcePort) =>
+    _withProxyStarter(target, sourcePort, CatPanelProxy.instance.start);
 
 /// Shared presentation so tests can inject a launcher that records the URL
 /// instead of spawning a real browser, and so every surface gets the same
@@ -75,6 +86,8 @@ Future<void> presentCatPanelTarget(
   BuildContext context, {
   required CatPanelTarget target,
   required CatPanelLauncher launcher,
+  bool preferInApp = false,
+  CatPanelInAppOpener? inAppOpener,
 }) async {
   if (!context.mounted) return;
   final uri = target.uri;
@@ -84,6 +97,10 @@ Future<void> presentCatPanelTarget(
       title: '猫源配置网页',
       message: target.reason ?? '当前没有可打开的配置网页。',
     );
+    return;
+  }
+  if (preferInApp && inAppOpener != null) {
+    await inAppOpener(context, uri);
     return;
   }
   final launched = await launcher(uri);

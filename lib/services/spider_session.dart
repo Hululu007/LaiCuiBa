@@ -293,6 +293,7 @@ class SpiderSession {
     required String vodId,
     String? flag,
     int? nid,
+    void Function(int status, Map<String, dynamic> body)? onStatus,
   }) async {
     if (!await ensureLoaded(id: sourceId, md5Url: md5Url)) return null;
     return _client!.playTarget(
@@ -301,6 +302,7 @@ class SpiderSession {
       vodId,
       flag: flag,
       nid: nid,
+      onStatus: onStatus,
     );
   }
 

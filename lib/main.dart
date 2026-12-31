@@ -7,11 +7,13 @@ import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/app_info.dart';
+import 'core/platform_info.dart' show lcbIsMobilePlatform;
 import 'core/store_scope.dart';
 import 'core/theme.dart';
 import 'services/chaquopy_py_host.dart';
 import 'services/cat_bundle.dart' show CatBundle;
 import 'services/cat_message_bridge.dart' show CatMessageBridge, CatPanelMessages;
+import 'services/cat_netdisk_login.dart' show CatNetdiskLoginPrompt;
 import 'services/cat_panel.dart' show CatPanelSync;
 import 'services/config_fetcher.dart';
 import 'services/custom_fonts.dart';
@@ -36,11 +38,15 @@ import 'services/tvbox_controller.dart'
 import 'services/tmdb.dart';
 import 'services/tvbox_engine_layout.dart' show migrateLegacyEngineLayout;
 import 'services/ui_locale.dart';
+import 'services/system_browser.dart' show openInSystemBrowser;
 import 'services/user_agreement.dart' show UserAgreementStore;
 import 'services/widgets/widget_center.dart';
 import 'services/widgets/widget_models.dart';
 import 'services/widgets/widget_runtime.dart';
+import 'ui/cat_panel_launcher.dart' show openCatPanel;
 import 'ui/shell.dart';
+import 'ui/widgets/cat_netdisk_login_dialog.dart' show isCatNetdiskLoginMessage;
+import 'ui/widgets/cat_panel_qr_card.dart' show openCatPanelInApp;
 import 'ui/widgets/focus_ring.dart';
 import 'ui/widgets/update_dialog.dart' show showUpdateDialog;
 import 'services/app_update.dart' show AppUpdateChecker;
@@ -441,6 +447,8 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     _catPanelMessageSub = CatPanelMessages.instance.stream.listen(
       _onCatPanelMessage,
     );
+    CatMessageBridge.onOpenPanelRequest = _onOpenCatPanelRequest;
+    CatPanelSync.onPanelChanged = _onCatPanelChanged;
     _agreementAccepted = widget.initialAgreementAccepted;
     if (_agreementAccepted) _startPostAgreementTasks();
   }
@@ -506,6 +514,12 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     _startupHistorySyncTimer?.cancel();
     _historySyncTimer?.cancel();
     _catPanelMessageSub?.cancel();
+    if (CatMessageBridge.onOpenPanelRequest == _onOpenCatPanelRequest) {
+      CatMessageBridge.onOpenPanelRequest = null;
+    }
+    if (CatPanelSync.onPanelChanged == _onCatPanelChanged) {
+      CatPanelSync.onPanelChanged = null;
+    }
     widget.store.removeListener(_onStoreChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -514,8 +528,52 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
   void _onCatPanelMessage(String message) {
     final context = _navigatorKey.currentContext;
     if (context == null) return;
+    // 网盘登录失效必须给可操作的引导（打开配置网页 / 已登录重试播放），
+    // 而不是一闪而过的 SnackBar 或手机端裸报 401。
+    if (isCatNetdiskLoginMessage(message)) {
+      unawaited(CatNetdiskLoginPrompt.invoke(message));
+      return;
+    }
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(content: Text(message)),
+    );
+  }
+
+  /// 源仓库「导入/更新」成功或应用内配置网页关闭后立即同步站点，
+  /// 不必等下一次前后台切换，也不必让用户滑到底部点「保存」。
+  void _onCatPanelChanged() => _syncCatPanel();
+
+  void _syncCatPanel() {
+    unawaited(
+      CatPanelSync.syncIfNeeded(widget.store).then((_) {
+        final reason = CatPanelSync.lastError;
+        final context = _navigatorKey.currentContext;
+        if (reason != null && context != null && context.mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(content: Text(reason)),
+          );
+        }
+      }),
+    );
+  }
+
+  /// 猫源经 messageToDart(openInternalWebview) 请求打开配置页：统一走
+  /// [openCatPanel]（代理 + 同步标记），手机端用应用内 WebView。
+  void _onOpenCatPanelRequest(Uri uri) {
+    final context = _navigatorKey.currentContext;
+    final isPanel = (uri.host == '127.0.0.1' || uri.host == 'localhost') &&
+        uri.path.startsWith('/website');
+    if (context == null || !isPanel) {
+      unawaited(openInSystemBrowser(uri));
+      return;
+    }
+    unawaited(
+      openCatPanel(
+        context,
+        store: widget.store,
+        preferInApp: lcbIsMobilePlatform,
+        inAppOpener: openCatPanelInApp,
+      ),
     );
   }
 
@@ -541,7 +599,7 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
         _startHistorySyncTimer();
         _kickCollectionSyncs();
         // 从猫源配置网页切回来后，把面板里新启用/导入的站点同步到 App。
-        unawaited(CatPanelSync.syncIfNeeded(widget.store));
+        _syncCatPanel();
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
         _historySyncTimer?.cancel();

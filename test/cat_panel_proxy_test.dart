@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lai_cui_ba/services/cat_panel.dart' show CatPanelSync;
 import 'package:lai_cui_ba/services/cat_panel_proxy.dart';
 
 /// Offline tests for the local reverse proxy that keeps CatPawOpen's 「源仓库」
@@ -95,6 +96,7 @@ void main() {
     await upstream?.close(force: true);
     proxy = null;
     upstream = null;
+    CatPanelSync.onPanelChanged = null;
   });
 
   test('passes ordinary panel routes and working repository replies through',
@@ -431,5 +433,114 @@ export default demo;
     final repo = await get('/website/local-js/repository');
     expect(repo['status'], 502);
     expect(repo['body']['message'], contains('源仓库清单格式无效'));
+  });
+
+  test('repository import persists the panel site list and notifies the app',
+      () async {
+    final js = utf8.encode(
+      'var demo = { meta: { key: "demo", name: "演示", type: 3 } };',
+    );
+    final item = entry('demo', 'demo.js', js);
+    mirrorFiles['demo.js'] = js;
+    var changed = 0;
+    CatPanelSync.onPanelChanged = () => changed++;
+    List? persisted;
+
+    await startUpstream((request) async {
+      final response = request.response;
+      final path = request.uri.path;
+      if (path == '/website/local-js/repository/import') {
+        response.statusCode = 502;
+      } else if (path == '/website/local-js/upload') {
+        response.write(jsonEncode({'code': 0}));
+      } else if (path == '/website/local-js/list') {
+        response.write(jsonEncode({
+          'code': 0,
+          'data': {
+            'files': [
+              {
+                'name': 'demo.js',
+                'sourceKey': 'demo',
+                'sourceType': 3,
+                'sourceName': '演示源',
+              },
+            ],
+          },
+        }));
+      } else if (path == '/full-config') {
+        response.write(jsonEncode({
+          'video': {
+            'sites': [
+              {'key': 'nodejs_static', 'name': '静态站'},
+            ],
+          },
+        }));
+      } else if (path == '/website/sites/list') {
+        if (request.method == 'PUT') {
+          final raw = await request.fold<List<int>>(
+            <int>[],
+            (acc, chunk) => acc..addAll(chunk),
+          );
+          persisted = (jsonDecode(utf8.decode(raw)) as Map)['list'] as List;
+        } else {
+          response.write(jsonEncode({
+            'code': 0,
+            'data': [
+              {'key': 'nodejs_static', 'name': '静态站', 'enable': false},
+            ],
+          }));
+        }
+      } else {
+        response.statusCode = 404;
+      }
+      await response.close();
+    });
+    proxy = CatPanelProxy(
+      mirrorFetcher: (name, _) async => mirrorFiles[name],
+    );
+
+    final res = await post('/website/local-js/repository/import', item);
+    expect(res['status'], 200, reason: 'response=$res');
+    await proxy!.lastImportFollowUp;
+    expect(changed, 1);
+    expect(persisted, isNotNull);
+    final list = persisted!.cast<Map<String, dynamic>>();
+    expect(
+      list.map((s) => s['key']),
+      ['nodejs_static', 'demo'],
+    );
+    expect(list.first['enable'], false);
+    expect(list.last['name'], '演示源');
+    expect(list.last['enable'], true);
+    expect(list.last['localJsFile'], 'demo.js');
+  });
+
+  test('failed repository import neither persists nor notifies', () async {
+    final js = utf8.encode('var meta = { key: "demo", type: 3 };');
+    final item = {...entry('demo', 'demo.js', js), 'revision': '0000000000000000'};
+    mirrorFiles['demo.js'] = js;
+    var changed = 0;
+    var writes = 0;
+    CatPanelSync.onPanelChanged = () => changed++;
+
+    await startUpstream((request) async {
+      final response = request.response;
+      if (request.uri.path == '/website/local-js/repository/import') {
+        response.statusCode = 502;
+      } else if (request.method == 'PUT' &&
+          request.uri.path == '/website/sites/list') {
+        writes++;
+      }
+      await response.close();
+    });
+    proxy = CatPanelProxy(
+      mirrorFetcher: (name, _) async => mirrorFiles[name],
+    );
+
+    final res = await post('/website/local-js/repository/import', item);
+    expect(res['status'], 502);
+    await proxy!.lastImportFollowUp;
+    expect(writes, 0);
+    expect(changed, 0);
   });
 }

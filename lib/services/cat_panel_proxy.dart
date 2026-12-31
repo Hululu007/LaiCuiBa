@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
 
+import 'cat_panel.dart' show CatPanelSync;
 import 'github_mirrors.dart';
 import 'network_settings.dart';
 
@@ -54,6 +55,9 @@ class CatPanelProxy {
   static const _maxManifestBytes = 256 * 1024;
   static const _maxSourceBytes = 5 * 1024 * 1024;
   static const _maxForwardBytes = 64 * 1024 * 1024;
+  // 备份/恢复等慢接口既要更长的等待，也可能返回大于 64MB 的归档。
+  static const _maxReplyBytes = 128 * 1024 * 1024;
+  static const _forwardTimeout = Duration(seconds: 120);
 
   static final RegExp _entryKeyRe = RegExp(r'^[a-z0-9_-]{2,32}$');
   static final RegExp _revisionRe = RegExp(r'^[a-f0-9]{16}$');
@@ -65,6 +69,11 @@ class CatPanelProxy {
 
   HttpServer? _server;
   int? _upstreamPort;
+
+  /// Follow-up work kicked off by a successful repository import (persisting
+  /// the panel's site list and notifying the app). Exposed so tests can await
+  /// it deterministically without sleeping.
+  Future<void>? lastImportFollowUp;
 
   int? get port => _server?.port;
   int? get upstreamPort => _upstreamPort;
@@ -132,12 +141,17 @@ class CatPanelProxy {
           body,
           upstreamTimeout,
         );
-        if (native != null && native.statusCode == HttpStatus.ok) {
+        final succeeded = native != null && native.statusCode == HttpStatus.ok;
+        final reply = succeeded ? null : await _importRepository(body);
+        // Assign before answering the browser so callers/tests observing the
+        // HTTP reply can await the follow-up without racing the handler.
+        lastImportFollowUp =
+            (succeeded || reply!.body['code'] == 0) ? _afterImport() : null;
+        if (succeeded) {
           await _write(response, native);
-          closed = true;
-          return;
+        } else {
+          await _writeJson(response, reply!);
         }
-        await _writeJson(response, await _importRepository(body));
         closed = true;
         return;
       }
@@ -147,7 +161,7 @@ class CatPanelProxy {
         request.uri.toString(),
         headers,
         body,
-        const Duration(seconds: 30),
+        _forwardTimeout,
       );
       if (forwarded == null) {
         await _writeJson(
@@ -216,7 +230,7 @@ class CatPanelProxy {
       });
       if (body.isNotEmpty) upstream.add(body);
       final reply = await upstream.close().timeout(timeout);
-      final bytes = await _collect(reply, timeout, _maxForwardBytes);
+      final bytes = await _collect(reply, timeout, _maxReplyBytes);
       return _ForwardReply(
         reply.statusCode,
         _headersOf(reply.headers),
@@ -414,6 +428,163 @@ class CatPanelProxy {
         'unchanged': false,
       },
     });
+  }
+
+  /// Completes a repository import the same way the panel's 站源列表 「保存」
+  /// button would, then asks the app to resync.
+  ///
+  /// The panel's 源仓库 dialog only refreshes its own table after import (via
+  /// `we(e)`, which merges `/full-config` + `/local-js/list` + `/sites/list`);
+  /// its `/website/sites/list` route still returns the previously saved db list
+  /// until 「保存」 writes the merged list back. That is why an imported source
+  /// previously took effect only after scrolling to the bottom and saving.
+  Future<void> _afterImport() async {
+    try {
+      await _persistImportedSites();
+    } on Object {
+      // A follow-up failure must never turn a successful import into an error.
+    }
+    CatPanelSync.onPanelChanged?.call();
+  }
+
+  Future<void> _persistImportedSites() async {
+    // `/full-config` lives on the source's root router, not under `/website`
+    // (the panel's web bundle fetches it with a client that has no baseURL).
+    // Requesting `/website/full-config` 404s against a real bundle and made
+    // this persist step bail out without writing anything.
+    final fullConfig = await _forwardRaw(
+      'GET',
+      '/full-config',
+      const {},
+      const [],
+      const Duration(seconds: 6),
+    );
+    final savedReply = await _forwardRaw(
+      'GET',
+      '/website/sites/list',
+      const {},
+      const [],
+      const Duration(seconds: 6),
+    );
+    final localJs = await _forwardRaw(
+      'GET',
+      '/website/local-js/list',
+      const {},
+      const [],
+      const Duration(seconds: 6),
+    );
+    if (fullConfig == null ||
+        fullConfig.statusCode != HttpStatus.ok ||
+        savedReply == null ||
+        savedReply.statusCode != HttpStatus.ok ||
+        localJs == null ||
+        localJs.statusCode != HttpStatus.ok) {
+      return;
+    }
+
+    final Object? fullDecoded;
+    final Object? savedDecoded;
+    final Object? jsDecoded;
+    try {
+      fullDecoded = jsonDecode(utf8.decode(fullConfig.bytes));
+      savedDecoded = jsonDecode(utf8.decode(savedReply.bytes));
+      jsDecoded = jsonDecode(utf8.decode(localJs.bytes));
+    } on Object {
+      return;
+    }
+    if (fullDecoded is! Map ||
+        savedDecoded is! Map ||
+        jsDecoded is! Map ||
+        savedDecoded['data'] is! List ||
+        jsDecoded['data'] is! Map) {
+      return;
+    }
+    // Real bundles answer `{ video: { sites: [...] } }`; tolerate the
+    // `{ data: { video: ... } }` envelope some mocks/older shapes use.
+    final video = fullDecoded['video'] is Map
+        ? fullDecoded['video']
+        : (fullDecoded['data'] is Map
+              ? (fullDecoded['data'] as Map)['video']
+              : null);
+    final baseSites = video is Map && video['sites'] is List
+        ? video['sites'] as List
+        : const [];
+    final files = (jsDecoded['data'] as Map)['files'];
+    final saved = savedDecoded['data'] as List;
+    if (files is! List) return;
+
+    // Mirrors the panel's xo(): static full-config sites plus one row per
+    // imported local-js file.
+    final base = <Map<String, dynamic>>[
+      for (final raw in baseSites)
+        if (raw is Map && raw['localJsFile'] == null)
+          Map<String, dynamic>.from(raw),
+    ];
+    for (final raw in files) {
+      if (raw is! Map) continue;
+      final name = raw['name'];
+      if (name is! String || name.isEmpty) continue;
+      if (base.any((s) => s['localJsFile'] == name)) continue;
+      final sourceName = raw['sourceName'];
+      final label = sourceName is String && sourceName.trim().isNotEmpty
+          ? sourceName.trim()
+          : name.replaceFirst(RegExp(r'\.(js|mjs|cjs)$'), '');
+      // Use the imported spider's real meta.key (sourceKey), not the web UI's
+      // internal `local-js:` row id: the app's /website/sites/list consumer
+      // maps `key` straight to `/spider/<key>/<type>/<action>`.
+      final sourceKey = raw['sourceKey'];
+      final key = sourceKey is String && sourceKey.isNotEmpty
+          ? sourceKey
+          : 'local-js:${Uri.encodeComponent(name)}';
+      final entry = <String, dynamic>{
+        'key': key,
+        'name': label,
+        'localJsFile': name,
+      };
+      final type = raw['sourceType'];
+      if (type is int) entry['type'] = type;
+      base.add(entry);
+    }
+
+    bool sameSite(Map<String, dynamic> a, Map<String, dynamic> b) {
+      final file = a['localJsFile'];
+      if (file != null) return file == b['localJsFile'];
+      final key = a['key'];
+      return key != null && key == b['key'];
+    }
+
+    // Keep the user's saved order, name and enable flags; append newly
+    // available sites as enabled, matching the panel's 保存 semantics.
+    final merged = <Map<String, dynamic>>[];
+    for (final raw in saved) {
+      if (raw is! Map) continue;
+      final match = base.firstWhere(
+        (candidate) => sameSite(candidate, Map<String, dynamic>.from(raw)),
+        orElse: () => const <String, dynamic>{},
+      );
+      if (match.isEmpty) continue;
+      // Preserve the saved name/enable/order, but normalize the key to the
+      // real spider key so the app's /website/sites/list consumer can call it.
+      merged.add({
+        ...Map<String, dynamic>.from(raw),
+        'key': match['key'],
+        if (match['localJsFile'] != null)
+          'localJsFile': match['localJsFile'],
+        if (match['type'] != null) 'type': match['type'],
+      });
+    }
+    for (final candidate in base) {
+      if (merged.any((s) => sameSite(s, candidate))) continue;
+      merged.add({...candidate, 'enable': true});
+    }
+
+    await _forwardRaw(
+      'PUT',
+      '/website/sites/list',
+      {'content-type': ['application/json']},
+      utf8.encode(jsonEncode({'list': merged})),
+      const Duration(seconds: 10),
+    );
   }
 
   Future<List<Map<String, dynamic>>> _fetchInstalled() async {
