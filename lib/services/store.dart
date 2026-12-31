@@ -2854,11 +2854,18 @@ class AppStore extends ChangeNotifier
   /// referer it scraped with, and an Emby stream carries its token in the URL.
   /// Returning them together is what lets the caller open the player once
   /// instead of resolving, then discovering a second answer.
+  ///
+  /// [directUrl] is the address the detail payload already carried for this
+  /// episode (when it is a real URL). For 猫源 it lets the source's `/play`
+  /// run first (for headers / a converted address), and falls back to it when
+  /// the site turns out not to implement `/play` for direct URLs — see
+  /// [isCatPlayIncompatible].
   Future<PlayTarget?> playTargetReal(
     MediaItem item, {
     String? flag,
     int? nid,
     String? playId,
+    String? directUrl,
     void Function(int status, Map<String, dynamic> body)? onPlayStatus,
   }) async {
     final mount = mountClientOf(currentSource);
@@ -2902,14 +2909,31 @@ class AppStore extends ChangeNotifier
 
     final session = spider;
     final host = _catHostAddressOf(currentSource);
-    if (session == null || host == null) return null;
+    // 只有当前集本身就是直链时才存在可回退的目标；网盘凭证串、直播频道 id
+    // 没有直链可以兜底。
+    final direct = _catDirectPlayUrl(directUrl);
+    if (session == null || host == null) {
+      return direct == null ? null : PlayTarget(url: direct);
+    }
     final siteKey = item.siteKey;
     final site = siteKey == null ? null : siteOf(host.sourceId, siteKey);
-    if (site == null) return null;
+    if (site == null) {
+      return direct == null ? null : PlayTarget(url: direct);
+    }
+    // 直链统一先走 /play 拿源的请求头或转换后的地址；该站点已被确认
+    // `/play` 不兼容直链时直接播，不再重复探测。
+    if (direct != null &&
+        catPanelSession.isDirectPlaySite(host.sourceId, site.key)) {
+      return PlayTarget(url: direct);
+    }
     // 猫源「全盘搜」在 detail 阶段给的是网盘凭证串（不含 ://），需要把它作为
     // vodId 交给猫源的 play 接口换取真实直链和请求头；playId 省略时沿用 item.id。
     final vodId = (playId != null && playId.isNotEmpty) ? playId : item.id;
-    if (vodId.isEmpty) return null;
+    if (vodId.isEmpty) {
+      return direct == null ? null : PlayTarget(url: direct);
+    }
+    int? playStatus;
+    Map<String, dynamic>? playBody;
     final target = await session.playTarget(
       sourceId: host.sourceId,
       md5Url: host.md5Url,
@@ -2917,10 +2941,30 @@ class AppStore extends ChangeNotifier
       vodId: vodId,
       flag: flag,
       nid: nid,
-      onStatus: onPlayStatus,
+      onStatus: (status, body) {
+        playStatus = status;
+        playBody = body;
+        onPlayStatus?.call(status, body);
+      },
     );
-    if (target == null || target.url.isEmpty) return null;
-    return PlayTarget(url: target.url, headers: target.headers);
+    if (target != null && target.url.isNotEmpty) {
+      return PlayTarget(url: target.url, headers: target.headers);
+    }
+    // 源不兼容直链的 /play（404 / no such vod / unknown action）：回退 detail
+    // 已给的直链，并记住该站点，之后直接播。401 与 5xx/超时不在此列。
+    if (direct != null && isCatPlayIncompatible(playStatus, playBody)) {
+      catPanelSession.markDirectPlaySite(host.sourceId, site.key);
+      return PlayTarget(url: direct);
+    }
+    return null;
+  }
+
+  /// 当前集可直接播放的地址；不是地址（直播 id、网盘凭证串、空值）时返回
+  /// null。
+  static String? _catDirectPlayUrl(String? raw) {
+    final text = raw?.trim() ?? '';
+    if (text.isEmpty || !text.contains('://')) return null;
+    return text;
   }
 
   /// Asks a TVBox source's `playerContent` about one episode.

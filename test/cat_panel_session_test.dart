@@ -89,4 +89,45 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(restored, 1);
   });
+
+  test('直链不兼容站点按 sourceId + siteKey 记忆，可整体清除', () {
+    final session = CatPanelSession();
+    addTearDown(session.dispose);
+    expect(session.isDirectPlaySite('src-a', 'nodejs_a'), isFalse);
+    session.markDirectPlaySite('src-a', 'nodejs_a');
+    expect(session.isDirectPlaySite('src-a', 'nodejs_a'), isTrue);
+    // 另一份源或另一个站点不能被连带跳过 /play。
+    expect(session.isDirectPlaySite('src-b', 'nodejs_a'), isFalse);
+    expect(session.isDirectPlaySite('src-a', 'nodejs_b'), isFalse);
+    session.clearDirectPlaySites();
+    expect(session.isDirectPlaySite('src-a', 'nodejs_a'), isFalse);
+  });
+
+  test('isCatPlayIncompatible 只在源不兼容信号上返回 true', () {
+    expect(isCatPlayIncompatible(404, {'error': 'no such vod'}), isTrue);
+    expect(isCatPlayIncompatible(404, null), isTrue);
+    expect(isCatPlayIncompatible(200, {'error': 'unknown action'}), isTrue);
+    expect(isCatPlayIncompatible(400, {'message': 'Unknown action'}), isTrue);
+    expect(isCatPlayIncompatible(200, {'error': 'unsupported action'}), isTrue);
+    // 登录失效绝不回退。
+    expect(
+      isCatPlayIncompatible(401, {'code': 'PANEL_LOGIN_REQUIRED'}),
+      isFalse,
+    );
+    expect(isCatPlayIncompatible(401, null), isFalse);
+    expect(
+      isCatPlayIncompatible(200, {'code': 'PANEL_LOGIN_REQUIRED'}),
+      isFalse,
+    );
+    // 5xx 与超时（无状态码）绝不回退。
+    expect(isCatPlayIncompatible(500, {'error': 'no such vod'}), isFalse);
+    expect(isCatPlayIncompatible(503, {'error': 'unknown action'}), isFalse);
+    expect(isCatPlayIncompatible(null, null), isFalse);
+    // 正常成功或无信息响应不算不兼容。
+    expect(isCatPlayIncompatible(200, {}), isFalse);
+    expect(
+      isCatPlayIncompatible(200, {'url': 'https://cdn.example/a.m3u8'}),
+      isFalse,
+    );
+  });
 }

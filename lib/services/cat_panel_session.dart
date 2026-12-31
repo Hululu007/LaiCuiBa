@@ -7,6 +7,34 @@ import 'store.dart';
 /// 猫源网盘登录弹窗展示器：由 shell 注册，三端共用同一个可操作弹窗。
 typedef CatNetdiskLoginShower = Future<void> Function(String? message);
 
+/// 猫源 `/play` 的失败是否属于「该站点不支持 `/play` 直链」的兼容性信号。
+///
+/// 只有路由不存在（404）、`no such vod`、`unknown action` 等明确的「源不
+/// 支持」才允许调用方回退 detail 已给的直链，并按站点记住不再重探：
+///
+///   * 401 / `PANEL_LOGIN_REQUIRED`（含空 body）绝不能回退——那是登录态
+///     失效，回退直链等于绕开网盘登录；调用方应弹出登录引导。
+///   * 超时（[status] 为 null）和 5xx 也不能回退——源只是暂时不可用，直链
+///     未必还能用，误记成直链源会让后续播放一直跳过 `/play`。
+bool isCatPlayIncompatible(int? status, Map<String, dynamic>? body) {
+  if (status == null || status == 401 || status >= 500) return false;
+  final code = body?['code'];
+  if (code is String && code.toUpperCase() == 'PANEL_LOGIN_REQUIRED') {
+    return false;
+  }
+  if (status == 404) return true;
+  final text = [
+    body?['error'],
+    body?['message'],
+    code,
+  ].whereType<String>().join(' ').toLowerCase();
+  if (text.isEmpty) return false;
+  return text.contains('no such vod') ||
+      text.contains('unknown action') ||
+      text.contains('unsupported action') ||
+      text.contains('action not supported');
+}
+
 /// 猫源配置面板的会话状态（每个 [AppStore] 一份）。
 ///
 /// 之前这些状态散落在 `CatPanelSync`、`CatNetdiskLoginPrompt` 与
@@ -46,6 +74,19 @@ class CatPanelSession extends ChangeNotifier {
   String? get pendingSourceId => _pendingSourceId;
 
   String? get lastError => _lastError;
+
+  /// 已确认 `/play` 不兼容直链的站点（sourceId|siteKey）。只记本次运行：
+  /// 重启或备份恢复重新加载源后会重新探测，避免源码修好后永久跳过 `/play`。
+  final Set<String> _directPlaySites = {};
+
+  bool isDirectPlaySite(String sourceId, String siteKey) =>
+      _directPlaySites.contains('$sourceId|$siteKey');
+
+  void markDirectPlaySite(String sourceId, String siteKey) {
+    _directPlaySites.add('$sourceId|$siteKey');
+  }
+
+  void clearDirectPlaySites() => _directPlaySites.clear();
 
   void markOpened(String? sourceId) {
     _pendingSourceId = sourceId;
@@ -105,9 +146,10 @@ class CatPanelSession extends ChangeNotifier {
       _lastError = spider.lastError ?? '猫源重新加载失败，请稍后重试';
       return false;
     }
-    // 备份里可能带着另一套面板密码配置，恢复后重新探测。
+    // 备份里可能带着另一套面板密码配置与更新后的源文件，恢复后重新探测。
     _panelAuthEnabled = null;
     _panelLoginRequired = false;
+    _directPlaySites.clear();
     _pendingSourceId = source.id;
     await syncIfNeeded(store);
     return true;

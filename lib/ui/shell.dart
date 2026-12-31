@@ -1148,11 +1148,19 @@ class _ShellState extends State<Shell> {
     if (index < 0 || index >= episodes.length) return null;
     final raw = episodes[index].url;
     PlayTarget? target;
-    if (_store.resolvesPlayUrl || PlayTarget.isLiveId(raw)) {
+    final catSource = _store.currentSource;
+    final isCatSource =
+        catSource != null && _store.spiderAddressOf(catSource) != null;
+    // 猫源直链同样先经 playTargetReal 走一次 `/play`（取源附加请求头）；
+    // 站点不兼容时它会回退到 raw 这条直链并按站点记住。
+    if (_store.resolvesPlayUrl ||
+        PlayTarget.isLiveId(raw) ||
+        (isCatSource && raw.isNotEmpty)) {
       target = await _store.playTargetReal(
         full,
         flag: lines[line].name,
         nid: index,
+        directUrl: raw,
       );
     } else if (raw.isNotEmpty) {
       target = PlayTarget(url: raw);
@@ -1355,13 +1363,22 @@ class _ShellState extends State<Shell> {
         ? url
         : null;
 
+    // 猫源直链（m3u8/mp4）：也先经 playTargetReal 走一次 `/play`，拿源附加
+    // 的请求头与转换后的地址；站点不兼容时 store 回退这条直链并按站点记住。
+    final catDirect = isCatSource &&
+        url != null &&
+        url.isNotEmpty &&
+        url.contains('://') &&
+        !live;
+
     // A TVBox source's play_url entries are inputs to its playerContent, not
     // final addresses. A live row goes further: its "URL" is a channel id such
     // as `huya_rid:52647`, which the source's play action turns into a stream.
     // Handing that id straight to the player only produces a "file not found".
     if (_store.resolvesPlayUrl ||
         (url != null && PlayTarget.isLiveId(url)) ||
-        playId != null) {
+        playId != null ||
+        catDirect) {
       final session = _store.catPanelSession;
       final retryToken = session.setPlaybackRetry(
         () => _openPlayer(
@@ -1379,6 +1396,7 @@ class _ShellState extends State<Shell> {
         flag: line?.name,
         nid: episodeIndex,
         playId: playId,
+        directUrl: catDirect ? url : null,
         onPlayStatus: (status, body) {
           playStatus = status;
           playBody = body;
