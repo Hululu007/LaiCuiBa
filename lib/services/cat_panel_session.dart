@@ -151,7 +151,8 @@ class CatPanelSession extends ChangeNotifier {
     _panelLoginRequired = false;
     _directPlaySites.clear();
     _pendingSourceId = source.id;
-    await syncIfNeeded(store);
+    // 源刚刚已经强制重载过，同步站点列表时不必再重载一次。
+    await syncIfNeeded(store, reloadForNewSites: false);
     return true;
   }
 
@@ -182,10 +183,13 @@ class CatPanelSession extends ChangeNotifier {
 
   /// 消费「打开过面板」标记并同步站点列表。并发调用共享同一次同步，
   /// 避免导入即时同步、WebView 关闭与 resume 同时触发多轮重同步。
-  Future<int> syncIfNeeded(AppStore store) {
+  Future<int> syncIfNeeded(
+    AppStore store, {
+    bool reloadForNewSites = true,
+  }) {
     final inFlight = _syncing;
     if (inFlight != null) return inFlight;
-    final future = _runSync(store);
+    final future = _runSync(store, reloadForNewSites: reloadForNewSites);
     _syncing = future;
     future.whenComplete(() {
       if (identical(_syncing, future)) _syncing = null;
@@ -193,7 +197,10 @@ class CatPanelSession extends ChangeNotifier {
     return future;
   }
 
-  Future<int> _runSync(AppStore store) async {
+  Future<int> _runSync(
+    AppStore store, {
+    required bool reloadForNewSites,
+  }) async {
     final id = _pendingSourceId;
     if (id == null) return 0;
     final matches = [
@@ -208,7 +215,10 @@ class CatPanelSession extends ChangeNotifier {
       return 0;
     }
     try {
-      final count = await store.syncCatPanelSites(matches.first);
+      final count = await store.syncCatPanelSites(
+        matches.first,
+        reloadForNewSites: reloadForNewSites,
+      );
       if (count == null) {
         // Runtime/list unavailable right now (panel password 401, not loaded,
         // route absent, ...): keep pending so the next resume retries instead

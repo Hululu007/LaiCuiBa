@@ -407,6 +407,53 @@ void main() {
       expect(updated.homeSite, 'nodejs_123ypzysq');
     });
 
+    test('syncCatPanelSites force-reloads the source when the panel adds a site',
+        () async {
+      final store = await AppStore.load();
+      const source = SourceInfo(
+        id: 'douer',
+        type: 'cat',
+        name: '豆儿猫源',
+        url: 'https://gh-proxy.org/raw.githubusercontent.com/woleigedouer/CatPawOpen/main/dist/index.js.md5',
+        sites: [
+          SiteInfo(key: 'nodejs_baseset', name: '配置', type: '3'),
+          SiteInfo(key: 'nodejs_douban', name: '豆瓣', type: '3'),
+        ],
+        homeSite: 'nodejs_douban',
+      );
+      await store.addSource(source);
+      final fake = _FakeRuntimeSession(
+        sites: const [
+          SiteInfo(key: 'nodejs_baseset', name: '配置', type: '3'),
+          SiteInfo(key: 'nodejs_douban', name: '豆瓣', type: '3'),
+          SiteInfo(key: 'nodejs_guazi', name: '瓜子', type: '3'),
+        ],
+      );
+      store.spider = fake;
+
+      expect(await store.syncCatPanelSites(source), 3);
+      expect(
+        fake.ensureLoadedForces,
+        [false, true],
+        reason: '面板新导入的站点只有源重载后才注册 /spider/<key>，否则切换过去会 404',
+      );
+      expect(
+        store
+            .sources
+            .singleWhere((s) => s.id == 'douer')
+            .sites
+            .map((s) => s.key)
+            .toList(),
+        contains('nodejs_guazi'),
+      );
+
+      final synced = store.sources.singleWhere((s) => s.id == 'douer');
+      fake.ensureLoadedForces.clear();
+      await store.syncCatPanelSites(synced);
+      expect(fake.ensureLoadedForces, [false],
+          reason: '站点清单没变化时不该多做一次重载');
+    });
+
     test('spiderCatalogue refills wiped sites from the panel before loading',
         () async {
       final store = await AppStore.load();

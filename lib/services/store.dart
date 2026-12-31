@@ -3815,7 +3815,10 @@ class AppStore extends ChangeNotifier
   /// runtime exposes no site list at all (so static parsing remains the
   /// fallback); a non-null count is authoritative, including 0 for a panel
   /// that genuinely has no content sites.
-  Future<int?> syncCatPanelSites(SourceInfo source) async {
+  Future<int?> syncCatPanelSites(
+    SourceInfo source, {
+    bool reloadForNewSites = true,
+  }) async {
     final session = spider;
     final md5Url = spiderAddressOf(source);
     if (session == null || md5Url == null || md5Url.isEmpty) return null;
@@ -3826,12 +3829,21 @@ class AppStore extends ChangeNotifier
     // user turned off in this app must not be re-enabled by a plain resync;
     // otherwise tapping 检测 would undo a local 静音/禁用.
     final previous = {for (final s in source.sites) s.key: s};
+    // 面板里新导入的单文件蜘蛛只有源重新加载后才会挂上 `/spider/<key>/...`
+    // 路由：面板会立刻把它列出来、App 也同步到了站点，但运行中的源仍回
+    // 404「站源不存在」，首页因此显示「加载失败：<站点> 没有答上来」，
+    // 直到手动重新检测（会强制重载）。站点清单出现新键时先重载源，再通知
+    // 界面刷新，切换平台就能直接出片单。
+    final hasNewSite = runtime.any((site) => !previous.containsKey(site.key));
     final merged = <SiteInfo>[];
     for (final site in runtime) {
       final old = previous[site.key];
       merged.add(old != null && site.enabled && !old.enabled
           ? site.copyWith(enabled: false)
           : site);
+    }
+    if (hasNewSite && reloadForNewSites) {
+      await session.ensureLoaded(id: source.id, md5Url: md5Url, force: true);
     }
     await replaceSites(source.id, merged);
     final index = _sources.indexWhere((s) => s.id == source.id);
@@ -3927,7 +3939,11 @@ class AppStore extends ChangeNotifier
     // 静态解析路径按 key 保留用户手动禁用的站点状态。
     var effective = source;
     if (md5Url.isNotEmpty) {
-      final runtimeCount = await syncCatPanelSites(effective);
+      // SourceProbe always force-reloads right after; avoid reloading twice.
+      final runtimeCount = await syncCatPanelSites(
+        effective,
+        reloadForNewSites: false,
+      );
       if (runtimeCount != null) {
         final index = _sources.indexWhere((s) => s.id == effective.id);
         if (index >= 0) effective = _sources[index];
