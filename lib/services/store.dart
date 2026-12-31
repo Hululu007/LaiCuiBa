@@ -285,9 +285,6 @@ class AppStore extends ChangeNotifier
   static const _kCurrent = 'current';
   static const _kSettings = 'settings';
   static const _kSeeded = 'seeded';
-  /// One-time migration flag for putting the catvod 「配置」 site back into
-  /// sources that were synced/imported before it was preserved.
-  static const _kCatConfigSiteRestored = 'catConfigSiteRestored';
 
   /// Set once the fixture rows left behind by earlier builds are gone.
   static const _kPurgedFixtures = 'purgedFixtureRows';
@@ -3870,45 +3867,6 @@ class AppStore extends ChangeNotifier
       }
     }
     return runtime.length;
-  }
-
-  /// One-time restoration of the catvod 「配置」 site on existing sources.
-  ///
-  /// Sources imported or synced before the runtime site list stopped dropping
-  /// `nodejs_baseset` lost their config-panel entry. Called from the app entry
-  /// point rather than [load] (which the test suite calls directly), guarded by
-  /// a one-time preference flag. Only source records gain the management entry
-  /// at the front of their site list; no files are touched.
-  ///
-  /// Scoped to `cat` sources that already have a site list: other bundle
-  /// addresses (`js`/`tvbox`) and address-only records never had the entry
-  /// dropped by an earlier import or sync. The flag is written only after the
-  /// restored list is persisted, so a failed write is retried on next launch.
-  Future<int> restoreMissingCatConfigSites() async {
-    if (_prefs.getBool(_kCatConfigSiteRestored) == true) return 0;
-    var restored = 0;
-    for (var i = 0; i < _sources.length; i++) {
-      final source = _sources[i];
-      if (source.type != 'cat' || source.sites.isEmpty) continue;
-      if (spiderAddressOf(source) == null) continue;
-      if (source.sites.any((s) => isCatConfigSiteKey(s.key))) continue;
-      _sources[i] = source.copyWith(sites: [
-        const SiteInfo(
-          key: kCatConfigSiteKey,
-          name: kCatConfigSiteName,
-          type: '3',
-          api: kCatConfigSiteKey,
-        ),
-        ...source.sites,
-      ]);
-      restored++;
-    }
-    if (restored > 0) {
-      await _persistSources();
-      notifyListeners();
-    }
-    await _prefs.setBool(_kCatConfigSiteRestored, true);
-    return restored;
   }
 
   /// A mount is checked by asking the server for its library counts, which is
