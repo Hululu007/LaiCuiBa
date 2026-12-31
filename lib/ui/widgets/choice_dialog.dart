@@ -26,6 +26,7 @@ class LcbChoiceDialog<T> extends StatelessWidget {
     this.footer,
     this.width = 558,
     this.showCheck = true,
+    this.radioStyle = false,
     this.onPicked,
     this.dangerValue,
   });
@@ -45,6 +46,11 @@ class LcbChoiceDialog<T> extends StatelessWidget {
   /// 原版「导出 / 分享这个源」用同一套外壳，但两行只是动作、没有当前值勾选。
   /// 默认 true，其他单选弹框完全不受影响。
   final bool showCheck;
+
+  /// 可空单选形态（原版「聚合搜索」截图）：行尾画圆形单选钮而不是对勾，
+  /// 选中为实心圆点、未选为空心圆环，两项都未选即「关闭」。取消语义由
+  /// 调用方处理（再点一次已选项），弹框本身照常 pop 所点的值。
+  final bool radioStyle;
 
   /// 动作型弹框用：点击选项后先 pop，再把这个值交给调用方执行副作用。
   /// 空则沿用原样，只把值作为 Navigator.pop 的返回值。
@@ -82,6 +88,7 @@ class LcbChoiceDialog<T> extends StatelessWidget {
                     label: options[i].label,
                     hint: options[i].hint,
                     showCheck: showCheck && isCurrent(options[i].value),
+                    radio: radioStyle,
                     danger:
                         dangerValue != null &&
                         dangerValue == options[i].value,
@@ -133,6 +140,7 @@ class _ChoiceOptionRow extends StatefulWidget {
     required this.showCheck,
     required this.danger,
     required this.onTap,
+    this.radio = false,
   });
 
   final String label;
@@ -140,6 +148,9 @@ class _ChoiceOptionRow extends StatefulWidget {
   final bool showCheck;
   final bool danger;
   final VoidCallback onTap;
+
+  /// true 时行尾画圆形单选钮（[showCheck] 决定实心/空心），不画对勾。
+  final bool radio;
 
   @override
   State<_ChoiceOptionRow> createState() => _ChoiceOptionRowState();
@@ -215,7 +226,17 @@ class _ChoiceOptionRowState extends State<_ChoiceOptionRow> {
                   ],
                 ),
               ),
-              if (widget.showCheck)
+              if (widget.radio)
+                Icon(
+                  widget.showCheck
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                  size: 20,
+                  color: widget.showCheck
+                      ? LcbColors.primaryDim
+                      : LcbColors.sysGray,
+                )
+              else if (widget.showCheck)
                 Icon(Icons.check, size: 18, color: LcbColors.primaryDim),
             ],
           ),
@@ -234,6 +255,7 @@ Future<T?> showLcbChoiceDialog<T>({
   String? footer,
   double width = 558,
   bool showCheck = true,
+  bool radioStyle = false,
   T? dangerValue,
 }) {
   return showRemoteDialog<T>(
@@ -246,6 +268,7 @@ Future<T?> showLcbChoiceDialog<T>({
       footer: footer,
       width: width,
       showCheck: showCheck,
+      radioStyle: radioStyle,
       dangerValue: dangerValue,
     ),
   );
