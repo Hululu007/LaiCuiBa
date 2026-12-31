@@ -1,6 +1,8 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/material.dart';
 
 import '../../core/store_scope.dart';
@@ -869,9 +871,10 @@ class _MetaChips extends StatelessWidget {
   }
 }
 
-/// 继续 + the five secondary actions. Heights and gaps are measured: 42 tall,
-/// 13 between pills. Wraps onto extra lines when the window is narrow instead
-/// of overflowing the hero band.
+/// 继续 + the five secondary actions. Heights and gaps are measured from the
+/// original: 42 tall, 13 apart, rounded rectangles (r12) rather than capsules.
+/// Primary vs secondary is carried by fill weight, not by shape. Wraps onto
+/// extra lines when the window is narrow instead of overflowing the hero band.
 class _ActionRow extends StatelessWidget {
   const _ActionRow({
     required this.resumeLabel,
@@ -899,33 +902,33 @@ class _ActionRow extends StatelessWidget {
       spacing: 13,
       runSpacing: 13,
       children: [
-        _PillButton(
+        _ActionButton(
           label: resumeLabel,
           icon: CupertinoIcons.play_fill,
           primary: true,
           onTap: onPlay,
         ),
-        _PillButton(
+        _ActionButton(
           label: '换平台',
           icon: CupertinoIcons.search,
           onTap: onPlatform,
         ),
-        _PillButton(
+        _ActionButton(
           label: '下载',
           icon: CupertinoIcons.arrow_down_to_line,
           onTap: onDownload,
         ),
-        _PillButton(
+        _ActionButton(
           label: '收藏',
           icon: favorite ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
           onTap: onFavorite,
         ),
-        _PillButton(
+        _ActionButton(
           label: '追更',
           icon: CupertinoIcons.calendar,
           onTap: onFollow,
         ),
-        _PillButton(
+        _ActionButton(
           label: '评论',
           icon: CupertinoIcons.chat_bubble_2,
           onTap: onComments,
@@ -935,8 +938,8 @@ class _ActionRow extends StatelessWidget {
   }
 }
 
-class _PillButton extends StatefulWidget {
-  const _PillButton({
+class _ActionButton extends StatefulWidget {
+  const _ActionButton({
     required this.label,
     required this.icon,
     this.primary = false,
@@ -949,10 +952,10 @@ class _PillButton extends StatefulWidget {
   final VoidCallback? onTap;
 
   @override
-  State<_PillButton> createState() => _PillButtonState();
+  State<_ActionButton> createState() => _ActionButtonState();
 }
 
-class _PillButtonState extends State<_PillButton> {
+class _ActionButtonState extends State<_ActionButton> {
   bool _hover = false;
 
   @override
@@ -973,7 +976,7 @@ class _PillButtonState extends State<_PillButton> {
           padding: const EdgeInsets.symmetric(horizontal: 20),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: LcbRadius.pill(42),
+            borderRadius: BorderRadius.circular(LcbRadius.card),
             border: Border.all(
               color: primary ? Colors.transparent : const Color(0x2EFFFFFF),
             ),
@@ -1318,7 +1321,8 @@ class _RangePill extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected ? LcbColors.episodeAccent : LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(LcbRadius.card),
+            // 原版分页页签是胶囊，和圆角矩形的集号 chip 区分开。
+            borderRadius: LcbRadius.pill(36),
           ),
           child: Text(
             label,
@@ -1686,62 +1690,112 @@ class _EpisodeChipState extends State<_EpisodeChip> {
   }
 }
 
-/// 演员阵容: 72px discs with the name centred underneath. Wraps onto as many
-/// rows as fit — the same adaptive grid as 选集 — so a long cast is never cut
-/// off at the edge of a narrow window.
-class _CastRail extends StatelessWidget {
+/// 演员阵容：原版是单行横向滑动的一条 rail（72px 圆盘 + 名字居中在下，
+/// 固定高度 98），长名单不换行，避免把详情页向下撑开好几行。
+class _CastRail extends StatefulWidget {
   const _CastRail({required this.names});
 
   final List<String> names;
 
   @override
+  State<_CastRail> createState() => _CastRailState();
+}
+
+class _CastRailState extends State<_CastRail> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// 桌面端鼠标滚轮只带纵向 delta，横向 rail 自己把它映射成横滑；横向滚轮
+  /// 和触控板交给 Scrollable 默认处理，避免双倍滚动。
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final dy = event.scrollDelta.dy;
+    if (dy == 0 || event.scrollDelta.dx != 0) return;
+    if (!_controller.hasClients) return;
+    final pos = _controller.position;
+    final target = (pos.pixels + dy).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    if (target != pos.pixels) _controller.jumpTo(target);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 18,
-      runSpacing: 22,
-      children: [
-        for (final name in names)
-          SizedBox(
+    final config = ScrollConfiguration.of(context);
+    return ScrollConfiguration(
+      behavior: config.copyWith(
+        dragDevices: {...config.dragDevices, PointerDeviceKind.mouse},
+      ),
+      child: Listener(
+        onPointerSignal: _onPointerSignal,
+        child: SingleChildScrollView(
+          controller: _controller,
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < widget.names.length; i++)
+                Padding(
+                  padding: EdgeInsets.only(left: i == 0 ? 0 : 18),
+                  child: _CastAvatar(name: widget.names[i]),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CastAvatar extends StatelessWidget {
+  const _CastAvatar({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 72,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
             width: 72,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 72,
-                  height: 72,
-                  decoration: BoxDecoration(
-                    color: LcbColors.card,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    CupertinoIcons.person,
-                    size: 30,
-                    color: LcbColors.castAvatarIcon,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                // Fixed 16px line box keeps a single row at 98, matching the
-                // original's measured baseline; extra rows add runSpacing.
-                SizedBox(
-                  height: 16,
-                  child: Center(
-                    child: Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: LcbType.body,
-                        height: 1.0,
-                        fontWeight: FontWeight.w600,
-                        color: LcbColors.text,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            height: 72,
+            decoration: BoxDecoration(
+              color: LcbColors.card,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              CupertinoIcons.person,
+              size: 30,
+              color: LcbColors.castAvatarIcon,
             ),
           ),
-      ],
+          const SizedBox(height: 10),
+          // Fixed 16px line box keeps the rail at 98 tall, matching the
+          // original's measured baseline.
+          SizedBox(
+            height: 16,
+            child: Center(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: LcbType.body,
+                  height: 1.0,
+                  fontWeight: FontWeight.w600,
+                  color: LcbColors.text,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
