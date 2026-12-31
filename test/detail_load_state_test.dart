@@ -23,7 +23,7 @@ void main() {
     required AppStore store,
     bool loading = false,
     String? error,
-    VoidCallback? onRetry,
+    Future<void> Function()? onRetry,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -57,7 +57,7 @@ void main() {
       tester,
       store: store,
       error: '这个平台没有返回剧集列表，可能是暂时不可用。',
-      onRetry: () => retried++,
+      onRetry: () async => retried++,
     );
 
     expect(find.text('这个平台没有返回剧集列表，可能是暂时不可用。'), findsOneWidget);

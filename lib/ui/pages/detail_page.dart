@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import '../../services/ai/title_clean_display.dart';
 import '../../services/ratings.dart';
 import '../../services/tmdb.dart' show TmdbDetail, TmdbService;
 import '../widgets/media_badges.dart';
+import '../widgets/pull_refresh.dart' show ExplicitPullRefresh;
 import '../widgets/lcb_dialog_shell.dart' show LcbDialogShell;
 import '../widgets/remote_dialog_scope.dart' show showRemoteDialog;
 import '../widgets/poster_art.dart';
@@ -69,7 +71,10 @@ class DetailPage extends StatefulWidget {
   /// 用三态替代「海报下方一片空白」：加载中 / 失败可重试 / 确实无剧集。
   final bool detailLoading;
   final String? detailError;
-  final VoidCallback? onRetryDetail;
+
+  /// 强制刷新剧集：绕过详情缓存重新向源站拉取。返回的 Future 在刷新真正
+  /// 结束时完结，下拉刷新的指示器据此等到数据落定再收回。
+  final Future<void> Function()? onRetryDetail;
 
   /// TMDB 刮削出的横版剧照；为空时详情页背景仍用海报模糊铺底。
   final String? tmdbBackdrop;
@@ -112,6 +117,68 @@ class _DetailPageState extends State<DetailPage> {
   /// 按片名补查到的豆瓣 / Trakt 评分，合并进 [item] 的评分排。
   List<MediaRating>? _extraRatings;
   bool _ratingsPrimed = false;
+
+  /// 根滚动是否停在顶部，由 [_onRootScrollNotification] 维护；
+  /// 滚轮触发的下拉刷新只认顶部。
+  bool _atTop = true;
+
+  /// 桌面端滚轮到顶后继续向上滚的累计距离：滚轮事件不会发出下拉刷新所需的
+  /// OverscrollNotification，单独累计；一格滚轮约 120 像素，必须连续滚满约
+  /// 3 格才算明确下拉，避免刚到顶时多滚一点就触发刷新。（对齐首页）
+  static const double _kWheelRefreshDistance = 360;
+
+  /// 两次滚轮事件相隔超过这个时长就当作新的手势，累计清零。
+  static const Duration _kWheelRefreshWindow = Duration(milliseconds: 350);
+
+  double _wheelRefreshAccum = 0;
+  Duration _wheelRefreshLastAt = Duration.zero;
+
+  /// 一次连续向上滚只刷新一次：触发后锁住，向下滚或离开顶部才解除。
+  bool _wheelRefreshLocked = false;
+
+  /// 根滚动通知：只记录「是否在顶部」，不拦截事件。
+  bool _onRootScrollNotification(ScrollNotification notification) {
+    if (notification.depth == 0) {
+      _atTop = notification.metrics.extentBefore <= 0.5;
+    }
+    return false;
+  }
+
+  /// 桌面端滚轮没有 overscroll 通知：到顶后连续向上滚满三格触发一次强刷；
+  /// 中途停顿、向下滚过或正在加载都要重新累计。（对齐首页行为）
+  void _onWheelSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    if (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS) {
+      return;
+    }
+    final dy = event.scrollDelta.dy;
+    if (dy >= 0 || !_atTop) {
+      _wheelRefreshAccum = 0;
+      if (dy > 0) _wheelRefreshLocked = false;
+      return;
+    }
+    final sinceLast = event.timeStamp - _wheelRefreshLastAt;
+    if (_wheelRefreshLocked) {
+      if (sinceLast <= _kWheelRefreshWindow) {
+        _wheelRefreshLastAt = event.timeStamp;
+        return;
+      }
+      _wheelRefreshLocked = false;
+    }
+    if (_wheelRefreshAccum > 0 && sinceLast > _kWheelRefreshWindow) {
+      _wheelRefreshAccum = 0;
+    }
+    _wheelRefreshLastAt = event.timeStamp;
+    _wheelRefreshAccum += -dy;
+    if (_wheelRefreshAccum >= _kWheelRefreshDistance &&
+        !widget.detailLoading &&
+        widget.onRetryDetail != null) {
+      _wheelRefreshAccum = 0;
+      _wheelRefreshLocked = true;
+      widget.onRetryDetail!();
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -362,9 +429,20 @@ class _DetailPageState extends State<DetailPage> {
     };
     final stillMode = _stillCards && stillsByIndex.isNotEmpty;
 
-    return ScrollConfiguration(
-      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: true),
+    // 下拉刷新对齐首页：明确下拉（触屏拖拽 / 鼠标按住拖动 / 滚轮到顶连续
+    // 上滚三格）才触发强刷；短内容也允许拉起（AlwaysScrollable）。指示器
+    // 只认根滚动（depth == 0），嵌套的横向筛选行不会误触发。
+    Widget scroll = ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(
+        scrollbars: true,
+        // Flutter 桌面端 dragDevices 默认不含鼠标；放开鼠标按住往下拖下拉。
+        dragDevices: {
+          ...ScrollConfiguration.of(context).dragDevices,
+          PointerDeviceKind.mouse,
+        },
+      ),
       child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -440,7 +518,6 @@ class _DetailPageState extends State<DetailPage> {
                       onLocate: () => setState(
                         () => _range = _rangeOf(widget.episodeIndex),
                       ),
-                      onRefresh: widget.onRetryDetail,
                       hasStills: stillsByIndex.isNotEmpty,
                       stillCards: stillMode,
                       onToggleStills: () =>
@@ -474,7 +551,9 @@ class _DetailPageState extends State<DetailPage> {
                     _DetailLoadState(
                       loading: widget.detailLoading,
                       error: widget.detailError,
-                      onRetry: widget.onRetryDetail,
+                      onRetry: widget.onRetryDetail == null
+                          ? null
+                          : () => widget.onRetryDetail!(),
                     ),
                   if (item.actors.isNotEmpty) ...[
                     // 区块节奏统一：每个区块标题上方一律 32，标题到内容 16，
@@ -495,6 +574,23 @@ class _DetailPageState extends State<DetailPage> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+    if (widget.onRetryDetail == null) return scroll;
+    return Listener(
+      // 桌面端鼠标滚轮没有 overscroll 通知：到顶后连续向上滚满三格触发。
+      onPointerSignal: _onWheelSignal,
+      child: ExplicitPullRefresh(
+        onRefresh: () => widget.onRetryDetail!(),
+        color: LcbColors.primaryDim,
+        backgroundColor: LcbColors.surface,
+        strokeWidth: 3,
+        displacement: 48,
+        notificationPredicate: (notification) => notification.depth == 0,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _onRootScrollNotification,
+          child: scroll,
         ),
       ),
     );
@@ -622,8 +718,6 @@ class _Hero extends StatelessWidget {
                       _MetaChips(item: item),
                       if (overview != null && overview.isNotEmpty) ...[
                         const SizedBox(height: 14),
-                        // The synopsis column is far narrower than the band: the
-                        // original wraps it at ~845 rather than at the window edge.
                         // The synopsis column is far narrower than the band: the
                         // original wraps it at ~845 rather than at the window edge.
                         // 原版默认展示 3 行，放不下时给「展开 >>」弹完整说明。
@@ -1073,7 +1167,6 @@ class _EpisodeHeader extends StatelessWidget {
     required this.descending,
     required this.onDescending,
     required this.onLocate,
-    this.onRefresh,
     this.hasStills = false,
     this.stillCards = false,
     this.onToggleStills,
@@ -1104,9 +1197,6 @@ class _EpisodeHeader extends StatelessWidget {
   final VoidCallback onDescending;
   final VoidCallback onLocate;
 
-  /// 强制刷新剧集（绕过详情缓存）。null 时不画刷新钮。
-  final VoidCallback? onRefresh;
-
   /// 有 TMDB 分集剧照时才出现「剧照卡片 / 分集」切换。
   final bool hasStills;
   final bool stillCards;
@@ -1134,10 +1224,6 @@ class _EpisodeHeader extends StatelessWidget {
                   color: LcbColors.textSecondary,
                 ),
               ),
-              if (onRefresh != null) ...[
-                const SizedBox(width: 8),
-                _RefreshButton(onTap: onRefresh!),
-              ],
             ],
           ),
           const SizedBox(height: 14),
@@ -1293,11 +1379,6 @@ class _EpisodeHeader extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (onRefresh != null)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 2),
-                      child: _RefreshButton(onTap: onRefresh!),
-                    ),
                 ],
               ),
             ),
@@ -2075,36 +2156,6 @@ class _LineChipState extends State<_LineChip> {
 
 /// A grey pill used by the 选集 filter row. Inert in Phase 1 — the values come
 /// from the source's play-URL flags.
-/// 24px 灰色刷新圆钮，强制绕过详情缓存重拉剧集。尺寸/配色沿用弹框工具钮。
-class _RefreshButton extends StatelessWidget {
-  const _RefreshButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: ClickGestureDetector(
-        onTap: onTap,
-        child: Container(
-          width: 24,
-          height: 24,
-          decoration: BoxDecoration(
-            color: LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(LcbRadius.sm),
-          ),
-          child: Icon(
-            CupertinoIcons.refresh,
-            size: 14,
-            color: LcbColors.textSecondary,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _FilterChip extends StatelessWidget {
   const _FilterChip({
     required this.label,

@@ -803,8 +803,10 @@ class _ShellState extends State<Shell> {
     });
   }
 
-  /// 详情页「重试」按钮：对当前详情原件重新补拉一次剧集。
-  void _retryDetail() {
+  /// 详情页「重试 / 下拉刷新」：对当前详情原件重新补拉一次剧集。
+  /// 返回的 Future 在刷新真正落定时完结，下拉刷新指示器据此等到数据
+  /// 到齐再收回，而不是发完请求就收。
+  Future<void> _retryDetail() async {
     final raw = _detailRaw;
     if (raw == null) return;
     setState(() {
@@ -813,29 +815,28 @@ class _ShellState extends State<Shell> {
     });
     _focusContentSoon();
     // 重试是「强制刷新」：绕过 15 分钟的详情缓存，直接问源站拿最新剧集。
-    _store.detailReal(raw, force: true).then((full) {
-      if (!mounted) return;
-      if (_detail?.id != raw.id) return;
-      if (full == null) {
-        // 与首次进入保持一致：补拉失败如实显示原因，不改跳搜索。
-        setState(() {
-          _detailLoading = false;
-          _detailError = '这个平台没有返回剧集列表，可能是暂时不可用。';
-        });
-        return;
-      }
-      final rawFull = full.withPosterFrom(raw);
-      final loadedTmdb = _detailTmdbId == rawFull.id ? _detailTmdb : null;
+    final full = await _store.detailReal(raw, force: true);
+    if (!mounted) return;
+    if (_detail?.id != raw.id) return;
+    if (full == null) {
+      // 与首次进入保持一致：补拉失败如实显示原因，不改跳搜索。
       setState(() {
-        _detailRaw = rawFull;
-        _detail = loadedTmdb != null && _detailTmdbApplied
-            ? rawFull.withTmdbMeta(loadedTmdb.toMetaMap())
-            : _withManualTmdb(rawFull);
         _detailLoading = false;
-        _detailError = null;
+        _detailError = '这个平台没有返回剧集列表，可能是暂时不可用。';
       });
-      unawaited(_startDetailTmdb(rawFull, force: true));
+      return;
+    }
+    final rawFull = full.withPosterFrom(raw);
+    final loadedTmdb = _detailTmdbId == rawFull.id ? _detailTmdb : null;
+    setState(() {
+      _detailRaw = rawFull;
+      _detail = loadedTmdb != null && _detailTmdbApplied
+          ? rawFull.withTmdbMeta(loadedTmdb.toMetaMap())
+          : _withManualTmdb(rawFull);
+      _detailLoading = false;
+      _detailError = null;
     });
+    unawaited(_startDetailTmdb(rawFull, force: true));
   }
 
   /// 手动刮削保存/清除后，用原件重建详情的 TMDB 叠加，立即反映结果。
