@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
@@ -91,6 +93,10 @@ Future<CatPanelTarget> resolveCatPanel(
       );
   final proxyUri = await starter(sourcePort);
   if (proxyUri == null) return target;
+  if (proxyStarter == null) {
+    // 顺带探测面板是否启用了访问密码，供配置抽屉提示；失败静默忽略。
+    unawaited(CatPanelProxy.instance.refreshAuthStatus());
+  }
   return CatPanelTarget(proxyUri, reason: target.reason);
 }
 

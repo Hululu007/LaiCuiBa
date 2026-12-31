@@ -558,4 +558,129 @@ export default demo;
     expect(writes, 0);
     expect(changed, 0);
   });
+
+  test('mirrors panel password 401 and login state into the session', () async {
+    await startUpstream((request) async {
+      final response = request.response;
+      response.headers.contentType = ContentType.json;
+      if (request.uri.path == '/website/sites/list') {
+        response.statusCode = 401;
+        response.write(jsonEncode({
+          'code': 'PANEL_LOGIN_REQUIRED',
+          'message': '请先登录配置面板',
+        }));
+      } else if (request.uri.path == '/website/panel-auth/login') {
+        response.write(jsonEncode({
+          'code': 0,
+          'data': {
+            'enabled': true,
+            'source': 'local',
+            'authenticated': true,
+          },
+        }));
+      } else {
+        response.statusCode = 404;
+      }
+      await response.close();
+    });
+    final session = CatPanelSession();
+    addTearDown(session.dispose);
+    proxy = CatPanelProxy(session: session);
+
+    expect((await get('/website/sites/list'))['status'], 401);
+    expect(session.panelLoginRequired, isTrue);
+
+    final login = await post('/website/panel-auth/login', {
+      'password': 'demo-password',
+    });
+    expect(login['status'], 200);
+    expect(session.panelLoginRequired, isFalse);
+    expect(session.panelAuthEnabled, isTrue);
+  });
+
+  test('refreshAuthStatus reads panel-auth/status without faking a 401',
+      () async {
+    await startUpstream((request) async {
+      final response = request.response;
+      response.headers.contentType = ContentType.json;
+      if (request.uri.path == '/website/panel-auth/status') {
+        response.write(jsonEncode({
+          'code': 0,
+          'data': {
+            'enabled': true,
+            'source': 'local',
+            'authenticated': false,
+          },
+        }));
+      } else {
+        response.statusCode = 404;
+      }
+      await response.close();
+    });
+    final session = CatPanelSession();
+    addTearDown(session.dispose);
+    proxy = CatPanelProxy(session: session);
+    await proxy!.start(upstream!.port);
+
+    await proxy!.refreshAuthStatus();
+    expect(session.panelAuthEnabled, isTrue);
+    expect(session.panelLoginRequired, isFalse);
+  });
+
+  test('successful backup restore notifies once and failed restore does not',
+      () async {
+    var restores = 0;
+    var received = <int>[];
+    var failNext = false;
+    await startUpstream((request) async {
+      final response = request.response;
+      if (request.method == 'PUT' && request.uri.path == '/website/backup') {
+        received = await request.fold<List<int>>(
+          <int>[],
+          (acc, chunk) => acc..addAll(chunk),
+        );
+        if (failNext) {
+          response.statusCode = 500;
+        } else {
+          response.headers.contentType = ContentType.json;
+          response.write(jsonEncode({'code': 0}));
+        }
+      } else {
+        response.statusCode = 404;
+      }
+      await response.close();
+    });
+    final session = CatPanelSession();
+    addTearDown(session.dispose);
+    session.onBackupRestored = () async => restores++;
+    proxy = CatPanelProxy(session: session);
+    final base = await baseUrl();
+
+    Future<int> putBackup(List<int> bytes) async {
+      final client = HttpClient();
+      try {
+        final request = await client.putUrl(
+          Uri.parse('$base/website/backup'),
+        );
+        request.headers.set('content-type', 'application/octet-stream');
+        request.add(bytes);
+        final response = await request.close();
+        await response.drain<void>();
+        return response.statusCode;
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    final archive = List<int>.generate(1024, (i) => i % 251);
+    expect(await putBackup(archive), 200);
+    expect(received, archive, reason: '恢复压缩包必须原样转发');
+    await Future<void>.delayed(Duration.zero);
+    expect(restores, 1);
+
+    failNext = true;
+    expect(await putBackup(archive), 500);
+    await Future<void>.delayed(Duration.zero);
+    expect(restores, 1, reason: '失败的恢复不能触发重载');
+  });
 }

@@ -58,6 +58,8 @@ class CatPanelProxy {
   static const _maxManifestBytes = 256 * 1024;
   static const _maxSourceBytes = 5 * 1024 * 1024;
   static const _maxForwardBytes = 64 * 1024 * 1024;
+  // 原版面板的备份恢复上限是 96 MiB（`k6 = 96 * 1024 * 1024`）。
+  static const _maxBackupBytes = 96 * 1024 * 1024;
   // 备份/恢复等慢接口既要更长的等待，也可能返回大于 64MB 的归档。
   static const _maxReplyBytes = 128 * 1024 * 1024;
   static const _forwardTimeout = Duration(seconds: 120);
@@ -131,9 +133,22 @@ class CatPanelProxy {
     final response = request.response;
     var closed = false;
     try {
-      final body = await _readBody(request);
-      final headers = _headersOf(request.headers);
       final path = request.uri.path;
+      final isBackup = path == '/website/backup';
+      final maxBody = isBackup ? _maxBackupBytes : _maxForwardBytes;
+      final body = await _readBody(request, maxBody);
+      if (body.length > maxBody) {
+        await _writeJson(
+          response,
+          _error(
+            HttpStatus.requestEntityTooLarge,
+            isBackup ? '备份文件不能超过 96 MiB' : '请求内容过大',
+          ),
+        );
+        closed = true;
+        return;
+      }
+      final headers = _headersOf(request.headers);
       final isRepository = path == '/website/local-js/repository';
       final isImport = path == '/website/local-js/repository/import';
 
@@ -196,6 +211,9 @@ class CatPanelProxy {
         closed = true;
         return;
       }
+      // Observe before replying so the session state (login required, backup
+      // restored) is already updated by the time the caller sees the reply.
+      _observePanelExchange(request.method, path, forwarded);
       await _write(response, forwarded);
       closed = true;
     } on Object {
@@ -209,11 +227,14 @@ class CatPanelProxy {
     }
   }
 
-  Future<List<int>> _readBody(HttpRequest request) async {
+  Future<List<int>> _readBody(HttpRequest request, int maxBytes) async {
     final bytes = <int>[];
     await for (final chunk in request) {
       bytes.addAll(chunk);
-      if (bytes.length > _maxForwardBytes) break;
+      // Stop one chunk past the limit so the caller can answer 413 instead of
+      // silently forwarding a truncated body (a cut backup restore would be
+      // reported as corrupt inside the panel).
+      if (bytes.length > maxBytes) break;
     }
     return bytes;
   }
@@ -227,6 +248,89 @@ class CatPanelProxy {
       }
     });
     return result;
+  }
+
+  /// Probes `GET /website/panel-auth/status` through the upstream and feeds the
+  /// result to the session. Older bundles without panel auth answer 404, which
+  /// is ignored.
+  Future<void> refreshAuthStatus() async {
+    if (_upstreamPort == null) return;
+    final reply = await _forwardRaw(
+      'GET',
+      '/website/panel-auth/status',
+      const {},
+      const [],
+      const Duration(seconds: 2),
+    );
+    if (reply == null) return;
+    _observePanelExchange('GET', '/website/panel-auth/status', reply);
+  }
+
+  /// Watches panel traffic that the browser / in-app WebView performs through
+  /// this proxy and mirrors the bits the app cares about into the session:
+  /// whether the panel has an access password, whether the latest request was
+  /// rejected as not logged in, and when a backup restore succeeded (the panel
+  /// itself only tells the user to restart the service).
+  void _observePanelExchange(
+    String method,
+    String path,
+    _ForwardReply reply,
+  ) {
+    final session = _panelSession;
+    if (session == null || !path.startsWith('/website')) return;
+    final status = reply.statusCode;
+    if (path == '/website/panel-auth/status' && method == 'GET') {
+      if (status != HttpStatus.ok) return;
+      final data = _jsonData(reply)?['data'];
+      if (data is Map && data['enabled'] is bool) {
+        final authenticated = data['authenticated'];
+        session.reportPanelAuthStatus(
+          enabled: data['enabled'] as bool,
+          authenticated: authenticated is bool ? authenticated : null,
+        );
+      }
+      return;
+    }
+    if (status == HttpStatus.unauthorized && _isPanelLoginRequired(reply)) {
+      session.reportPanelLoginRequired();
+      return;
+    }
+    if (status != HttpStatus.ok) return;
+    if (path == '/website/panel-auth/login' && method == 'POST') {
+      final data = _jsonData(reply)?['data'];
+      final enabled = data is Map ? data['enabled'] : null;
+      final authenticated = data is Map ? data['authenticated'] : null;
+      session.reportPanelAuthStatus(
+        enabled: enabled is bool ? enabled : true,
+        authenticated: authenticated is bool ? authenticated : true,
+      );
+      return;
+    }
+    if (path.startsWith('/website/panel-auth/')) return;
+    // Any other successful panel call proves the current browser/WebView
+    // session passed the password check when protection is enabled.
+    session.reportPanelAuthenticated();
+    if (method == 'PUT' && path == '/website/backup') {
+      session.notifyBackupRestored();
+    }
+  }
+
+  static Map<String, dynamic>? _jsonData(_ForwardReply reply) {
+    try {
+      final decoded = jsonDecode(utf8.decode(reply.bytes, allowMalformed: true));
+      if (decoded is Map<String, dynamic>) return decoded;
+    } on Object {
+      // Non-JSON body (HTML, zip, empty 401, ...).
+    }
+    return null;
+  }
+
+  static bool _isPanelLoginRequired(_ForwardReply reply) {
+    final body = _jsonData(reply);
+    if (body == null) return false;
+    if (body['code'] == 'PANEL_LOGIN_REQUIRED') return true;
+    final error = body['error'];
+    return error is Map && error['code'] == 'PANEL_LOGIN_REQUIRED';
   }
 
   Future<_ForwardReply?> _forwardRaw(

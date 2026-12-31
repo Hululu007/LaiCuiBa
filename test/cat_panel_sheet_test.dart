@@ -84,4 +84,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(opened, loopback);
   });
+
+  testWidgets('面板启用访问密码时给出说明', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    store.catPanelSession.reportPanelAuthStatus(
+      enabled: true,
+      authenticated: false,
+    );
+    await tester.pumpWidget(_sheetHost(store));
+    await tester.tap(find.text('配置'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已开启访问密码'), findsOneWidget);
+  });
+
+  testWidgets('面板提示需要登录时给出说明', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppStore.load();
+    store.catPanelSession.reportPanelLoginRequired();
+    await tester.pumpWidget(_sheetHost(store));
+    await tester.tap(find.text('配置'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('配置面板需要登录'), findsOneWidget);
+  });
 }
+
+Widget _sheetHost(AppStore store) => MaterialApp(
+  home: Scaffold(
+    body: Builder(
+      builder: (context) => TextButton(
+        onPressed: () => unawaited(
+          showCatPanelOpenSheet(
+            context,
+            store: store,
+            loopbackUri: Uri.parse('http://127.0.0.1:3456/website'),
+            lanResolver: (_) async =>
+                Uri.parse('http://192.168.1.9:3456/website'),
+          ),
+        ),
+        child: const Text('配置'),
+      ),
+    ),
+  ),
+);

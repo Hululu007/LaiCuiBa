@@ -37,6 +37,12 @@ Future<void> showCatPanelOpenSheet(
   final lan = await (lanResolver ?? catPanelLanUri)(loopbackUri);
   final qrTarget = lan ?? loopbackUri;
   if (!context.mounted) return;
+  final session = store.catPanelSession;
+  final authHint = session.panelLoginRequired
+      ? '配置面板需要登录：请在弹出的页面输入面板密码（本应用不保存密码）。'
+      : session.panelAuthEnabled == true
+      ? '该面板已开启访问密码，打开后需先输入面板密码（本应用不保存密码）。'
+      : null;
 
   final chosen = await showModalBottomSheet<String>(
     context: context,
@@ -100,6 +106,18 @@ Future<void> showCatPanelOpenSheet(
                 ),
               ),
             ),
+            if (authHint != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+                child: Text(
+                  authHint,
+                  style: TextStyle(
+                    fontSize: LcbType.label,
+                    height: 1.5,
+                    color: LcbColors.settingsQuiet,
+                  ),
+                ),
+              ),
             const SizedBox(height: 8),
             Center(
               child: Container(

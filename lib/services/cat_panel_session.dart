@@ -31,6 +31,18 @@ class CatPanelSession extends ChangeNotifier {
   /// 由 shell 注册；为 null 时（无 shell）静默忽略登录引导。
   CatNetdiskLoginShower? netdiskLoginShower;
 
+  bool? _panelAuthEnabled;
+  bool _panelLoginRequired = false;
+
+  /// 配置面板是否启用了访问密码；null 表示尚未从面板侧得知。
+  bool? get panelAuthEnabled => _panelAuthEnabled;
+
+  /// 最近一次面板请求是否因未登录面板被 401（PANEL_LOGIN_REQUIRED）。
+  bool get panelLoginRequired => _panelLoginRequired;
+
+  /// 面板备份恢复成功后由代理触发：App 根据此重载当前猫源并重同步站点。
+  Future<void> Function()? onBackupRestored;
+
   String? get pendingSourceId => _pendingSourceId;
 
   String? get lastError => _lastError;
@@ -41,6 +53,65 @@ class CatPanelSession extends ChangeNotifier {
   }
 
   void notifyPanelChanged() => onPanelChanged?.call();
+
+  /// `GET /website/panel-auth/status` 或登录/登出结果回填的面板密码状态。
+  void reportPanelAuthStatus({required bool enabled, bool? authenticated}) {
+    var changed = false;
+    if (_panelAuthEnabled != enabled) {
+      _panelAuthEnabled = enabled;
+      changed = true;
+    }
+    if (authenticated == true && _panelLoginRequired) {
+      _panelLoginRequired = false;
+      changed = true;
+    }
+    if (changed) notifyListeners();
+  }
+
+  void reportPanelLoginRequired() {
+    if (_panelLoginRequired) return;
+    _panelLoginRequired = true;
+    notifyListeners();
+  }
+
+  /// 已观察到一次成功的受保护面板请求：浏览器/WebView 当前已登录。
+  void reportPanelAuthenticated() {
+    if (!_panelLoginRequired) return;
+    _panelLoginRequired = false;
+    notifyListeners();
+  }
+
+  void notifyBackupRestored() {
+    final handler = onBackupRestored;
+    if (handler != null) unawaited(handler());
+  }
+
+  /// 备份恢复会替换面板配置、源文件与数据库；原版要求重启服务才完整生效。
+  /// 这里卸载并重新加载当前猫源，再把站点列表同步回 App。
+  Future<bool> reloadAfterRestore(AppStore store) async {
+    final source = store.currentSource;
+    final spider = store.spider;
+    final md5Url = source == null ? null : store.spiderAddressOf(source);
+    if (source == null || spider == null || md5Url == null) {
+      _lastError = '当前没有可重新加载的猫源';
+      return false;
+    }
+    final ok = await spider.ensureLoaded(
+      id: source.id,
+      md5Url: md5Url,
+      force: true,
+    );
+    if (!ok) {
+      _lastError = spider.lastError ?? '猫源重新加载失败，请稍后重试';
+      return false;
+    }
+    // 备份里可能带着另一套面板密码配置，恢复后重新探测。
+    _panelAuthEnabled = null;
+    _panelLoginRequired = false;
+    _pendingSourceId = source.id;
+    await syncIfNeeded(store);
+    return true;
+  }
 
   Future<void> promptNetdiskLogin([String? message]) {
     final shower = netdiskLoginShower;
@@ -121,6 +192,7 @@ class CatPanelSession extends ChangeNotifier {
   void dispose() {
     onPanelChanged = null;
     onOpenPanelRequest = null;
+    onBackupRestored = null;
     netdiskLoginShower = null;
     _retryPlayback = null;
     super.dispose();

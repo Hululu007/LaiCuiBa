@@ -448,6 +448,7 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     final session = widget.store.catPanelSession;
     session.onOpenPanelRequest = _onOpenCatPanelRequest;
     session.onPanelChanged = _onCatPanelChanged;
+    session.onBackupRestored = _onCatBackupRestored;
     _agreementAccepted = widget.initialAgreementAccepted;
     if (_agreementAccepted) _startPostAgreementTasks();
   }
@@ -520,6 +521,9 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
     if (session.onPanelChanged == _onCatPanelChanged) {
       session.onPanelChanged = null;
     }
+    if (session.onBackupRestored == _onCatBackupRestored) {
+      session.onBackupRestored = null;
+    }
     widget.store.removeListener(_onStoreChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -541,21 +545,35 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
 
   /// 源仓库「导入/更新」成功或应用内配置网页关闭后立即同步站点，
   /// 不必等下一次前后台切换，也不必让用户滑到底部点「保存」。
-  void _onCatPanelChanged() => _syncCatPanel();
+  void _onCatPanelChanged() => unawaited(_syncCatPanel());
 
-  void _syncCatPanel() {
+  Future<void> _syncCatPanel() async {
     final session = widget.store.catPanelSession;
-    unawaited(
-      session.syncIfNeeded(widget.store).then((_) {
-        final reason = session.lastError;
-        final context = _navigatorKey.currentContext;
-        if (reason != null && context != null && context.mounted) {
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-            SnackBar(content: Text(reason)),
-          );
-        }
-      }),
-    );
+    await session.syncIfNeeded(widget.store);
+    final reason = session.lastError;
+    final context = _navigatorKey.currentContext;
+    if (reason != null && context != null && context.mounted) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(reason)));
+    }
+  }
+
+  /// 面板里恢复备份后，原版提示「请重启服务以完整生效」。App 自己管理猫源
+  /// 运行时，因此直接卸载重载当前猫源并重同步站点，再把结果告诉用户。
+  Future<void> _onCatBackupRestored() async {
+    final session = widget.store.catPanelSession;
+    final ok = await session.reloadAfterRestore(widget.store);
+    if (!mounted) return;
+    final context = _navigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    final reason = session.lastError;
+    final message = ok
+        ? (reason ?? '备份已恢复，猫源已重新加载并同步站点')
+        : (reason ?? '备份已恢复，但猫源重新加载失败');
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   /// 猫源经 messageToDart(openInternalWebview) 请求打开配置页：统一走
@@ -604,7 +622,7 @@ class _LcbAppState extends State<LcbApp> with WidgetsBindingObserver {
         _startHistorySyncTimer();
         _kickCollectionSyncs();
         // 从猫源配置网页切回来后，把面板里新启用/导入的站点同步到 App。
-        _syncCatPanel();
+        unawaited(_syncCatPanel());
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
         _historySyncTimer?.cancel();

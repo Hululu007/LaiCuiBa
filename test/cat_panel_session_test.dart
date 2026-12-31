@@ -47,4 +47,46 @@ void main() {
     expect(session.pendingSourceId, 'demo');
     expect(session.lastError, isNull);
   });
+
+  test('面板密码与登录失效状态只在变化时通知', () {
+    final session = CatPanelSession();
+    addTearDown(session.dispose);
+    var notified = 0;
+    session.addListener(() => notified++);
+
+    expect(session.panelAuthEnabled, isNull);
+    expect(session.panelLoginRequired, isFalse);
+
+    session.reportPanelAuthStatus(enabled: true, authenticated: false);
+    expect(session.panelAuthEnabled, isTrue);
+    // 状态接口报 authenticated:false 不代表刚被 401 拒绝，不据此标登录失效。
+    expect(session.panelLoginRequired, isFalse);
+    expect(notified, 1);
+
+    session.reportPanelAuthStatus(enabled: true, authenticated: false);
+    expect(notified, 1, reason: '状态没变不应重复通知');
+
+    session.reportPanelLoginRequired();
+    expect(session.panelLoginRequired, isTrue);
+    expect(notified, 2);
+    session.reportPanelLoginRequired();
+    expect(notified, 2);
+
+    session.reportPanelAuthStatus(enabled: true, authenticated: true);
+    expect(session.panelLoginRequired, isFalse);
+    expect(notified, 3);
+  });
+
+  test('备份恢复回调随会话注册与释放', () async {
+    final session = CatPanelSession();
+    var restored = 0;
+    session.onBackupRestored = () async => restored++;
+    session.notifyBackupRestored();
+    await Future<void>.delayed(Duration.zero);
+    expect(restored, 1);
+    session.dispose();
+    session.notifyBackupRestored();
+    await Future<void>.delayed(Duration.zero);
+    expect(restored, 1);
+  });
 }

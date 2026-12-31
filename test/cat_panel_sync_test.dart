@@ -463,6 +463,50 @@ void main() {
       expect(store.catPanelSession.pendingSourceId, isNull);
     });
 
+    test('reloadAfterRestore force-reloads the source then resyncs sites',
+        () async {
+      final store = await AppStore.load();
+      const source = SourceInfo(
+        id: 'douer',
+        type: 'cat',
+        name: '豆儿猫源',
+        url: 'https://gh-proxy.org/raw.githubusercontent.com/woleigedouer/CatPawOpen/main/dist/index.js.md5',
+        sites: [
+          SiteInfo(key: 'nodejs_myquark', name: '「盘」夸克', type: '3'),
+        ],
+      );
+      await store.addSource(source);
+      await store.selectSource('douer');
+      final fake = _FakeRuntimeSession(
+        sites: const [
+          SiteInfo(key: 'nodejs_restored', name: '恢复后的站点', type: '3'),
+        ],
+      );
+      store.spider = fake;
+      store.catPanelSession.reportPanelAuthStatus(
+        enabled: true,
+        authenticated: false,
+      );
+      store.catPanelSession.reportPanelLoginRequired();
+
+      expect(await store.catPanelSession.reloadAfterRestore(store), isTrue);
+      expect(fake.ensureLoadedForces.first, isTrue,
+          reason: '恢复备份后必须卸载重载当前猫源，原版要求重启服务才生效');
+      expect(store.catPanelSession.pendingSourceId, isNull);
+      expect(store.catPanelSession.lastError, isNull);
+      expect(store.catPanelSession.panelAuthEnabled, isNull,
+          reason: '恢复后的备份可能带另一套密码配置，需要重新探测');
+      expect(store.catPanelSession.panelLoginRequired, isFalse);
+      expect(
+        store.sources
+            .singleWhere((s) => s.id == 'douer')
+            .sites
+            .map((s) => s.key)
+            .toList(),
+        ['nodejs_restored'],
+      );
+    });
+
     test('syncIfNeeded coalesces overlapping runs into one sync', () async {
       final store = await AppStore.load();
       const source = SourceInfo(
@@ -804,14 +848,17 @@ class _FakeRuntimeSession extends SpiderSession {
   final bool unavailable;
   final bool throwOnResolve;
   final Future<void>? gate;
+  final List<bool> ensureLoadedForces = <bool>[];
 
   @override
   Future<bool> ensureLoaded({
     required String id,
     required String md5Url,
     bool force = false,
-  }) async =>
-      true;
+  }) async {
+    ensureLoadedForces.add(force);
+    return true;
+  }
 
   @override
   Future<List<SiteInfo>?> resolveRuntimeSites() async {
