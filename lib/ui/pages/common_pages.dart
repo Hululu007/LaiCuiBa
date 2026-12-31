@@ -1915,7 +1915,7 @@ class _EmptyHint extends StatelessWidget {
                   shape: WidgetStateProperty.resolveWith((states) {
                     final focused = states.contains(WidgetState.focused);
                     return RoundedRectangleBorder(
-                      borderRadius: LcbRadius.pill(50),
+                      borderRadius: BorderRadius.circular(LcbRadius.card),
                       side: focused
                           ? const BorderSide(
                               color: Color(0xFF5B4BDB),
