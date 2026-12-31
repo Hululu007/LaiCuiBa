@@ -381,7 +381,7 @@ class ImageDiskCache {
       if (file.existsSync()) return file;
     }
     try {
-      final bytes = await _fetch(url, headers);
+      final bytes = await _fetchWithRetry(url, headers);
       if (bytes == null || bytes.isEmpty) {
         debugPrint('LcbImageCache skip $url');
         return null;
@@ -415,6 +415,37 @@ class ImageDiskCache {
       debugPrint('LcbImageCache error $url: ${_fetchErrorSummary(e)}');
       return null;
     }
+  }
+
+  /// 本地源（如猫源）刚被拉起时，封面请求可能先收到一次「连接被拒」；
+  /// 对这类瞬时网络错误静默重试几次，否则封面会一直停在占位胶片图标。
+  Future<List<int>?> _fetchWithRetry(
+    String url,
+    Map<String, String> headers,
+  ) async {
+    const delays = [Duration(milliseconds: 800), Duration(milliseconds: 1600)];
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await _fetch(url, headers);
+      } on Object catch (error) {
+        final transient = _isTransientFetchError(error);
+        if (!transient || attempt >= delays.length) rethrow;
+        await Future<void>.delayed(delays[attempt]);
+      }
+    }
+  }
+
+  static bool _isTransientFetchError(Object error) {
+    if (error is DioException) {
+      return switch (error.type) {
+        DioExceptionType.connectionError ||
+        DioExceptionType.connectionTimeout ||
+        DioExceptionType.receiveTimeout ||
+        DioExceptionType.sendTimeout => true,
+        _ => false,
+      };
+    }
+    return error is SocketException;
   }
 
   /// 只留一行可读摘要，避免 DioException 把整段嵌套异常刷进日志。
