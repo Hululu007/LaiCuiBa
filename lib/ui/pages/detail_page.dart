@@ -910,43 +910,55 @@ class _ActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 13,
-      runSpacing: 13,
-      children: [
-        _ActionButton(
-          label: resumeLabel,
-          icon: CupertinoIcons.play_fill,
-          primary: true,
-          onTap: onPlay,
+    final buttons = <Widget>[
+      _ActionButton(
+        label: resumeLabel,
+        icon: CupertinoIcons.play_fill,
+        primary: true,
+        onTap: onPlay,
+      ),
+      _ActionButton(
+        label: '换平台',
+        icon: CupertinoIcons.search,
+        onTap: onPlatform,
+      ),
+      _ActionButton(
+        label: '下载',
+        icon: CupertinoIcons.arrow_down_to_line,
+        onTap: onDownload,
+      ),
+      _ActionButton(
+        label: '收藏',
+        icon: favorite ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+        onTap: onFavorite,
+      ),
+      _ActionButton(
+        label: '追更',
+        icon: CupertinoIcons.calendar,
+        onTap: onFollow,
+      ),
+      _ActionButton(
+        label: '评论',
+        icon: CupertinoIcons.chat_bubble_2,
+        onTap: onComments,
+      ),
+    ];
+    // 手机窄屏放不下六个动作：固定一行左右滑动，不再折成三行把 hero 撑高。
+    // 桌面端宽度充裕，保持原 Wrap 布局不变。
+    if (shellUsesBottomNav(MediaQuery.sizeOf(context).width)) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final (i, button) in buttons.indexed) ...[
+              if (i > 0) const SizedBox(width: 13),
+              button,
+            ],
+          ],
         ),
-        _ActionButton(
-          label: '换平台',
-          icon: CupertinoIcons.search,
-          onTap: onPlatform,
-        ),
-        _ActionButton(
-          label: '下载',
-          icon: CupertinoIcons.arrow_down_to_line,
-          onTap: onDownload,
-        ),
-        _ActionButton(
-          label: '收藏',
-          icon: favorite ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
-          onTap: onFavorite,
-        ),
-        _ActionButton(
-          label: '追更',
-          icon: CupertinoIcons.calendar,
-          onTap: onFollow,
-        ),
-        _ActionButton(
-          label: '评论',
-          icon: CupertinoIcons.chat_bubble_2,
-          onTap: onComments,
-        ),
-      ],
-    );
+      );
+    }
+    return Wrap(spacing: 13, runSpacing: 13, children: buttons);
   }
 }
 
@@ -1129,50 +1141,59 @@ class _EpisodeHeader extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          // Each filter used to grow to the full card width inside Wrap: the
-          // internal Row took Wrap's max width instead of its content width,
-          // so five filters read as five stacked bars. Keep them as compact
-          // pills and let them wrap naturally on a phone.
-          Wrap(
-            spacing: 8,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _FilterChip(
-                label: siteLabel,
-                icon: CupertinoIcons.layers,
-                caret: true,
-                onTap: onPlatform,
-              ),
-              _LineChip(
-                lineNames: lineNames,
-                selectedLine: selectedLine,
-                onSelectLine: onSelectLine,
-              ),
-              if (hasStills)
+          // 手机端筛选项固定成一行：内容超出屏宽时左右滑动查看，不再换行
+          // 把选集区向下撑开。chip 都是 MainAxisSize.min 按内容收缩，在
+          // 无界宽度的横向 Row 里仍是紧凑胶囊。
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
                 _FilterChip(
-                  label: stillCards ? '分集' : '剧照卡片',
-                  icon: CupertinoIcons.photo_on_rectangle,
-                  onTap: onToggleStills ?? () {},
+                  label: siteLabel,
+                  icon: CupertinoIcons.layers,
+                  caret: true,
+                  onTap: onPlatform,
                 ),
-              // 1.1.9 的切换按钮不改底色，只换文字：当前显示整理后时
-              // 按钮写「原集名」，切到原集名后写「整理后」以便切回去。
-              _FilterChip(
-                label: originalNames ? '整理后' : '原集名',
-                icon: CupertinoIcons.arrow_right_arrow_left,
-                onTap: onOriginalNames,
-              ),
-              _FilterChip(
-                label: descending ? '倒序' : '正序',
-                icon: CupertinoIcons.arrow_up_arrow_down,
-                onTap: onDescending,
-              ),
-              _FilterChip(
-                label: '定位',
-                icon: CupertinoIcons.scope,
-                onTap: onLocate,
-              ),
-            ],
+                const SizedBox(width: 8),
+                _LineChip(
+                  lineNames: lineNames,
+                  selectedLine: selectedLine,
+                  onSelectLine: onSelectLine,
+                ),
+                if (hasStills) ...[
+                  const SizedBox(width: 8),
+                  _FilterChip(
+                    label: stillCards ? '分集' : '剧照卡片',
+                    icon: CupertinoIcons.photo_on_rectangle,
+                    onTap: onToggleStills ?? () {},
+                  ),
+                ],
+                // 手机端窄屏：切换/定位钮只留图标（状态用图标着色表达）。
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: originalNames ? '整理后' : '原集名',
+                  icon: CupertinoIcons.sparkles,
+                  iconOnly: true,
+                  active: originalNames,
+                  onTap: onOriginalNames,
+                ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: descending ? '倒序' : '正序',
+                  icon: CupertinoIcons.arrow_up_arrow_down,
+                  iconOnly: true,
+                  active: descending,
+                  onTap: onDescending,
+                ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: '定位',
+                  icon: CupertinoIcons.scope,
+                  iconOnly: true,
+                  onTap: onLocate,
+                ),
+              ],
+            ),
           ),
           if (ranges.length > 1) ...[
             const SizedBox(height: 12),
@@ -1248,7 +1269,7 @@ class _EpisodeHeader extends StatelessWidget {
                   // 同上：按钮文字是「切到哪一边」，不靠选中底色表达状态。
                   _FilterChip(
                     label: originalNames ? '整理后' : '原集名',
-                    icon: CupertinoIcons.arrow_right_arrow_left,
+                    icon: CupertinoIcons.sparkles,
                     onTap: onOriginalNames,
                   ),
                   _FilterChip(
@@ -2089,52 +2110,85 @@ class _FilterChip extends StatelessWidget {
     required this.label,
     required this.icon,
     this.caret = false,
+    this.iconOnly = false,
+    this.active,
     this.onTap,
   });
 
   final String label;
   final IconData icon;
   final bool caret;
+
+  /// 手机端窄屏模式：隐藏文字只留图标，标签交给 [Semantics] 供读屏。
+  final bool iconOnly;
+
+  /// 切换钮（原集名/正序）的状态原来写在文字里，iconOnly 后改用图标
+  /// 着色表达：激活为主题紫，非激活为灰。null 表示无状态、恒用灰色。
+  final bool? active;
+
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: ClickGestureDetector(
-        onTap: onTap ?? () {},
-        child: Container(
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: LcbColors.searchFill,
-            borderRadius: BorderRadius.circular(LcbRadius.control),
-          ),
-          child: Row(
-            // Without this, Wrap's bounded maxWidth makes every filter a full
-            //-width bar on phones instead of a compact pill.
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 13, color: LcbColors.primaryDim),
-              const SizedBox(width: 5),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: LcbType.body,
-                  fontWeight: FontWeight.w600,
-                  color: LcbColors.text,
-                ),
+    final iconColor = active == null
+        ? LcbColors.primaryDim
+        : (active! ? LcbColors.primary : LcbColors.primaryDim);
+    final chip = Container(
+      height: 32,
+      padding: iconOnly
+          ? null
+          : const EdgeInsets.symmetric(horizontal: 10),
+      width: iconOnly ? 32 : null,
+      alignment: iconOnly ? Alignment.center : null,
+      decoration: BoxDecoration(
+        color: LcbColors.searchFill,
+        borderRadius: BorderRadius.circular(LcbRadius.control),
+      ),
+      child: Row(
+        // Without this, Wrap's bounded maxWidth makes every filter a full
+        //-width bar on phones instead of a compact pill.
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: iconColor),
+          if (!iconOnly) ...[
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: LcbType.body,
+                fontWeight: FontWeight.w600,
+                color: LcbColors.text,
               ),
-              if (caret) ...[
-                const SizedBox(width: 3),
-                Icon(
-                  CupertinoIcons.chevron_compact_down,
-                  size: 12,
-                  color: LcbColors.textSecondary,
-                ),
-              ],
-            ],
-          ),
+            ),
+          ],
+          if (caret) ...[
+            const SizedBox(width: 3),
+            Icon(
+              CupertinoIcons.chevron_compact_down,
+              size: 12,
+              color: LcbColors.textSecondary,
+            ),
+          ],
+        ],
+      ),
+    );
+    if (!iconOnly) {
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: ClickGestureDetector(
+          onTap: onTap ?? () {},
+          child: chip,
+        ),
+      );
+    }
+    return Semantics(
+      label: label,
+      button: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: ClickGestureDetector(
+          onTap: onTap ?? () {},
+          child: chip,
         ),
       ),
     );
